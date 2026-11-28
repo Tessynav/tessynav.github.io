@@ -318,7 +318,14 @@
         const sc = c.dist + (/driveway|parking_aisle/.test(rd.s || '') ? 6 : 0);   /* (a driveway beside a street: the street) */
         if (!best || sc < best.sc) best = Object.assign({ sc }, c);
       }
-      const h = (best || bestAny) ? this.net.at((best || bestAny).k, (best || bestAny).s).h || 0 : 0;
+      let h = (best || bestAny) ? this.net.at((best || bestAny).k, (best || bestAny).s).h || 0 : 0;
+      /* (Nov 28, Mazen: "on the exit the blue line drops under the bridge and disappears for a couple of seconds") where
+         an exit splits off a raised highway it starts down while still under the highway's deck: the line stays on top
+         of a deck that covers this spot and is only a little higher (not an overpass far above), until the exit is clear */
+      for (const c of this.net.near(x, z, 14)) {
+        const rd = this.net.roads[c.k]; if (!rd || c.dist > rd.w / 2 + 2.5) continue;   /* (the deck is drawn a little wider than the road where roads split) */
+        const hc = this.net.at(c.k, c.s).h || 0; if (hc > h && hc - h < 3.2) h = hc;
+      }
       if (!r.hk[i] || Math.abs(h - r.h[i]) > 0.05) { r.h[i] = h; r.hk[i] = 1; changed = true; }
       /* (Nov 27) the line laid on OUR road: the middle of a one-way road, the right half of a two-way one (where you
          drive). Kept as a shift from Mapbox's point, smoothed in draw() so it never zigzags */
@@ -480,6 +487,11 @@
         }
       }
       M.push([b[0], b[1], y, b[2]]);
+    }
+    /* (heights eased along the line, never steeper than ~12%: no step where it leaves a deck) */
+    for (let pass = 0; pass < 2; pass++) for (let i = 1; i < M.length; i++) {
+      const a = pass ? M.length - 1 - i : i, b = pass ? a + 1 : a - 1, g = Math.hypot(M[a][0] - M[b][0], M[a][1] - M[b][1]) * 0.12;
+      if (M[a][2] < M[b][2] - g) M[a][2] = M[b][2] - g;
     }
     const m = M.length, pos = new Float32Array(m * 2 * 3), idx = [], W0 = this.wide ? 6 : 0;
     for (let i = 0; i < m; i++) {
