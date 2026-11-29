@@ -504,8 +504,13 @@ TN.Track.prototype.frame=function(now,dt){
   if(TN.settings&&TN.settings.wideLanes!==false&&w.ow&&W>=6.4&&L.v>4){
     const n=Math.max(2,Math.round(W/3.5)),lw=W/n,cen=k=>-W/2+lw*(k+0.5);
     const cand=Math.max(0,Math.min(n-1,Math.round((car.gl+W/2)/lw-0.5)));
-    if(car.laneK==null||car.laneK>=n||car.laneW!==w.id&&Math.abs((car.laneN||n)-n)>0){car.laneK=cand;car.laneT=0;}
-    else if(cand!==car.laneK&&Math.abs(car.gl-cen(cand))<lw*0.4&&(L.acc||5)<10&&!L.dr){car.laneT=(car.laneT||0)+dt;if(car.laneT>1.5){car.laneK=cand;car.laneT=0;}}
+    /* (trip 13:29, Nov 29: "the car changed lanes by itself". On each new road piece the lane was taken straight from the
+       GPS (off by 1-2 m), and 1.5 s near another lane was enough to switch. Now: on a new piece the car keeps the lane it
+       is already drawn in (nearest to where it is), and changes only after the GPS holds 4 s close to another lane's centre) */
+    const near=Math.max(0,Math.min(n-1,Math.round(((car.lat!=null?car.lat:car.gl)+W/2)/lw-0.5)));
+    if(car.laneK==null){car.laneK=cand;car.laneT=0;}
+    else if(car.laneK>=n||car.laneW!==w.id&&Math.abs((car.laneN||n)-n)>0){car.laneK=near;car.laneT=0;}
+    else if(cand!==car.laneK&&Math.abs(car.gl-cen(cand))<lw*0.3&&(L.acc||5)<8&&!L.dr){car.laneT=(car.laneT||0)+dt;if(car.laneT>4){car.laneK=cand;car.laneT=0;}}
     else car.laneT=0;
     car.laneW=w.id;car.laneN=n;target=Math.max(-(W/2-1.0),Math.min(W/2-1.0,cen(car.laneK)));
   }else{car.laneK=null;}

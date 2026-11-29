@@ -698,7 +698,7 @@ TN.Nav.prototype.fitRange=function(i0,i1){
       if(w.ow&&(r.tx*ux+r.tz*uz)<0.3) return;   /* (the other carriageway of a divided road, or a one-way going the other way) */
       const h0=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);
       const sc=r.d+(1-Math.abs(r.tx*ux+r.tz*uz))*20+(prev==null?0:Math.abs(h0-prev)*4)+(prevW!=null&&w.id!==prevW?6:0);
-      if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,lane:w.ow?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id};});
+      if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,lane:w.ow?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id,ln:w.lanes||0,hy:/^(motorway|trunk)/.test(w.cls||''),rp:!!w.ramp};});
     /* turning here (direction changes over 20 degrees within about 10 m): keep the arc, no snapping */
     let turnHere=false;{const a=R.pts[Math.max(0,i-15)],b=R.pts[i],c2=R.pts[Math.min(R.pts.length-1,i+15)];
       const h1=Math.atan2(b[0]-a[0],-(b[1]-a[1])),h2=Math.atan2(c2[0]-b[0],-(c2[1]-b[1]));let dh=Math.abs(h2-h1)*180/Math.PI;if(dh>180) dh=360-dh;turnHere=dh>20;}
@@ -713,10 +713,10 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     const follows=best&&best.dot>0.94&&Math.hypot(best.dx,best.dz)<best.hw+2.5;
     if(best&&turnHere&&!ring&&!follows){const pp=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1]:null;best.dx=pp?pp.dx*0.5:0;best.dz=pp?pp.dz*0.5:0;}
     const pf=i>0&&R.fit[i-1]&&!turnHere&&R.cum[i]-R.cum[i-1]<25?R.fit[i-1]:null;
-    R.fit[i]=best?{h:best.h,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,rg:!!(ring&&turnHere)}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver};
+    R.fit[i]=best?{h:best.h,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,ln:best.ln,hy:best.hy,rp:best.rp,miss:false,rg:!!(ring&&turnHere)}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver};
   }
   /* smoothed values for drawing and placing the car (lane and shift change gradually, over about 40 m) */
-  R.sm=R.sm||{};const sm=R.sm;
+  R.sm=R.sm||{};R.smr=R.smr||{};const sm=R.smr;
   /* (the shift is averaged over 70 m, weighted toward the middle; the lane over 40 m as before) */
   /* (the average uses every point already fitted on both sides, not only the ones fitted in this batch: the route is
      fitted in batches as you drive, and each batch's first and last 70 m were averaged on one side only, so the line
@@ -733,6 +733,73 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     for(let k=i;k>=0&&R.cum[i]-R.cum[k]<W;k--){const f=R.fit[k];if(!f) break;const d=R.cum[i]-R.cum[k],q=1-d/W;dx+=f.dx*q;dz+=f.dz*q;wt+=q;if(d<40){ln+=f.lane;nl++;}}
     for(let k=i+1;k<R.pts.length&&R.cum[k]-R.cum[i]<W;k++){const f=R.fit[k];if(!f) break;const d=R.cum[k]-R.cum[i],q=1-d/W;dx+=f.dx*q;dz+=f.dz*q;wt+=q;if(d<40){ln+=f.lane;nl++;}}
     sm[i]=[ln/Math.max(1,nl),dx/(wt||1),dz/(wt||1),R.fit[i].h];}
+  this.plan3(R);
+};
+/* (v2test, Nov 29: "v3 has no zigzag at all and is extremely smooth") the blue line planned ahead like v3: for every point
+   of the route, which lane the line sits in (one-way roads with 2+ lanes: the middle lane, the left one of 2; 400 m
+   before a highway exit, 120 m before a street turn, the lane on that side), counted from the left so an added or
+   dropped lane on the right doesn't move it. Then the line may only move sideways about one lane per 100 m, so where the
+   map's road pieces don't line up (merges, lanes added) it glides instead of jumping, and it is kept inside its road.
+   The GPS no longer picks the lane, and the car rides on this line. */
+TN.Nav.prototype.plan3=function(R){
+  const sr=R.smr,out=R.sm,N=R.pts.length,ST=(R.steps||[]).filter(st=>st.type!=='depart'&&st.type!=='arrive'&&!/straight/.test(st.mod||'')&&/left|right/.test(st.mod||''));
+  const glue=TN.glueAll();let i=0;
+  while(i<N){
+    if(!sr[i]){i++;continue;}
+    let b=i;while(b+1<N&&sr[b+1]) b++;
+    const n=b-i+1,T=new Float64Array(n),LO=new Float64Array(n),HI=new Float64Array(n),AX=new Float64Array(n),AZ=new Float64Array(n),FR=new Uint8Array(n),H=new Float64Array(n);
+    let kPrev=null,si=0;const G=new Float64Array(n),C=new Float64Array(n),HWd=new Float64Array(n),PL=new Uint8Array(n),NX=new Float64Array(n),NZ=new Float64Array(n);
+    for(let q=0;q<n;q++){const j=i+q,m=sr[j],f=R.fit[j];
+      const o=R.pts[Math.max(0,j-1)],p2=R.pts[Math.min(N-1,j+1)];let ux=p2[0]-o[0],uz=p2[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
+      NX[q]=-uz;NZ[q]=ux;
+      const c=m[1]*(-uz)+m[2]*ux,A=m[1]*ux+m[2]*uz;AX[q]=A*ux;AZ[q]=A*uz;H[q]=Math.atan2(ux,-uz);C[q]=c;
+      let off=m[0],lo=-1e9,hi=1e9;
+      if(f&&!f.miss){const hw=f.hw;HWd[q]=hw;
+        if(glue&&f.ow&&2*hw>=6.4){const W=2*hw,nl=Math.max(2,f.ln>=2&&Math.abs(W/f.ln-3.5)<1.3?f.ln:Math.round(W/3.5)),lw=W/nl;
+          let lo0=nl>=3?1:0,hi0=nl>=3?nl-2:nl-1;
+          const sNow=R.cum[j];while(si<ST.length&&ST[si].at<=sNow) si++;
+          const nx=ST[si];if(nx&&nx.at-sNow<(f.hy?400:120)){lo0=hi0=/right/.test(nx.mod)?nl-1:0;}
+          const k=Math.max(lo0,Math.min(hi0,kPrev!=null?kPrev:(nl>=3?Math.floor((nl-1)/2):0)));kPrev=k;
+          G[q]=lw*(k+0.5);PL[q]=1;off=-hw+G[q];lo=-hw+lw/2;hi=hw-lw/2;}
+        else{kPrev=null;if(f.ow){lo=-Math.max(0,hw-1.3);hi=-lo;}else{lo=Math.min(0.6,hw-1.3);hi=Math.max(lo,hw-1.3);}}}
+      else kPrev=null;
+      T[q]=c+off;LO[q]=c+lo;HI[q]=c+hi;}
+    /* real turns (the road's direction changes over 40 degrees within ~15 m each way): the line follows the road freely.
+       Not on highways and ramps: there a bend in the route is a merge or a split, where the map's pieces meet */
+    for(let q=0;q<n;q++){let a=q,c2=q;while(a>0&&R.cum[i+q]-R.cum[i+a-1]<15) a--;while(c2<n-1&&R.cum[i+c2+1]-R.cum[i+q]<15) c2++;
+      let d=Math.abs(H[c2]-H[a])*180/Math.PI;if(d>180) d=360-d;const fq=R.fit[i+q];FR[q]=d>40&&!(fq&&(fq.hy||fq.rp))?1:0;}
+    /* a lane change in the plan (getting ready for an exit) takes ~100 m: the distance from the road's left edge moves at
+       most 3.5 cm per metre */
+    for(let pass=0;pass<2;pass++){
+      for(let q=1;q<n;q++){if(!PL[q]||!PL[q-1]) continue;const mm=(R.cum[i+q]-R.cum[i+q-1])*0.035;if(G[q]>G[q-1]+mm) G[q]=G[q-1]+mm;else if(G[q]<G[q-1]-mm) G[q]=G[q-1]-mm;}
+      for(let q=n-2;q>=0;q--){if(!PL[q]||!PL[q+1]) continue;const mm=(R.cum[i+q+1]-R.cum[i+q])*0.035;if(G[q]>G[q+1]+mm) G[q]=G[q+1]+mm;else if(G[q]<G[q+1]-mm) G[q]=G[q+1]-mm;}}
+    for(let q=0;q<n;q++) if(PL[q]) T[q]=C[q]-HWd[q]+G[q];
+    /* where the map's road pieces don't line up (a ramp joining, lanes added) the road's middle jumps sideways: the line's
+       real position on the ground is smoothed over ~50 m with a curve fit (curves kept, steps and wiggles gone) */
+    /* near a change of road piece (within 60 m): the pieces often don't line up (a ramp ending beside the road it joins,
+       the 14:36 merge onto the autoroute), so there the line is smoothed over a longer stretch and not pulled back
+       onto either piece, or it would copy the step */
+    const PC=new Uint8Array(n);
+    for(let q=1;q<n;q++){const fa=R.fit[i+q-1],fb=R.fit[i+q];if(fa&&fb&&!fa.miss&&!fb.miss&&fa.w!==fb.w){
+      for(let r=q;r>=0&&R.cum[i+q]-R.cum[i+r]<60;r--) PC[r]=1;for(let r=q;r<n&&R.cum[i+r]-R.cum[i+q]<60;r++) PC[r]=1;}}
+    {const PX=new Float64Array(n),PZ=new Float64Array(n);
+     for(let q=0;q<n;q++){const p=R.pts[i+q];PX[q]=p[0]+AX[q]+NX[q]*T[q];PZ[q]=p[1]+AZ[q]+NZ[q]*T[q];}
+     const T2=T.slice();
+     for(let q=0;q<n;q++){if(FR[q]) continue;const ux=NZ[q],uz=-NX[q],WN=PC[q]?70:25;let S0=0,S1=0,S2=0,S3=0,S4=0,Y0=0,Y1=0,Y2=0,cnt=0;
+       for(let r=q;r>=0;r--){const dd=R.cum[i+q]-R.cum[i+r];if(dd>=WN||FR[r]) break;const w=1-dd/WN,sx=(PX[r]-PX[q])*ux+(PZ[r]-PZ[q])*uz,y=(PX[r]-PX[q])*NX[q]+(PZ[r]-PZ[q])*NZ[q];
+         S0+=w;S1+=w*sx;S2+=w*sx*sx;S3+=w*sx*sx*sx;S4+=w*sx*sx*sx*sx;Y0+=w*y;Y1+=w*y*sx;Y2+=w*y*sx*sx;cnt++;}
+       for(let r=q+1;r<n;r++){const dd=R.cum[i+r]-R.cum[i+q];if(dd>=WN||FR[r]) break;const w=1-dd/WN,sx=(PX[r]-PX[q])*ux+(PZ[r]-PZ[q])*uz,y=(PX[r]-PX[q])*NX[q]+(PZ[r]-PZ[q])*NZ[q];
+         S0+=w;S1+=w*sx;S2+=w*sx*sx;S3+=w*sx*sx*sx;S4+=w*sx*sx*sx*sx;Y0+=w*y;Y1+=w*y*sx;Y2+=w*y*sx*sx;cnt++;}
+       if(cnt<5) continue;
+       /* solve the 3x3 weighted least squares for y = a + b s + c s^2; a is the smoothed place */
+       const M=[[S0,S1,S2],[S1,S2,S3],[S2,S3,S4]],Y=[Y0,Y1,Y2];
+       const det=m=>m[0][0]*(m[1][1]*m[2][2]-m[1][2]*m[2][1])-m[0][1]*(m[1][0]*m[2][2]-m[1][2]*m[2][0])+m[0][2]*(m[1][0]*m[2][1]-m[1][1]*m[2][0]);
+       const D=det(M);if(Math.abs(D)<1e-9) continue;
+       const Ma=[[Y[0],M[0][1],M[0][2]],[Y[1],M[1][1],M[1][2]],[Y[2],M[2][1],M[2][2]]];const a=det(Ma)/D;
+       if(Math.abs(a)<6) T2[q]=T[q]+a;}
+     for(let q=0;q<n;q++) T[q]=PC[q]?T2[q]:Math.max(LO[q],Math.min(HI[q],T2[q]));}
+    for(let q=0;q<n;q++){const j=i+q;out[j]=[T[q],AX[q],AZ[q],sr[j][3]];}
+    i=b+1;}
 };
 TN.Nav.prototype.heights=function(){};
 TN.Nav.prototype.draw=function(from){
@@ -1618,15 +1685,23 @@ TN.Nav.prototype.place=function(base,L,now,dt){
   {const f=R.fit&&R.fit[j];
    /* (lane picking only when the car is glued to the line everywhere: otherwise the car rides in the middle of wide
       roads, and the line must stay in that same middle, not in a lane guessed from the GPS) */
-   const wide=f&&!f.miss&&f.ow&&2*f.hw>=9.5&&TN.glueAll();
+   /* (v2test, Nov 29, trip 14:03: "the car changed lanes by itself". The lane was guessed from the GPS, which is off by
+      1-2 m, so on the highway the car and the line hopped a lane and back every few minutes. Now like v3's lane plan:
+      the GPS no longer picks the lane. One-way roads with 2+ lanes: the middle lane (the left one when there are 2),
+      and 400 m before a highway exit (120 m before a street turn) the line glides to that side's lane) */
+   const wide=false;   /* (the lane is now part of the planned line: plan3) */
    if(wide&&L.v>3&&now-L.t<3000){
-     const cx0=px+mi(1),cz0=pz+mi(2),latG=(L.x-cx0)*(-uz)+(L.z-cz0)*ux;
-     this.latF=this.latF==null?latG:this.latF+(latG-this.latF)*Math.min(1,dt*1.0);
-     const n=Math.max(1,Math.round(2*f.hw/3.5)),lw=2*f.hw/n,center=k=>-f.hw+lw*(k+0.5);
-     const cand=Math.max(0,Math.min(n-1,Math.round((this.latF+f.hw)/lw-0.5)));
-     if(this.laneI==null||this.laneI>=n){this.laneI=cand;this.laneT=0;}
-     else if(cand!==this.laneI&&Math.abs(this.latF-center(cand))<lw*0.4){this.laneT=(this.laneT||0)+dt;if(this.laneT>1.5){this.laneI=cand;this.laneT=0;}}
-     else this.laneT=0;
+     const W=2*f.hw,n=Math.max(2,f.ln>=2&&Math.abs(W/f.ln-3.5)<1.3?f.ln:Math.round(W/3.5)),lw=W/n,center=k=>-f.hw+lw*(k+0.5);
+     /* (sticky: the car keeps its lane while that lane is allowed. "The middle lane" of each road piece sat 1.7 m
+        apart where a lane is added or dropped, so the car hopped at every such piece) */
+     let lo0=n>=3?1:0,hi0=n>=3?n-2:n-1;
+     if(R.steps){const sNow=R.cum[j]||0;for(const st of R.steps){const dd=st.at-sNow;if(dd<=0) continue;
+       if(dd>(f.hy?400:120)) break;if(st.type==='depart'||st.type==='arrive'||/straight/.test(st.mod||'')) continue;
+       const side=/right/.test(st.mod||'')?1:/left/.test(st.mod||'')?-1:0;if(side){lo0=hi0=side>0?n-1:0;break;}}}
+     /* (lanes counted from the left: an added lane or a dropped lane is almost always on the right (on-ramps, exits),
+        so "2nd lane from the left" stays the same real lane when the map's piece gets wider or narrower) */
+     const cand=Math.max(lo0,Math.min(hi0,this.laneI!=null?this.laneI:(n>=3?Math.floor((n-1)/2):0)));
+     this.laneI=cand;this.laneT=0;
      const tgt=center(this.laneI);
      if(this.latS==null) this.latS=tgt;else{const d=tgt-this.latS,st=1.2*dt;this.latS+=Math.abs(d)<st?d:Math.sign(d)*st;}}
    else if(!wide&&this.latS!=null){const d=lo-this.latS,st=1.2*dt;this.latS+=Math.abs(d)<st?d:Math.sign(d)*st;if(Math.abs(lo-this.latS)<0.05){this.latS=null;this.laneI=null;this.latF=null;}}
