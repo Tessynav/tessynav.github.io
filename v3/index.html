@@ -176,6 +176,9 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
     let I;if(L.i16){I=new Uint16Array(buf,o,L.ni);o+=pad(L.ni*2);}else{I=new Uint32Array(buf,o,L.ni);o+=L.ni*4;}
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('color',new THREE.BufferAttribute(C,3,true));
     if(L.name==='bld') g.setAttribute('ex',new THREE.BufferAttribute(E,1));g.setIndex(new THREE.BufferAttribute(I,1));g.computeVertexNormals();
+    /* (Nov 29, Mazen's A10 drive: a black wall) a corner whose faces point both ways gets no light direction and draws
+       black: light it like a flat surface instead */
+    {const N=g.attributes.normal.array;for(let i=0;i<N.length;i+=3){if(N[i]*N[i]+N[i+1]*N[i+1]+N[i+2]*N[i+2]<1e-8||N[i]!==N[i]){N[i]=0;N[i+1]=1;N[i+2]=0;}}}
     const m=new THREE.Mesh(g,MAT[L.name]||MAT.road);m.renderOrder={ground:1,water:1,paved:2,road:3,walk:3,paint:4,shade:4.5}[L.name]||5;grp.add(m);}
   props(hdr.props,grp);
   if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}}
