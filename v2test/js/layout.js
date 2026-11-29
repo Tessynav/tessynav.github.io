@@ -106,7 +106,12 @@ TN.Layout.prototype.tick=function(){
   /* the right end of the bar: the arrival time sits just left of "Faster?" and "End", the music ends before it */
   /* the speed limit right after the speed (76 km/h is wider than 0 km/h), the music after them */
   if(wide){const k1=window.TN_UIK||1,sp=document.getElementById('speed'),lim=document.getElementById('tn-limit'),mus=document.getElementById('tn-mus');
-    let x=sp?sp.getBoundingClientRect().right/k1+10:112;if(lim){lim.style.setProperty('left',x+'px','important');if(getComputedStyle(lim).display!=='none') x=lim.getBoundingClientRect().right/k1;}
+    let x=sp?sp.getBoundingClientRect().right/k1+10:112;if(lim){lim.style.setProperty('left',x+'px','important');if(getComputedStyle(lim).display!=='none'){
+      /* (Nov 29, Mazen: at 100 km/h the MAX sign covered "km/h") check where the sign really landed (the car's browser
+         scales the screen 1.12x) and move it right until it clears the speed by 10 px */
+      const sr=sp?sp.getBoundingClientRect().right:0;let lr=lim.getBoundingClientRect().left;
+      for(let i=0;i<3&&sp&&lr<sr+10;i++){x+=(sr+10-lr)/k1+1;lim.style.setProperty('left',x+'px','important');lr=lim.getBoundingClientRect().left;}
+      x=lim.getBoundingClientRect().right/k1;}}
     if(mus) mus.style.setProperty('left',(x+26)+'px','important');}
   /* "Faster?" just left of "End" */
   if(wide){const en=document.getElementById('tn-end'),al=document.getElementById('tn-alt'),k0=window.TN_UIK||1;
