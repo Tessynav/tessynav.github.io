@@ -232,8 +232,9 @@ window.addEventListener('error',function(e){
      a newer one goes on in the background, is remembered for the next start, and the app offers "Update" as before.
      Only the very first time (nothing remembered yet) does it wait for the check, at most 1.5 s. */
   let mem=null;try{mem=JSON.parse(localStorage.getItem('tn2t_ver')||'null');}catch(e){}
-  if(!bust&&mem&&/^[0-9a-f]{40}$/.test(mem.sha)&&Array.isArray(mem.list)&&mem.list.length) finish('https://cdn.jsdelivr.net/gh/Tessynav/tessynav.github.io@'+mem.sha+'/v2test/',mem.list);
-  setTimeout(()=>finish('',localList),1500);
+  /* (v2test, Nov 29: the 19:03 test drive still ran the version remembered from before, so the fix wasn't in it. The test
+     copy now waits up to 3 s for the newest version; the remembered one is only used if the check doesn't answer) */
+  setTimeout(()=>{if(!bust&&mem&&/^[0-9a-f]{40}$/.test(mem.sha)&&Array.isArray(mem.list)&&mem.list.length) finish('https://cdn.jsdelivr.net/gh/Tessynav/tessynav.github.io@'+mem.sha+'/v2test/',mem.list);else finish('',localList);},3000);
   (async()=>{
     try{
       const h={'Accept':'application/vnd.github+json'};let tok='';try{tok=localStorage.getItem('up:token')||'';}catch(e){}
