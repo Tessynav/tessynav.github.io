@@ -47,9 +47,12 @@ TN.Trees.prototype.setup=function(){
   if(TN.cutPatch) for(const k in this.mats) TN.cutPatch(this.mats[k],{fade:true});
   /* seasons (Montreal): spring Apr-May, summer Jun-mid Sep, autumn mid Sep-Nov, winter Dec-Mar */
   const d=new Date(),m=d.getMonth()+1,day=d.getDate();
-  this.season=(m===12||m<=3)?'winter':(m<=5)?'spring':(m<9||(m===9&&day<15))?'summer':'autumn';
+  this.season=(m===12||m<=3)?'winter':(m<=5)?'spring':(m<9||(m===9&&day<15))?'summer':(m===11&&day>=8)?'late':'autumn';
+  /* (Nov 29: "the trees are getting washed because of the weather", Codriver's look) from about Nov 8 Montreal's leafy trees
+     have dropped their leaves: bare grey-brown crowns; the conifers stay green until the snow (winter) */
+  const qs=typeof location!=='undefined'?location.search:'';const sm=qs.match(/[?&]season=(\w+)/);if(sm) this.season=sm[1];
   const P={spring:['#8cc152','#a0d468','#7fb347','#b5d97a'],summer:['#4f8a3c','#5f9a42','#3f7a36','#6aa548'],
-    autumn:['#4f8a3c','#5f9a42','#c9a227','#d8822a','#c2552b','#9e3b2a','#7aa043','#e0b13a'],winter:['#7d6a5a']};
+    autumn:['#4f8a3c','#5f9a42','#c9a227','#d8822a','#c2552b','#9e3b2a','#7aa043','#e0b13a'],winter:['#7d6a5a'],late:['#6f645c','#7b7067','#62584f','#857a70']};
   this.palette=P[this.season].map(c=>new THREE.Color(c));
   this.conePalette=(this.season==='winter'?['#c9d6d2','#b6c7c2','#d8e2df']:['#2f6b3a','#25582f','#3a7a44']).map(c=>new THREE.Color(c));
 };
@@ -163,7 +166,7 @@ TN.Trees.prototype.build=function(ck){
   const n=keep.length/4;if(!n) return null;
   /* about one tree in four is a conifer; in winter leafy trees are bare (trunk and a thin brown crown) */
   let nc=0;for(let i=0;i<n;i++) if(keep[i*4+3]%4===0) nc++;
-  const nd=n-nc,bare=this.season==='winter';
+  const nd=n-nc,bare=this.season==='winter'||this.season==='late';
   /* the trees are drawn with the simple shapes for the whole area; the ones within about 170 m of the car get the
      rounded shapes instead (in blocks of the area, swapped as you drive: see lodTrees) */
   const crowns=nd?new THREE.InstancedMesh(this.geo.crownLo,this.mats.crownLo,nd):null;
@@ -232,7 +235,7 @@ TN.Trees.prototype.update=function(lng,lat,fps){
     for(const e of this.cells.values()){if(e&&e.grp) this.lodTrees(e.grp,p);}}
   /* keep the screen smooth: fewer areas if slow, off if very slow */
   if(fps){
-    if(fps<45){this.slowT+=1;}else this.slowT=Math.max(0,this.slowT-1);
+    if(fps<45&&!/[?&]keeptrees=1/.test(typeof location!=='undefined'?location.search:'')){this.slowT+=1;}else this.slowT=Math.max(0,this.slowT-1);   /* (?keeptrees=1: test pictures)*/
     if(this.slowT>300&&this.range>0){this.range=0;this.slowT=0;for(const k of [...this.cells.keys()]) this.free(k);}
     else if(this.slowT>300&&this.range===0&&fps<35){this.on=false;for(const k of [...this.cells.keys()]) this.free(k);return;}
   }

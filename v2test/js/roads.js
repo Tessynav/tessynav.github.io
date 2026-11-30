@@ -1932,6 +1932,42 @@ TN.Net.prototype.drawJC=function(L,w,P,N,hw,H){
    when every lane goes straight. White paint, part of the lane markings, so it shines in the headlights and the rain.
    Each arrow: a stem, then one branch per direction with a pointed head. Lanes that only turn can also get "ONLY" (off: Quebec paints no words; TN.LANE_ONLY=true turns it on). */
 TN.LANE_TURN={L:-90,l:-40,T:0,r:40,R:90,U:-180};
+/* (Nov 29, Codriver's look: "I need this kind of arrow style") a faint, worn grey straight arrow in every lane, repeated along
+   the road in the driving direction (each side of a two-way road its own way): every ~50 m in town, ~100 m on highways.
+   Kept clear of junction ends (20 m), of the turn arrows painted before junctions, of crosswalks and of other roads */
+TN.Net.prototype.dirArrows=function(L,w,a,b,P,N,H,hwJ){
+  if(w.L<45||P.length<2) return;
+  const G=L.mark,net=this,R=TN.C.road||[0.33,0.33,0.35],Wc=TN.C.white||[1,1,1],col=[R[0]+(Wc[0]-R[0])*0.42,R[1]+(Wc[1]-R[1])*0.42,R[2]+(Wc[2]-R[2])*0.42];
+  const hy=/^(motorway|trunk)/.test(w.cls||''),gap=hy?100:50,sets=[];
+  if(w.ow){const n=w.lanes||Math.max(1,Math.round(2*hwJ(0)/3.4)),dir=w.ow===-1?-1:1;sets.push([n,dir,(j,k)=>dir*(hwJ(j)-(k+0.5)*2*hwJ(j)/n),2*hwJ(0)/n]);}
+  else{const nh=w.lanes>=4?Math.floor(w.lanes/2):1;
+    sets.push([nh,1,(j,k)=>-(k+0.5)*hwJ(j)/nh,hwJ(0)/nh]);sets.push([nh,-1,(j,k)=>(k+0.5)*hwJ(j)/nh,hwJ(0)/nh]);}
+  const ph=(Math.abs(w.id|0)%7)*7;   /* (a small shift per road, so arrows on side-by-side roads don't line up in a row) */
+  for(const [n,dir,off,lw] of sets){
+    if(lw<2.5) continue;
+    const sc=Math.min(1,lw/3.4);
+    for(let d=20+ph%gap;d<=w.L-20;d+=gap){
+      const sAt=dir>0?d:w.L-d;
+      if(w.tl&&(dir>0?w.L-sAt:sAt)<62) continue;   /* (the turn arrows before the junction are there) */
+      let i=0;while(i<P.length-2&&w.cum[i+1]<sAt) i++;
+      if(i<a||i>=b) continue;
+      const seg=w.cum[i+1]-w.cum[i];if(seg<0.5) continue;const t=(sAt-w.cum[i])/seg;
+      const px=P[i][0]+(P[i+1][0]-P[i][0])*t,pz=P[i][1]+(P[i+1][1]-P[i][1])*t,py=H(i)+(H(i+1)-H(i))*t+0.065;
+      const nx=N[i][0]+(N[i+1][0]-N[i][0])*t,nz=N[i][1]+(N[i+1][1]-N[i][1])*t,nl=Math.hypot(nx,nz)||1;
+      const dx=(P[i+1][0]-P[i][0])/seg*dir,dz=(P[i+1][1]-P[i][1])/seg*dir,rx=-nx/nl*dir,rz=-nz/nl*dir;
+      /* straight stretch only: an arrow on a sharp bend would point off the road */
+      if(i>0&&i<P.length-2){const ax=P[i][0]-P[i-1][0],az=P[i][1]-P[i-1][1],bx=P[i+2][0]-P[i+1][0],bz=P[i+2][1]-P[i+1][1];
+        const c=(ax*bx+az*bz)/((Math.hypot(ax,az)*Math.hypot(bx,bz))||1);if(c<0.985) continue;}
+      if(net.onCrossing(w,px,pz,py-0.065,dx*dir,dz*dir)) continue;
+      for(let k=0;k<n;k++){
+        const o=off(i,k),cx=px+nx/nl*o,cz=pz+nz/nl*o;
+        if(net.onOther(w,cx,cz,py-0.065)||net.onOther(w,cx+dx*3,cz+dz*3,py-0.065)||net.onOther(w,cx-dx*3,cz-dz*3,py-0.065)) continue;
+        const at=(u,v)=>[cx+dx*u*sc+rx*v*sc,py,cz+dz*u*sc+rz*v*sc];
+        /* shaft 3.6 m long, 26 cm wide; head 1.8 m long, 1 m wide (about Codriver's size) */
+        TN.quad(G,at(-3.0,-0.13),at(0.6,-0.13),at(0.6,0.13),at(-3.0,0.13),col);
+        TN.quad(G,at(0.6,-0.5),at(2.4,0),at(2.4,0),at(0.6,0.5),col);
+      }}}
+};
 TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
   const G=L.mark,col=TN.C.white,net=this;
   const sets=[];   /* [lane codes, direction +1 along the drawing / -1 against, offset of each lane (left of the drawing = +)] */
@@ -2109,6 +2145,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
       for(let k=1;k<nh;k++){line(L.mark,a,b,j=>k*hwJ(j)/nh,3,6,TN.C.white,0.13);line(L.mark,a,b,j=>-k*hwJ(j)/nh,3,6,TN.C.white,0.13);}
     }
     if(w.tl&&!w.tun) try{this.laneArrows(L,w,a,b,P,N,H,hwJ);}catch(e){}
+    if(!w.tun&&w.cls!=='service'&&!(TN.settings&&TN.settings.dirArrows===false)) try{this.dirArrows(L,w,a,b,P,N,H,hwJ);}catch(e){}
     const raised=w.hs?w.hs.some((h,j)=>j>=a&&j<=b&&h>0.3):(w.br&&w.H>0);
     if(raised){
       /* low ramps: solid embankment wall to the ground; higher up: a 1.2 m deck with open space below (so roads
