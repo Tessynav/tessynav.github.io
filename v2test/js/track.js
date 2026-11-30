@@ -499,18 +499,11 @@ TN.Track.prototype.frame=function(now,dt){
   /* optional (Settings -> Follow my lane on wide roads, off by default): on one-way roads with 3 lanes or more, the
      car takes the lane the GPS has clearly been in, whole lanes only, changing after 2 s near another lane's centre.
      Closer to your real lane on wide highways and bridges, but it moves sideways more than the steady middle. */
-  /* (v2test, Nov 29, Mazen: "v3's GPS lock is better") the lane lock on by default and on one-way roads with 2 lanes or
-     more too (it was 3+), like v3: the car holds a whole lane, and changes lane after the GPS holds 1.5 s near another */
-  if(TN.settings&&TN.settings.wideLanes!==false&&w.ow&&W>=6.4&&L.v>4){
-    const n=Math.max(2,Math.round(W/3.5)),lw=W/n,cen=k=>-W/2+lw*(k+0.5);
+  if(TN.settings&&TN.settings.wideLanes&&w.ow&&W>=9.5&&L.v>4){
+    const n=Math.max(3,Math.round(W/3.5)),lw=W/n,cen=k=>-W/2+lw*(k+0.5);
     const cand=Math.max(0,Math.min(n-1,Math.round((car.gl+W/2)/lw-0.5)));
-    /* (trip 13:29, Nov 29: "the car changed lanes by itself". On each new road piece the lane was taken straight from the
-       GPS (off by 1-2 m), and 1.5 s near another lane was enough to switch. Now: on a new piece the car keeps the lane it
-       is already drawn in (nearest to where it is), and changes only after the GPS holds 4 s close to another lane's centre) */
-    const near=Math.max(0,Math.min(n-1,Math.round(((car.lat!=null?car.lat:car.gl)+W/2)/lw-0.5)));
-    if(car.laneK==null){car.laneK=cand;car.laneT=0;}
-    else if(car.laneK>=n||car.laneW!==w.id&&Math.abs((car.laneN||n)-n)>0){car.laneK=near;car.laneT=0;}
-    else if(cand!==car.laneK&&Math.abs(car.gl-cen(cand))<lw*0.3&&(L.acc||5)<8&&!L.dr){car.laneT=(car.laneT||0)+dt;if(car.laneT>4){car.laneK=cand;car.laneT=0;}}
+    if(car.laneK==null||car.laneK>=n||car.laneW!==w.id&&Math.abs((car.laneN||n)-n)>0){car.laneK=cand;car.laneT=0;}
+    else if(cand!==car.laneK&&Math.abs(car.gl-cen(cand))<lw*0.4&&(L.acc||5)<10&&!L.dr){car.laneT=(car.laneT||0)+dt;if(car.laneT>2){car.laneK=cand;car.laneT=0;}}
     else car.laneT=0;
     car.laneW=w.id;car.laneN=n;target=Math.max(-(W/2-1.0),Math.min(W/2-1.0,cen(car.laneK)));
   }else{car.laneK=null;}
