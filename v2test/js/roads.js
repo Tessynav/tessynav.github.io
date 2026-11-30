@@ -1969,19 +1969,26 @@ TN.Net.prototype.dirArrows=function(L,w,a,b,P,N,H,hwJ){
       }}}
 };
 TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
-  const G=L.mark,col=TN.C.white,net=this;
+  /* (Nov 29: "same arrow style same size going over the shoulder of the road") the turn arrows now match the Codriver-style
+     direction arrows: the same faint worn grey, slimmer, smaller heads, and each arrow is scaled so its widest part
+     (a left/right branch reaches sideways) stays clear of its lane's lines (edge lines are 35 cm inside the road's edge). Before, a turn branch reached 2 m to the
+     side of the lane's middle, over the lane lines and the road's edge */
+  const net=this,G=L.mark,Rc=TN.C.road||[0.33,0.33,0.35],Wc=TN.C.white||[1,1,1],col=[Rc[0]+(Wc[0]-Rc[0])*0.42,Rc[1]+(Wc[1]-Rc[1])*0.42,Rc[2]+(Wc[2]-Rc[2])*0.42];
   const sets=[];   /* [lane codes, direction +1 along the drawing / -1 against, offset of each lane (left of the drawing = +)] */
   const W=hwJ;
-  if(w.ow){const ls=w.tl.split('|'),n=ls.length,dir=w.ow===-1?-1:1;
+  if(w.ow){const ls0=w.tl.split('|'),dir=w.ow===-1?-1:1;
+    /* (Nov 29) placed in the lanes as they are DRAWN (the lane lines use w.lanes, or the width / 3.4 m): when the turn list
+       has a different number of lanes, its arrows sat between the drawn lines, one of them over the road's edge.
+       Listed from the driver's left; extra listed lanes beyond the drawn ones are left out */
+    const nd=w.lanes||Math.max(1,Math.round(2*W(0)/3.4)),ls=ls0.slice(0,nd),n=nd;
     /* lanes listed from the driver's left: for ow=1 that is the + side, for ow=-1 the - side */
-    sets.push([ls,dir,(j,k)=>dir*(W(j)-(k+0.5)*2*W(j)/n)]);}
+    sets.push([ls,dir,(j,k)=>dir*(W(j)-(k+0.5)*2*W(j)/n),n]);}
   else{const [f,bk]=w.tl.split('^');
     if(f){const ls=f.split('|'),n=ls.length;sets.push([ls,1,(j,k)=>-(k+0.5)*W(j)/n]);}
     if(bk){const ls=bk.split('|'),n=ls.length;sets.push([ls,-1,(j,k)=>(k+0.5)*W(j)/n]);}}
-  for(const [ls,dir,off] of sets){
+  for(const [ls,dir,off,nds] of sets){
     if(!ls.some(c=>c&&c!=='T')) continue;   /* (every lane straight ahead: nothing painted) */
-    const lw=2*Math.min(...P.map((_,j)=>W(j)))/Math.max(ls.length,1)*(w.ow?1:0.5);if(lw<2.4) continue;   /* (lanes too narrow) */
-    const sc=Math.min(1,lw/3.3);
+    const lw=2*Math.min(...P.map((_,j)=>W(j)))/Math.max(nds||ls.length,1)*(w.ow?1:0.5);if(lw<2.4) continue;   /* (lanes too narrow) */
     for(const back of (w.L>75?[15,45]:w.L>26?[15]:[])){
       const sAt=dir>0?w.L-back:back;
       let i=0;while(i<P.length-2&&w.cum[i+1]<sAt) i++;
@@ -1995,6 +2002,11 @@ TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
       for(let k=0;k<ls.length;k++){const code=ls[k];if(!code) continue;
         const o=off(i,k),cx=px+nx/nl*o,cz=pz+nz/nl*o;
         if(net.onOther(w,cx,cz,py-0.07)) continue;
+        const turns0=[...new Set(code.split(''))].map(c=>TN.LANE_TURN[c]).filter(x=>x!=null);if(!turns0.length) continue;
+        /* the arrow's widest reach sideways (metres at full size), from the shapes drawn below */
+        let ext=0.45;for(const ang of turns0){if(ang===0) continue;const A=ang*Math.PI/180,cu=Math.cos(A),cv=Math.abs(Math.sin(A));
+          ext=Math.max(ext,Math.abs(ang)===180?1.25:cv*(Math.abs(ang)>=80?0.6:0.75)+cv*0.9+0.38*Math.abs(cu)+0.1);}
+        const sc=Math.max(0.35,Math.min(1,lw/3.3,(lw/2-0.6)/ext));   /* (the edge lines are painted 35 cm inside the road's edge, then 25 cm clear) */
         /* a point of the arrow: u metres ahead, v metres to the right */
         const at=(u,v)=>[cx+dx*u*sc+rx*v*sc,py,cz+dz*u*sc+rz*v*sc];
         const bar=(u0,v0,u1,v1,hw)=>{const l=Math.hypot(u1-u0,v1-v0)||1,pu=-(v1-v0)/l*hw,pv=(u1-u0)/l*hw;
@@ -2010,13 +2022,13 @@ TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
           for(let q=0;q<word.length;q++){const st=F[word[q]];if(!st) continue;const v0=-tot/2+q*(cw+gap);
             for(const [x0,y0,x1,y1] of st) bar(u0+y0*ch,v0+x0*cw,u0+y1*ch,v0+x1*cw,0.065);}}
         /* stem: 3 m long; a straight branch carries on to a head 1.5 m long */
-        bar(-2.6,0,hasT?0.9:0.2,0,0.15);
-        if(hasT) head(0.9,0,1,0,1.5,0.5);
+        bar(-2.6,0,hasT?0.9:0.2,0,0.11);
+        if(hasT) head(0.9,0,1,0,1.3,0.45);
         for(const ang of turns){if(ang===0) continue;
           const A=ang*Math.PI/180,cu=Math.cos(A),cv=Math.sin(A);
-          if(Math.abs(ang)===180){bar(0.2,0,0.2,-0.9,0.15);bar(0.2,-0.9,-1.2,-0.9,0.15);head(-1.2,-0.9,-1,0,1.1,0.45);continue;}
-          const len=Math.abs(ang)>=80?0.8:1.0,eu=-0.1+cu*len,ev=cv*len;
-          bar(-0.1,0,eu,ev,0.15);head(eu,ev,cu,cv,1.2,0.48);}
+          if(Math.abs(ang)===180){bar(0.2,0,0.2,-0.9,0.11);bar(0.2,-0.9,-1.2,-0.9,0.11);head(-1.2,-0.9,-1,0,1.0,0.38);continue;}
+          const len=Math.abs(ang)>=80?0.6:0.75,eu=-0.1+cu*len,ev=cv*len;
+          bar(-0.1,0,eu,ev,0.11);head(eu,ev,cu,cv,0.9,0.38);}
       }
     }
   }

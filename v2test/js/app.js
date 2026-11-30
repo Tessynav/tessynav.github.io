@@ -907,6 +907,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
             view.zoom=F.z+(view.zoom-F.z)*e;view.pitch=F.p+(view.pitch-F.p)*e;view.bearing=F.b+db*e;
             view.padding={top:Math.round(view.padding.top*e),bottom:0,left:0,right:0};
             if(k>=1){W.done=true;try{localStorage.setItem('tn2_welcomed','1');}catch(x){}}}}}catch(e){}
+        if(window.__CAM) Object.assign(view,window.__CAM);   /* (test pictures only: a fixed camera set by the test page) */
         map.jumpTo(view);
         if(ready) setLite(true);
       }
