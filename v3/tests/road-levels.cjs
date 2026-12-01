@@ -51,3 +51,16 @@ const seam=seamNet.axleSurface({k:0,x:0,z:50,hd3:0},2);
 assert.ok(Math.abs(seam.h-0.05)<1e-8);
 assert.ok(Math.abs(seam.pitch-Math.atan(0.05))<1e-8);
 console.log('PASS axle sampling across connected road seam');
+
+// Both travel directions and both tracked sides of a grade seam.
+for(const k of [0,1])for(const hd3 of [0,Math.PI]){
+ const a=seamNet.axleSurface({k,x:0,z:50,hd3},2);
+ assert.ok(Math.abs(a.h-.05)<1e-8);
+ assert.ok(Math.abs(a.pitch-(hd3===0?1:-1)*Math.atan(.05))<1e-8);
+}
+console.log('PASS bidirectional grade seam');
+const steep=new Net({roads:[road(31,[0,0,0,50],[0,0]),road(32,[0,50,0,100],[0,10])]});
+const steepPose=steep.axleSurface({k:0,x:0,z:50,hd3:0},2);
+assert.ok(Math.abs(steepPose.h-.1)<1e-8);
+assert.ok(Math.abs(steepPose.pitch-Math.atan(.1))<1e-8);
+console.log('PASS steep ramp seam');
