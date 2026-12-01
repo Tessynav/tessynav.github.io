@@ -70,6 +70,14 @@
     const c = this.near(pose.x, pose.z, Math.max(road.w / 2 + 2, 5)).find(c => c.k === pose.k);
     return c && Number.isFinite(c.h) && c.dist <= road.w / 2 + 2 ? c.h : null;
   };
+  Net.prototype.axleSurface = function (pose, wheelbase = 2.875) {
+    if (!pose || !Number.isFinite(pose.hd3)) return null;
+    const half = wheelbase / 2, dx = Math.sin(pose.hd3)*half, dz = Math.cos(pose.hd3)*half;
+    const front = this.surfaceAt({...pose,x:pose.x+dx,z:pose.z+dz});
+    const rear = this.surfaceAt({...pose,x:pose.x-dx,z:pose.z-dz});
+    if (front === null || rear === null) return null;
+    return {h:(front+rear)/2,pitch:Math.atan2(front-rear,wheelbase)};
+  };
   Net.prototype.joined = function (a, b) {
     const A = this.roads[a].adj;
     if (A.has(b)) return true;
