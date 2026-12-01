@@ -13,16 +13,16 @@ function sample(tris,x,z,h){let best=null;for(const [a,b,c] of tris){const u=b[0
  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
  const a=tx+dx,b=tz+dz,k=a+'_'+b;if(!nets.has(k)||!tiles.has(k))continue;
  const tris=await surface(k),roads=JSON.parse(await gz('n/'+k+'.json.gz')).roads;
- let n=0,missing=0,max=0,midN=0,midMissing=0,midMax=0;const examples=[];
+ let n=0,missing=0,max=0,midN=0,midMissing=0,midMax=0,recovered=0;const examples=[],outliers=[];const detailed=k==='2_-3'||k==='6_-8';const neighbors=[];if(detailed)for(let u=-1;u<=1;u++)for(let v=-1;v<=1;v++)if(u||v)neighbors.push(await surface((a+u)+'_'+(b+v)));
  for(const r of roads)for(let i=0;i<r.h.length;i++){
  for(const f of i+1<r.h.length?[0,0.5]:[0]){
  const x=r.p[2*i]+(f?(r.p[2*i+2]-r.p[2*i])*f:0),z=r.p[2*i+1]+(f?(r.p[2*i+3]-r.p[2*i+1])*f:0),h=r.h[i]+(f?(r.h[i+1]-r.h[i])*f:0);
  if(!Number.isFinite(h)||Math.floor(x/idx.T)!==a||Math.floor(z/idx.T)!==b)continue;
- const y=sample(tris,x,z,h);
- if(y===null){if(f)midMissing++;else missing++;if(examples.length<5)examples.push({x,z,h,midpoint:!!f,road:r.id??null});}
+ let y=sample(tris,x,z,h);if(detailed&&(y===null||Math.abs(y-h)>.15)){const old=y;for(const t of neighbors){const q=sample(t,x,z,h);if(q!==null&&(y===null||Math.abs(q-h)<Math.abs(y-h)))y=q;}if((old===null||Math.abs(old-h)>.15)&&y!==null&&Math.abs(y-h)<=.15)recovered++;}if(detailed&&(y===null||Math.abs(y-h)>.15)&&outliers.length<30)outliers.push({g:r.g,c:r.c,s:r.s,x,z,h,meshY:y,lon:idx.lon0+x/idx.kx,lat:idx.lat0-z/idx.ky});
+ if(y===null){if(f)midMissing++;else missing++;if(examples.length<5)examples.push({x,z,h,midpoint:!!f,road:r.g??null});}
  else{const e=Math.abs(y-h);if(f){midN++;midMax=Math.max(midMax,e);}else{n++;max=Math.max(max,e);}}
  }}
- total+=n+midN;console.log(JSON.stringify({name,k,samples:n,missing,maxErrorMeters:max,midN,midMissing,midMax,examples}));
+ total+=n+midN;console.log(JSON.stringify({name,k,samples:n,missing,maxErrorMeters:max,midN,midMissing,midMax,recovered,examples,outliers}));
  }
  cache.clear();
  }
