@@ -399,6 +399,8 @@ function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.mi
   /* (page 9, Nov 26 17:06 drive: on the bridge's slopes the headlights vanished into the road) the car tilts with the road:
      the slope comes from how its height changes as it moves, smoothed so small steps don't shake it */
   if(lastPH){const d=Math.hypot(p.x-lastPH.x,p.z-lastPH.z);if(d>0.4){const sl=((p.h||0)-lastPH.h)/d;pitchT=Math.atan(Math.max(-0.15,Math.min(0.15,sl)));lastPH={x:p.x,z:p.z,h:p.h||0};}}else lastPH={x:p.x,z:p.z,h:p.h||0};
+  const axles=lock&&NET&&pl?NET.axleSurface(p):null;
+  if(axles){p={...p,h:axles.h};pitchT=axles.pitch;}
   pitch+=(pitchT-pitch)*Math.min(1,dt*3);
   if(car){car.position.set(p.x,(p.h||0)+0.06,p.z);car.rotation.order='YXZ';car.rotation.y=p.hd3+Math.PI;car.rotation.x=pitch;if(car.userData.tail) car.userData.tail.opacity=night?1:0;}
   document.getElementById('spd').firstChild.nodeValue=now()-gpsT>1||!goodFix||now()-goodFix.t>1?'—':Math.round((goodFix.v||0)*3.6);
