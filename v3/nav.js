@@ -484,17 +484,13 @@
         const a = P[i - 1], c = P[i + 1], ux = b[0] - a[0], uz = b[1] - a[1], vx = c[0] - b[0], vz = c[1] - b[1], lu = Math.hypot(ux, uz), lv = Math.hypot(vx, vz);
         if (lu > 0.1 && lv > 0.1 && (ux * vx + uz * vz) / (lu * lv) < 0.94) {   /* (a turn of more than ~20°) */
           const d = Math.min(5, lu * 0.45, lv * 0.45), A = [b[0] - ux / lu * d, b[1] - uz / lu * d], C = [b[0] + vx / lv * d, b[1] + vz / lv * d];
-          for (let k = 0; k <= 6; k++) { const t = k / 6, w0 = (1 - t) * (1 - t), w1 = 2 * t * (1 - t), w2 = t * t; M.push([A[0] * w0 + b[0] * w1 + C[0] * w2, A[1] * w0 + b[1] * w1 + C[1] * w2, y, b[2]]); }
+          for (let k = 0; k <= 6; k++) { const t = k / 6, w0 = (1 - t) * (1 - t), w1 = 2 * t * (1 - t), w2 = t * t; const ya=y+(r.h[from+i-1]-r.h[from+i])*d/lu, yc=y+(r.h[from+i+1]-r.h[from+i])*d/lv; M.push([A[0] * w0 + b[0] * w1 + C[0] * w2, A[1] * w0 + b[1] * w1 + C[1] * w2, ya*w0+y*w1+yc*w2, b[2]]); }
           continue;
         }
       }
       M.push([b[0], b[1], y, b[2]]);
     }
-    /* (heights eased along the line, never steeper than ~12%: no step where it leaves a deck) */
-    for (let pass = 0; pass < 2; pass++) for (let i = 1; i < M.length; i++) {
-      const a = pass ? M.length - 1 - i : i, b = pass ? a + 1 : a - 1, g = Math.hypot(M[a][0] - M[b][0], M[a][1] - M[b][1]) * 0.12;
-      if (M[a][2] < M[b][2] - g) M[a][2] = M[b][2] - g;
-    }
+    // Preserve sampled road grades; do not raise neighboring segments to enforce an artificial slope.
     const m = M.length, pos = new Float32Array(m * 2 * 3), idx = [], W0 = this.wide ? 6 : 0;
     for (let i = 0; i < m; i++) {
       const a = M[Math.max(0, i - 1)], b = M[Math.min(m - 1, i + 1)], dx = b[0] - a[0], dz = b[1] - a[1], l = Math.hypot(dx, dz) || 1, nx = -dz / l, nz = dx / l, y = M[i][2]; const W = W0 || M[i][3] || 1.6;
