@@ -15,3 +15,4 @@ jobs:
       - run: node --check v3/lanes.js
       - run: node --check v3/nav.js
       - run: node v3/tests/gps-loss.cjs
+      - run: node v3/tests/road-levels.cjs
