@@ -45,3 +45,9 @@ for(const k of [0,1])for(const z of [0,10,50,99,100])for(const x of [-2,0,2]){
  assert.deepEqual(slope.near(x,z,5,k),slope.near(x,z,5).filter(c=>c.k===k));
 }
 console.log('PASS filtered surface projection equivalence');
+
+const seamNet=new Net({roads:[road(21,[0,0,0,50],[0,0]),road(22,[0,50,0,100],[0,5]),road(23,[0,0,0,100],[8,8])]});
+const seam=seamNet.axleSurface({k:0,x:0,z:50,hd3:0},2);
+assert.ok(Math.abs(seam.h-0.05)<1e-8);
+assert.ok(Math.abs(seam.pitch-Math.atan(0.05))<1e-8);
+console.log('PASS axle sampling across connected road seam');
