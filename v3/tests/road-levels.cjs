@@ -39,3 +39,9 @@ const rampTrack=new Track(rampNet);
 for(let i=0;i<32;i++)rampTrack.fix({t:i*.5,x:0,z:10+i*5,v:10,hd:180});
 assert.equal(rampTrack.st.k,2,'connected ramp must permit exit to lower road');
 console.log('PASS connected ramp exit');
+
+// Filtered surface lookup must preserve the original projection exactly.
+for(const k of [0,1])for(const z of [0,10,50,99,100])for(const x of [-2,0,2]){
+ assert.deepEqual(slope.near(x,z,5,k),slope.near(x,z,5).filter(c=>c.k===k));
+}
+console.log('PASS filtered surface projection equivalence');
