@@ -17,3 +17,6 @@ jobs:
       - run: node v3/tests/gps-loss.cjs
       - run: node v3/tests/road-levels.cjs
       - run: node v3/tests/nav-heights.cjs
+      - name: Published map diagnostic
+        continue-on-error: true
+        run: node v3/tests/map-surface.cjs
