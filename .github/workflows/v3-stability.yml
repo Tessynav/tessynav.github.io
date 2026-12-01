@@ -20,3 +20,5 @@ jobs:
       - name: Published map diagnostic
         continue-on-error: true
         run: node v3/tests/map-surface.cjs
+      - name: Inspect vehicle model
+        run: node v3/tests/model-inspect.cjs
