@@ -8,6 +8,9 @@
    The car is then drawn on the lane itself, so it follows every curve of the road and can't zigzag. */
 (function (root) {
   const CELL = 50;
+  // Provisional vertical tolerance for junctions; validate against published ramp tiles.
+  const JOIN_HEIGHT = 1.0;
+  function sameLevel(h, c) { return Number.isFinite(h) && Number.isFinite(c.h) && Math.abs(h-c.h) <= JOIN_HEIGHT; }
   /* the road network. It can grow: add() takes more roads (the tiles around the car, as you drive); a road that
      comes in two tiles is kept once (by its 'g' id) */
   function Net(data) {
@@ -50,12 +53,12 @@
         const i = e ? r.n - 1 : 0;
         if (old && !inBox(r.P[2 * i], r.P[2 * i + 1])) continue;
         r.ends[e] = [];
-        for (const c of this.near(r.P[2 * i], r.P[2 * i + 1], 2.5)) if (c.k !== k) r.ends[e].push([c.k, c.s]);
+        for (const c of this.near(r.P[2 * i], r.P[2 * i + 1], 2.5)) if (c.k !== k && sameLevel(r.h[i], c)) r.ends[e].push([c.k, c.s]);
       }
       /* roads that touch anywhere (crossings in the middle of both count too) */
       for (let i = 0; i < r.n; i++) {
         if (old && !inBox(r.P[2 * i], r.P[2 * i + 1])) continue;
-        for (const c of this.near(r.P[2 * i], r.P[2 * i + 1], 1.2)) if (c.k !== k) { r.adj.add(c.k); this.roads[c.k].adj.add(k); }
+        for (const c of this.near(r.P[2 * i], r.P[2 * i + 1], 1.2)) if (c.k !== k && sameLevel(r.h[i], c)) { r.adj.add(c.k); this.roads[c.k].adj.add(k); }
       }
     }
     return nw.length;
@@ -85,7 +88,7 @@
             const ln = Math.sqrt(L2), tx = dx / ln, tz = dz / ln;
             /* signed side: + = left of the road's drawing direction (x east, z south: left of (tx,tz) is (tz,-tx)) */
             const d = (x - px) * tz - (z - pz) * tx;
-            best.set(k, { k, i, u, s: r.cs[i] + ln * u, dist, d, tx, tz, px, pz });
+            best.set(k, { k, i, u, s: r.cs[i] + ln * u, dist, d, tx, tz, px, pz, h: r.h[i] + (r.h[i+1]-r.h[i])*u });
           }
         }
       }
