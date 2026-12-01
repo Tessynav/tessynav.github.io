@@ -362,6 +362,8 @@ async function start(){
       car.traverse(o=>{if(!o.isMesh) return;const pa=o.geometry.attributes.position,st=Math.max(1,Math.floor(pa.count/3000));
         for(let i=0;i<pa.count;i+=st){v.fromBufferAttribute(pa,i).applyMatrix4(o.matrixWorld);V.push(v.clone().multiplyScalar(1.03));}});
       const hull=new THREE.Mesh(new ConvexGeometry(V),gm);gm.side=THREE.FrontSide;hull.renderOrder=20;w.add(hull);}catch(e){console.error(e);}
+    const front=car.getObjectByName('WheelFL_tire'),rear=car.getObjectByName('WheelRL_tire');
+    if(front&&rear){w.updateMatrixWorld(true);const a=front.getWorldPosition(new THREE.Vector3()),b=rear.getWorldPosition(new THREE.Vector3());w.userData.wheelbase=Math.abs(b.z-a.z);}
     car=w;}
   catch(e){car=new THREE.Mesh(new THREE.BoxGeometry(1.9,1.4,4.6),new THREE.MeshLambertMaterial({color:0xeeeeee}));car.geometry.translate(0,0.7,0);}
   const beamG=new THREE.PlaneGeometry(9,30);beamG.rotateX(-Math.PI/2);beamG.translate(0,0.5,-17.5);
@@ -399,7 +401,7 @@ function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.mi
   /* (page 9, Nov 26 17:06 drive: on the bridge's slopes the headlights vanished into the road) the car tilts with the road:
      the slope comes from how its height changes as it moves, smoothed so small steps don't shake it */
   if(lastPH){const d=Math.hypot(p.x-lastPH.x,p.z-lastPH.z);if(d>0.4){const sl=((p.h||0)-lastPH.h)/d;pitchT=Math.atan(Math.max(-0.15,Math.min(0.15,sl)));lastPH={x:p.x,z:p.z,h:p.h||0};}}else lastPH={x:p.x,z:p.z,h:p.h||0};
-  const axles=lock&&NET&&pl?NET.axleSurface(p):null;
+  const axles=lock&&NET&&pl?NET.axleSurface(p,car?.userData.wheelbase||2.875):null;
   if(axles){
     // Height and pitch must describe the same axle plane in this frame.
     p={...p,h:axles.h};pitchT=axles.pitch;pitch=pitchT;
