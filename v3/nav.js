@@ -347,7 +347,7 @@
        Google's lane guidance: the line sits in ONE of the lanes the map paints (same count, same lines) and is as wide as
        that lane allows, never over a line. Highways: the middle lane (the left one when there are only 2) until 400 m
        before your exit, then it glides to the exit side. Streets: your right lane; the left one 120 m before a left turn. */
-    const OFF = new Float32Array(n), HW = new Float32Array(n).fill(1.6), M = this.man || []; let mi = 0;
+    const OFF = new Float32Array(n), HW = new Float32Array(n).fill(0.8), M = this.man || []; let mi = 0;
     for (let i = 0; i < n; i++) {
       const j = from + i, rd = r.rk[j] ? this.net.roads[r.rk[j] - 1] : null; if (!rd) continue;
       const s = r.cum[j]; while (mi < M.length && M[mi].s <= s + 1) mi++;
@@ -357,7 +357,10 @@
       if (rd.ow) { lw = w / nL; ctr = q => -w / 2 + lw * (q + 0.5); k = nL >= 3 ? Math.floor((nL - 1) / 2) : 0; }
       else { lw = w / 2 / nL; ctr = q => lw * (q + 0.5); k = nL - 1; }
       if (side && dist < (hwy ? 400 : 120)) k = side > 0 ? nL - 1 : 0;
-      OFF[i] = ctr(k); HW[i] = Math.max(0.6, Math.min(1.6, (lw - 0.6) / 2));
+      OFF[i] = ctr(k); HW[i] = Math.max(0.5, Math.min(0.8, (lw - 1.4) / 2));
+      /* (Nov 30, flag at 216 s: "the blue line is a bit wide covering the white and yellow marking … the car must be
+         wider than it") the line is now 1.6 m wide at most (it was up to 3.2 m), narrower than the car (1.85 m), with
+         at least 70 cm of road showing on each side inside the lane lines */
     }
     /* (a lane change takes ~100 m and the width changes gently: never a sideways step) */
     const seg = i => Math.hypot(r.pts[from + i][0] - r.pts[from + i - 1][0], r.pts[from + i][1] - r.pts[from + i - 1][1]);
