@@ -241,7 +241,8 @@
   /* where to draw the car at time t (between fixes it keeps moving at your speed along the lane) */
   Track.prototype.pose = function (t, dt) {
     const st = this.st, net = this.net; if (!st) return null;
-    if (st.free) return this.blend({ x: st.x, z: st.z, h: 0, hd3: st.hd != null ? Math.atan2(Math.sin(st.hd * Math.PI / 180), -Math.cos(st.hd * Math.PI / 180)) : 0, free: true }, dt);
+    const predictionSpeed = t - st.t < 1 ? st.v : 0;
+    if (st.free) return this.blend({ x: st.x, z: st.z, h: 0, hd3: st.hd != null ? Math.atan2(Math.sin(st.hd * Math.PI / 180), -Math.cos(st.hd * Math.PI / 180)) : 0, free: true }, dt, 0);
     let k = st.k, dir = st.dir, s = st.s + dir * st.v * Math.max(0, Math.min(1, t - st.t));
     let r = net.roads[k];
     /* past the end of this road piece: carry on into the connecting piece that continues straightest */
@@ -267,12 +268,12 @@
     const lat = k === st.k ? st.lat : want;
     const p = net.at(k, s);
     /* left of drawing direction is (tz, -tx) */
-    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, lane: st.lane, road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt);
+    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, lane: st.lane, road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt, predictionSpeed);
   };
   /* when the answer changes suddenly (a new road chosen at a junction), slide there over about a second instead of jumping
      (v3, Nov 26: was half a second, which looked like a push forward after turns) */
-  Track.prototype.blend = function (p, dt) {
-    const r0 = this.raw, v = (this.st && this.st.v) || 0; dt = dt || 0.033;
+  Track.prototype.blend = function (p, dt, predictionSpeed) {
+    const r0 = this.raw, v = predictionSpeed || 0; dt = dt || 0.033;
     this.ox = this.ox || 0; this.oz = this.oz || 0; this.oy = this.oy || 0; this.oh = this.oh || 0;
     if (r0) {
       /* where the car should be if it just kept going: last answer moved forward at your speed */
@@ -321,7 +322,7 @@
     /* (Nov 27, 19:17 drive: "the car is just shifting, not turning like a normal car") the car's nose points where the car
        is really going: its own drawn path over the last ~0.3 s (the road's direction alone left it sliding sideways
        through turns and slides). Slow or stopped: the road's direction. It turns at most ~57° a second, like a car */
-    const vv = (this.st && this.st.v) || 0, H = this.drawn || (this.drawn = []);
+    const vv = v, H = this.drawn || (this.drawn = []);
     this.clk = (this.clk || 0) + dt; H.push([this.clk, out.x, out.z]); while (H.length > 2 && this.clk - H[1][0] > 0.3) H.shift();
     let want = out.hd3;
     const a0 = H[0], mvd = Math.hypot(out.x - a0[1], out.z - a0[2]);
