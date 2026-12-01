@@ -70,16 +70,19 @@ async function checkUpdate(){if(!(await newerPage())){upStart=false;return;}
   if(upStart||(parked&&!recOn)){await fetch(location.href,{cache:'reload'}).catch(()=>{});location.reload();}
   upStart=false;}
 checkUpdate();setInterval(checkUpdate,120000);
-const PAGEV=18;   /* (shown under Info, so you can see which version the car has) */
+const PAGEV=19;   /* (shown under Info, so you can see which version the car has) */
 const Q=new URLSearchParams(location.search);
 /* (Nov 30) the map now comes from Cloudflare R2 (map.mapkoon.com: free downloads, room for Québec and more); if it
    doesn't answer, the copy on GitHub Pages (../mapkoon-map/) is used instead, so the app never goes without a map */
 const R2BASE='https://map.mapkoon.com/',PAGESBASE='../mapkoon-map/';
 let base=Q.get('data')||R2BASE,MAP_SRC='';
 const R=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
-R.setPixelRatio(Math.min(devicePixelRatio,1.5));R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
+/* (Dec 1, his phone video: zooming the page out made the map flash empty) a zoomed-out page asks for a far bigger
+   picture every frame; the drawing size is now kept under ~3 million pixels, so the graphics chip never runs out */
+const fitPR=()=>Math.max(0.5,Math.min(devicePixelRatio||1,1.5,Math.sqrt(3e6/Math.max(1,innerWidth*innerHeight))));
+R.setPixelRatio(fitPR());R.setSize(innerWidth,innerHeight);document.body.prepend(R.domElement);
 const S=new THREE.Scene();const cam=new THREE.PerspectiveCamera(40,innerWidth/innerHeight,2.5,4000);
-addEventListener('resize',()=>{R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();});
+addEventListener('resize',()=>{R.setPixelRatio(fitPR());R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();});
 const hemi=new THREE.HemisphereLight(0xdfe8ff,0x4a5a3a,0.85);S.add(hemi);const sun=new THREE.DirectionalLight(0xfff2dd,1.25);sun.position.set(-300,500,200);S.add(sun);
 /* night: from the clock (dark before 7 am and after 4:30 pm in late autumn), or the button */
 /* (step 6: Settings, Nov 27) the same saved choices as v2 (tn2_settings), so they carry over; only what v3 has so far */
