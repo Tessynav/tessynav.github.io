@@ -32,3 +32,10 @@ for(let i=0;i<8;i++)tr.fix({t:i*.5,x:0,z:20+i*5,v:10,hd:180});
 assert.equal(tr.st.k,0);
 for(let i=8;i<16;i++){tr.fix({t:i*.5,x:5,z:20+i*5,v:10,hd:180});assert.equal(tr.st.k,0,'retain established deck');}
 console.log('PASS established deck continuity');
+
+// Real connected grade transitions must remain possible.
+const rampNet=new Net({roads:[road(11,[0,0,0,50],[6,6]),road(12,[0,50,0,100],[6,0]),road(13,[0,100,0,200],[0,0])]});
+const rampTrack=new Track(rampNet);
+for(let i=0;i<32;i++)rampTrack.fix({t:i*.5,x:0,z:10+i*5,v:10,hd:180});
+assert.equal(rampTrack.st.k,2,'connected ramp must permit exit to lower road');
+console.log('PASS connected ramp exit');
