@@ -310,7 +310,7 @@
       let o = Infinity, mine = null;
       for (const c of this.net.near(lp2.x, lp2.z, 15)) {
         const r = this.net.roads[c.k]; if (c.k === p.k) mine = c;
-        if (SLOW_ONLY[r.s]) continue; o = Math.min(o, c.dist - r.w / 2);
+        if (SLOW_ONLY[r.s] || !sameLevel(p.h, c)) continue; o = Math.min(o, c.dist - r.w / 2);
       }
       const over = o + cw;
       if (over > 0.05 && over < 3 && mine && mine.dist > 1e-3 && mine.dist < p.road.w / 2 + 3) {
