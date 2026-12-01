@@ -1,5 +1,5 @@
 const assert = require('node:assert/strict');
-const {Net}=require('../lanes.js');
+const {Net,Track}=require('../lanes.js');
 const road=(g,p,h)=>({g,p,h,w:4,ow:true,ln:1,s:'primary'});
 const a=road(1,[-20,0,0,0],[0,0]);
 for(const gap of [0,0.5,5,10]){
@@ -24,3 +24,11 @@ assert.ok(Math.abs(axle.pitch-Math.atan(0.1))<1e-9);
 assert.ok(Math.abs(slope.axleSurface({...pose,hd3:Math.PI}).pitch+Math.atan(0.1))<1e-9);
 assert.equal(slope.surfaceAt({...pose,x:30}),null);
 console.log('PASS tracked surface and axle sampling');
+
+// A noisy fix closer to the lower deck must not immediately pull an established upper-deck track down.
+const decks=new Net({roads:[road(1,[0,0,0,200],[6,6]),road(2,[5,0,5,200],[0,0])]});
+const tr=new Track(decks);
+for(let i=0;i<8;i++)tr.fix({t:i*.5,x:0,z:20+i*5,v:10,hd:180});
+assert.equal(tr.st.k,0);
+for(let i=8;i<16;i++){tr.fix({t:i*.5,x:5,z:20+i*5,v:10,hd:180});assert.equal(tr.st.k,0,'retain established deck');}
+console.log('PASS established deck continuity');
