@@ -22,3 +22,5 @@ jobs:
         run: node v3/tests/map-surface.cjs
       - name: Inspect vehicle model
         run: node v3/tests/model-inspect.cjs
+      - name: Validate browser scripts
+        run: node v3/tests/browser-syntax.cjs
