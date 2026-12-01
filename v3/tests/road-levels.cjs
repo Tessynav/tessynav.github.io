@@ -14,3 +14,13 @@ for(const gap of [0,0.5,5,10]){
 const n=new Net({roads:[road(1,[-20,0,0,0],[0,5]),road(2,[0,0,20,0],[5,8])]});
 assert.ok(n.joined(0,1),'continuous sloping ramp');
 console.log('PASS road level connections');
+
+const slope=new Net({roads:[road(1,[0,0,0,100],[0,10]),road(2,[0,0,0,100],[-5,-5])]});
+const pose={k:0,x:0,z:50,hd3:0};
+assert.equal(slope.surfaceAt(pose),5);
+const axle=slope.axleSurface(pose);
+assert.ok(Math.abs(axle.h-5)<1e-9);
+assert.ok(Math.abs(axle.pitch-Math.atan(0.1))<1e-9);
+assert.ok(Math.abs(slope.axleSurface({...pose,hd3:Math.PI}).pitch+Math.atan(0.1))<1e-9);
+assert.equal(slope.surfaceAt({...pose,x:30}),null);
+console.log('PASS tracked surface and axle sampling');
