@@ -395,6 +395,7 @@ function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.mi
   if(NAV&&NAV.place&&lock) try{const fix = goodFix || lastFix;
     const fresh = !!goodFix && now() - fix.t < 1;
     const q=NAV.place(p,fresh?fix:{...fix,v:0},dt);if(q) p=q;}catch(e){console.error(e);}
+  if(lock && NET && pl){const h=NET.surfaceAt(p);if(h!==null)p={...p,h};}
   /* (page 9, Nov 26 17:06 drive: on the bridge's slopes the headlights vanished into the road) the car tilts with the road:
      the slope comes from how its height changes as it moves, smoothed so small steps don't shake it */
   if(lastPH){const d=Math.hypot(p.x-lastPH.x,p.z-lastPH.z);if(d>0.4){const sl=((p.h||0)-lastPH.h)/d;pitchT=Math.atan(Math.max(-0.15,Math.min(0.15,sl)));lastPH={x:p.x,z:p.z,h:p.h||0};}}else lastPH={x:p.x,z:p.z,h:p.h||0};
