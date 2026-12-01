@@ -156,7 +156,15 @@
       if (st && !st.free) {
         if (st.k === c.k) cost += 0;
         else if (net.joined(st.k, c.k)) cost += 0.4;
-        else cost += 2.5;
+        else {
+          cost += 2.5;
+          // Prefer the established deck when both roads remain plausible in GPS space.
+          const current = C.find(q => q.k === st.k);
+          if (current && current.dist <= net.roads[st.k].w / 2 + 5 && Number.isFinite(current.h) && Number.isFinite(c.h)) {
+            const dh = Math.abs(current.h - c.h);
+            if (dh > JOIN_HEIGHT) cost += Math.min(8, (dh - JOIN_HEIGHT) * 2);
+          }
+        }
       }
       if (r.s === 'link') cost += 0.2;
       /* (split: see below) */
