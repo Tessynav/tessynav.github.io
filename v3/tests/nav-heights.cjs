@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict');
+const {Net}=require('../lanes.js');
+require('../nav.js');
+const road=(g,h)=>({g,p:[0,0,0,100],h:[h,h],w:4,ow:true,ln:1,s:'primary'});
+const net=new Net({roads:[road(1,0),road(2,2.5)]});
+const route={pts:[[0,10],[0,20],[0,30]],h:[0,0,0],hk:[0,0,0],rk:[0,0,0],sx:[0,0,0],sz:[0,0,0]};
+const nav={net,route,idx:0};
+globalThis.MKNav.prototype.heights.call(nav,0,0,1500);
+assert.deepEqual(route.h,[0,0,0],'do not lift selected road to higher deck');
+nav.net=new Net();
+route.h[1]=7;
+globalThis.MKNav.prototype.heights.call(nav,0,0,1500);
+assert.equal(route.h[1],7,'preserve height when tile is absent');
+console.log('PASS route height selection');
