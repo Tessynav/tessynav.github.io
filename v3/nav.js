@@ -315,17 +315,16 @@
         if (!bestAny || c.dist < bestAny.dist) bestAny = c;
         const rd = this.net.roads[c.k], dot = c.tx * ux + c.tz * uz;
         if (!(rd.ow ? dot > 0.8 : Math.abs(dot) > 0.8)) continue;
-        const sc = c.dist + (/driveway|parking_aisle/.test(rd.s || '') ? 6 : 0);   /* (a driveway beside a street: the street) */
+        const prev = i > 0 && r.rk[i-1] ? r.rk[i-1]-1 : null;
+        const disconnected = prev !== null && prev !== c.k && !this.net.joined(prev,c.k);
+        const sc = c.dist + (/driveway|parking_aisle/.test(rd.s || '') ? 6 : 0) + (disconnected ? 4 : 0);   /* (a driveway beside a street: the street) */
         if (!best || sc < best.sc) best = Object.assign({ sc }, c);
       }
-      let h = (best || bestAny) ? this.net.at((best || bestAny).k, (best || bestAny).s).h || 0 : 0;
-      /* (Nov 28, Mazen: "on the exit the blue line drops under the bridge and disappears for a couple of seconds") where
-         an exit splits off a raised highway it starts down while still under the highway's deck: the line stays on top
-         of a deck that covers this spot and is only a little higher (not an overpass far above), until the exit is clear */
-      for (const c of this.net.near(x, z, 14)) {
-        const rd = this.net.roads[c.k]; if (!rd || c.dist > rd.w / 2 + 2.5) continue;   /* (the deck is drawn a little wider than the road where roads split) */
-        const hc = this.net.at(c.k, c.s).h || 0; if (hc > h && hc - h < 3.2) h = hc;
-      }
+      // Keep the route on its selected road, not a nearby higher deck.
+      const chosen = best || bestAny;
+      if (!chosen) continue;
+      const h = this.net.at(chosen.k, chosen.s).h;
+      if (!Number.isFinite(h)) continue;
       if (!r.hk[i] || Math.abs(h - r.h[i]) > 0.05) { r.h[i] = h; r.hk[i] = 1; changed = true; }
       /* (Nov 27) the line laid on OUR road: the middle of a one-way road, the right half of a two-way one (where you
          drive). Kept as a shift from Mapbox's point, smoothed in draw() so it never zigzags */
