@@ -63,6 +63,13 @@
     }
     return nw.length;
   };
+  // Sample the tracked road at the final drawn position, not at the unsmoothed prediction.
+  Net.prototype.surfaceAt = function (pose) {
+    if (!pose || !Number.isInteger(pose.k) || !this.roads[pose.k]) return null;
+    const road = this.roads[pose.k];
+    const c = this.near(pose.x, pose.z, Math.max(road.w / 2 + 2, 5)).find(c => c.k === pose.k);
+    return c && Number.isFinite(c.h) && c.dist <= road.w / 2 + 2 ? c.h : null;
+  };
   Net.prototype.joined = function (a, b) {
     const A = this.roads[a].adj;
     if (A.has(b)) return true;
