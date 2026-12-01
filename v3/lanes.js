@@ -67,7 +67,7 @@
   Net.prototype.surfaceAt = function (pose) {
     if (!pose || !Number.isInteger(pose.k) || !this.roads[pose.k]) return null;
     const road = this.roads[pose.k];
-    const c = this.near(pose.x, pose.z, Math.max(road.w / 2 + 2, 5)).find(c => c.k === pose.k);
+    const c = this.near(pose.x, pose.z, Math.max(road.w / 2 + 2, 5), pose.k)[0];
     return c && Number.isFinite(c.h) && c.dist <= road.w / 2 + 2 ? c.h : null;
   };
   Net.prototype.axleSurface = function (pose, wheelbase = 2.875) {
@@ -86,13 +86,13 @@
     return false;
   };
   /* nearest point of every road within 'rad' metres */
-  Net.prototype.near = function (x, z, rad) {
+  Net.prototype.near = function (x, z, rad, onlyRoad = null) {
     const best = new Map(), seen = new Set();
     for (let gx = Math.floor((x - rad) / CELL); gx <= Math.floor((x + rad) / CELL); gx++)
       for (let gz = Math.floor((z - rad) / CELL); gz <= Math.floor((z + rad) / CELL); gz++) {
         const l = this.grid.get(gx + ',' + gz); if (!l) continue;
         for (let j = 0; j < l.length; j += 2) {
-          const k = l[j], i = l[j + 1], sk = k * 100000 + i; if (seen.has(sk)) continue; seen.add(sk);
+          const k = l[j], i = l[j + 1]; if (onlyRoad !== null && k !== onlyRoad) continue; const sk = k * 100000 + i; if (seen.has(sk)) continue; seen.add(sk);
           const r = this.roads[k], ax = r.P[2 * i], az = r.P[2 * i + 1], bx = r.P[2 * i + 2], bz = r.P[2 * i + 3];
           const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-9;
           const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
