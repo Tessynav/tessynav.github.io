@@ -7,12 +7,18 @@ async function routePoints(){
  const idx=JSON.parse(await get('index.json'));
  const roads=JSON.parse(gunzipSync(await get('n/2_-2.json.gz'))).roads;
  const candidates=[];
- for(const r of roads){if(!['primary','secondary','tertiary','residential','motorway','trunk'].includes(r.s)&&!['primary','secondary','tertiary','residential','motorway','trunk'].includes(r.c))continue;
- for(let i=0;i<r.p.length-2;i+=2){const x=r.p[i],z=r.p[i+1],dx=r.p[i+2]-x,dz=r.p[i+3]-z,L=Math.hypot(dx,dz);if(L>=25&&Math.floor(x/idx.T)===2&&Math.floor(z/idx.T)===-2)candidates.push({r,x,z,dx,dz,L});}}
+ for(const r of roads){
+ if(!['primary','secondary','tertiary','residential','motorway','trunk'].includes(r.s)&&!['primary','secondary','tertiary','residential','motorway','trunk'].includes(r.c))continue;
+ const pts=[];let L=0;
+ for(let i=0;i<r.p.length;i+=2){const x=r.p[i],z=r.p[i+1];if(Math.floor(x/idx.T)!==2||Math.floor(z/idx.T)!==-2){if(L>=25)candidates.push({r,pts:pts.slice(),L});pts.length=0;L=0;continue;}if(pts.length)L+=Math.hypot(x-pts.at(-1).x,z-pts.at(-1).z);pts.push({x,z,d:L});}
+ if(L>=25)candidates.push({r,pts:pts.slice(),L});
+ }
  candidates.sort((a,b)=>b.L-a.L);
- const q=candidates[0];if(!q)throw Error('No suitable road segment');
+ console.log('ROAD CLASSES',JSON.stringify([...new Set(roads.map(r=>r.c+'/'+r.s))]));
+ const q=candidates[0];if(!q)throw Error('No suitable connected road polyline');
  console.log('SIMULATED ROAD',q.r.g,q.r.c,q.r.s,q.L);
- return Array.from({length:8},(_,i)=>({latitude:idx.lat0-(q.z+q.dz*(i+1)/9)/idx.ky,longitude:idx.lon0+(q.x+q.dx*(i+1)/9)/idx.kx,accuracy:3}));
+ const length=Math.min(q.L-2,70),start=(q.L-length)/2;
+ return Array.from({length:8},(_,i)=>{const d=start+length*i/7;const j=q.pts.findIndex(p=>p.d>=d);const b=q.pts[j],a=q.pts[j-1];const f=(d-a.d)/(b.d-a.d);return {latitude:idx.lat0-(a.z+(b.z-a.z)*f)/idx.ky,longitude:idx.lon0+(a.x+(b.x-a.x)*f)/idx.kx,accuracy:3};});
 }
 (async()=>{const points=await routePoints();const browser=await chromium.launch({args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{const context=await browser.newContext({viewport:{width:1280,height:800},geolocation:points[0],permissions:['geolocation']});
