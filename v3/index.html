@@ -167,9 +167,10 @@ sky();
 /* ------------------------------------------------------------------ tiles: only those near the car, unzipped by the browser */
 let IDX=null,HAS=new Set(),NETHAS=new Set();const loaded=new Map(),netDone=new Set(),retryAt=new Map(),netRetryAt=new Map();
 const tileFailures={mesh:0,network:0};
-let activeDownloads=0,downloadPause=0;const downloadQueue=[];
-function pumpDownloads(){while(activeDownloads<4&&downloadQueue.length){const job=downloadQueue.shift();activeDownloads++;job.run().then(job.resolve,job.reject).finally(()=>{activeDownloads--;pumpDownloads();});}}
-function gunzip(url){return new Promise((resolve,reject)=>{downloadQueue.push({run:()=>fetchTileData(url),resolve,reject});pumpDownloads();});}
+let activeDownloads=0,downloadPause=0;const downloadQueue=[];let downloadFocus=null;
+function downloadDistance(url){const m=url.match(/\/(?:t|n)\/(-?\d+)_(-?\d+)\./);if(!m||!downloadFocus)return 0;return Math.hypot((Number(m[1])+.5)*downloadFocus.T-downloadFocus.x,(Number(m[2])+.5)*downloadFocus.T-downloadFocus.z)-(url.includes('/n/')?1:0);}
+function pumpDownloads(){while(activeDownloads<4&&downloadQueue.length){downloadQueue.sort((a,b)=>downloadDistance(a.url)-downloadDistance(b.url));const job=downloadQueue.shift();activeDownloads++;job.run().then(job.resolve,job.reject).finally(()=>{activeDownloads--;pumpDownloads();});}}
+function gunzip(url){return new Promise((resolve,reject)=>{downloadQueue.push({url,run:()=>fetchTileData(url),resolve,reject});pumpDownloads();});}
 async function fetchTileData(url){
   for(let a=0;a<3;a++){
     try{while(downloadPause>Date.now())await new Promise(z=>setTimeout(z,downloadPause-Date.now()));const r=await fetch(url);if(r.status===404) break;if(r.status===429){const raw=r.headers.get('Retry-After');const delay=raw===null?5000:/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw)-Date.now();downloadPause=Math.max(downloadPause,Date.now()+Math.max(1000,Number.isFinite(delay)?delay:5000));throw new Error('429');}if(!r.ok) throw new Error(r.status);
@@ -247,7 +248,7 @@ function lights(arr,grp){const M=new THREE.Matrix4(),B=new THREE.Matrix4(),O=new
   add(tPoleG,tPoleM,poles);add(tArmG,tPoleM,arms);add(tHeadG,tHeadM,heads);
   [0.53,0,-0.53].forEach((dy,k)=>add(tLampG,tLampM[k],heads,new THREE.Matrix4().makeTranslation(0,dy,-0.235)));}
 function want(x,z){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floor(z/T),r=1400;
-  const jobs=[];for(let a=tx-3;a<=tx+3;a++) for(let b=tz-3;b<=tz+3;b++){const k=a+'_'+b,d=Math.hypot((a+0.5)*T-x,(b+0.5)*T-z);if(HAS.has(k)&&d<r)jobs.push({a,b,d,net:false});if(Math.abs(a-tx)<=1&&Math.abs(b-tz)<=1&&NETHAS.has(k))jobs.push({a,b,d:d-1,net:true});}
+  downloadFocus={x,z,T};const jobs=[];for(let a=tx-3;a<=tx+3;a++) for(let b=tz-3;b<=tz+3;b++){const k=a+'_'+b,d=Math.hypot((a+0.5)*T-x,(b+0.5)*T-z);if(HAS.has(k)&&d<r)jobs.push({a,b,d,net:false});if(Math.abs(a-tx)<=1&&Math.abs(b-tz)<=1&&NETHAS.has(k))jobs.push({a,b,d:d-1,net:true});}
   jobs.sort((a,b)=>a.d-b.d);for(const j of jobs){if(j.net)loadNet(j.a+'_'+j.b);else loadTile(j.a,j.b);}
   for(const [k,g] of loaded){if(!g) continue;const [a,b]=k.split('_').map(Number);
     if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)>r+600){S.remove(g);g.traverse(o=>{if(o.geometry&&!o.isInstancedMesh&&![pole,lampG,boxG,stopG,thin,trunkG,crownG,pineG,poolG].includes(o.geometry)) o.geometry.dispose();});loaded.delete(k);}}}
