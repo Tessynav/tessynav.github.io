@@ -8,12 +8,12 @@ function sample(tris,x,z,h){let best=null;for(const [a,b,c] of tris){const u=b[0
  const idx=JSON.parse(await get('index.json')),tiles=new Set(idx.tiles.map(t=>t[0]+'_'+t[1])),nets=new Set(idx.net),cache=new Map();
  async function surface(k){if(!tiles.has(k))return [];if(!cache.has(k))cache.set(k,gz('t/'+k+'.bin.gz').then(mesh));return cache.get(k);}
  let total=0;
- for(const [name,lon,lat] of [['Champlain Bridge',-73.522,45.472],['Nuns Island',-73.544,45.465],['Victoria Bridge',-73.526,45.49]]){
+ for(const [name,lon,lat] of [['Champlain Bridge',-73.522,45.472],['Nuns Island',-73.544,45.465],['Victoria Bridge',-73.526,45.49],['Tesla field test area',-73.4369,45.4456]]){
  const tx=Math.floor((lon-idx.lon0)*idx.kx/idx.T),tz=Math.floor((idx.lat0-lat)*idx.ky/idx.T);
  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){
  const a=tx+dx,b=tz+dz,k=a+'_'+b;if(!nets.has(k)||!tiles.has(k))continue;
  const tris=await surface(k),roads=JSON.parse(await gz('n/'+k+'.json.gz')).roads;
- let n=0,missing=0,max=0,midN=0,midMissing=0,midMax=0,recovered=0;const examples=[],outliers=[];const detailed=k==='2_-3'||k==='6_-8';const neighbors=[];if(detailed)for(let u=-1;u<=1;u++)for(let v=-1;v<=1;v++)if(u||v)neighbors.push(await surface((a+u)+'_'+(b+v)));
+ let n=0,missing=0,max=0,midN=0,midMissing=0,midMax=0,recovered=0;const examples=[],outliers=[];const detailed=k==='2_-3'||k==='6_-8'||name==='Tesla field test area';const neighbors=[];if(detailed)for(let u=-1;u<=1;u++)for(let v=-1;v<=1;v++)if(u||v)neighbors.push(await surface((a+u)+'_'+(b+v)));
  for(const r of roads)for(let i=0;i<r.h.length;i++){
  for(const f of i+1<r.h.length?[0,0.5]:[0]){
  const x=r.p[2*i]+(f?(r.p[2*i+2]-r.p[2*i])*f:0),z=r.p[2*i+1]+(f?(r.p[2*i+3]-r.p[2*i+1])*f:0),h=r.h[i]+(f?(r.h[i+1]-r.h[i])*f:0);
