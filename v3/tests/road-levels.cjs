@@ -64,3 +64,27 @@ const steepPose=steep.axleSurface({k:0,x:0,z:50,hd3:0},2);
 assert.ok(Math.abs(steepPose.h-.1)<1e-8);
 assert.ok(Math.abs(steepPose.pitch-Math.atan(.1))<1e-8);
 console.log('PASS steep ramp seam');
+
+ // Width profile regression: interpolation, fallback, lane geometry and steady lane tracking.
+const taper={g:41,p:[0,0,0,100,0,200],h:[0,0,0],w:8,wp:[8,12,16],ow:true,ln:2,s:'motorway'};
+const wn=new Net({roads:[taper]});
+for(const z of [0,25,50,100,150,200]){
+ const expected=8+z*.04;
+ assert.ok(Math.abs(wn.at(0,z).width-expected)<1e-9);
+ assert.ok(Math.abs(wn.near(0,z,5)[0].width-expected)<1e-9);
+}
+for(const wp of [undefined,[8,12],[8,0,16],[8,NaN,16]]){
+ const legacy=new Net({roads:[{...taper,wp}]});
+ assert.equal(legacy.at(0,150).width,8);
+}
+const wt=new Track(wn);
+assert.equal(wt.laneGeo(wn.roads[0],1,0,12).off,-3);
+assert.equal(wt.laneGeo(wn.roads[0],1,1,12).off,3);
+for(let i=0;i<35;i++){
+ const z=10+i*5,w=8+z*.04;
+ wt.fix({t:i*.5,x:-w/4,z,v:10,hd:180});
+ assert.equal(wt.st.lane,0,'widening must not change lane index');
+ wt.pose(i*.5,.5);
+}
+assert.equal(wt.stats.laneChanges,0);
+console.log('PASS width interpolation, legacy fallback and widening lane continuity');
