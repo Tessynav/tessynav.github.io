@@ -320,13 +320,12 @@ ctrl.touches={ONE:THREE.TOUCH.PAN,TWO:THREE.TOUCH.DOLLY_ROTATE};ctrl.mouseButton
 const now=()=>performance.now()/1000;
 function onFix(c){const q=toL(c.longitude,c.latitude);acc=c.accuracy;gpsT=now();
   const f={t:now(),x:q[0],z:q[1],v:c.speed==null||isNaN(c.speed)?(lastFix?lastFix.v:0):c.speed,hd:c.heading==null||isNaN(c.heading)?null:c.heading};
-  want(f.x,f.z,ok?f:null);
   /* (page 7, Nov 26 13:35 drive on Nuns' Island: for a few seconds the car's GPS said 'accuracy 10 km' while its points
      stayed smooth and right; ignoring them froze the car, which then raced to catch up) a point with no accuracy is still
      used when it fits where the car was going */
   let ok=acc<80;
   if(!ok&&goodFix){const dt=f.t-goodFix.t,ex=Math.hypot(f.x-goodFix.x,f.z-goodFix.z);ok=dt<3&&ex<(goodFix.v||0)*dt+6;}
-  rec.gps(c);if(ok){TR.fix(f);goodFix=f;}lastFix=f;
+  rec.gps(c);if(ok){TR.fix(f);goodFix=f;want(f.x,f.z,f);}lastFix=f;
   try{localStorage.setItem('lastPos',JSON.stringify([+c.longitude.toFixed(5),+c.latitude.toFixed(5)]));}catch(e){}}
 function startGps(){
   if(!navigator.geolocation){document.getElementById('gps').textContent='No GPS in this browser';return;}
