@@ -362,6 +362,8 @@ async function start(){
       car.traverse(o=>{if(!o.isMesh) return;const pa=o.geometry.attributes.position,st=Math.max(1,Math.floor(pa.count/3000));
         for(let i=0;i<pa.count;i+=st){v.fromBufferAttribute(pa,i).applyMatrix4(o.matrixWorld);V.push(v.clone().multiplyScalar(1.03));}});
       const hull=new THREE.Mesh(new ConvexGeometry(V),gm);gm.side=THREE.FrontSide;hull.renderOrder=20;w.add(hull);}catch(e){console.error(e);}
+    const front=car.getObjectByName('WheelFL_tire'),rear=car.getObjectByName('WheelRL_tire');
+    if(front&&rear){w.updateMatrixWorld(true);const a=front.getWorldPosition(new THREE.Vector3()),b=rear.getWorldPosition(new THREE.Vector3());w.userData.wheelbase=Math.abs(b.z-a.z);}
     car=w;}
   catch(e){car=new THREE.Mesh(new THREE.BoxGeometry(1.9,1.4,4.6),new THREE.MeshLambertMaterial({color:0xeeeeee}));car.geometry.translate(0,0.7,0);}
   const beamG=new THREE.PlaneGeometry(9,30);beamG.rotateX(-Math.PI/2);beamG.translate(0,0.5,-17.5);
@@ -389,16 +391,32 @@ let last=performance.now(),fpsT=0,frames=0,fps=0,camHd=0,rawHd=0,showStats=false
 function rawPose(){/* plain GPS: the last fix, moved on at its speed for up to 1.5 s */
   const f=lastFix,dt=Math.min(1.5,now()-f.t);if(f.hd!=null&&f.v>1) rawHd=Math.PI-f.hd*Math.PI/180;
   const h=f.hd!=null?f.hd*Math.PI/180:0,m=f.hd!=null?f.v*dt:0;return {x:f.x+Math.sin(h)*m,z:f.z-Math.cos(h)*m,h:0,hd3:rawHd};}
+let lastDeck=null;
+function retainDeck(p,matched,enabled,t,previous){
+  if(!enabled)return {pose:p,deck:null};
+  if(matched&&Number.isFinite(p.h))return {pose:p,deck:{h:p.h,x:p.x,z:p.z,t}};
+  if(previous&&t-previous.t<3&&Math.hypot(p.x-previous.x,p.z-previous.z)<60)return {pose:{...p,h:previous.h},deck:previous};
+  return {pose:p,deck:null};
+}
 function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.min(0.1,(t-last)/1000);last=t;
   const pl=lock&&TR.st?TR.pose(now(),dt):null;let p=pl||rawPose();
   /* (Nov 28) navigating: the car rides on the blue line (nav.js place()); off the route, the lane lock as always */
-  if(NAV&&NAV.place&&lock) try{const q=NAV.place(p,lastFix,dt);if(q) p=q;}catch(e){console.error(e);}
+  if(NAV&&NAV.place&&lock) try{const fix = goodFix || lastFix;
+    const fresh = !!goodFix && now() - fix.t < 1;
+    const q=NAV.place(p,fresh?fix:{...fix,v:0},dt);if(q) p=q;}catch(e){console.error(e);}
+  if(lock && NET && pl && !pl.free){const h=NET.surfaceAt(p);if(h!==null)p={...p,h};}
+  // A temporary loss of road association must not reset an elevated vehicle to ground level.
+  const deckState=retainDeck(p,!!pl&&!pl.free,lock,now(),lastDeck);p=deckState.pose;lastDeck=deckState.deck;
   /* (page 9, Nov 26 17:06 drive: on the bridge's slopes the headlights vanished into the road) the car tilts with the road:
      the slope comes from how its height changes as it moves, smoothed so small steps don't shake it */
   if(lastPH){const d=Math.hypot(p.x-lastPH.x,p.z-lastPH.z);if(d>0.4){const sl=((p.h||0)-lastPH.h)/d;pitchT=Math.atan(Math.max(-0.15,Math.min(0.15,sl)));lastPH={x:p.x,z:p.z,h:p.h||0};}}else lastPH={x:p.x,z:p.z,h:p.h||0};
-  pitch+=(pitchT-pitch)*Math.min(1,dt*3);
+  const axles=lock&&NET&&pl&&!pl.free?NET.axleSurface(p,car?.userData.wheelbase||2.875):null;
+  if(axles){
+    // Height and pitch must describe the same axle plane in this frame.
+    p={...p,h:axles.h};pitchT=axles.pitch;pitch=pitchT;if(lastDeck)lastDeck.h=axles.h;
+  }else pitch+=(pitchT-pitch)*Math.min(1,dt*3);
   if(car){car.position.set(p.x,(p.h||0)+0.06,p.z);car.rotation.order='YXZ';car.rotation.y=p.hd3+Math.PI;car.rotation.x=pitch;if(car.userData.tail) car.userData.tail.opacity=night?1:0;}
-  document.getElementById('spd').firstChild.nodeValue=Math.round((lastFix.v||0)*3.6);
+  document.getElementById('spd').firstChild.nodeValue=now()-gpsT>1||!goodFix||now()-goodFix.t>1?'—':Math.round((goodFix.v||0)*3.6);
   let d=p.hd3-camHd;d=Math.atan2(Math.sin(d),Math.cos(d));camHd+=d*Math.min(1,dt*2.5);
   if(follow){camPos.set(p.x-Math.sin(camHd)*30,(p.h||0)+21,p.z-Math.cos(camHd)*30);camLook.set(p.x+Math.sin(camHd)*22,(p.h||0),p.z+Math.cos(camHd)*22);cam.position.lerp(camPos,Math.min(1,dt*4));cam.lookAt(camLook);want(p.x,p.z);}
   else{ctrl.update();want(ctrl.target.x,ctrl.target.z);}
