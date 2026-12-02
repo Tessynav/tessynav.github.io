@@ -13,6 +13,10 @@
   function sameLevel(h, c) { return Number.isFinite(h) && Number.isFinite(c.h) && Math.abs(h-c.h) <= JOIN_HEIGHT; }
   /* the road network. It can grow: add() takes more roads (the tiles around the car, as you drive); a road that
      comes in two tiles is kept once (by its 'g' id) */
+  // Optional experimental width samples; legacy tiles retain constant widths.
+  function widthAt(r,i,u) {
+    return r.wp ? r.wp[i]+(r.wp[i+1]-r.wp[i])*u : r.w;
+  }
   function Net(data) {
     this.roads = []; this.grid = new Map(); this.byG = new Map();
     if (data && data.roads) this.add(data.roads);
@@ -25,7 +29,7 @@
       const n = d.p.length / 2, P = new Float64Array(d.p), cs = new Float64Array(n);
       for (let i = 1; i < n; i++) cs[i] = cs[i - 1] + Math.hypot(P[2 * i] - P[2 * i - 2], P[2 * i + 1] - P[2 * i - 1]);
       const k = this.roads.length;
-      const r = { id: k, g: d.g, c: d.c, s: d.s, w: d.w, ow: !!d.ow, ln: d.ln || 1, P, h: d.h, cs, n, L: cs[n - 1], ends: [[], []], adj: new Set() };
+      const r = { id: k, g: d.g, c: d.c, s: d.s, w: d.w, ow: !!d.ow, ln: d.ln || 1, P, h: d.h, wp: Array.isArray(d.wp) && d.wp.length===n && d.wp.every(v=>Number.isFinite(v)&&v>0) ? d.wp : null, cs, n, L: cs[n - 1], ends: [[], []], adj: new Set() };
       this.roads.push(r); nw.push(k);
       for (let i = 0; i < n; i++) { X0 = Math.min(X0, P[2 * i]); X1 = Math.max(X1, P[2 * i]); Z0 = Math.min(Z0, P[2 * i + 1]); Z1 = Math.max(Z1, P[2 * i + 1]); }
       for (let i = 0; i < n - 1; i++) {
@@ -111,7 +115,7 @@
             const ln = Math.sqrt(L2), tx = dx / ln, tz = dz / ln;
             /* signed side: + = left of the road's drawing direction (x east, z south: left of (tx,tz) is (tz,-tx)) */
             const d = (x - px) * tz - (z - pz) * tx;
-            best.set(k, { k, i, u, s: r.cs[i] + ln * u, dist, d, tx, tz, px, pz, h: r.h[i] + (r.h[i+1]-r.h[i])*u });
+            best.set(k, { k, i, u, s: r.cs[i] + ln * u, dist, d, tx, tz, px, pz, width: widthAt(r,i,u), h: r.h[i] + (r.h[i+1]-r.h[i])*u });
           }
         }
       }
@@ -129,7 +133,7 @@
     let tx = d1[0] + (u < 0.5 ? (d0[0] - d1[0]) * (0.5 - u) : (d2[0] - d1[0]) * (u - 0.5)), tz = d1[1] + (u < 0.5 ? (d0[1] - d1[1]) * (0.5 - u) : (d2[1] - d1[1]) * (u - 0.5));
     const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
     const h = r.h[lo] + (r.h[hi] - r.h[lo]) * u;
-    return { x: ax + (bx - ax) * u, z: az + (bz - az) * u, tx, tz, h };
+    return { x: ax + (bx - ax) * u, z: az + (bz - az) * u, tx, tz, h, width: widthAt(r,lo,u) };
   };
 
   const SLOW_ONLY = { driveway: 1, parking_aisle: 1, alley: 1 };
