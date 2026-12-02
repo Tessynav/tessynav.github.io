@@ -470,6 +470,19 @@ function setPanel(){
     '<h3>Tesla</h3>'+teslaRow()+
     '<h3>Drives</h3>'+
     '<div class="row"><div>Record button<small>Record your drives to send them for checking</small></div>'+tg('record')+'</div>';
+  const configured=!!(TN.up.get('token')&&TN.up.get('pass'));
+  const section=document.createElement('div');
+  section.innerHTML='<div class="row"><div>Encrypted drive upload<small>'+ (configured?'Configured':'Not configured')+'</small></div><button class="tg" id="upSetup">Set up</button></div><div id="upFields" hidden><label>Setup code <input id="upCode" autocomplete="off" style="width:90%;font-size:18px"></label><label>Encryption password <input id="upPass" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upApply">Activate upload</button><p id="upStatus" role="status"></p></div><div class="row"><div>Saved drives</div><a href="recover.html" style="color:white">View</a></div>';
+  rows.append(section);
+  section.querySelector('#upSetup').onclick=()=>{section.querySelector('#upFields').hidden=false;};
+  section.querySelector('#upApply').onclick=async()=>{
+    const code=section.querySelector('#upCode').value.trim(),input=section.querySelector('#upPass'),pass=input.value,status=section.querySelector('#upStatus'),button=section.querySelector('#upApply');
+    if(!/^[a-zA-Z0-9_-]{1,100}$/.test(code)||!pass){status.textContent='Enter a valid setup code and password.';return;}
+    if(rec.rec||upBusy){status.textContent='Stop recording and wait for uploads first.';return;}
+    button.disabled=true;status.textContent='Activating…';
+    try{await TN.up.useCode(code,pass);input.value='';if(!TN.up.get('token')||!TN.up.get('pass'))throw new Error('Browser could not save settings');status.textContent='Upload configured. Close settings and press Upload to send the latest saved drive.';}
+    catch(e){status.textContent='Setup failed: '+e.message;}finally{button.disabled=false;}
+  };
   const tin=document.getElementById('tsIn'),tout=document.getElementById('tsOut');
   if(tin) tin.onclick=()=>{try{localStorage.setItem('tn2_tesla_return',location.pathname);}catch(e){}TN.tesla.signIn();};
   if(tout) tout.onclick=()=>{TN.tesla.signOut();setPanel();};
