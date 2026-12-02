@@ -32,7 +32,7 @@ canvas{display:block}
 <div id="top" class="hud">MapKoon v3 <span style="color:var(--accent)">test</span><small id="gps">Waiting for GPS…</small></div>
 <div id="stats" class="hud">…</div>
 <div id="spd" class="hud">0<small>km/h</small></div>
-<div id="ctl" class="hud"><button id="bFollow" class="on">Follow car</button><button id="bLock" class="on">Lane lock</button><button id="bNight">Night</button><button id="bRec">● Record</button><button id="bFlag" style="display:none" title="Mark this moment for Claude">⚑ Flag</button><button id="bStats">Info</button><button id="bSet" title="Settings">⚙</button></div>
+<div id="ctl" class="hud"><button id="bFollow" class="on">Follow car</button><button id="bLock" class="on">Lane lock</button><button id="bNight">Night</button><button id="bRec">● Record</button><button id="bUpload">Upload</button><button id="bFlag" style="display:none" title="Mark this moment for Claude">⚑ Flag</button><button id="bStats">Info</button><button id="bSet" title="Settings">⚙</button></div>
 <div id="set"><div class="box"><h2>Settings</h2><div id="setRows"></div><button class="done">Done</button><div class="ver" id="setVer"></div></div></div>
 <div id="msg" class="hud" hidden></div>
 <div id="load" class="hud">Loading the map…</div>
@@ -281,11 +281,30 @@ TN.up.upload=async function(trip){
     return name;}
   finally{upBusy=false;}};
 let msgT=0;function msg(t,ms){const m=document.getElementById('msg');m.textContent=t;m.hidden=!t;msgT=ms?performance.now()+ms:0;}
-async function uploadTrip(trip){msg('Uploading your drive…');
-  try{const n=await TN.up.upload(trip);window.__failedTrip=null;try{localStorage.removeItem(RKEY);localStorage.removeItem(RKEY+'_flags');}catch(e){}msg('Drive uploaded ✓ '+n,20000);}
-  catch(e){window.__failedTrip=trip;
-    try{const fl=(trip.shots||[]).filter(x=>x[2]==='flag');if(fl.length) localStorage.setItem(RKEY+'_flags',JSON.stringify(fl));}catch(x){}
-    msg('Not uploaded: '+e.message+' It is kept in this browser; tap Record → Upload later.',9000);}}
+// Archive the previous drive before allowing the recorder to overwrite its working slot.
+const ARCHIVE=RKEY+'_archive_';
+function archivePending(){
+  const old=rec.saved();if(!old)return true;
+  try{
+    const key=ARCHIVE+Date.now()+'_'+Math.random().toString(36).slice(2);
+    localStorage.setItem(key,JSON.stringify(old));
+    localStorage.removeItem(RKEY);localStorage.removeItem(RKEY+'_flags');window.__failedTrip=null;
+    return true;
+  }catch(e){msg('Storage full or unavailable. Previous drive preserved; cannot safely start another.',12000);return false;}
+}
+function pendingArchive(){return Object.keys(localStorage).filter(k=>k.startsWith(ARCHIVE)).sort();}
+async function uploadTrip(trip,key){
+  if(rec.rec||upBusy)return;
+  msg('Uploading your drive…');
+  try{const n=await TN.up.upload(trip);if(key)localStorage.removeItem(key);else{window.__failedTrip=null;localStorage.removeItem(RKEY);localStorage.removeItem(RKEY+'_flags');}msg('Drive uploaded ✓ '+n,12000);}
+  catch(e){msg('Not uploaded: '+e.message+' Saved drive retained.',12000);}
+}
+document.getElementById('bUpload').onclick=()=>{
+  if(rec.rec||upBusy){msg('Stop recording or wait for upload to finish.',4000);return;}
+  try{const key=pendingArchive()[0];const trip=key?JSON.parse(localStorage.getItem(key)):rec.saved();
+    if(trip)uploadTrip(trip,key);else msg('No saved drives.',4000);
+  }catch(e){msg('Unable to read saved drive; data retained.',8000);}
+};
 /* (Nov 28) Flag: one tap while recording marks the moment (a note + 3 big pictures), so a problem is found later without
    remembering where it happened */
 let flagShots=0,flagT=0;
@@ -294,8 +313,10 @@ function flagShoot(cv){if(!flagShots||!rec.rec) return;const t=performance.now()
   try{const c=document.createElement('canvas'),w=960,h=Math.round(960*cv.height/cv.width);c.width=w;c.height=h;c.getContext('2d').drawImage(cv,0,0,w,h);
     rec.rec.shots=rec.rec.shots||[];rec.rec.shots.push([rec.t(),c.toDataURL('image/jpeg',0.75),'flag']);}catch(e){}}
 document.getElementById('bRec').onclick=e=>{const b=e.target;
-  if(rec.rec){document.getElementById('bFlag').style.display='none';const trip=rec.stop();b.classList.remove('rec');b.textContent='● Record';if(trip&&trip.g.length>20) uploadTrip(trip);else msg('Drive too short, not uploaded.',4000);return;}
-  const old=rec.saved();if(old&&old.g&&old.g.length>50){uploadTrip(old);return;}   /* (a drive left from before: upload it first) */
+  if(upBusy){msg('Wait for upload to finish.',4000);return;}
+  if(rec.rec){document.getElementById('bFlag').style.display='none';const trip=rec.stop();b.classList.remove('rec');b.textContent='● Record';
+    if(trip){window.__failedTrip=trip;try{localStorage.setItem(RKEY,JSON.stringify(Object.assign({},trip,{shots:undefined})));const fl=(trip.shots||[]).filter(x=>x[2]==='flag');if(fl.length)localStorage.setItem(RKEY+'_flags',JSON.stringify(fl));msg('Drive saved locally. Upload is optional.',8000);}catch(e){msg('Storage limit: drive retained in memory; do not refresh.',12000);}}return;}
+  if(!archivePending())return;
   rec.start();rec.rec.app='v3';rec.rec.info.view='v3';rec.rec.info.map=IDX.built;b.classList.add('rec');b.textContent='■ Stop';msg('Recording ●',2500);document.getElementById('bFlag').style.display='';};
 let recLast=0,worst=0;
 function recFrame(p,pl){if(!rec.rec) return;const t=performance.now();if(t-recLast<200) return;recLast=t;
@@ -386,7 +407,7 @@ async function start(){
   if(atOk){const b=document.getElementById('bFollow');follow=false;b.classList.remove('on');b.textContent='Move map';ctrl.enabled=true;
     ctrl.target.set(q[0],0,q[1]);cam.position.set(q[0]-120,160,q[1]+220);ctrl.update();}
   startGps();loop();
-  const old=rec.saved();if(old&&old.g&&old.g.length>50) msg('A recorded drive isn’t uploaded yet: tap Record to upload it.',9000);}
+  const old=rec.saved();if(old&&old.g&&old.g.length>50) msg('A saved drive is available. Record starts a new drive; Upload sends saved drives.',9000);}
 let last=performance.now(),fpsT=0,frames=0,fps=0,camHd=0,rawHd=0,showStats=false,pitch=0,pitchT=0,lastPH=null;const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();
 function rawPose(){/* plain GPS: the last fix, moved on at its speed for up to 1.5 s */
   const f=lastFix,dt=Math.min(1.5,now()-f.t);if(f.hd!=null&&f.v>1) rawHd=Math.PI-f.hd*Math.PI/180;
