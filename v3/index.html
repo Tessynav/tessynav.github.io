@@ -163,18 +163,19 @@ sky();
 
 /* ------------------------------------------------------------------ tiles: only those near the car, unzipped by the browser */
 let IDX=null,HAS=new Set(),NETHAS=new Set();const loaded=new Map(),netDone=new Set(),retryAt=new Map();
+const tileDiag={http404:0,http429:0,other:0,decode:0,last:'none',wanted:0,ready:0,focus:''};
 async function gunzip(url){
   for(let a=0;a<3;a++){
-    try{const r=await fetch(url);if(r.status===404) return null;if(!r.ok) throw new Error(r.status);
+    try{const r=await fetch(url);if(r.status===404){tileDiag.http404++;tileDiag.last='404 '+url.split('/').pop();return null;}if(!r.ok){if(r.status===429)tileDiag.http429++;else tileDiag.other++;tileDiag.last=r.status+' '+url.split('/').pop();throw new Error(r.status);}
       return await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();}
-    catch(e){await new Promise(z=>setTimeout(z,800*(a+1)));}}
+    catch(e){tileDiag.last=String(e).slice(0,100);await new Promise(z=>setTimeout(z,800*(a+1)));}}
   /* (one piece missing or failing on R2: try the same piece on GitHub Pages) */
   if(url.startsWith(R2BASE)){try{const r=await fetch(PAGESBASE+url.slice(R2BASE.length));if(r.ok) return await new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();}catch(e){}}
   throw new Error('could not load '+url);}
 async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(k)||0)>performance.now()) return;loaded.set(k,null);
   let buf;try{buf=await gunzip(base+'t/'+k+'.bin.gz');}catch(e){loaded.delete(k);retryAt.set(k,performance.now()+5000);return;}
   if(!buf) return;
-  const dv=new DataView(buf);const hl=dv.getUint32(4,true);const hdr=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,8,hl)));
+  try{const dv=new DataView(buf);const hl=dv.getUint32(4,true);const hdr=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,8,hl)));
   let o=8+hl;const pad=n=>n+((4-n%4)%4);const grp=new THREE.Group();
   for(const L of hdr.layers){/* positions: 2 cm steps around the tile centre */
     const q=hdr.q,ox=hdr.o[0],oz=hdr.o[1],S16=new Int16Array(buf,o,L.nv*3);o+=pad(L.nv*6);
@@ -189,7 +190,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
     {const N=g.attributes.normal.array;for(let i=0;i<N.length;i+=3){if(N[i]*N[i]+N[i+1]*N[i+1]+N[i+2]*N[i+2]<1e-8||N[i]!==N[i]){N[i]=0;N[i+1]=1;N[i+2]=0;}}}
     const m=new THREE.Mesh(g,MAT[L.name]||MAT.road);m.renderOrder={ground:1,water:1,paved:2,road:3,walk:3,paint:4,shade:4.5}[L.name]||5;grp.add(m);}
   props(hdr.props,grp);
-  if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}}
+  if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}}catch(e){tileDiag.decode++;tileDiag.last='mesh '+k+' '+String(e).slice(0,80);throw e;}}
 /* the road network for lane lock comes in tiles too; they are added as the car gets near (each road once) */
 async function loadNet(k){if(netDone.has(k)||!NETHAS.has(k)) return;netDone.add(k);
   try{const b=await gunzip(base+'n/'+k+'.json.gz');if(b) NET.add(JSON.parse(new TextDecoder().decode(b)).roads);}
@@ -238,9 +239,9 @@ function lights(arr,grp){const M=new THREE.Matrix4(),B=new THREE.Matrix4(),O=new
     list.forEach((b,i)=>{M.copy(b);if(off) M.multiply(off);m.setMatrixAt(i,M);});grp.add(m);};
   add(tPoleG,tPoleM,poles);add(tArmG,tPoleM,arms);add(tHeadG,tHeadM,heads);
   [0.53,0,-0.53].forEach((dy,k)=>add(tLampG,tLampM[k],heads,new THREE.Matrix4().makeTranslation(0,dy,-0.235)));}
-function want(x,z){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floor(z/T),r=1400;
+function want(x,z){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floor(z/T),r=1400;tileDiag.wanted=0;tileDiag.ready=0;tileDiag.focus=tx+'_'+tz;
   for(let a=tx-3;a<=tx+3;a++) for(let b=tz-3;b<=tz+3;b++){const k=a+'_'+b;if(!HAS.has(k)) continue;
-    if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)<r) loadTile(a,b);}
+    if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)<r){tileDiag.wanted++;if(loaded.get(k))tileDiag.ready++;loadTile(a,b);}}
   for(let a=tx-1;a<=tx+1;a++) for(let b=tz-1;b<=tz+1;b++) loadNet(a+'_'+b);
   for(const [k,g] of loaded){if(!g) continue;const [a,b]=k.split('_').map(Number);
     if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)>r+600){S.remove(g);g.traverse(o=>{if(o.geometry&&!o.isInstancedMesh&&![pole,lampG,boxG,stopG,thin,trunkG,crownG,pineG,poolG].includes(o.geometry)) o.geometry.dispose();});loaded.delete(k);}}}
@@ -414,7 +415,7 @@ function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.mi
     const k=Math.floor(p.x/IDX.T)+'_'+Math.floor(p.z/IDX.T);
     document.getElementById('gps').textContent=!gpsT?'Waiting for GPS…':(now()-gpsT>10?'GPS lost':'GPS '+Math.round(acc)+' m')+(HAS.has(k)?'':' · outside the map')+(lock&&!pl&&gpsT?' · finding the road':'');
     const st=document.getElementById('stats');st.style.display=showStats?'':'none';
-    if(showStats) st.innerHTML=Math.round(fps)+' fps<br>'+i.calls+' draw calls<br>'+(i.triangles/1000).toFixed(0)+'k triangles<br>'+[...loaded.values()].filter(Boolean).length+' tiles · '+NET.roads.length+' roads<br>'+(MAP_T?'map '+new Date(MAP_T).toLocaleString('en-CA',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'map '+IDX.built)+' · page '+PAGEV+' · page uploaded '+(PAGE_T?new Date(PAGE_T).toLocaleString('en-CA',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'?');}}
+    if(showStats) st.innerHTML=Math.round(fps)+' fps<br>'+i.calls+' draw calls<br>'+(i.triangles/1000).toFixed(0)+'k triangles<br>'+[...loaded.values()].filter(Boolean).length+' tiles · '+NET.roads.length+' roads<br>Source: '+MAP_SRC+' · focus '+tileDiag.focus+'<br>Required tiles: '+tileDiag.ready+'/'+tileDiag.wanted+'<br>404: '+tileDiag.http404+' · 429: '+tileDiag.http429+' · other HTTP: '+tileDiag.other+' · mesh errors: '+tileDiag.decode+'<br>'+(MAP_T?'map '+new Date(MAP_T).toLocaleString('en-CA',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'map '+IDX.built)+' · page '+PAGEV+' · page uploaded '+(PAGE_T?new Date(PAGE_T).toLocaleString('en-CA',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'}):'?');}}
 document.getElementById('bLock').onclick=e=>{lock=!lock;e.target.classList.toggle('on',lock);e.target.textContent=lock?'Lane lock':'Raw GPS';};
 document.getElementById('bNight').onclick=()=>{night=!night;SET.time=night?'night':'day';saveSet();sky();};
 /* (step 6) Settings: the gear button. Choices apply right away and are remembered in this browser */
