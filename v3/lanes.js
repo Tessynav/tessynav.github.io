@@ -8,6 +8,9 @@
    The car is then drawn on the lane itself, so it follows every curve of the road and can't zigzag. */
 (function (root) {
   const CELL = 50;
+  // Provisional vertical tolerance for junctions; validate against published ramp tiles.
+  const JOIN_HEIGHT = 1.0;
+  function sameLevel(h, c) { return Number.isFinite(h) && Number.isFinite(c.h) && Math.abs(h-c.h) <= JOIN_HEIGHT; }
   /* the road network. It can grow: add() takes more roads (the tiles around the car, as you drive); a road that
      comes in two tiles is kept once (by its 'g' id) */
   function Net(data) {
@@ -50,15 +53,38 @@
         const i = e ? r.n - 1 : 0;
         if (old && !inBox(r.P[2 * i], r.P[2 * i + 1])) continue;
         r.ends[e] = [];
-        for (const c of this.near(r.P[2 * i], r.P[2 * i + 1], 2.5)) if (c.k !== k) r.ends[e].push([c.k, c.s]);
+        for (const c of this.near(r.P[2 * i], r.P[2 * i + 1], 2.5)) if (c.k !== k && sameLevel(r.h[i], c)) r.ends[e].push([c.k, c.s]);
       }
       /* roads that touch anywhere (crossings in the middle of both count too) */
       for (let i = 0; i < r.n; i++) {
         if (old && !inBox(r.P[2 * i], r.P[2 * i + 1])) continue;
-        for (const c of this.near(r.P[2 * i], r.P[2 * i + 1], 1.2)) if (c.k !== k) { r.adj.add(c.k); this.roads[c.k].adj.add(k); }
+        for (const c of this.near(r.P[2 * i], r.P[2 * i + 1], 1.2)) if (c.k !== k && sameLevel(r.h[i], c)) { r.adj.add(c.k); this.roads[c.k].adj.add(k); }
       }
     }
     return nw.length;
+  };
+  // Sample the tracked road at the final drawn position, not at the unsmoothed prediction.
+  Net.prototype.surfaceAt = function (pose) {
+    if (!pose || !Number.isInteger(pose.k) || !this.roads[pose.k]) return null;
+    const road = this.roads[pose.k];
+    const c = this.near(pose.x, pose.z, Math.max(road.w / 2 + 2, 5), pose.k)[0];
+    if (!c || !Number.isFinite(c.h) || c.dist > road.w / 2 + 2) return null;
+    // Only extend past an endpoint onto a directly connected, aligned road.
+    const along=(pose.x-c.px)*c.tx+(pose.z-c.pz)*c.tz;
+    const end=c.s<0.01&&along< -0.01?0:road.L-c.s<0.01&&along>0.01?1:-1;
+    if(end>=0){let best=c;for(const [k] of road.ends[end]){
+      const q=this.near(pose.x,pose.z,Math.max(road.w/2+2,5),k)[0];
+      if(q&&Number.isFinite(q.h)&&Math.abs(q.tx*c.tx+q.tz*c.tz)>0.85&&q.dist<best.dist-0.01)best=q;
+    }return best.h;}
+    return c.h;
+  };
+  Net.prototype.axleSurface = function (pose, wheelbase = 2.875) {
+    if (!pose || !Number.isFinite(pose.hd3)) return null;
+    const half = wheelbase / 2, dx = Math.sin(pose.hd3)*half, dz = Math.cos(pose.hd3)*half;
+    const front = this.surfaceAt({...pose,x:pose.x+dx,z:pose.z+dz});
+    const rear = this.surfaceAt({...pose,x:pose.x-dx,z:pose.z-dz});
+    if (front === null || rear === null) return null;
+    return {h:(front+rear)/2,pitch:Math.atan2(front-rear,wheelbase)};
   };
   Net.prototype.joined = function (a, b) {
     const A = this.roads[a].adj;
@@ -68,13 +94,13 @@
     return false;
   };
   /* nearest point of every road within 'rad' metres */
-  Net.prototype.near = function (x, z, rad) {
+  Net.prototype.near = function (x, z, rad, onlyRoad = null) {
     const best = new Map(), seen = new Set();
     for (let gx = Math.floor((x - rad) / CELL); gx <= Math.floor((x + rad) / CELL); gx++)
       for (let gz = Math.floor((z - rad) / CELL); gz <= Math.floor((z + rad) / CELL); gz++) {
         const l = this.grid.get(gx + ',' + gz); if (!l) continue;
         for (let j = 0; j < l.length; j += 2) {
-          const k = l[j], i = l[j + 1], sk = k * 100000 + i; if (seen.has(sk)) continue; seen.add(sk);
+          const k = l[j], i = l[j + 1]; if (onlyRoad !== null && k !== onlyRoad) continue; const sk = k * 100000 + i; if (seen.has(sk)) continue; seen.add(sk);
           const r = this.roads[k], ax = r.P[2 * i], az = r.P[2 * i + 1], bx = r.P[2 * i + 2], bz = r.P[2 * i + 3];
           const dx = bx - ax, dz = bz - az, L2 = dx * dx + dz * dz || 1e-9;
           const u = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / L2));
@@ -85,7 +111,7 @@
             const ln = Math.sqrt(L2), tx = dx / ln, tz = dz / ln;
             /* signed side: + = left of the road's drawing direction (x east, z south: left of (tx,tz) is (tz,-tx)) */
             const d = (x - px) * tz - (z - pz) * tx;
-            best.set(k, { k, i, u, s: r.cs[i] + ln * u, dist, d, tx, tz, px, pz });
+            best.set(k, { k, i, u, s: r.cs[i] + ln * u, dist, d, tx, tz, px, pz, h: r.h[i] + (r.h[i+1]-r.h[i])*u });
           }
         }
       }
@@ -138,7 +164,15 @@
       if (st && !st.free) {
         if (st.k === c.k) cost += 0;
         else if (net.joined(st.k, c.k)) cost += 0.4;
-        else cost += 2.5;
+        else {
+          cost += 2.5;
+          // Prefer the established deck when both roads remain plausible in GPS space.
+          const current = C.find(q => q.k === st.k);
+          if (current && current.dist <= net.roads[st.k].w / 2 + 5 && Number.isFinite(current.h) && Number.isFinite(c.h)) {
+            const dh = Math.abs(current.h - c.h);
+            if (dh > JOIN_HEIGHT) cost += Math.min(8, (dh - JOIN_HEIGHT) * 2);
+          }
+        }
       }
       if (r.s === 'link') cost += 0.2;
       /* (split: see below) */
@@ -241,7 +275,8 @@
   /* where to draw the car at time t (between fixes it keeps moving at your speed along the lane) */
   Track.prototype.pose = function (t, dt) {
     const st = this.st, net = this.net; if (!st) return null;
-    if (st.free) return this.blend({ x: st.x, z: st.z, h: 0, hd3: st.hd != null ? Math.atan2(Math.sin(st.hd * Math.PI / 180), -Math.cos(st.hd * Math.PI / 180)) : 0, free: true }, dt);
+    const predictionSpeed = t - st.t < 1 ? st.v : 0;
+    if (st.free) return this.blend({ x: st.x, z: st.z, h: 0, hd3: st.hd != null ? Math.atan2(Math.sin(st.hd * Math.PI / 180), -Math.cos(st.hd * Math.PI / 180)) : 0, free: true }, dt, 0);
     let k = st.k, dir = st.dir, s = st.s + dir * st.v * Math.max(0, Math.min(1, t - st.t));
     let r = net.roads[k];
     /* past the end of this road piece: carry on into the connecting piece that continues straightest */
@@ -267,12 +302,12 @@
     const lat = k === st.k ? st.lat : want;
     const p = net.at(k, s);
     /* left of drawing direction is (tz, -tx) */
-    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, lane: st.lane, road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt);
+    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, lane: st.lane, road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt, predictionSpeed);
   };
   /* when the answer changes suddenly (a new road chosen at a junction), slide there over about a second instead of jumping
      (v3, Nov 26: was half a second, which looked like a push forward after turns) */
-  Track.prototype.blend = function (p, dt) {
-    const r0 = this.raw, v = (this.st && this.st.v) || 0; dt = dt || 0.033;
+  Track.prototype.blend = function (p, dt, predictionSpeed) {
+    const r0 = this.raw, v = predictionSpeed || 0; dt = dt || 0.033;
     this.ox = this.ox || 0; this.oz = this.oz || 0; this.oy = this.oy || 0; this.oh = this.oh || 0;
     if (r0) {
       /* where the car should be if it just kept going: last answer moved forward at your speed */
@@ -306,7 +341,7 @@
       let o = Infinity, mine = null;
       for (const c of this.net.near(lp2.x, lp2.z, 15)) {
         const r = this.net.roads[c.k]; if (c.k === p.k) mine = c;
-        if (SLOW_ONLY[r.s]) continue; o = Math.min(o, c.dist - r.w / 2);
+        if (SLOW_ONLY[r.s] || !sameLevel(p.h, c)) continue; o = Math.min(o, c.dist - r.w / 2);
       }
       const over = o + cw;
       if (over > 0.05 && over < 3 && mine && mine.dist > 1e-3 && mine.dist < p.road.w / 2 + 3) {
@@ -321,7 +356,7 @@
     /* (Nov 27, 19:17 drive: "the car is just shifting, not turning like a normal car") the car's nose points where the car
        is really going: its own drawn path over the last ~0.3 s (the road's direction alone left it sliding sideways
        through turns and slides). Slow or stopped: the road's direction. It turns at most ~57° a second, like a car */
-    const vv = (this.st && this.st.v) || 0, H = this.drawn || (this.drawn = []);
+    const vv = v, H = this.drawn || (this.drawn = []);
     this.clk = (this.clk || 0) + dt; H.push([this.clk, out.x, out.z]); while (H.length > 2 && this.clk - H[1][0] > 0.3) H.shift();
     let want = out.hd3;
     const a0 = H[0], mvd = Math.hypot(out.x - a0[1], out.z - a0[2]);
