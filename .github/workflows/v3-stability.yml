@@ -32,6 +32,10 @@ jobs:
           - field: '0'
             land: ''
             label: baseline
+          - field: '0'
+            land: ''
+            label: tile-recovery
+            fail_tile: '1'
           - field: '1'
             land: ''
             label: field-normal
@@ -47,6 +51,7 @@ jobs:
     env:
       FIELD_TEST: ${{ matrix.field }}
       LAND: ${{ matrix.land }}
+      FAIL_TILE: ${{ matrix.fail_tile }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
