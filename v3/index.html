@@ -472,7 +472,7 @@ function setPanel(){
     '<div class="row"><div>Record button<small>Record your drives to send them for checking</small></div>'+tg('record')+'</div>';
   const configured=!!(TN.up.get('token')&&TN.up.get('pass'));
   const section=document.createElement('div');
-  section.innerHTML='<div class="row"><div>Encrypted drive upload<small>'+ (configured?'Configured':'Not configured')+'</small></div><button class="tg" id="upSetup">Set up</button></div><div id="upFields" hidden><label>Setup code <input id="upCode" autocomplete="off" style="width:90%;font-size:18px"></label><label>Encryption password <input id="upPass" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upApply">Activate upload</button><p id="upStatus" role="status"></p></div><div class="row"><div>Saved drives</div><a href="recover.html" style="color:white">View</a></div>';
+  section.innerHTML='<div class="row"><div>Encrypted drive upload<small>'+ (configured?'Configured':'Not configured')+'</small></div><button class="tg" id="upSetup">Set up</button></div><div id="upFields" hidden><label>Setup code <input id="upCode" autocomplete="off" style="width:90%;font-size:18px"></label><label>Encryption password <input id="upPass" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upApply">Activate upload</button><details><summary>Manual activation (no setup code)</summary><label>Restricted GitHub token <input id="upToken" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upManual">Verify and activate</button><small>Credentials are stored in this browser. Use a token restricted to the trips repository.</small></details><p id="upStatus" role="status"></p></div><div class="row"><div>Saved drives</div><a href="recover.html" style="color:white">View</a></div>';
   rows.append(section);
   section.querySelector('#upSetup').onclick=()=>{section.querySelector('#upFields').hidden=false;};
   section.querySelector('#upApply').onclick=async()=>{
@@ -482,6 +482,13 @@ function setPanel(){
     button.disabled=true;status.textContent='Activating…';
     try{await TN.up.useCode(code,pass);input.value='';if(!TN.up.get('token')||!TN.up.get('pass'))throw new Error('Browser could not save settings');status.textContent='Upload configured. Close settings and press Upload to send the latest saved drive.';}
     catch(e){status.textContent='Setup failed: '+e.message;}finally{button.disabled=false;}
+  };
+  section.querySelector('#upManual').onclick=async()=>{
+    const field=section.querySelector('#upToken'),password=section.querySelector('#upPass'),token=field.value.trim(),pass=password.value,status=section.querySelector('#upStatus'),button=section.querySelector('#upManual');
+    if(!token||!pass){status.textContent='Enter the token and encryption password.';return;}
+    if(rec.rec||upBusy){status.textContent='Stop recording and wait for uploads first.';return;}
+    button.disabled=true;status.textContent='Checking repository access…';
+    try{const repo='Tessynav/tessynav-trips';const response=await fetch('https://api.github.com/repos/'+repo,{headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token},cache:'no-store'});if(!response.ok)throw new Error('GitHub '+response.status);const info=await response.json();if(info.permissions&&info.permissions.push===false)throw new Error('Token does not have write access');TN.up.set('repo',repo);TN.up.set('token',token);TN.up.set('pass',pass);if(TN.up.get('token')!==token||TN.up.get('pass')!==pass)throw new Error('Browser could not save settings');field.value='';password.value='';status.textContent='Repository accessible. Close settings and press Upload to verify write access and send the saved drive.';}catch(e){status.textContent='Activation failed: '+e.message;}finally{button.disabled=false;}
   };
   const tin=document.getElementById('tsIn'),tout=document.getElementById('tsOut');
   if(tin) tin.onclick=()=>{try{localStorage.setItem('tn2_tesla_return',location.pathname);}catch(e){}TN.tesla.signIn();};
