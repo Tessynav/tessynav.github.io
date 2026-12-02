@@ -168,7 +168,8 @@ sky();
 let IDX=null,HAS=new Set(),NETHAS=new Set();const loaded=new Map(),netDone=new Set(),retryAt=new Map(),netRetryAt=new Map();
 const tileFailures={mesh:0,network:0};
 let activeDownloads=0,downloadPause=0;const downloadQueue=[];let downloadFocus=null;
-function downloadDistance(url){const m=url.match(/\/(?:t|n)\/(-?\d+)_(-?\d+)\./);if(!m||!downloadFocus)return 0;return Math.hypot((Number(m[1])+.5)*downloadFocus.T-downloadFocus.x,(Number(m[2])+.5)*downloadFocus.T-downloadFocus.z)-(url.includes('/n/')?1:0);}
+function tilePriority(dx,dz,hd,v){const d=Math.hypot(dx,dz);if(!Number.isFinite(hd)||!Number.isFinite(v)||v<3)return d;const ahead=dx*Math.sin(hd*Math.PI/180)-dz*Math.cos(hd*Math.PI/180);return d-Math.max(-1,Math.min(1,ahead/Math.max(d,1)))*Math.min(300,v*8);}
+function downloadDistance(url){const m=url.match(/\/(?:t|n)\/(-?\d+)_(-?\d+)\./);if(!m||!downloadFocus)return 0;const {x,z,T,hd,v}=downloadFocus;return tilePriority((Number(m[1])+.5)*T-x,(Number(m[2])+.5)*T-z,hd,v)-(url.includes('/n/')?1:0);}
 function pruneDownloads(){if(!downloadFocus)return;const {x,z,T}=downloadFocus;for(let i=downloadQueue.length-1;i>=0;i--){const job=downloadQueue[i],m=job.url.match(/\/(t|n)\/(-?\d+)_(-?\d+)\./);if(!m)continue;const a=Number(m[2]),b=Number(m[3]);const obsolete=m[1]==='t'?Math.hypot((a+.5)*T-x,(b+.5)*T-z)>2000:Math.abs(a-Math.floor(x/T))>2||Math.abs(b-Math.floor(z/T))>2;if(obsolete){downloadQueue.splice(i,1);const e=new Error('obsolete queued tile');e.name='ObsoleteTile';job.reject(e);}}}
 function pumpDownloads(){pruneDownloads();while(activeDownloads<4&&downloadQueue.length){downloadQueue.sort((a,b)=>downloadDistance(a.url)-downloadDistance(b.url));const job=downloadQueue.shift();activeDownloads++;job.run().then(job.resolve,job.reject).finally(()=>{activeDownloads--;pumpDownloads();});}}
 function gunzip(url){return new Promise((resolve,reject)=>{downloadQueue.push({url,run:()=>fetchTileData(url),resolve,reject});pumpDownloads();});}
@@ -248,9 +249,9 @@ function lights(arr,grp){const M=new THREE.Matrix4(),B=new THREE.Matrix4(),O=new
     list.forEach((b,i)=>{M.copy(b);if(off) M.multiply(off);m.setMatrixAt(i,M);});grp.add(m);};
   add(tPoleG,tPoleM,poles);add(tArmG,tPoleM,arms);add(tHeadG,tHeadM,heads);
   [0.53,0,-0.53].forEach((dy,k)=>add(tLampG,tLampM[k],heads,new THREE.Matrix4().makeTranslation(0,dy,-0.235)));}
-function want(x,z){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floor(z/T),r=1400;
-  downloadFocus={x,z,T};pruneDownloads();const jobs=[];for(let a=tx-3;a<=tx+3;a++) for(let b=tz-3;b<=tz+3;b++){const k=a+'_'+b,d=Math.hypot((a+0.5)*T-x,(b+0.5)*T-z);if(HAS.has(k)&&d<r)jobs.push({a,b,d,net:false});if(Math.abs(a-tx)<=1&&Math.abs(b-tz)<=1&&NETHAS.has(k))jobs.push({a,b,d:d-1,net:true});}
-  jobs.sort((a,b)=>a.d-b.d);for(const j of jobs){if(j.net)loadNet(j.a+'_'+j.b);else loadTile(j.a,j.b);}
+function want(x,z,fix=null){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floor(z/T),r=1400;
+  downloadFocus={x,z,T,hd:fix?.hd,v:fix?.v};pruneDownloads();const jobs=[];for(let a=tx-3;a<=tx+3;a++) for(let b=tz-3;b<=tz+3;b++){const k=a+'_'+b,d=Math.hypot((a+0.5)*T-x,(b+0.5)*T-z);if(HAS.has(k)&&d<r)jobs.push({a,b,d,net:false});if(Math.abs(a-tx)<=1&&Math.abs(b-tz)<=1&&NETHAS.has(k))jobs.push({a,b,d:d-1,net:true});}
+  jobs.sort((a,b)=>tilePriority((a.a+.5)*T-x,(a.b+.5)*T-z,downloadFocus.hd,downloadFocus.v)-(a.net?1:0)-tilePriority((b.a+.5)*T-x,(b.b+.5)*T-z,downloadFocus.hd,downloadFocus.v)+(b.net?1:0));for(const j of jobs){if(j.net)loadNet(j.a+'_'+j.b);else loadTile(j.a,j.b);}
   for(const [k,g] of loaded){if(!g) continue;const [a,b]=k.split('_').map(Number);
     if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)>r+600){S.remove(g);g.traverse(o=>{if(o.geometry&&!o.isInstancedMesh&&![pole,lampG,boxG,stopG,thin,trunkG,crownG,pineG,poolG].includes(o.geometry)) o.geometry.dispose();});loaded.delete(k);}}}
 /* ------------------------------------------------------------------ recording: the same trip format, encryption and
@@ -319,7 +320,7 @@ ctrl.touches={ONE:THREE.TOUCH.PAN,TWO:THREE.TOUCH.DOLLY_ROTATE};ctrl.mouseButton
 const now=()=>performance.now()/1000;
 function onFix(c){const q=toL(c.longitude,c.latitude);acc=c.accuracy;gpsT=now();
   const f={t:now(),x:q[0],z:q[1],v:c.speed==null||isNaN(c.speed)?(lastFix?lastFix.v:0):c.speed,hd:c.heading==null||isNaN(c.heading)?null:c.heading};
-  want(f.x,f.z);
+  want(f.x,f.z,ok?f:null);
   /* (page 7, Nov 26 13:35 drive on Nuns' Island: for a few seconds the car's GPS said 'accuracy 10 km' while its points
      stayed smooth and right; ignoring them froze the car, which then raced to catch up) a point with no accuracy is still
      used when it fits where the car was going */
@@ -427,7 +428,7 @@ function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.mi
   if(car){car.position.set(p.x,(p.h||0)+0.06,p.z);car.rotation.order='YXZ';car.rotation.y=p.hd3+Math.PI;car.rotation.x=pitch;if(car.userData.tail) car.userData.tail.opacity=night?1:0;}
   document.getElementById('spd').firstChild.nodeValue=now()-gpsT>1||!goodFix||now()-goodFix.t>1?'—':Math.round((goodFix.v||0)*3.6);
   let d=p.hd3-camHd;d=Math.atan2(Math.sin(d),Math.cos(d));camHd+=d*Math.min(1,dt*2.5);
-  if(follow){camPos.set(p.x-Math.sin(camHd)*30,(p.h||0)+21,p.z-Math.cos(camHd)*30);camLook.set(p.x+Math.sin(camHd)*22,(p.h||0),p.z+Math.cos(camHd)*22);cam.position.lerp(camPos,Math.min(1,dt*4));cam.lookAt(camLook);want(p.x,p.z);}
+  if(follow){camPos.set(p.x-Math.sin(camHd)*30,(p.h||0)+21,p.z-Math.cos(camHd)*30);camLook.set(p.x+Math.sin(camHd)*22,(p.h||0),p.z+Math.cos(camHd)*22);cam.position.lerp(camPos,Math.min(1,dt*4));cam.lookAt(camLook);want(p.x,p.z,goodFix&&now()-goodFix.t<1?goodFix:null);}
   else{ctrl.update();want(ctrl.target.x,ctrl.target.z);}
   if(NAV) try{NAV.update(dt,p.x,p.z,cam.position.y,follow?p.x:ctrl.target.x,follow?p.z:ctrl.target.z);}catch(e){console.error(e);NAV=null;}
   if(CHG) try{CHG.update(dt,follow?p.x:ctrl.target.x,follow?p.z:ctrl.target.z,follow);}catch(e){CHG=null;}
