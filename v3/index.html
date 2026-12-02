@@ -100,6 +100,9 @@ const skyDome=new THREE.Mesh(new THREE.SphereGeometry(3600,24,12),skyM);skyDome.
 const sky=()=>{const c=night?0x141c33:0xcfe2f2;skyU.top.value.set(night?0x0e1736:0x4f8fd8);skyU.hor.value.set(c);R.setClearColor(c);S.fog=new THREE.Fog(c,600,1900);hemi.intensity=night?0.38:0.85;sun.intensity=night?0.15:1.0;U.night.value=night?1:0;document.getElementById('bNight').classList.toggle('on',night);};
 /* the ground under everything (the land the map has nothing on) */
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(20000,20000),new THREE.MeshLambertMaterial({color:0x6f8f5a}));ground.rotation.x=-Math.PI/2;S.add(ground);
+// Development diagnostic: isolate fallback ground and tile land layers independently.
+const debugLand=new URLSearchParams(location.search).get('land');
+if(debugLand==='off'||debugLand==='plane')ground.visible=false;
 const U={night:{value:0}};
 const lam=c=>{const m=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});return m;};
 const MAT={ground:lam(),paved:lam(),road:lam(),drive:lam(),walk:lam(),paint:new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}),deck:lam()};
@@ -187,7 +190,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
     /* (Nov 29, Mazen's A10 drive: a black wall) a corner whose faces point both ways gets no light direction and draws
        black: light it like a flat surface instead */
     {const N=g.attributes.normal.array;for(let i=0;i<N.length;i+=3){if(N[i]*N[i]+N[i+1]*N[i+1]+N[i+2]*N[i+2]<1e-8||N[i]!==N[i]){N[i]=0;N[i+1]=1;N[i+2]=0;}}}
-    const m=new THREE.Mesh(g,MAT[L.name]||MAT.road);m.renderOrder={ground:1,water:1,paved:2,road:3,walk:3,paint:4,shade:4.5}[L.name]||5;grp.add(m);}
+    const m=new THREE.Mesh(g,MAT[L.name]||MAT.road);m.renderOrder={ground:1,water:1,paved:2,road:3,walk:3,paint:4,shade:4.5}[L.name]||5;if(L.name==='ground'&&(debugLand==='off'||debugLand==='tiles'))m.visible=false;grp.add(m);}
   props(hdr.props,grp);
   if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}}
 /* the road network for lane lock comes in tiles too; they are added as the car gets near (each road once) */
