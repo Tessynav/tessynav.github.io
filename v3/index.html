@@ -301,7 +301,7 @@ async function uploadTrip(trip,key){
 }
 document.getElementById('bUpload').onclick=()=>{
   if(rec.rec||upBusy){msg('Stop recording or wait for upload to finish.',4000);return;}
-  try{const key=pendingArchive()[0];const trip=key?JSON.parse(localStorage.getItem(key)):rec.saved();
+  try{const latest=rec.saved();const key=latest?null:pendingArchive()[0];const trip=latest||(key?JSON.parse(localStorage.getItem(key)):null);
     if(trip)uploadTrip(trip,key);else msg('No saved drives.',4000);
   }catch(e){msg('Unable to read saved drive; data retained.',8000);}
 };
@@ -315,7 +315,7 @@ function flagShoot(cv){if(!flagShots||!rec.rec) return;const t=performance.now()
 document.getElementById('bRec').onclick=e=>{const b=e.target;
   if(upBusy){msg('Wait for upload to finish.',4000);return;}
   if(rec.rec){document.getElementById('bFlag').style.display='none';const trip=rec.stop();b.classList.remove('rec');b.textContent='● Record';
-    if(trip){window.__failedTrip=trip;try{localStorage.setItem(RKEY,JSON.stringify(Object.assign({},trip,{shots:undefined})));const fl=(trip.shots||[]).filter(x=>x[2]==='flag');if(fl.length)localStorage.setItem(RKEY+'_flags',JSON.stringify(fl));msg('Drive saved locally. Upload is optional.',8000);}catch(e){msg('Storage limit: drive retained in memory; do not refresh.',12000);}}return;}
+    if(trip){window.__failedTrip=trip;try{localStorage.setItem(RKEY,JSON.stringify(Object.assign({},trip,{shots:undefined})));const fl=(trip.shots||[]).filter(x=>x[2]==='flag');if(fl.length)localStorage.setItem(RKEY+'_flags',JSON.stringify(fl));msg('Drive saved locally.',8000);if(TN.up.get('token')&&TN.up.get('pass'))uploadTrip(trip);else msg('Drive saved locally. Upload setup required.',10000);}catch(e){msg('Storage limit: drive retained in memory; do not refresh.',12000);}}return;}
   if(!archivePending())return;
   rec.start();rec.rec.app='v3';rec.rec.info.view='v3';rec.rec.info.map=IDX.built;b.classList.add('rec');b.textContent='■ Stop';msg('Recording ●',2500);document.getElementById('bFlag').style.display='';};
 let recLast=0,worst=0;
