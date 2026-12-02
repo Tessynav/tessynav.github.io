@@ -25,6 +25,28 @@ jobs:
       - name: Validate browser scripts
         run: node v3/tests/browser-syntax.cjs
   browser-smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - field: '0'
+            land: ''
+            label: baseline
+          - field: '1'
+            land: ''
+            label: field-normal
+          - field: '1'
+            land: plane
+            label: field-plane
+          - field: '1'
+            land: tiles
+            label: field-tiles
+          - field: '1'
+            land: 'off'
+            label: field-off
+    env:
+      FIELD_TEST: ${{ matrix.field }}
+      LAND: ${{ matrix.land }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -40,5 +62,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: browser-smoke
-          path: browser-smoke.png
+          name: browser-smoke-${{ matrix.label }}
+          path: browser-smoke*.png
