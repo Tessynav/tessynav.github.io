@@ -172,7 +172,7 @@ function tilePriority(dx,dz,hd,v){const d=Math.hypot(dx,dz);if(!Number.isFinite(
 function downloadDistance(url){const m=url.match(/\/(?:t|n)\/(-?\d+)_(-?\d+)\./);if(!m||!downloadFocus)return 0;const {x,z,T,hd,v}=downloadFocus;return tilePriority((Number(m[1])+.5)*T-x,(Number(m[2])+.5)*T-z,hd,v)-(url.includes('/n/')?1:0);}
 function pruneDownloads(){if(!downloadFocus)return;const {x,z,T}=downloadFocus;for(let i=downloadQueue.length-1;i>=0;i--){const job=downloadQueue[i],m=job.url.match(/\/(t|n)\/(-?\d+)_(-?\d+)\./);if(!m)continue;const a=Number(m[2]),b=Number(m[3]);const obsolete=m[1]==='t'?Math.hypot((a+.5)*T-x,(b+.5)*T-z)>2000:Math.abs(a-Math.floor(x/T))>2||Math.abs(b-Math.floor(z/T))>2;if(obsolete){downloadQueue.splice(i,1);const e=new Error('obsolete queued tile');e.name='ObsoleteTile';job.reject(e);}}}
 function pumpDownloads(){pruneDownloads();while(activeDownloads<4&&downloadQueue.length){downloadQueue.sort((a,b)=>downloadDistance(a.url)-downloadDistance(b.url));const job=downloadQueue.shift();activeDownloads++;job.run().then(job.resolve,job.reject).finally(()=>{activeDownloads--;pumpDownloads();});}}
-function gunzip(url){return new Promise((resolve,reject)=>{downloadQueue.push({url,run:()=>fetchTileData(url),resolve,reject});pumpDownloads();});}
+function gunzip(url){if(legacyStreaming)return fetchTileData(url);return new Promise((resolve,reject)=>{downloadQueue.push({url,run:()=>fetchTileData(url),resolve,reject});pumpDownloads();});}
 async function fetchTileData(url){
   for(let a=0;a<3;a++){
     try{while(downloadPause>Date.now())await new Promise(z=>setTimeout(z,downloadPause-Date.now()));const r=await fetch(url);if(r.status===404) break;if(r.status===429){const raw=r.headers.get('Retry-After');const delay=raw===null?5000:/^\d+$/.test(raw)?Number(raw)*1000:Date.parse(raw)-Date.now();downloadPause=Math.max(downloadPause,Date.now()+Math.max(1000,Number.isFinite(delay)?delay:5000));throw new Error('429');}if(!r.ok) throw new Error(r.status);
@@ -249,7 +249,14 @@ function lights(arr,grp){const M=new THREE.Matrix4(),B=new THREE.Matrix4(),O=new
     list.forEach((b,i)=>{M.copy(b);if(off) M.multiply(off);m.setMatrixAt(i,M);});grp.add(m);};
   add(tPoleG,tPoleM,poles);add(tArmG,tPoleM,arms);add(tHeadG,tHeadM,heads);
   [0.53,0,-0.53].forEach((dy,k)=>add(tLampG,tLampM[k],heads,new THREE.Matrix4().makeTranslation(0,dy,-0.235)));}
-function want(x,z,fix=null){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floor(z/T),r=1400;
+const legacyStreaming=new URLSearchParams(location.search).get('stream')==='legacy';
+function wantLegacy(x,z){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floor(z/T),r=1400;
+  for(let a=tx-3;a<=tx+3;a++) for(let b=tz-3;b<=tz+3;b++){const k=a+'_'+b;if(!HAS.has(k)) continue;
+    if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)<r) loadTile(a,b);}
+  for(let a=tx-1;a<=tx+1;a++) for(let b=tz-1;b<=tz+1;b++) loadNet(a+'_'+b);
+  for(const [k,g] of loaded){if(!g) continue;const [a,b]=k.split('_').map(Number);
+    if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)>r+600){S.remove(g);g.traverse(o=>{if(o.geometry&&!o.isInstancedMesh&&![pole,lampG,boxG,stopG,thin,trunkG,crownG,pineG,poolG].includes(o.geometry)) o.geometry.dispose();});loaded.delete(k);}}}
+function want(x,z,fix=null){if(legacyStreaming)return wantLegacy(x,z);if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floor(z/T),r=1400;
   downloadFocus={x,z,T,hd:fix?.hd,v:fix?.v};pruneDownloads();const jobs=[];for(let a=tx-3;a<=tx+3;a++) for(let b=tz-3;b<=tz+3;b++){const k=a+'_'+b,d=Math.hypot((a+0.5)*T-x,(b+0.5)*T-z);if(HAS.has(k)&&d<r)jobs.push({a,b,d,net:false});if(Math.abs(a-tx)<=1&&Math.abs(b-tz)<=1&&NETHAS.has(k))jobs.push({a,b,d:d-1,net:true});}
   jobs.sort((a,b)=>tilePriority((a.a+.5)*T-x,(a.b+.5)*T-z,downloadFocus.hd,downloadFocus.v)-(a.net?1:0)-tilePriority((b.a+.5)*T-x,(b.b+.5)*T-z,downloadFocus.hd,downloadFocus.v)+(b.net?1:0));for(const j of jobs){if(j.net)loadNet(j.a+'_'+j.b);else loadTile(j.a,j.b);}
   for(const [k,g] of loaded){if(!g) continue;const [a,b]=k.split('_').map(Number);
