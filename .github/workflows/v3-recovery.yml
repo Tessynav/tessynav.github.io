@@ -16,3 +16,5 @@ jobs:
       - run: node v3/tests/gps-loss.cjs
       - run: node v3/tests/road-levels.cjs
       - run: node v3/tests/deck-retention.cjs
+      - run: node --check v3/nav.js
+      - run: node v3/tests/nav-heights.cjs
