@@ -23,8 +23,12 @@ async function routePoints(){
 (async()=>{const points=process.env.FIELD_TEST==='1'?[[45.4440,-73.4392],[45.44454,-73.43848],[45.44560,-73.43691],[45.44751,-73.43368]].map(([latitude,longitude])=>({latitude,longitude,accuracy:3})):await routePoints();const browser=await chromium.launch({args:['--enable-webgl','--use-angle=swiftshader','--enable-unsafe-swiftshader']});
 try{const context=await browser.newContext({viewport:{width:1280,height:800},geolocation:points[0],permissions:['geolocation']});
 // Test-only proxy: preserve the published map bytes without changing production CORS.
+let injected=false,failedUrl=null,recovered=false;
 await context.route('https://map.mapkoon.com/**',async route=>{
+ const url=route.request().url();
+ if(process.env.FAIL_TILE==='1'&&!injected&&/\/t\/[^/]+\.bin\.gz$/.test(url)){injected=true;failedUrl=url;console.log('INJECTED TILE 404',url);return route.fulfill({status:404,headers:{'access-control-allow-origin':'*'},body:''});}
  const response=await route.fetch();
+ if(url===failedUrl&&response.ok()){recovered=true;console.log('RECOVERED TILE',url);}
  await route.fulfill({response,headers:{...response.headers(),'access-control-allow-origin':'http://127.0.0.1:8765'}});
 });
 const page=await context.newPage(),errors=[];
@@ -34,6 +38,7 @@ page.on('requestfailed',r=>console.log('REQUEST FAILED',r.url(),r.failure()?.err
 try{await page.goto('http://127.0.0.1:8765/v3/'+(process.env.LAND?'?land='+process.env.LAND:''),{waitUntil:'domcontentloaded',timeout:60000});
 await page.locator('#load').waitFor({state:'detached',timeout:120000});
 await page.locator('#bStats').click();
+if(process.env.FAIL_TILE==='1'){await page.waitForTimeout(20000);assert.ok(injected,'no tile failure injected');assert.ok(recovered,'failed tile not fetched successfully again');console.log('PASS tile retry after injected 404');}
 for(let i=0;i<points.length;i++){await context.setGeolocation(points[i]);await page.waitForTimeout(1500);console.log('ROAD SAMPLE',i,JSON.stringify(points[i]),await page.locator('#stats').innerText());}
 console.log('BROWSER STATS',await page.locator('#stats').innerText());console.log('GPS',await page.locator('#gps').innerText());
 assert.ok(await page.locator('canvas').count(),'canvas missing');assert.deepEqual(errors,[]);console.log('PASS Chromium startup and simulated GPS');
