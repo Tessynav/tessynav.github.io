@@ -169,7 +169,8 @@ let IDX=null,HAS=new Set(),NETHAS=new Set();const loaded=new Map(),netDone=new S
 const tileFailures={mesh:0,network:0};
 let activeDownloads=0,downloadPause=0;const downloadQueue=[];let downloadFocus=null;
 function downloadDistance(url){const m=url.match(/\/(?:t|n)\/(-?\d+)_(-?\d+)\./);if(!m||!downloadFocus)return 0;return Math.hypot((Number(m[1])+.5)*downloadFocus.T-downloadFocus.x,(Number(m[2])+.5)*downloadFocus.T-downloadFocus.z)-(url.includes('/n/')?1:0);}
-function pumpDownloads(){while(activeDownloads<4&&downloadQueue.length){downloadQueue.sort((a,b)=>downloadDistance(a.url)-downloadDistance(b.url));const job=downloadQueue.shift();activeDownloads++;job.run().then(job.resolve,job.reject).finally(()=>{activeDownloads--;pumpDownloads();});}}
+function pruneDownloads(){if(!downloadFocus)return;const {x,z,T}=downloadFocus;for(let i=downloadQueue.length-1;i>=0;i--){const job=downloadQueue[i],m=job.url.match(/\/(t|n)\/(-?\d+)_(-?\d+)\./);if(!m)continue;const a=Number(m[2]),b=Number(m[3]);const obsolete=m[1]==='t'?Math.hypot((a+.5)*T-x,(b+.5)*T-z)>2000:Math.abs(a-Math.floor(x/T))>2||Math.abs(b-Math.floor(z/T))>2;if(obsolete){downloadQueue.splice(i,1);const e=new Error('obsolete queued tile');e.name='ObsoleteTile';job.reject(e);}}}
+function pumpDownloads(){pruneDownloads();while(activeDownloads<4&&downloadQueue.length){downloadQueue.sort((a,b)=>downloadDistance(a.url)-downloadDistance(b.url));const job=downloadQueue.shift();activeDownloads++;job.run().then(job.resolve,job.reject).finally(()=>{activeDownloads--;pumpDownloads();});}}
 function gunzip(url){return new Promise((resolve,reject)=>{downloadQueue.push({url,run:()=>fetchTileData(url),resolve,reject});pumpDownloads();});}
 async function fetchTileData(url){
   for(let a=0;a<3;a++){
@@ -198,11 +199,11 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
     const m=new THREE.Mesh(g,MAT[L.name]||MAT.road);m.renderOrder={ground:1,water:1,paved:2,road:3,walk:3,paint:4,shade:4.5}[L.name]||5;if(L.name==='ground'&&(debugLand==='off'||debugLand==='tiles'))m.visible=false;grp.add(m);}
   props(hdr.props,grp);
   if(loaded.has(k)){S.add(grp);loaded.set(k,grp);retryAt.delete(k);}
-  }catch(e){loaded.delete(k);retryAt.set(k,performance.now()+5000);tileFailures.mesh++;console.warn('Map tile retry',k,e.message);}}
+  }catch(e){loaded.delete(k);if(e.name==='ObsoleteTile')return;retryAt.set(k,performance.now()+5000);tileFailures.mesh++;console.warn('Map tile retry',k,e.message);}}
 /* the road network for lane lock comes in tiles too; they are added as the car gets near (each road once) */
 async function loadNet(k){if(netDone.has(k)||!NETHAS.has(k)||(netRetryAt.get(k)||0)>performance.now()) return;netDone.add(k);
   try{const b=await gunzip(base+'n/'+k+'.json.gz');if(!b)throw new Error('empty network '+k);NET.add(JSON.parse(new TextDecoder().decode(b)).roads);netRetryAt.delete(k);}
-  catch(e){netDone.delete(k);netRetryAt.set(k,performance.now()+5000);tileFailures.network++;console.warn('Network tile retry',k,e.message);}}
+  catch(e){netDone.delete(k);if(e.name==='ObsoleteTile')return;netRetryAt.set(k,performance.now()+5000);tileFailures.network++;console.warn('Network tile retry',k,e.message);}}
 /* street furniture, shared shapes */
 const pole=new THREE.CylinderGeometry(0.12,0.15,8,6);pole.translate(0,4,0);const poleM=new THREE.MeshLambertMaterial({color:0x40444a});
 const lampG=new THREE.SphereGeometry(0.45,8,6);const lampM=new THREE.MeshBasicMaterial({color:0xffe2a0});
@@ -248,7 +249,7 @@ function lights(arr,grp){const M=new THREE.Matrix4(),B=new THREE.Matrix4(),O=new
   add(tPoleG,tPoleM,poles);add(tArmG,tPoleM,arms);add(tHeadG,tHeadM,heads);
   [0.53,0,-0.53].forEach((dy,k)=>add(tLampG,tLampM[k],heads,new THREE.Matrix4().makeTranslation(0,dy,-0.235)));}
 function want(x,z){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floor(z/T),r=1400;
-  downloadFocus={x,z,T};const jobs=[];for(let a=tx-3;a<=tx+3;a++) for(let b=tz-3;b<=tz+3;b++){const k=a+'_'+b,d=Math.hypot((a+0.5)*T-x,(b+0.5)*T-z);if(HAS.has(k)&&d<r)jobs.push({a,b,d,net:false});if(Math.abs(a-tx)<=1&&Math.abs(b-tz)<=1&&NETHAS.has(k))jobs.push({a,b,d:d-1,net:true});}
+  downloadFocus={x,z,T};pruneDownloads();const jobs=[];for(let a=tx-3;a<=tx+3;a++) for(let b=tz-3;b<=tz+3;b++){const k=a+'_'+b,d=Math.hypot((a+0.5)*T-x,(b+0.5)*T-z);if(HAS.has(k)&&d<r)jobs.push({a,b,d,net:false});if(Math.abs(a-tx)<=1&&Math.abs(b-tz)<=1&&NETHAS.has(k))jobs.push({a,b,d:d-1,net:true});}
   jobs.sort((a,b)=>a.d-b.d);for(const j of jobs){if(j.net)loadNet(j.a+'_'+j.b);else loadTile(j.a,j.b);}
   for(const [k,g] of loaded){if(!g) continue;const [a,b]=k.split('_').map(Number);
     if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)>r+600){S.remove(g);g.traverse(o=>{if(o.geometry&&!o.isInstancedMesh&&![pole,lampG,boxG,stopG,thin,trunkG,crownG,pineG,poolG].includes(o.geometry)) o.geometry.dispose();});loaded.delete(k);}}}
