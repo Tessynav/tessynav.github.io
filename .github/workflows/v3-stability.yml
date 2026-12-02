@@ -17,6 +17,7 @@ jobs:
       - run: node v3/tests/gps-loss.cjs
       - run: node v3/tests/road-levels.cjs
       - run: node v3/tests/nav-heights.cjs
+      - run: node v3/tests/deck-retention.cjs
       - name: Published map diagnostic
         continue-on-error: true
         run: node v3/tests/map-surface.cjs
@@ -27,6 +28,7 @@ jobs:
   browser-smoke:
     strategy:
       fail-fast: false
+      max-parallel: 2
       matrix:
         include:
           - field: '0'
