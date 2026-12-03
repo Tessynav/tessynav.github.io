@@ -634,8 +634,10 @@ function videoStart(){
  }catch(e){vp.active=false;if(vp.stream)vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vb.textContent='Video unavailable: '+e.message;}
 }
 const videoCounter=document.createElement('span');
-videoCounter.style.cssText='display:none;background:#171717;color:white;border:1px solid #555;border-radius:8px;padding:5px 8px;font:12px sans-serif;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none';
-document.getElementById('ctl').appendChild(videoCounter);
+videoCounter.style.cssText='display:none;position:absolute;left:calc(16px + env(safe-area-inset-left,0px));top:calc(100px + env(safe-area-inset-top,0px));z-index:15;background:rgba(20,22,26,.95);color:white;border:1px solid #555;border-radius:12px;padding:10px 14px;font:600 16px system-ui;white-space:nowrap;font-variant-numeric:tabular-nums;pointer-events:none;box-shadow:0 2px 8px #0005';
+const counterMain=document.createElement('div');counterMain.style.cssText='font:800 30px system-ui;letter-spacing:1px;color:#ff6262;font-variant-numeric:tabular-nums';
+const counterDetail=document.createElement('div');counterDetail.style.cssText='margin-top:4px;font:600 15px system-ui;color:#eee';
+videoCounter.append(counterMain,counterDetail);document.body.appendChild(videoCounter);
 function updateVideoCounter(){
  if(!vp.tripId)return;
  const running=!!rec.rec;
@@ -645,7 +647,9 @@ function updateVideoCounter(){
  const pending=segmentQueue.length;
  const completed=Math.max(0,vp.part-(vp.rec?1:0)-pending);
  videoCounter.style.display='inline-block';
- videoCounter.textContent=(running?(vp.active?'🔴 REC ':'⚠ GPS REC '):'■ STOP ')+time+' | Part '+vp.part+' | '+completed+' uploaded | '+pending+' pending';
+ counterMain.textContent=(running?(vp.active?'● REC ':'GPS '):'■ ')+time;
+ counterMain.style.color=running?'#ff6262':'#eee';
+ counterDetail.textContent='Part '+vp.part+' · '+completed+' uploaded · '+pending+' pending';
 }
 setInterval(updateVideoCounter,500);
 setInterval(()=>{void drainSegments();},5000);
