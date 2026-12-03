@@ -322,7 +322,7 @@ let recLast=0,worst=0;
 function recFrame(p,pl){if(!rec.rec) return;const t=performance.now();if(t-recLast<200) return;recLast=t;
   const lon=p.x/IDX.kx+IDX.lon0,lat=IDX.lat0-p.z/IDX.ky,r=v=>Math.round(v*10)/10;
   const hd=((Math.PI-p.hd3)*180/Math.PI%360+360)%360,road=pl&&pl.road;
-  rec.rec.f.push([rec.t(),+lat.toFixed(7),+lon.toFixed(7),r(hd),pl?1:0,road?road.c+(road.s?'/'+road.s:''):'',pl?pl.lane||0:0,follow?1:0,0,(p.h||0)>0.5?1:0,r(p.h||0),'v3',road?road.w:0]);}
+  rec.rec.f.push([rec.t(),+lat.toFixed(7),+lon.toFixed(7),r(hd),pl?1:0,road?road.c+(road.s?'/'+road.s:''):'',pl?pl.lane||0:0,follow?1:0,0,(p.h||0)>0.5?1:0,r(p.h||0),'v3',road?road.w:0,{roadId:road?.id??null,roadKey:pl?.k??null,laneCount:road?.ln??null,oneWay:road?.ow??null,profiledWidth:!!road?.wp,trackedHeight:pl&&Number.isFinite(pl.h)?r(pl.h):null,free:!!pl?.free,onRoute:!!p.onRoute}]);}
 /* ------------------------------------------------------------------ live GPS -> lane lock */
 const toL=(lon,lat)=>[(lon-IDX.lon0)*IDX.kx,-(lat-IDX.lat0)*IDX.ky];
 let CHG=null,NAV=null,car=null,follow=true,lock=true,NET=null,TR=null,lastFix=null,goodFix=null,acc=null,gpsT=0;
