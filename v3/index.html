@@ -300,11 +300,13 @@ async function uploadTrip(trip,key){
   catch(e){msg('Not uploaded: '+e.message+' Saved drive retained.',12000);}
 }
 let videoUploading=false;
+const VIDEO_TOKEN_KEY='mapkoon.videoTest.uploadToken';
+function savedVideoToken(){try{return localStorage.getItem(VIDEO_TOKEN_KEY)||'';}catch(e){return '';}}
 async function uploadVideo(){
  if(!vp.url||vp.uploaded)return;
  const blob=vp.blob;
  if(!blob||!blob.type.startsWith('video/webm')||blob.size>50*1024*1024){msg('Video must be WebM and at most 50 MiB; retained locally.',12000);return;}
- const token=prompt('Enter your private VIDEO_UPLOAD_TOKEN');if(!token)return;
+ const token=savedVideoToken()||prompt('Enter your private VIDEO_UPLOAD_TOKEN');if(!token)return;
  videoUploading=true;
  try{for(let slot=1;slot<=6;slot++){msg('Uploading video… slot '+slot);const res=await fetch('https://mapkoon-video-upload.mznwattar.workers.dev/video/'+slot,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'video/webm'},body:blob});if(res.status===409)continue;if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();if(!data.success||data.bytes!==blob.size)throw Error('Upload confirmation mismatch');vp.uploaded=true;msg('Video uploaded ✓ '+data.file,15000);return;}throw Error('All six slots occupied');}catch(e){msg('Video not uploaded: '+e.message+'. Retained locally.',15000);}finally{videoUploading=false;}
 }
@@ -507,6 +509,13 @@ function setPanel(){
   const section=document.createElement('div');
   section.innerHTML='<div class="row"><div>Encrypted drive upload<small>'+ (configured?'Configured':'Not configured')+'</small></div><button class="tg" id="upSetup">Set up</button></div><div id="upFields" hidden><label>Setup code <input id="upCode" autocomplete="off" style="width:90%;font-size:18px"></label><label>Encryption password <input id="upPass" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upApply">Activate upload</button><details><summary>Manual activation (no setup code)</summary><label>Restricted GitHub token <input id="upToken" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upManual">Verify and activate</button><small>Credentials are stored in this browser. Use a token restricted to the trips repository.</small></details><p id="upStatus" role="status"></p></div><div class="row"><div>Saved drives</div><a href="recover.html" style="color:white">View</a></div>';
   rows.append(section);
+  const videoSettings=document.createElement('div');
+  videoSettings.innerHTML='<h3>Private video upload</h3><small>Optional: remember the upload password on this browser. Other scripts on this site can access stored credentials. Use only on your own device.</small><label>Video upload password <input id="videoToken" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="videoSave">Remember password</button> <button id="videoForget">Forget password</button><p id="videoStatus" role="status"></p>';
+  rows.append(videoSettings);
+  const vs=videoSettings.querySelector('#videoStatus'),vf=videoSettings.querySelector('#videoToken');
+  vs.textContent=savedVideoToken()?'Password remembered':'Password not saved';
+  videoSettings.querySelector('#videoSave').onclick=()=>{const t=vf.value.trim();if(t.length<32){vs.textContent='Enter your private upload password (at least 32 characters).';return;}try{localStorage.setItem(VIDEO_TOKEN_KEY,t);vf.value='';vs.textContent='Password remembered. Upload will use it automatically.';}catch(e){vs.textContent='Browser could not save password.';}};
+  videoSettings.querySelector('#videoForget').onclick=()=>{try{localStorage.removeItem(VIDEO_TOKEN_KEY);vf.value='';vs.textContent='Password forgotten.';}catch(e){vs.textContent='Unable to remove password.';}};
   section.querySelector('#upSetup').onclick=()=>{section.querySelector('#upFields').hidden=false;};
   section.querySelector('#upApply').onclick=async()=>{
     const code=section.querySelector('#upCode').value.trim(),input=section.querySelector('#upPass'),pass=input.value,status=section.querySelector('#upStatus'),button=section.querySelector('#upApply');
