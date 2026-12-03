@@ -56,6 +56,7 @@ async function fresh(src){const r=await fetch(src,{cache:'no-cache'});if(!r.ok) 
   const el=document.createElement('script');el.textContent=txt+'\n//# sourceURL='+new URL(src,location.href).href;document.head.appendChild(el);
   window.removeEventListener('error',onErr);if(err) throw new Error(src+': '+err);}
 globalThis.THREE=THREE;await fresh('lanes.js');await fresh('../v2/js/rec.js');
+try{await fresh('pairing.js');}catch(e){console.error('pairing.js',e);}
 /* (Nov 27 18:23: a wrong file uploaded as chargers.js stopped the whole page at "Loading the map…") extra features load
    safely: if one is missing or broken, the map and the car still work, only that feature is left out */
 try{await fresh('chargers.js');}catch(e){console.error('chargers.js',e);}
@@ -63,7 +64,7 @@ try{await fresh('../v2/js/tesla.js');}catch(e){console.error('tesla.js',e);}
 try{await fresh('../v2/js/voice.js');}catch(e){console.error('voice.js',e);}   /* (step 6) the spoken instructions: v2's voice */
 try{await fresh('nav.js');}catch(e){console.error('nav.js',e);}   /* (step 6) navigation, part 1 */   /* (step 6) the Tesla connection, the same as v2's */
 const PAGE_T=Date.parse(document.lastModified)||0;let MAP_T=0;
-const PAGEV=20;
+const PAGEV=21;
 let updateReady=false,updateDismissed=false;
 async function newerPage(){try{const r=await fetch(location.href,{cache:'no-store'});
  if(!r.ok)return false;const html=await r.text();const m=html.match(/const PAGEV\s*=\s*(\d+)/);return !!m&&Number(m[1])>PAGEV;}catch(e){return false;}}
@@ -531,7 +532,7 @@ function setPanel(){
     '<div class="row"><div>Record button<small>Record your drives to send them for checking</small></div>'+tg('record')+'</div>';
   const configured=!!(TN.up.get('token')&&TN.up.get('pass'));
   const section=document.createElement('div');
-  section.innerHTML='<div class="row"><div>Encrypted drive upload<small>'+ (configured?'Configured':'Not configured')+'</small></div><button class="tg" id="upSetup">Set up</button></div><div id="upFields" hidden><label>Setup code <input id="upCode" autocomplete="off" style="width:90%;font-size:18px"></label><label>Encryption password <input id="upPass" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upApply">Activate upload</button><details><summary>Manual activation (no setup code)</summary><label>Restricted GitHub token <input id="upToken" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upManual">Verify and activate</button><small>Credentials are stored in this browser. Use a token restricted to the trips repository.</small></details><p id="upStatus" role="status"></p></div><div class="row"><div>Saved drives</div><a href="recover.html" style="color:white">View</a></div>';
+  section.innerHTML='<div class="row"><div>Encrypted drive upload<small>'+ (configured?'Configured':'Not configured')+'</small></div><button class="tg" id="upSetup">Set up</button></div><div id="upFields" hidden><small>On your phone open <a href="pair.html" style="color:white">Pair your Tesla</a>.</small><label>Pairing service URL <input id="upEndpoint" type="url" autocomplete="off" style="width:90%;font-size:18px"></label><label>Setup code <input id="upCode" autocomplete="off" style="width:90%;font-size:18px"></label><label>Encryption password <input id="upPass" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upApply">Activate upload</button><details><summary>Manual activation (no setup code)</summary><label>Restricted GitHub token <input id="upToken" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="upManual">Verify and activate</button><small>Credentials are stored in this browser. Use a token restricted to the trips repository.</small></details><p id="upStatus" role="status"></p></div><div class="row"><div>Saved drives</div><a href="recover.html" style="color:white">View</a></div>';
   rows.append(section);
   const videoSettings=document.createElement('div');
   videoSettings.innerHTML='<h3>Private video upload</h3><small>Optional: remember the upload password on this browser. Other scripts on this site can access stored credentials. Use only on your own device.</small><label>Video upload password <input id="videoToken" type="password" autocomplete="off" style="width:90%;font-size:18px"></label><button id="videoSave">Remember password</button> <button id="videoForget">Forget password</button><p id="videoStatus" role="status"></p>';
@@ -542,11 +543,11 @@ function setPanel(){
   videoSettings.querySelector('#videoForget').onclick=()=>{try{localStorage.removeItem(VIDEO_TOKEN_KEY);vf.value='';vs.textContent='Password forgotten.';}catch(e){vs.textContent='Unable to remove password.';}};
   section.querySelector('#upSetup').onclick=()=>{section.querySelector('#upFields').hidden=false;};
   section.querySelector('#upApply').onclick=async()=>{
-    const code=section.querySelector('#upCode').value.trim(),input=section.querySelector('#upPass'),pass=input.value,status=section.querySelector('#upStatus'),button=section.querySelector('#upApply');
-    if(!/^[a-zA-Z0-9_-]{1,100}$/.test(code)||!pass){status.textContent='Enter a valid setup code and password.';return;}
+    const code=section.querySelector('#upCode').value.replace(/\s/g,'').toLowerCase(),input=section.querySelector('#upPass'),pass=input.value,status=section.querySelector('#upStatus'),button=section.querySelector('#upApply');
+    if(!/^[a-f0-9]{12}$/.test(code)||!pass){status.textContent='Enter a valid setup code and password.';return;}
     if(rec.rec||upBusy){status.textContent='Stop recording and wait for uploads first.';return;}
     button.disabled=true;status.textContent='Activating…';
-    try{await TN.up.useCode(code,pass);input.value='';if(!TN.up.get('token')||!TN.up.get('pass'))throw new Error('Browser could not save settings');status.textContent='Upload configured. Close settings and press Upload to send the latest saved drive.';}
+    try{const endpoint=new URL(section.querySelector('#upEndpoint').value);if(endpoint.protocol!=='https:'||!endpoint.hostname.endsWith('.workers.dev')||endpoint.username||endpoint.password||endpoint.pathname!=='/'||endpoint.search||endpoint.hash)throw Error('Enter the dedicated pairing worker URL');await MapKoonPair.redeem(endpoint.origin,code,pass);input.value='';if(!TN.up.get('token')||!TN.up.get('pass'))throw new Error('Browser could not save settings');status.textContent='Upload configured. Close settings and press Upload to send the latest saved drive.';}
     catch(e){status.textContent='Setup failed: '+e.message;}finally{button.disabled=false;}
   };
   section.querySelector('#upManual').onclick=async()=>{
