@@ -60,11 +60,11 @@ body #nbar .eta span{font-size:13px;white-space:nowrap}
 body #nbar button{background:#29384c;border-radius:12px;font-size:14px}
 body.nav-on #msg{top:132px}
 @media(max-width:760px){body #nbar{top:84px;left:16px;right:16px;max-width:none;gap:10px;padding:10px}body #nbar .t{flex:1;min-width:0;padding-right:8px}body #nbar .w{max-width:none;font-size:13px}body #nbar .t b{font-size:26px}body #nbar .eta b{font-size:18px}body #nbar .eta span{font-size:11px}body.nav-on #msg{top:200px}}
-</style></head><body>
-<div id="top" class="hud">MapKoon <span style="color:var(--accent)">UI 02</span><small id="gps">Waiting for GPS…</small></div>
+#ctl #bSet{font-size:23px;min-width:48px}#ctl #bDev{color:#a8b7ca}body.clean-ui #bLock,body.clean-ui #bUpload,body.clean-ui #bStats,body.clean-ui #bRec:not(.rec){display:none!important}body.clean-ui #stats{display:none!important}#ctl{left:auto;right:16px;transform:none;max-width:calc(100% - 190px);flex-wrap:wrap;justify-content:flex-end}@media(max-width:760px){#ctl{right:16px;left:16px;width:auto;max-width:none;bottom:100px;justify-content:center}}</style></head><body>
+<div id="top" class="hud">MapKoon <span style="color:var(--accent)">UI 03</span><small id="gps">Waiting for GPS…</small></div>
 <div id="stats" class="hud">…</div>
 <div id="spd" class="hud">0<small>km/h</small></div>
-<div id="ctl" class="hud"><button id="bFollow" class="on">Follow car</button><button id="bLock" class="on">Lane lock</button><button id="bNight">Night</button><button id="bRec">● Record</button><button id="bUpload">Upload</button><button id="bFlag" style="display:none" title="Mark this moment for Claude">⚑ Flag</button><button id="bStats">Info</button><button id="bSet" title="Settings">⚙</button></div>
+<div id="ctl" class="hud"><button id="bFollow" class="on">Follow car</button><button id="bLock" class="on">Lane lock</button><button id="bNight">Night</button><button id="bRec">● Record</button><button id="bUpload">Upload</button><button id="bFlag" style="display:none" title="Mark this moment for Claude">⚑ Flag</button><button id="bStats">Info</button><button id="bDev" title="Toggle developer controls" aria-label="Toggle developer controls" aria-expanded="true">Tools</button><button id="bSet" title="Settings" aria-label="Settings">⚙</button></div>
 <div id="set"><div class="box"><h2>Settings</h2><div id="setRows"></div><button class="done">Done</button><div class="ver" id="setVer"></div></div></div>
 <div id="msg" class="hud" hidden></div>
 <div id="load" class="hud">Loading the map…</div>
@@ -102,7 +102,7 @@ async function checkUpdate(){if(!(await newerPage())){upStart=false;return;}
   if(upStart||(parked&&!recOn)){await fetch(location.href,{cache:'reload'}).catch(()=>{});location.reload();}
   upStart=false;}
 checkUpdate();setInterval(checkUpdate,120000);
-const PAGEV=21;   /* (shown under Info, so you can see which version the car has) */
+const PAGEV=22;   /* (shown under Info, so you can see which version the car has) */
 const Q=new URLSearchParams(location.search);
 /* (Nov 30) the map now comes from Cloudflare R2 (map.mapkoon.com: free downloads, room for Québec and more); if it
    doesn't answer, the copy on GitHub Pages (../mapkoon-map/) is used instead, so the app never goes without a map */
@@ -349,7 +349,7 @@ document.getElementById('bRec').onclick=e=>{const b=e.target;
   if(rec.rec){document.getElementById('bFlag').style.display='none';const trip=rec.stop();b.classList.remove('rec');b.textContent='● Record';
     if(trip){window.__failedTrip=trip;try{localStorage.setItem(RKEY,JSON.stringify(Object.assign({},trip,{shots:undefined})));const fl=(trip.shots||[]).filter(x=>x[2]==='flag');if(fl.length)localStorage.setItem(RKEY+'_flags',JSON.stringify(fl));msg('Drive saved locally.',8000);if(TN.up.get('token')&&TN.up.get('pass'))uploadTrip(trip);else msg('Drive saved locally. Upload setup required.',10000);}catch(e){msg('Storage limit: drive retained in memory; do not refresh.',12000);}}return;}
   if(!archivePending())return;
-  rec.start();rec.rec.app='v3';rec.rec.info.view='v3';rec.rec.info.map=IDX.built;rec.rec.info.appBuild='premium-ui-02';b.classList.add('rec');b.textContent='■ Stop';msg('Recording ●',2500);document.getElementById('bFlag').style.display='';};
+  rec.start();rec.rec.app='v3';rec.rec.info.view='v3';rec.rec.info.map=IDX.built;rec.rec.info.appBuild='premium-ui-03';b.classList.add('rec');b.textContent='■ Stop';msg('Recording ●',2500);document.getElementById('bFlag').style.display='';};
 let recLast=0,worst=0;
 function recFrame(p,pl){if(!rec.rec) return;const t=performance.now();if(t-recLast<200) return;recLast=t;
   const lon=p.x/IDX.kx+IDX.lon0,lat=IDX.lat0-p.z/IDX.ky,r=v=>Math.round(v*10)/10;
@@ -558,6 +558,10 @@ function applySet(k){
   if(k==='time'){const n=SET.time==='night'?true:SET.time==='day'?false:autoNight();if(n!==night){night=n;sky();}}
   if((k==='chargers'||k==='fastdc')&&CHG) CHG.set(SET.chargers,SET.fastdc);
   if(k==='record') document.getElementById('bRec').style.display=SET.record||rec.rec?'':'none';}
+const devButton=document.getElementById('bDev');
+function setClean(clean){document.body.classList.toggle('clean-ui',clean);devButton.setAttribute('aria-expanded',String(!clean));devButton.textContent=clean?'Tools +':'Tools −';try{localStorage.setItem('mapkoonPremiumClean',clean?'1':'0');}catch(e){}}
+let cleanUI=false;try{cleanUI=localStorage.getItem('mapkoonPremiumClean')==='1';}catch(e){}setClean(cleanUI);
+devButton.onclick=()=>setClean(!document.body.classList.contains('clean-ui'));
 document.getElementById('bSet').onclick=()=>{setPanel();document.getElementById('set').style.display='block';};
 document.querySelector('#set .done').onclick=()=>{document.getElementById('set').style.display='none';};
 document.getElementById('set').onclick=e=>{if(e.target.id==='set') e.target.style.display='none';};
