@@ -279,7 +279,7 @@
         st.acc = quick ? st.acc + dt : 0;
         st.slow = (st.slow || 0) + dt;
       }
-      if (st.acc > 2.0 || st.slow > 30) { st.lane = meas; st.acc = 0; st.slow = 0; st.lh = [[f.t, r.wp ? u/g0.lw : u]]; this.stats.laneChanges++; }
+      if (st.acc > 2.0 || st.slow > 30) { st.lane += Math.sign(meas - st.lane); st.acc = 0; st.slow = 0; st.pendingLane = null; st.lh = [[f.t, r.wp ? u/g0.lw : u]]; this.stats.laneChanges++; }
       st.lane = Math.min(st.lane, r.ln - 1);
     }
     this.lastFix = f;
