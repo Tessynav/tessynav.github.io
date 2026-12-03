@@ -62,15 +62,20 @@ try{await fresh('chargers.js');}catch(e){console.error('chargers.js',e);}
 try{await fresh('../v2/js/tesla.js');}catch(e){console.error('tesla.js',e);}
 try{await fresh('../v2/js/voice.js');}catch(e){console.error('voice.js',e);}   /* (step 6) the spoken instructions: v2's voice */
 try{await fresh('nav.js');}catch(e){console.error('nav.js',e);}   /* (step 6) navigation, part 1 */   /* (step 6) the Tesla connection, the same as v2's */
-const PAGE_T=Date.parse(document.lastModified)||0;let MAP_T=0;let upStart=true;
-async function newerPage(){try{const r=await fetch(location.pathname,{method:'HEAD',cache:'reload'});
-  const t=Date.parse(r.headers.get('last-modified')||'');return t&&PAGE_T&&t>PAGE_T+2000;}catch(e){return false;}}
-async function checkUpdate(){if(!(await newerPage())){upStart=false;return;}
-  let parked=true,recOn=false;try{parked=!lastFix||!(lastFix.v>1.5);recOn=!!rec.rec;}catch(e){}   /* (still starting) */
-  if(upStart||(parked&&!recOn)){await fetch(location.href,{cache:'reload'}).catch(()=>{});location.reload();}
-  upStart=false;}
-checkUpdate();setInterval(checkUpdate,120000);
-const PAGEV=19;   /* (shown under Info, so you can see which version the car has) */
+const PAGE_T=Date.parse(document.lastModified)||0;let MAP_T=0;
+const PAGEV=20;
+let updateReady=false,updateDismissed=false;
+async function newerPage(){try{const r=await fetch(location.href,{cache:'no-store'});
+ if(!r.ok)return false;const html=await r.text();const m=html.match(/const PAGEV\s*=\s*(\d+)/);return !!m&&Number(m[1])>PAGEV;}catch(e){return false;}}
+function updateSafe(){try{return !!lastFix&&Number.isFinite(lastFix.v)&&lastFix.v<=0.3&&!rec.rec&&!upBusy&&!vp.active&&(!vp.rec||vp.rec.state==='inactive')&&!segmentBusy&&!segmentQueue.length;}catch(e){return false;}}
+const updateBar=document.createElement('div');updateBar.style.cssText='display:none;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:10000;background:#172333;color:white;padding:10px;border-radius:12px;gap:10px;align-items:center;font:16px system-ui';
+updateBar.innerHTML='<span>New update arrived</span><button>Update now</button><button>Later</button>';document.body.appendChild(updateBar);
+const updateButtons=updateBar.querySelectorAll('button');
+updateButtons[0].onclick=async()=>{if(!updateSafe())return;await fetch(location.href,{cache:'reload'}).catch(()=>{});if(updateSafe())location.reload();};
+updateButtons[1].onclick=()=>{updateDismissed=true;updateBar.style.display='none';};
+function showUpdate(){updateBar.style.display=updateReady&&!updateDismissed&&updateSafe()?'flex':'none';}
+async function checkUpdate(){if(await newerPage())updateReady=true;showUpdate();}
+setTimeout(checkUpdate,5000);setInterval(checkUpdate,120000);setInterval(showUpdate,1000);
 const Q=new URLSearchParams(location.search);
 /* (Nov 30) the map now comes from Cloudflare R2 (map.mapkoon.com: free downloads, room for Québec and more); if it
    doesn't answer, the copy on GitHub Pages (../mapkoon-map/) is used instead, so the app never goes without a map */
