@@ -10,7 +10,7 @@ export default {
   if(req.method==="OPTIONS")return reply(null,204);
   if(req.method!=="POST")return reply("Method not allowed",405);
   const path=new URL(req.url).pathname;
-  const m=path.match(/^\/pair\/([a-f0-9]{24})$/);
+  const m=path.match(/^\/pair\/([a-f0-9]{12})$/);
   if(!m)return reply("Not found",404);
   const create=req.headers.get("Authorization")==="Bearer "+env.PAIR_ADMIN;
   const len=Number(req.headers.get("Content-Length"));
