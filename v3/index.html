@@ -308,7 +308,7 @@ document.getElementById('bUpload').onclick=()=>{
 /* (Nov 28) Flag: one tap while recording marks the moment (a note + 3 big pictures), so a problem is found later without
    remembering where it happened */
 let flagShots=0,flagT=0;
-document.getElementById('bFlag').onclick=()=>{if(!rec.rec) return;rec.note('flag',{});vp.flagUntil=performance.now()+3000;flagShots=3;flagT=0;msg('⚑ Flagged',2000);};
+document.getElementById('bFlag').onclick=()=>{if(!rec.rec) return;rec.note('flag',{});vp.flagUntil=performance.now()+10000;vp.flagCount=(vp.flagCount||0)+1;flagShots=3;flagT=0;msg('⚑ Flagged',2000);};
 function flagShoot(cv){if(!flagShots||!rec.rec) return;const t=performance.now();if(t-flagT<1500) return;flagT=t;flagShots--;
   try{const c=document.createElement('canvas'),w=960,h=Math.round(960*cv.height/cv.width);c.width=w;c.height=h;c.getContext('2d').drawImage(cv,0,0,w,h);
     rec.rec.shots=rec.rec.shots||[];rec.rec.shots.push([rec.t(),c.toDataURL('image/jpeg',0.75),'flag']);}catch(e){}}
@@ -555,7 +555,7 @@ vd.onclick=e=>{
 function videoProbeFrame(){
  if(!vp.rec||vp.rec.state!=='recording')return;
  const now=performance.now();if(now-vp.last<1000/15)return;vp.last=now;
- try{vp.ctx.drawImage(R.domElement,0,0,vp.canvas.width,vp.canvas.height);const c=vp.ctx;c.fillStyle='rgba(0,0,0,.75)';c.fillRect(0,0,vp.canvas.width,32);c.fillStyle='white';c.font='18px sans-serif';c.fillText('REC '+((now-vp.start)/1000).toFixed(1)+'s | '+Math.round((lastFix?.v||0)*3.6)+' km/h'+(now<(vp.flagUntil||0)?' | FLAG':''),12,23);}catch(e){vp.rec.stop();console.error(e);}
+ try{vp.ctx.drawImage(R.domElement,0,0,vp.canvas.width,vp.canvas.height);const c=vp.ctx;c.fillStyle='rgba(0,0,0,.75)';c.fillRect(0,0,vp.canvas.width,32);c.fillStyle='white';c.font='18px sans-serif';c.fillText('REC '+((now-vp.start)/1000).toFixed(1)+'s | '+Math.round((lastFix?.v||0)*3.6)+' km/h'+' | Flags: '+(vp.flagCount||0),12,23);if(now<(vp.flagUntil||0)){c.fillStyle='#b91c1c';c.fillRect(12,44,240,42);c.fillStyle='white';c.font='bold 22px sans-serif';c.fillText('FLAG #'+vp.flagCount,24,72);}}catch(e){vp.rec.stop();console.error(e);}
  if(now-vp.start>=1800000||vp.bytes>=150*1024*1024){vp.rec.stop();msg('Video limit reached; telemetry continues.',8000);}
 }
 function videoStop(){if(vp.rec&&vp.rec.state==='recording')vp.rec.stop();}
@@ -569,7 +569,7 @@ function videoStart(){
   vp.ctx=vp.canvas.getContext('2d',{alpha:false});vp.stream=vp.canvas.captureStream(15);
   const mime=['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));
   vp.rec=new MediaRecorder(vp.stream,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:800000});
-  vp.chunks=[];vp.bytes=0;vp.last=0;vp.flagUntil=0;vp.start=performance.now();rec.rec.info.video={offsetMs:rec.t(),fps:15,width:960};
+  vp.chunks=[];vp.bytes=0;vp.last=0;vp.flagUntil=0;vp.flagCount=0;vp.start=performance.now();rec.rec.info.video={offsetMs:rec.t(),fps:15,width:960};
   vp.rec.ondataavailable=e=>{if(e.data.size){vp.chunks.push(e.data);vp.bytes+=e.data.size;}};
   vp.rec.onstop=()=>{const type=vp.rec.mimeType||'video/webm';const blob=new Blob(vp.chunks,{type});vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vp.chunks=[];vp.url=URL.createObjectURL(blob);vd.href=vp.url;vd.removeAttribute('download');vd.style.display='inline-block';vb.textContent='Video saved in memory';};
   vp.rec.onerror=()=>{vb.textContent='Video error';if(vp.rec&&vp.rec.state!=='inactive')vp.rec.stop();};
