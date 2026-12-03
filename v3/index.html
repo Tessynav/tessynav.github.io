@@ -424,7 +424,9 @@ function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.mi
   /* (Nov 28) navigating: the car rides on the blue line (nav.js place()); off the route, the lane lock as always */
   if(NAV&&NAV.place&&lock) try{const fix = goodFix || lastFix;
     const fresh = !!goodFix && now() - fix.t < 1;
-    const q=NAV.place(p,fresh?fix:{...fix,v:0},dt);if(q) p=q;}catch(e){console.error(e);}
+    const q=NAV.place(p,fresh?fix:{...fix,v:0},dt);
+    // A route overlay must not pull a matched vehicle off its known road surface.
+    if(q && (!pl || pl.free || (NET && NET.axleSurface(q,car?.userData.wheelbase||2.875)!==null))) p=q;}catch(e){console.error(e);}
   if(lock && NET && pl && !pl.free){const h=NET.surfaceAt(p);if(h!==null)p={...p,h};}
   // A temporary loss of road association must not reset an elevated vehicle to ground level.
   const deckState=retainDeck(p,!!pl&&!pl.free,lock,now(),lastDeck);p=deckState.pose;lastDeck=deckState.deck;
