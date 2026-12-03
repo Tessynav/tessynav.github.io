@@ -238,7 +238,17 @@
           /* (Nov 27 9:33 drive, end of the Champlain Bridge: switching onto the narrower ramp, the car was kept at the road's
              very edge, half of it over the side) the car's centre stays at least half a car inside the edge */
           const lim = Math.max(0, here.width / 2 - Math.max(1.0, this.laneGeo(r,best.dir,0,here.width).lw / 2)); lat = Math.max(-lim, Math.min(lim, here.d));
-        } else if (st.lane < r.ln) { lane = st.lane; lat = st.lat; }
+        } else if (net.joined(st.k,best.k)) {
+          const old = net.roads[st.k], q = net.at(st.k,st.s), next = net.at(best.k,best.s);
+          const alignment = (q.tx*st.dir)*(next.tx*best.dir)+(q.tz*st.dir)*(next.tz*best.dir);
+          if(alignment>0.85 && Number.isFinite(st.lat)){
+            const lateral=st.lat*(q.tx*next.tx+q.tz*next.tz);
+            const uh=best.dir>0?lateral+best.width/2:best.width/2-lateral;
+            lane=Math.max(0,Math.min(r.ln-1,Math.floor(uh/g0.lw)));
+            const lim=Math.max(0,best.width/2-Math.max(1,g0.lw/2));
+            lat=Math.max(-lim,Math.min(lim,lateral));
+          }
+        }
       }
       /* (v3, Nov 26 drive: right after turning onto the next road the car raced ~5 m ahead) start on the new road where the
          car is drawn now, not where the GPS is: the gentle catch-up below closes any gap instead of a sudden slide */
