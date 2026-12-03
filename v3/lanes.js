@@ -71,14 +71,15 @@
   Net.prototype.surfaceAt = function (pose) {
     if (!pose || !Number.isInteger(pose.k) || !this.roads[pose.k]) return null;
     const road = this.roads[pose.k];
-    const c = this.near(pose.x, pose.z, Math.max(road.w / 2 + 2, 5), pose.k)[0];
-    if (!c || !Number.isFinite(c.h) || c.dist > road.w / 2 + 2) return null;
+    const radius = Math.max((road.wp ? road.wp.reduce((m,w)=>Math.max(m,w),road.w) : road.w) / 2 + 2, 5);
+    const c = this.near(pose.x, pose.z, radius, pose.k)[0];
+    if (!c || !Number.isFinite(c.h) || c.dist > c.width / 2 + 2) return null;
     // Only extend past an endpoint onto a directly connected, aligned road.
     const along=(pose.x-c.px)*c.tx+(pose.z-c.pz)*c.tz;
     const end=c.s<0.01&&along< -0.01?0:road.L-c.s<0.01&&along>0.01?1:-1;
     if(end>=0){let best=c;for(const [k] of road.ends[end]){
       const q=this.near(pose.x,pose.z,Math.max(road.w/2+2,5),k)[0];
-      if(q&&Number.isFinite(q.h)&&Math.abs(q.tx*c.tx+q.tz*c.tz)>0.85&&q.dist<best.dist-0.01)best=q;
+      if(q&&Number.isFinite(q.h)&&q.dist<=q.width/2+2&&Math.abs(q.tx*c.tx+q.tz*c.tz)>0.85&&q.dist<best.dist-0.01)best=q;
     }return best.h;}
     return c.h;
   };
