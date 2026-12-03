@@ -541,6 +541,15 @@ start();
 const vp={rec:null,stream:null,canvas:null,ctx:null,chunks:[],bytes:0,last:0,start:0,url:null};
 const vb=document.createElement('button');vb.textContent='Video test';document.getElementById('ctl').appendChild(vb);
 const vd=document.createElement('a');vd.textContent='Save video';vd.style.cssText='display:none;color:white;padding:8px;background:#333';document.getElementById('ctl').appendChild(vd);
+vd.textContent='Play video';vd.removeAttribute('download');
+vd.onclick=e=>{
+ e.preventDefault();if(!vp.url)return;
+ const panel=document.createElement('div');panel.style.cssText='position:fixed;inset:5%;z-index:99999;background:#111;color:white;padding:12px;display:flex;flex-direction:column;gap:8px';
+ const close=document.createElement('button');close.textContent='Close video';const info=document.createElement('div');info.textContent='Recorded bytes: '+vp.bytes;
+ const player=document.createElement('video');player.controls=true;player.playsInline=true;player.muted=true;player.style.cssText='width:100%;min-height:0;flex:1;object-fit:contain';player.src=vp.url;
+ player.onerror=()=>{info.textContent+=' | Playback error: '+(player.error?.code||'unknown');};
+ close.onclick=()=>{player.pause();panel.remove();};panel.append(close,info,player);document.body.appendChild(panel);player.play().catch(()=>{info.textContent+=' | Press play manually';});
+};
 function videoProbeFrame(){
  if(!vp.rec||vp.rec.state!=='recording')return;
  const now=performance.now();if(now-vp.last<1000/15)return;vp.last=now;
@@ -559,7 +568,7 @@ vb.onclick=()=>{
   vp.rec=new MediaRecorder(vp.stream,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:800000});
   vp.chunks=[];vp.bytes=0;vp.last=0;vp.start=performance.now();
   vp.rec.ondataavailable=e=>{if(e.data.size){vp.chunks.push(e.data);vp.bytes+=e.data.size;}};
-  vp.rec.onstop=()=>{const type=vp.rec.mimeType||'video/webm';const blob=new Blob(vp.chunks,{type});vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vp.chunks=[];vp.url=URL.createObjectURL(blob);vd.href=vp.url;vd.download='mapkoon-video-test.'+(type.includes('mp4')?'mp4':'webm');vd.style.display='inline-block';vb.textContent='Video test';};
+  vp.rec.onstop=()=>{const type=vp.rec.mimeType||'video/webm';const blob=new Blob(vp.chunks,{type});vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vp.chunks=[];vp.url=URL.createObjectURL(blob);vd.href=vp.url;vd.removeAttribute('download');vd.style.display='inline-block';vb.textContent='Video test';};
   vp.rec.onerror=()=>{vb.textContent='Video error';if(vp.rec&&vp.rec.state!=='inactive')vp.rec.stop();};
   vp.rec.start(1000);vb.textContent='Stop video';
  }catch(e){if(vp.stream)vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vb.textContent='Video unavailable';console.error(e);}
