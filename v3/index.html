@@ -28,8 +28,24 @@ canvas{display:block}
 #set .done{margin-top:16px;width:100%;border:0;border-radius:12px;padding:12px;background:#45474d;color:var(--text);font:600 16px system-ui}
 #set .ver{margin-top:12px;color:var(--sub);font-size:12px;text-align:center}
 @media (max-width:560px){#ctl{bottom:70px;flex-wrap:wrap;justify-content:center;width:calc(100% - 32px)}#stats{display:none}}
+
+/* Premium UI prototype: presentation only, no additional WebGL work. */
+:root{--panel:rgba(15,21,31,.96);--text:#f4f7fc;--sub:#a8b7ca;--accent:#79baff}
+.hud{border:1px solid #ffffff18;border-radius:20px;box-shadow:0 5px 18px #0004}
+#top{font-size:20px;letter-spacing:-.6px;padding:12px 18px}
+#top small{letter-spacing:0;font-size:12px}
+#spd{font-size:clamp(40px,5vw,64px);line-height:1;min-width:100px;text-align:center;padding:18px 20px;font-variant-numeric:tabular-nums}
+#spd small{display:block;margin:6px 0 0;font-size:13px;letter-spacing:1px}
+#ctl{gap:6px;padding:8px;border-radius:22px;max-width:calc(100% - 190px)}
+#ctl button{background:#253143;border-radius:14px;min-height:48px;padding:10px 14px;font-size:14px}
+#ctl button.on{background:#234c73;color:#d9edff}
+#ctl button.rec{background:#b92d40;color:white}
+#set .box{background:#101722;border:1px solid #ffffff20}
+#set .seg button.on,#set .tg.on{background:#234c73;color:#d9edff}
+#stats{font-size:12px}
+@media(max-width:760px){#ctl{max-width:calc(100% - 32px);width:max-content;bottom:100px;flex-wrap:wrap;justify-content:center}#ctl button{min-height:44px;padding:8px 12px}#spd{bottom:20px;min-width:70px;padding:12px}}
 </style></head><body>
-<div id="top" class="hud">MapKoon v3 <span style="color:var(--accent)">test</span><small id="gps">Waiting for GPS…</small></div>
+<div id="top" class="hud">MapKoon <span style="color:var(--accent)">UI 01</span><small id="gps">Waiting for GPS…</small></div>
 <div id="stats" class="hud">…</div>
 <div id="spd" class="hud">0<small>km/h</small></div>
 <div id="ctl" class="hud"><button id="bFollow" class="on">Follow car</button><button id="bLock" class="on">Lane lock</button><button id="bNight">Night</button><button id="bRec">● Record</button><button id="bUpload">Upload</button><button id="bFlag" style="display:none" title="Mark this moment for Claude">⚑ Flag</button><button id="bStats">Info</button><button id="bSet" title="Settings">⚙</button></div>
@@ -70,7 +86,7 @@ async function checkUpdate(){if(!(await newerPage())){upStart=false;return;}
   if(upStart||(parked&&!recOn)){await fetch(location.href,{cache:'reload'}).catch(()=>{});location.reload();}
   upStart=false;}
 checkUpdate();setInterval(checkUpdate,120000);
-const PAGEV=19;   /* (shown under Info, so you can see which version the car has) */
+const PAGEV=20;   /* (shown under Info, so you can see which version the car has) */
 const Q=new URLSearchParams(location.search);
 /* (Nov 30) the map now comes from Cloudflare R2 (map.mapkoon.com: free downloads, room for Québec and more); if it
    doesn't answer, the copy on GitHub Pages (../mapkoon-map/) is used instead, so the app never goes without a map */
@@ -317,7 +333,7 @@ document.getElementById('bRec').onclick=e=>{const b=e.target;
   if(rec.rec){document.getElementById('bFlag').style.display='none';const trip=rec.stop();b.classList.remove('rec');b.textContent='● Record';
     if(trip){window.__failedTrip=trip;try{localStorage.setItem(RKEY,JSON.stringify(Object.assign({},trip,{shots:undefined})));const fl=(trip.shots||[]).filter(x=>x[2]==='flag');if(fl.length)localStorage.setItem(RKEY+'_flags',JSON.stringify(fl));msg('Drive saved locally.',8000);if(TN.up.get('token')&&TN.up.get('pass'))uploadTrip(trip);else msg('Drive saved locally. Upload setup required.',10000);}catch(e){msg('Storage limit: drive retained in memory; do not refresh.',12000);}}return;}
   if(!archivePending())return;
-  rec.start();rec.rec.app='v3';rec.rec.info.view='v3';rec.rec.info.map=IDX.built;b.classList.add('rec');b.textContent='■ Stop';msg('Recording ●',2500);document.getElementById('bFlag').style.display='';};
+  rec.start();rec.rec.app='v3';rec.rec.info.view='v3';rec.rec.info.map=IDX.built;rec.rec.info.appBuild='premium-ui-01';b.classList.add('rec');b.textContent='■ Stop';msg('Recording ●',2500);document.getElementById('bFlag').style.display='';};
 let recLast=0,worst=0;
 function recFrame(p,pl){if(!rec.rec) return;const t=performance.now();if(t-recLast<200) return;recLast=t;
   const lon=p.x/IDX.kx+IDX.lon0,lat=IDX.lat0-p.z/IDX.ky,r=v=>Math.round(v*10)/10;
