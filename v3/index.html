@@ -302,7 +302,26 @@ async function uploadTrip(trip,key){
 let videoUploading=false;
 const VIDEO_TOKEN_KEY='mapkoon.videoTest.uploadToken';
 function savedVideoToken(){try{return localStorage.getItem(VIDEO_TOKEN_KEY)||'';}catch(e){return '';}}
+const segmentQueue=[];
+let segmentBusy=false, segmentRetry=0;
+async function drainSegments(){
+ if(segmentBusy||!segmentQueue.length||Date.now()<segmentRetry)return;
+ const token=savedVideoToken();if(!token){vb.textContent='Video queued: save upload password';return;}
+ segmentBusy=true;
+ try{
+  while(segmentQueue.length){
+   const item=segmentQueue[0];
+   const res=await fetch('https://mapkoon-video-upload.mznwattar.workers.dev/video/'+item.name,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'video/webm'},body:item.blob,signal:AbortSignal.timeout(120000)});
+   if(!res.ok)throw Error('HTTP '+res.status);
+   const data=await res.json();if(!data.success||data.bytes!==item.blob.size||data.file!==item.name+'.webm')throw Error('Confirmation mismatch');
+   segmentQueue.shift();vb.textContent=(vp.active?'Video REC':'Video saved')+' | pending '+segmentQueue.length;
+  }
+ }catch(e){segmentRetry=Date.now()+30000;vb.textContent='Video pending '+segmentQueue.length+' | retry: '+e.message;}
+ finally{segmentBusy=false;}
+}
 async function uploadVideo(){
+ if(segmentQueue.length||vp.tripId){segmentRetry=0;await drainSegments();return;}
+
  if(!vp.url||vp.uploaded)return;
  const blob=vp.blob;
  if(!blob||!blob.type.startsWith('video/webm')||blob.size>50*1024*1024){msg('Video must be WebM and at most 50 MiB; retained locally.',12000);return;}
@@ -329,7 +348,7 @@ document.getElementById('bRec').onclick=e=>{const b=e.target;
   if(rec.rec){document.getElementById('bFlag').style.display='none';videoStop();const trip=rec.stop();b.classList.remove('rec');b.textContent='● Record';
     if(trip){window.__failedTrip=trip;try{localStorage.setItem(RKEY,JSON.stringify(Object.assign({},trip,{shots:undefined})));const fl=(trip.shots||[]).filter(x=>x[2]==='flag');if(fl.length)localStorage.setItem(RKEY+'_flags',JSON.stringify(fl));msg('Drive saved locally.',8000);if(TN.up.get('token')&&TN.up.get('pass'))uploadTrip(trip);else msg('Drive saved locally. Upload setup required.',10000);}catch(e){msg('Storage limit: drive retained in memory; do not refresh.',12000);}}return;}
   if(vp.rec){msg('Wait for video to finish.',4000);return;}
-  if(vp.url&&!confirm('Starting a new recording discards the previous local video. Continue?'))return;
+  if(segmentQueue.length){msg('Pending video uploads; retry Upload before starting another trip.',8000);return;}
   if(!archivePending())return;
   rec.start();rec.rec.app='v3';rec.rec.info.view='v3';rec.rec.info.map=IDX.built;videoStart();b.classList.add('rec');b.textContent='■ Stop';msg('Recording ●',2500);document.getElementById('bFlag').style.display='';};
 let recLast=0,worst=0;
@@ -575,25 +594,46 @@ function videoProbeFrame(){
  if(!vp.rec||vp.rec.state!=='recording')return;
  const now=performance.now();if(now-vp.last<1000/15)return;vp.last=now;
  try{vp.ctx.drawImage(R.domElement,0,0,vp.canvas.width,vp.canvas.height);const c=vp.ctx;c.fillStyle='rgba(0,0,0,.75)';c.fillRect(0,0,vp.canvas.width,32);c.fillStyle='white';c.font='18px sans-serif';c.fillText('REC '+((now-vp.start)/1000).toFixed(1)+'s | '+Math.round((lastFix?.v||0)*3.6)+' km/h'+' | Flags: '+(vp.flagCount||0),12,23);if(now<(vp.flagUntil||0)){c.fillStyle='#b91c1c';c.fillRect(12,44,240,42);c.fillStyle='white';c.font='bold 22px sans-serif';c.fillText('FLAG #'+vp.flagCount,24,72);}}catch(e){vp.rec.stop();console.error(e);}
- if(now-vp.start>=1800000||vp.bytes>=150*1024*1024){vp.rec.stop();msg('Video limit reached; telemetry continues.',8000);}
+ if(now-vp.segmentStart>=300000||vp.bytes>=40*1024*1024){vp.rec.stop();}
 }
-function videoStop(){if(vp.rec&&vp.rec.state==='recording')vp.rec.stop();}
+function videoStop(){vp.active=false;if(vp.rec&&vp.rec.state==='recording')vp.rec.stop();}
+function startSegment(){
+ if(!vp.active)return;
+ if(segmentQueue.length>=8){vp.active=false;vb.textContent='Video paused: upload backlog full; GPS continues';vp.stream.getTracks().forEach(t=>t.stop());return;}
+ const mime=['video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+ if(!mime)throw Error('WebM unsupported');
+ const recorder=new MediaRecorder(vp.stream,{mimeType:mime,videoBitsPerSecond:800000});
+ vp.rec=recorder;vp.chunks=[];vp.bytes=0;vp.segmentStart=performance.now();
+ const part=++vp.part;
+ const offset=Math.round(vp.segmentStart-vp.start);
+ if(rec.rec)rec.rec.info.video.segments.push({part,offsetMs:vp.offset+offset});
+ recorder.ondataavailable=e=>{if(e.data.size){vp.chunks.push(e.data);vp.bytes+=e.data.size;}};
+ recorder.onstop=()=>{
+  const blob=new Blob(vp.chunks,{type:recorder.mimeType||'video/webm'});
+  vp.rec=null;vp.chunks=[];
+  if(blob.size){segmentQueue.push({name:vp.tripId+'-part-'+String(part).padStart(4,'0'),blob});if(vp.url)URL.revokeObjectURL(vp.url);vp.url=URL.createObjectURL(blob);vd.style.display='inline-block';}
+  if(vp.active){try{startSegment();}catch(e){vp.active=false;vp.stream.getTracks().forEach(t=>t.stop());vb.textContent='Video error: '+e.message;}}
+  else{vp.stream.getTracks().forEach(t=>t.stop());vb.textContent='Video stopped | pending '+segmentQueue.length;}
+  void drainSegments();
+ };
+ recorder.onerror=()=>{vp.active=false;vb.textContent='Video error; GPS continues';if(recorder.state!=='inactive')recorder.stop();};
+ recorder.start(1000);vb.textContent='Video REC | part '+part;
+}
 function videoStart(){
- if(vp.rec&&vp.rec.state==='recording')return;
- if(vp.rec)return;
+ if(vp.rec||vp.active)return;
+ if(!savedVideoToken()){vb.textContent='Save video password before recording';return;}
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){vb.textContent='Video unsupported';return;}
  try{
-  if(vp.url){URL.revokeObjectURL(vp.url);vp.url=null;vp.blob=null;vp.uploaded=false;}vd.style.display='none';
+  if(vp.url){URL.revokeObjectURL(vp.url);vp.url=null;}vd.style.display='none';
   vp.canvas=document.createElement('canvas');vp.canvas.width=960;vp.canvas.height=Math.max(2,Math.round(960*R.domElement.height/R.domElement.width/2)*2);
   vp.ctx=vp.canvas.getContext('2d',{alpha:false});vp.stream=vp.canvas.captureStream(15);
-  const mime=['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));
-  vp.rec=new MediaRecorder(vp.stream,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:800000});
-  vp.chunks=[];vp.bytes=0;vp.last=0;vp.flagUntil=0;vp.flagCount=0;vp.start=performance.now();rec.rec.info.video={offsetMs:rec.t(),fps:15,width:960};
-  vp.rec.ondataavailable=e=>{if(e.data.size){vp.chunks.push(e.data);vp.bytes+=e.data.size;}};
-  vp.rec.onstop=()=>{const type=vp.rec.mimeType||'video/webm';const blob=new Blob(vp.chunks,{type});vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vp.chunks=[];vp.blob=blob;vp.uploaded=false;vp.url=URL.createObjectURL(blob);vd.href=vp.url;vd.removeAttribute('download');vd.style.display='inline-block';vb.textContent='Video saved in memory';};
-  vp.rec.onerror=()=>{vb.textContent='Video error';if(vp.rec&&vp.rec.state!=='inactive')vp.rec.stop();};
-  vp.rec.start(1000);vb.textContent='Video REC';
- }catch(e){if(vp.stream)vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vb.textContent='Video unavailable';console.error(e);}
-};
-
+  vp.last=0;vp.flagUntil=0;vp.flagCount=0;vp.start=performance.now();vp.offset=rec.t();vp.part=0;
+  vp.tripId='trip-'+Date.now()+'-'+crypto.randomUUID();vp.active=true;
+  rec.rec.info.video={offsetMs:vp.offset,fps:15,width:960,tripId:vp.tripId,segments:[]};
+  startSegment();
+ }catch(e){vp.active=false;if(vp.stream)vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vb.textContent='Video unavailable: '+e.message;}
+}
+setInterval(()=>{void drainSegments();},5000);
+window.addEventListener('online',()=>{segmentRetry=0;void drainSegments();});
+window.addEventListener('beforeunload',e=>{if(segmentQueue.length||vp.active){e.preventDefault();e.returnValue='';}});
 </script></body></html>
