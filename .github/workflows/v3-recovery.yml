@@ -1,7 +1,7 @@
 name: V3 recovery regression
 on:
   push:
-    branches: [dev/v3-recovery]
+    branches: [dev/v3-recovery, dev/v3-premium-ui]
   workflow_dispatch:
 jobs:
   regression:
