@@ -299,10 +299,20 @@ async function uploadTrip(trip,key){
   try{const n=await TN.up.upload(trip);if(key)localStorage.removeItem(key);else{window.__failedTrip=null;localStorage.removeItem(RKEY);localStorage.removeItem(RKEY+'_flags');}msg('Drive uploaded ✓ '+n,12000);}
   catch(e){msg('Not uploaded: '+e.message+' Saved drive retained.',12000);}
 }
-document.getElementById('bUpload').onclick=()=>{
-  if(rec.rec||upBusy){msg('Stop recording or wait for upload to finish.',4000);return;}
+let videoUploading=false;
+async function uploadVideo(){
+ if(!vp.url||vp.uploaded)return;
+ const blob=vp.blob;
+ if(!blob||!blob.type.startsWith('video/webm')||blob.size>50*1024*1024){msg('Video must be WebM and at most 50 MiB; retained locally.',12000);return;}
+ const token=prompt('Enter your private VIDEO_UPLOAD_TOKEN');if(!token)return;
+ videoUploading=true;
+ try{for(let slot=1;slot<=6;slot++){msg('Uploading video… slot '+slot);const res=await fetch('https://mapkoon-video-upload.mznwattar.workers.dev/video/'+slot,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'video/webm'},body:blob});if(res.status===409)continue;if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();if(!data.success||data.bytes!==blob.size)throw Error('Upload confirmation mismatch');vp.uploaded=true;msg('Video uploaded ✓ '+data.file,15000);return;}throw Error('All six slots occupied');}catch(e){msg('Video not uploaded: '+e.message+'. Retained locally.',15000);}finally{videoUploading=false;}
+}
+document.getElementById('bUpload').onclick=async()=>{
+  if(rec.rec||upBusy||videoUploading||vp.rec){msg('Stop recording or wait for upload to finish.',4000);return;}
   try{const latest=rec.saved();const key=latest?null:pendingArchive()[0];const trip=latest||(key?JSON.parse(localStorage.getItem(key)):null);
-    if(trip)uploadTrip(trip,key);else msg('No saved drives.',4000);
+    if(trip)await uploadTrip(trip,key);else if(!vp.url)msg('No saved drives.',4000);
+    await uploadVideo();
   }catch(e){msg('Unable to read saved drive; data retained.',8000);}
 };
 /* (Nov 28) Flag: one tap while recording marks the moment (a note + 3 big pictures), so a problem is found later without
@@ -313,7 +323,7 @@ function flagShoot(cv){if(!flagShots||!rec.rec) return;const t=performance.now()
   try{const c=document.createElement('canvas'),w=960,h=Math.round(960*cv.height/cv.width);c.width=w;c.height=h;c.getContext('2d').drawImage(cv,0,0,w,h);
     rec.rec.shots=rec.rec.shots||[];rec.rec.shots.push([rec.t(),c.toDataURL('image/jpeg',0.75),'flag']);}catch(e){}}
 document.getElementById('bRec').onclick=e=>{const b=e.target;
-  if(upBusy){msg('Wait for upload to finish.',4000);return;}
+  if(upBusy||videoUploading){msg('Wait for upload to finish.',4000);return;}
   if(rec.rec){document.getElementById('bFlag').style.display='none';videoStop();const trip=rec.stop();b.classList.remove('rec');b.textContent='● Record';
     if(trip){window.__failedTrip=trip;try{localStorage.setItem(RKEY,JSON.stringify(Object.assign({},trip,{shots:undefined})));const fl=(trip.shots||[]).filter(x=>x[2]==='flag');if(fl.length)localStorage.setItem(RKEY+'_flags',JSON.stringify(fl));msg('Drive saved locally.',8000);if(TN.up.get('token')&&TN.up.get('pass'))uploadTrip(trip);else msg('Drive saved locally. Upload setup required.',10000);}catch(e){msg('Storage limit: drive retained in memory; do not refresh.',12000);}}return;}
   if(vp.rec){msg('Wait for video to finish.',4000);return;}
@@ -564,14 +574,14 @@ function videoStart(){
  if(vp.rec)return;
  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){vb.textContent='Video unsupported';return;}
  try{
-  if(vp.url){URL.revokeObjectURL(vp.url);vp.url=null;}vd.style.display='none';
+  if(vp.url){URL.revokeObjectURL(vp.url);vp.url=null;vp.blob=null;vp.uploaded=false;}vd.style.display='none';
   vp.canvas=document.createElement('canvas');vp.canvas.width=960;vp.canvas.height=Math.max(2,Math.round(960*R.domElement.height/R.domElement.width/2)*2);
   vp.ctx=vp.canvas.getContext('2d',{alpha:false});vp.stream=vp.canvas.captureStream(15);
   const mime=['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));
   vp.rec=new MediaRecorder(vp.stream,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:800000});
   vp.chunks=[];vp.bytes=0;vp.last=0;vp.flagUntil=0;vp.flagCount=0;vp.start=performance.now();rec.rec.info.video={offsetMs:rec.t(),fps:15,width:960};
   vp.rec.ondataavailable=e=>{if(e.data.size){vp.chunks.push(e.data);vp.bytes+=e.data.size;}};
-  vp.rec.onstop=()=>{const type=vp.rec.mimeType||'video/webm';const blob=new Blob(vp.chunks,{type});vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vp.chunks=[];vp.url=URL.createObjectURL(blob);vd.href=vp.url;vd.removeAttribute('download');vd.style.display='inline-block';vb.textContent='Video saved in memory';};
+  vp.rec.onstop=()=>{const type=vp.rec.mimeType||'video/webm';const blob=new Blob(vp.chunks,{type});vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vp.chunks=[];vp.blob=blob;vp.uploaded=false;vp.url=URL.createObjectURL(blob);vd.href=vp.url;vd.removeAttribute('download');vd.style.display='inline-block';vb.textContent='Video saved in memory';};
   vp.rec.onerror=()=>{vb.textContent='Video error';if(vp.rec&&vp.rec.state!=='inactive')vp.rec.stop();};
   vp.rec.start(1000);vb.textContent='Video REC';
  }catch(e){if(vp.stream)vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vb.textContent='Video unavailable';console.error(e);}
