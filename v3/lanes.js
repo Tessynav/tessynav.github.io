@@ -270,7 +270,14 @@
       const moved = r.wp ? (u/g0.lw-LH[0][1])*g0.lw : u - LH[0][1], want = (st.lane + 0.5) * g0.lw, off = u - want;
       const out = meas !== st.lane && Math.abs(off) > 0.8 * g0.lw;
       const quick = out && Math.sign(moved) === Math.sign(off) && Math.abs(moved) > 0.55 * g0.lw;
-      if (out) { st.acc = quick ? st.acc + dt : st.acc; st.slow = (st.slow || 0) + dt; } else { st.acc = 0; st.slow = 0; }
+      // Evidence must be continuous and refer to the same candidate lane.
+      // A GPS outage or alternating candidate must not accumulate a lane change.
+      if (!out || dt > 2 || st.pendingLane !== meas) {
+        st.acc = 0; st.slow = 0; st.pendingLane = out ? meas : null;
+      } else {
+        st.acc = quick ? st.acc + dt : 0;
+        st.slow = (st.slow || 0) + dt;
+      }
       if (st.acc > 2.0 || st.slow > 30) { st.lane = meas; st.acc = 0; st.slow = 0; st.lh = [[f.t, r.wp ? u/g0.lw : u]]; this.stats.laneChanges++; }
       st.lane = Math.min(st.lane, r.ln - 1);
     }
