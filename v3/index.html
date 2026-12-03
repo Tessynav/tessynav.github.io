@@ -469,7 +469,7 @@ function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.mi
      ended there) the ground follows the camera, in 1 km steps */
   ground.position.set(Math.round(cam.position.x/1000)*1000,0,Math.round(cam.position.z/1000)*1000);
   if(CHG) try{CHG.place();}catch(e){CHG=null;}
-  R.render(S,cam);recFrame(p,pl);if(rec.rec){rec.shoot(R.domElement,null);flagShoot(R.domElement);}worst=Math.max(worst,dt*1000);if(msgT&&t>msgT){msg('');msgT=0;}
+  R.render(S,cam);videoProbeFrame();recFrame(p,pl);if(rec.rec){rec.shoot(R.domElement,null);flagShoot(R.domElement);}worst=Math.max(worst,dt*1000);if(msgT&&t>msgT){msg('');msgT=0;}
   frames++;if(t-fpsT>1000){fps=frames*1000/(t-fpsT);rec.second(Math.round(fps),worst);worst=0;frames=0;fpsT=t;const i=R.info.render;
     const k=Math.floor(p.x/IDX.T)+'_'+Math.floor(p.z/IDX.T);
     document.getElementById('gps').textContent=!gpsT?'Waiting for GPS…':(now()-gpsT>10?'GPS lost':'GPS '+Math.round(acc)+' m')+(HAS.has(k)?'':' · outside the map')+(lock&&!pl&&gpsT?' · finding the road':'');
@@ -536,4 +536,33 @@ document.getElementById('bStats').onclick=e=>{showStats=!showStats;e.target.clas
 document.getElementById('bFollow').onclick=e=>{follow=!follow;e.target.classList.toggle('on',follow);e.target.textContent=follow?'Follow car':'Move map';ctrl.enabled=!follow;if(!follow) ctrl.target.copy(car.position);};
 window.V3={S,R,cam,onFix,look:(cx,cy,cz,tx,tz)=>{follow=false;ctrl.enabled=true;ctrl.target.set(tx,0,tz);cam.position.set(cx,cy,cz);},info:()=>R.info.render,net:()=>NET,idx:()=>IDX};
 start();
+
+/* Isolated, local-only video capability probe. No network uploads. */
+const vp={rec:null,stream:null,canvas:null,ctx:null,chunks:[],bytes:0,last:0,start:0,url:null};
+const vb=document.createElement('button');vb.textContent='Video test';document.getElementById('ctl').appendChild(vb);
+const vd=document.createElement('a');vd.textContent='Save video';vd.style.cssText='display:none;color:white;padding:8px;background:#333';document.getElementById('ctl').appendChild(vd);
+function videoProbeFrame(){
+ if(!vp.rec||vp.rec.state!=='recording')return;
+ const now=performance.now();if(now-vp.last<1000/15)return;vp.last=now;
+ try{vp.ctx.drawImage(R.domElement,0,0,vp.canvas.width,vp.canvas.height);}catch(e){vp.rec.stop();console.error(e);}
+ if(now-vp.start>=60000||vp.bytes>=12*1024*1024)vp.rec.stop();
+}
+vb.onclick=()=>{
+ if(vp.rec&&vp.rec.state==='recording'){vp.rec.stop();return;}
+ if(vp.rec)return;
+ if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){vb.textContent='Video unsupported';return;}
+ try{
+  if(vp.url){URL.revokeObjectURL(vp.url);vp.url=null;}vd.style.display='none';
+  vp.canvas=document.createElement('canvas');vp.canvas.width=960;vp.canvas.height=Math.max(2,Math.round(960*R.domElement.height/R.domElement.width/2)*2);
+  vp.ctx=vp.canvas.getContext('2d',{alpha:false});vp.stream=vp.canvas.captureStream(15);
+  const mime=['video/webm;codecs=vp8','video/webm','video/mp4'].find(m=>MediaRecorder.isTypeSupported(m));
+  vp.rec=new MediaRecorder(vp.stream,{...(mime?{mimeType:mime}:{}),videoBitsPerSecond:800000});
+  vp.chunks=[];vp.bytes=0;vp.last=0;vp.start=performance.now();
+  vp.rec.ondataavailable=e=>{if(e.data.size){vp.chunks.push(e.data);vp.bytes+=e.data.size;}};
+  vp.rec.onstop=()=>{const type=vp.rec.mimeType||'video/webm';const blob=new Blob(vp.chunks,{type});vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vp.chunks=[];vp.url=URL.createObjectURL(blob);vd.href=vp.url;vd.download='mapkoon-video-test.'+(type.includes('mp4')?'mp4':'webm');vd.style.display='inline-block';vb.textContent='Video test';};
+  vp.rec.onerror=()=>{vb.textContent='Video error';if(vp.rec&&vp.rec.state!=='inactive')vp.rec.stop();};
+  vp.rec.start(1000);vb.textContent='Stop video';
+ }catch(e){if(vp.stream)vp.stream.getTracks().forEach(t=>t.stop());vp.rec=null;vp.stream=null;vb.textContent='Video unavailable';console.error(e);}
+};
+
 </script></body></html>
