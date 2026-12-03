@@ -460,21 +460,13 @@ function retainDeck(p,matched,enabled,t,previous){
 }
 function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.min(0.1,(t-last)/1000);last=t;
   const pl=lock&&TR.st?TR.pose(now(),dt):null;let p=pl||rawPose();
-  /* (Nov 28) navigating: the car rides on the blue line (nav.js place()); off the route, the lane lock as always */
-  if(NAV&&NAV.place&&lock) try{const fix = goodFix || lastFix;
-    const fresh = !!goodFix && now() - fix.t < 1;
-    const q=NAV.place(p,fresh?fix:{...fix,v:0},dt);
-    // A route overlay must not pull a matched vehicle off its known road surface.
-    if(q){
-      if(!pl || pl.free) p=q;
-      else if(NET){
-        const wb=car?.userData.wheelbase||2.875;
-        const tracked=NET.axleSurface(pl,wb), routed=NET.axleSurface(q,wb);
-        const reference=tracked?.h??pl.h;
-        // Route positioning must stay on the same vertical deck as the tracker.
-        if(routed && Number.isFinite(reference) && Math.abs(routed.h-reference)<=1.0) p=q;
-      }
-    }}catch(e){console.error(e);}
+  // V4: the road tracker owns the vehicle pose. Navigation observes it
+  // for guidance and progress but never overrides its position or heading.
+  if(NAV&&NAV.place&&lock) try{
+    const fix=goodFix||lastFix;
+    const fresh=!!goodFix&&now()-fix.t<1;
+    NAV.place(p,fresh?fix:{...fix,v:0},dt);
+  }catch(e){console.error(e);}
   if(lock && NET && pl && !pl.free){const h=NET.surfaceAt(p);if(h!==null)p={...p,h};}
   // A temporary loss of road association must not reset an elevated vehicle to ground level.
   const deckState=retainDeck(p,!!pl&&!pl.free,lock,now(),lastDeck);p=deckState.pose;lastDeck=deckState.deck;
