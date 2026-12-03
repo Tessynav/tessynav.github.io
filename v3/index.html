@@ -306,9 +306,9 @@ async function uploadVideo(){
  if(!vp.url||vp.uploaded)return;
  const blob=vp.blob;
  if(!blob||!blob.type.startsWith('video/webm')||blob.size>50*1024*1024){msg('Video must be WebM and at most 50 MiB; retained locally.',12000);return;}
- const token=savedVideoToken()||prompt('Enter your private VIDEO_UPLOAD_TOKEN');if(!token)return;
+ const remembered=savedVideoToken();const token=remembered||prompt('Enter your private VIDEO_UPLOAD_TOKEN');if(!token)return;
  videoUploading=true;
- try{for(let slot=1;slot<=6;slot++){msg('Uploading video… slot '+slot);const res=await fetch('https://mapkoon-video-upload.mznwattar.workers.dev/video/'+slot,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'video/webm'},body:blob});if(res.status===409)continue;if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();if(!data.success||data.bytes!==blob.size)throw Error('Upload confirmation mismatch');vp.uploaded=true;msg('Video uploaded ✓ '+data.file,15000);return;}throw Error('All six slots occupied');}catch(e){msg('Video not uploaded: '+e.message+'. Retained locally.',15000);}finally{videoUploading=false;}
+ try{for(let slot=1;slot<=6;slot++){msg('Uploading video… slot '+slot);const res=await fetch('https://mapkoon-video-upload.mznwattar.workers.dev/video/'+slot,{method:'PUT',headers:{Authorization:'Bearer '+token,'Content-Type':'video/webm'},body:blob});if(res.status===409)continue;if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();if(!data.success||data.bytes!==blob.size)throw Error('Upload confirmation mismatch');vp.uploaded=true;if(!remembered&&confirm('Video uploaded. Remember this password on this Tesla browser for future uploads?')){try{localStorage.setItem(VIDEO_TOKEN_KEY,token);msg('Video uploaded ✓ Password remembered',15000);}catch(e){msg('Video uploaded ✓ Browser could not remember password',15000);}}else{msg('Video uploaded ✓ '+data.file,15000);}return;}throw Error('All six slots occupied');}catch(e){msg('Video not uploaded: '+e.message+'. Retained locally.',15000);}finally{videoUploading=false;}
 }
 document.getElementById('bUpload').onclick=async()=>{
   if(rec.rec||upBusy||videoUploading||vp.rec){msg('Stop recording or wait for upload to finish.',4000);return;}
@@ -514,7 +514,7 @@ function setPanel(){
   rows.append(videoSettings);
   const vs=videoSettings.querySelector('#videoStatus'),vf=videoSettings.querySelector('#videoToken');
   vs.textContent=savedVideoToken()?'Password remembered':'Password not saved';
-  videoSettings.querySelector('#videoSave').onclick=()=>{const t=vf.value.trim();if(t.length<32){vs.textContent='Enter your private upload password (at least 32 characters).';return;}try{localStorage.setItem(VIDEO_TOKEN_KEY,t);vf.value='';vs.textContent='Password remembered. Upload will use it automatically.';}catch(e){vs.textContent='Browser could not save password.';}};
+  videoSettings.querySelector('#videoSave').onclick=()=>{const t=vf.value;if(!t){vs.textContent='Enter your private upload password.';return;}try{localStorage.setItem(VIDEO_TOKEN_KEY,t);vf.value='';vs.textContent='Password remembered. Upload will use it automatically.';}catch(e){vs.textContent='Browser could not save password.';}};
   videoSettings.querySelector('#videoForget').onclick=()=>{try{localStorage.removeItem(VIDEO_TOKEN_KEY);vf.value='';vs.textContent='Password forgotten.';}catch(e){vs.textContent='Unable to remove password.';}};
   section.querySelector('#upSetup').onclick=()=>{section.querySelector('#upFields').hidden=false;};
   section.querySelector('#upApply').onclick=async()=>{
