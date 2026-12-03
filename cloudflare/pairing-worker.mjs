@@ -1,4 +1,4 @@
-// Private, short-lived encrypted pairing relay. Bind a dedicated Durable Object named PAIRS.
+// Private, short-lived encrypted pairing relay. Bind a dedicated D1 database named PAIRS.
 // Set PAIR_ORIGIN to the exact HTTPS application origin and PAIR_ADMIN to a strong secret.
 // The relay never receives plaintext GitHub credentials or the encryption password.
 export default {
@@ -6,6 +6,7 @@ export default {
   const origin=req.headers.get("Origin");
   const headers={"Access-Control-Allow-Origin":env.PAIR_ORIGIN,"Access-Control-Allow-Methods":"POST, OPTIONS","Access-Control-Allow-Headers":"Content-Type, Authorization","Cache-Control":"no-store","Vary":"Origin"};
   const reply=(body,status)=>new Response(body,{status,headers});
+  if(new URL(req.url).pathname==="/"&&req.method==="GET")return reply(JSON.stringify({service:"MapKoon pairing",ready:!!(env.PAIRS&&env.PAIR_ORIGIN&&env.PAIR_ADMIN)}),200);
   if(!env.PAIR_ORIGIN||!env.PAIR_ADMIN||origin!==env.PAIR_ORIGIN)return reply("Forbidden",403);
   if(req.method==="OPTIONS")return reply(null,204);
   if(req.method!=="POST")return reply("Method not allowed",405);
@@ -20,24 +21,15 @@ export default {
   const body=await new Blob(chunks).text();
   if(body&&!create)return reply("Forbidden",403);
   if(body){try{const j=JSON.parse(body);if(typeof j.ciphertext!=="string"||j.ciphertext.length>15000)throw Error();}catch{return reply("Invalid payload",400);}}
-  const stub=env.PAIRS.get(env.PAIRS.idFromName(m[1]));
-  const res=await stub.fetch("https://internal/"+(body?"create":"read"),{method:"POST",body:body||null});
-  return reply(await res.text(),res.status);
+  if(!env.PAIRS)return reply("Storage not configured",503);
+  await env.PAIRS.prepare("CREATE TABLE IF NOT EXISTS pairs (code TEXT PRIMARY KEY, body TEXT NOT NULL, expires INTEGER NOT NULL)").run();
+  const now=Date.now();
+  if(body){
+   await env.PAIRS.prepare("DELETE FROM pairs WHERE expires <= ?").bind(now).run();
+   const result=await env.PAIRS.prepare("INSERT OR IGNORE INTO pairs(code,body,expires) VALUES(?,?,?)").bind(m[1],body,now+300000).run();
+   return reply(result.meta.changes===1?"Created":"Code exists",result.meta.changes===1?201:409);
+  }
+  const entry=await env.PAIRS.prepare("DELETE FROM pairs WHERE code = ? AND expires > ? RETURNING body").bind(m[1],now).first();
+  return entry?reply(entry.body,200):reply("Expired or missing",404);
  }
 };
-export class Pair {
- constructor(ctx){this.ctx=ctx;}
- async fetch(req){
-  const create=new URL(req.url).pathname==="/create";
-  const body=create?await req.text():null;
-  const result=await this.ctx.storage.transaction(async tx=>{
-   const now=Date.now(),entry=await tx.get("entry");
-   if(create){if(entry&&entry.expires>now)return {status:409,body:"Code exists"};await tx.put("entry",{body,expires:now+300000});return {status:201,body:"Created"};}
-   if(!entry||entry.expires<=now)return {status:404,body:"Expired or missing"};
-   await tx.delete("entry");return {status:200,body:entry.body};
-  });
-  if(create&&result.status===201)await this.ctx.storage.setAlarm(Date.now()+300000);
-  return new Response(result.body,{status:result.status,headers:{"Cache-Control":"no-store"}});
- }
- async alarm(){const entry=await this.ctx.storage.get("entry");if(entry&&entry.expires<=Date.now())await this.ctx.storage.delete("entry");}
-}
