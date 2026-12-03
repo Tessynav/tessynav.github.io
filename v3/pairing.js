@@ -2,7 +2,7 @@
 globalThis.MapKoonPair={
  async create(endpoint,admin,token,pass){
   if(!admin||!token||!pass)throw Error('Enter all credentials');
-  const code=Array.from(crypto.getRandomValues(new Uint8Array(12)),b=>b.toString(16).padStart(2,'0')).join('');
+  const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),b=>b.toString(16).padStart(2,'0')).join('');
   const ciphertext=await TN.up.encrypt({repo:'Tessynav/tessynav-trips',token},pass);
   const res=await fetch(endpoint+'/pair/'+code,{method:'POST',headers:{Authorization:'Bearer '+admin,'Content-Type':'application/json'},body:JSON.stringify({ciphertext}),cache:'no-store',credentials:'omit'});
   if(!res.ok)throw Error('Pairing creation failed: '+res.status);
@@ -10,7 +10,7 @@ globalThis.MapKoonPair={
  },
  async redeem(endpoint,code,pass){
   code=code.trim().toLowerCase();
-  if(!/^[a-f0-9]{24}$/.test(code)||!pass)throw Error('Enter pairing code and password');
+  if(!/^[a-f0-9]{12}$/.test(code)||!pass)throw Error('Enter pairing code and password');
   const res=await fetch(endpoint+'/pair/'+code,{method:'POST',cache:'no-store',credentials:'omit'});
   if(!res.ok)throw Error('Pairing unavailable: '+res.status);
   const payload=await res.json();
