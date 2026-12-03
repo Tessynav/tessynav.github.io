@@ -307,7 +307,7 @@
       if (!nb || bd < 0.3) { s = Math.max(0, Math.min(r.L, s)); break; }
       // Preserve physical lane position across experimental width-profile seams.
       const next = net.roads[nb[0]];
-      if (r.wp || next.wp) {
+      if (r.wp || next.wp || r.ln !== next.ln || r.ow !== next.ow || dir !== nb[1] || Math.abs(r.w-next.w)>0.05) {
         const oldOff = this.laneGeo(r,dir,Math.min(lane,r.ln-1),here.width).off;
         const q = net.at(nb[0],nb[2]-nb[1]*over);
         const x = here.x+here.tz*oldOff, z = here.z-here.tx*oldOff;
@@ -327,7 +327,7 @@
     if (k === st.k) { const step = 1.5 * (dt || 0.033); st.lat += Math.max(-step, Math.min(step, want - st.lat)); }
     const lat = k === st.k ? st.lat : want;
     /* left of drawing direction is (tz, -tx) */
-    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, lane: (r.wp || net.roads[st.k].wp) ? Math.min(lane,r.ln-1) : st.lane, road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt, predictionSpeed);
+    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, lane: Math.min(lane,r.ln-1), road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt, predictionSpeed);
   };
   /* when the answer changes suddenly (a new road chosen at a junction), slide there over about a second instead of jumping
      (v3, Nov 26: was half a second, which looked like a push forward after turns) */
