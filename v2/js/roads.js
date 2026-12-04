@@ -1117,9 +1117,44 @@ TN.Net.prototype.onOther=function(way,x,z,h,tol){
   });
   return hit;
 };
+/* Schema 1 stores one record per asphalt quad, pointing at its six existing
+   road indices. The mesh remains the source of truth for all XYZ values. */
+TN.DRIVABLE_SCHEMA=1;
+TN.DRIVABLE_STRIDE=7; // way ID, source direction, layer, bridge flag, station start/end, index offset
+TN.packDrivable=function(cell){
+  return {schema:cell.drivable.schema,revision:cell.drivable.revision,
+    spans:Float64Array.from(cell.drivable.spans)};
+};
+TN.sampleDrivable=function(surface,x,z,query={}){
+  if(!surface||surface.schema!==TN.DRIVABLE_SCHEMA)return null;
+  const {spans,positions,indices}=surface;
+  const hits=[];
+  for(let i=0;i<spans.length;i+=TN.DRIVABLE_STRIDE){
+    const [wayId,direction,layer,bridge,from,to,offset]=spans.subarray(i,i+TN.DRIVABLE_STRIDE);
+    if(query.wayId!=null&&wayId!==query.wayId||query.layer!=null&&layer!==query.layer||
+      query.direction!=null&&direction!==0&&query.direction!==direction)continue;
+    const first=indices[offset],second=indices[offset+1],third=indices[offset+2],fourth=indices[offset+5];
+    for(const [a,b,c,sa,sb,sc] of [[first,second,third,from,to,to],[first,third,fourth,from,to,from]]){
+      const ax=positions[a*3],az=positions[a*3+2],ux=positions[b*3]-ax,uz=positions[b*3+2]-az,
+        vx=positions[c*3]-ax,vz=positions[c*3+2]-az,det=ux*vz-uz*vx;
+      if(Math.abs(det)<1e-8)continue;
+      const u=((x-ax)*vz-(z-az)*vx)/det,v=(ux*(z-az)-uz*(x-ax))/det;
+      if(u<-.00001||v<-.00001||u+v>1.00001)continue;
+      const h=positions[a*3+1]+(positions[b*3+1]-positions[a*3+1])*u+(positions[c*3+1]-positions[a*3+1])*v;
+      hits.push({wayId,direction,layer,bridge:!!bridge,station:sa+(sb-sa)*u+(sc-sa)*v,h});
+      break;
+    }
+  }
+  if(!hits.length)return null;
+  const firstHit=hits[0];
+  if(hits.some(hit=>hit.layer!==firstHit.layer||Math.abs(hit.h-firstHit.h)>.35))return {ambiguous:true,hits};
+  if(query.wayId==null&&hits.some(hit=>hit.wayId!==firstHit.wayId))return {ambiguous:true,hits};
+  return firstHit;
+};
 TN.Net.prototype.buildCell=function(tx,ty){const g=this.buildCellJob(tx,ty);let r;do{r=g.next();}while(!r.done);return r.value;};
 TN.Net.prototype.buildCellJob=function*(tx,ty){
-  const L={lot:TN.geo(),curb:TN.geo(),road:TN.geo(),mark:TN.geo(),glow:TN.geo(),trk:TN.geo(),lamps:[]};
+  const L={lot:TN.geo(),curb:TN.geo(),road:TN.geo(),mark:TN.geo(),glow:TN.geo(),trk:TN.geo(),lamps:[],
+    drivable:{schema:TN.DRIVABLE_SCHEMA,revision:this.ver,spans:[]}};
   const net=this;let nn=0,SG=null;
   /* pause point: the fast road lookup belongs to this job only, so it is switched off while paused */
   const pause=function*(){net._sg=null;yield;net._sg=SG;};
@@ -1992,8 +2027,9 @@ TN.Net.prototype.drawWay=function(L,w,runs){
      at the same width and taper over up to 60 m, so the edges and lane lines flow without a step */
   const WJ=this.widthsAlong(w);
   const hwJ=j=>WJ[j]/2;
-  const strip=(G,a,b,o1,o2,dy,col)=>{for(let i=a;i<b;i++){
+  const strip=(G,a,b,o1,o2,dy,col,drivable)=>{for(let i=a;i<b;i++){
     const p=(j,o)=>[P[j][0]+N[j][0]*o,H(j)+dy,P[j][1]+N[j][1]*o];
+    if(drivable) L.drivable?.spans.push(w.id,w.ow,w.layer||0,Number(!!w.br),w.cum[i],w.cum[i+1],G.i.length);
     TN.quad(G,p(i,o1(i)),p(i+1,o1(i+1)),p(i+1,o2(i+1)),p(i,o2(i)),col);}};
   const wall=(G,a,b,o,top,bot,col)=>{for(let i=a;i<b;i++){
     /* walls and barriers only where this part of the road is actually raised (not on its ground-level part) */
@@ -2087,7 +2123,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
       flush(b);}
     /* where two road surfaces overlap (joins, merges), the more important one is always drawn on top */
     const rk={motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[w.cls]||0;
-    strip(L.road,a,b,j=>hwJ(j),j=>-hwJ(j),0.04+(w.ramp?rk*0.004-0.002:rk*0.004)+(Math.abs(w.id|0)%2)*0.001,TN.C.road);
+    strip(L.road,a,b,j=>hwJ(j),j=>-hwJ(j),0.04+(w.ramp?rk*0.004-0.002:rk*0.004)+(Math.abs(w.id|0)%2)*0.001,TN.C.road,true);
     /* (Nov 22) tire tracks for snowy days: two tracks down the middle of each lane, where the wheels go. Drawn only when
        there is snow on the ground (hidden otherwise). Not in tunnels, not on the narrowest lanes. */
     if(L.trk&&!w.tun&&W>=4.5){const nL=w.lanes||Math.max(1,Math.round(W/3.4)),dyT=0.05+(w.ramp?rk*0.004-0.002:rk*0.004)+(Math.abs(w.id|0)%2)*0.001;

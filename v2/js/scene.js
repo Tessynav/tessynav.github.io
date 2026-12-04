@@ -128,10 +128,15 @@ TN.Scene.prototype.update=function(lng,lat){
   if(this.job&&this.job.wait){
     const J=this.job;
     if(J.res){this.job=null;const L=J.res;this.fin={k:J.k,L:L,ver:J.ver,layers:['lot','curb','road','trk','mark','glow'].filter(q=>L[q]&&L[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};}
-    else if(J.fail||performance.now()-J.t>10000){if(!J.fail&&TN.RW){if(TN.RWfail) TN.RWfail();else{TN.RW.failed=true;net.mirror=false;}}this.job={k:J.k,g:net.buildCellJob(J.x,J.y)};}
+    else if(J.fail||performance.now()-J.t>10000){if(!J.fail&&TN.RW){if(TN.RWfail) TN.RWfail();else{TN.RW.failed=true;net.mirror=false;}}this.job={k:J.k,g:net.buildCellJob(J.x,J.y),ver:net.ver,hVer:net.hVer};}
     return;
   }
   if(this.job){
+    if(this.job.ver!==net.ver||this.job.hVer!==net.hVer){
+      const current=this.cells.get(this.job.k);
+      if(current) current.old=true;
+      this.job=null;return;
+    }
     const bud=Math.min(5,TN.workLeft?TN.workLeft():5);if(bud<0.5) return;   /* this frame's budget is used up */
     let r;net._sg=this.job.sg||null;
     do{r=this.job.g.next();}while(!r.done&&performance.now()-t0<bud);
@@ -139,7 +144,7 @@ TN.Scene.prototype.update=function(lng,lat){
     if(r.done){
       /* turning the finished area into 3D shapes is done a slice per frame too (it was done all at once: a quarter
          of a second for a big area, a visible stutter) */
-      const J=this.job;this.job=null;this.fin={k:J.k,L:r.value,layers:['lot','curb','road','trk','mark','glow'].filter(q=>r.value[q]&&r.value[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};
+      const J=this.job;this.job=null;this.fin={k:J.k,L:r.value,ver:J.ver,hVer:J.hVer,local:true,layers:['lot','curb','road','trk','mark','glow'].filter(q=>r.value[q]&&r.value[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};
     }
     TN.prof('roads',performance.now()-t0);
     return;
@@ -147,6 +152,13 @@ TN.Scene.prototype.update=function(lng,lat){
   if(this.fin){
     const bud=Math.min(5,TN.workLeft?TN.workLeft():5);if(bud<0.5) return;
     const F=this.fin,SL=40000;
+    const [fx,fy]=F.k.split(',').map(Number);
+    if(Math.abs(fx-cx)>3||Math.abs(fy-cy)>3||F.L.drivable?.revision!==F.ver||
+      F.local&&F.hVer!==net.hVer){
+      F.grp.traverse(o=>{if(o.geometry) o.geometry.dispose();});
+      const current=this.cells.get(F.k);if(current) current.old=true;
+      this.fin=null;return;
+    }
     while(F.li<F.layers.length&&performance.now()-t0<bud){
       const k=F.layers[F.li],G=F.L[k];
       if(F.st===0&&G.p instanceof Float32Array){F.typed={0:G.p,1:G.c,2:G.i};F.st=3;}   /* (from the background builder: already number arrays) */
@@ -161,6 +173,10 @@ TN.Scene.prototype.update=function(lng,lat){
       g.setAttribute('position',new THREE.BufferAttribute(F.typed[0],3));g.setAttribute('color',new THREE.BufferAttribute(F.typed[1],3));
       g.setIndex(new THREE.BufferAttribute(F.typed[2],1));
       const mesh=new THREE.Mesh(g,this.mat(k));mesh.frustumCulled=false;if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,curb:1,road:2,trk:2,mark:3,glow:4}[k];
+      if(k==='road'){
+        const surface=F.L.drivable.spans instanceof Float64Array?F.L.drivable:TN.packDrivable(F.L);
+        F.surface={...surface,positions:F.typed[0],indices:F.typed[2]};
+      }
       if(k==='glow'){mesh.tnGlow=true;mesh.visible=(this.glowOp||0)>0.01;}
       F.grp.add(mesh);F.li++;F.st=0;F.typed=null;
     }
@@ -168,7 +184,7 @@ TN.Scene.prototype.update=function(lng,lat){
       this.fin=null;const grp=F.grp.children.length?F.grp:null;this.freeCell(F.k);
       if(grp) this.three.scene.add(grp);
       /* (built from an older map than the one now loaded: shown, and rebuilt again soon) */
-      this.cells.set(F.k,{grp:grp,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.glowKey=null;   /* (refresh which light pools are shown) */
+      this.cells.set(F.k,{grp:grp,surface:F.surface||null,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.glowKey=null;   /* (refresh which light pools are shown) */
     }
     TN.prof('roads',performance.now()-t0);
     return;
@@ -199,7 +215,7 @@ TN.Scene.prototype.update=function(lng,lat){
       try{RW.w.postMessage({t:'cell',x:best.x,y:best.y,k:best.k,id:id});}catch(e){J.fail=true;}
       TN.prof('roads',performance.now()-t0);return;}
   }
-  this.job={k:best.k,g:net.buildCellJob(best.x,best.y)};
+  this.job={k:best.k,g:net.buildCellJob(best.x,best.y),ver:net.ver,hVer:net.hVer};
   TN.prof('roads',performance.now()-t0);
 };
 TN.Scene.prototype.setNight=function(nt){

@@ -57,7 +57,7 @@ self.onmessage=e=>{const m=e.data;
       self.postMessage({t:'bld',k:m.k,id:m.id,R:R},[R.p.buffer,R.nm.buffer,R.c.buffer,R.w.buffer,R.i.buffer,R.s.p.buffer,R.s.h.buffer,R.s.i.buffer]);
     }else if(m.t==='cell'){
       const g=net.buildCellJob(m.x,m.y);let r;do{r=g.next();}while(!r.done);net._sg=null;
-      const L=r.value,out={lamps:L.lamps||[]},tr=[];
+      const L=r.value,out={lamps:L.lamps||[],drivable:T.packDrivable(L)},tr=[out.drivable.spans.buffer];
       for(const q of ['lot','curb','road','mark','glow','trk']){const G=L[q];if(!G||!G.n) continue;const T=typed(G);out[q]=T;tr.push(T.p.buffer,T.c.buffer,T.i.buffer);}
       self.postMessage({t:'cell',k:m.k,id:m.id,ver:net.ver,L:out},tr);
     }
