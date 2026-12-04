@@ -25,6 +25,7 @@ TN.COL={tunwall:'#8a8c90',tunlow:'#5f6266',tunlight:'#ffd27a',ballast:'#5c5852',
 
 /* ---------------- network ---------------- */
 TN.Net=function(){
+  this.visualDriveways=new Map(); /* mapped pavement, excluded from legacy matching */
   this.ways=new Map();      /* id -> way */
   this.packs=new Map();     /* pack key -> {ids:Set, bids:Set} */
   this.keys=new Map();      /* vertex key "lng,lat" -> [[way, vertex index], ...] */
@@ -35,7 +36,7 @@ TN.vkey=function(lng,lat){return lng.toFixed(6)+','+lat.toFixed(6);};
 TN.Net.prototype.makeWay=function(r,isBridge){
   /* (v69 Nov 25, trip 22:19: driveways from the new road tiles pulled the car and the line off the street: left out
      for now, exactly as before tonight, until they are tested on real trips; TN.DRIVEWAYS=true brings them back) */
-  if(!isBridge&&r[10]===2&&TN.DRIVEWAYS!==true) return null;
+  /* Driveways are loaded separately by addPackJob when legacy matching is disabled. */
   const flat=r[8],pts=[],keys=[];
   for(let i=0;i<flat.length;i+=2){pts.push(TN.toLocal(flat[i],flat[i+1]));keys.push(TN.vkey(flat[i],flat[i+1]));}
   if(pts.length<2) return null;
@@ -72,7 +73,7 @@ TN.Net.prototype.addPackJob=function*(key,P){
   if(this.packs.has(key)) return;
   if(this.mirror){(this._wAdd=this._wAdd||[]).push([key,P]);}   /* (the background road builder gets the same pack) */
   const rec={ids:new Set()};let n=0;
-  for(const r of P.w||[]){rec.ids.add(r[0]);if(!this.ways.has(r[0])){const w=this.makeWay(r,false);if(w) this.ways.set(w.id,w);}if(++n%12===0) yield;}
+  for(const r of P.w||[]){rec.ids.add(r[0]);const dest=r[10]===2&&TN.DRIVEWAYS!==true?this.visualDriveways:this.ways;if(!dest.has(r[0])){const w=this.makeWay(r,false);if(w) dest.set(w.id,w);}if(++n%12===0) yield;}
   for(const r of P.b||[]){if(++n%12===0) yield;
     if(r[1]==='transit'&&/REM/.test(r[4]||'')){
       /* the REM's elevated guideway (kept separately: trains, not cars, use it) */
@@ -130,7 +131,7 @@ TN.Net.prototype.dropPack=function(key,later){
   if(this.mirror){if(this._wAdd) this._wAdd=this._wAdd.filter(q=>q[0]!==key);(this._wDrop=this._wDrop||[]).push(key);}
   this.packs.delete(key);(this.changed=this.changed||[]).push(key);
   const keep=new Set();for(const r of this.packs.values()) for(const id of r.ids) keep.add(id);
-  for(const id of rec.ids) if(!keep.has(id)) this.ways.delete(id);
+  for(const id of rec.ids) if(!keep.has(id)){this.ways.delete(id);this.visualDriveways.delete(id);}
   if(rec.x&&this.exits){const kx=new Set();for(const r of this.packs.values()) if(r.x) for(const id of r.x) kx.add(id);for(const id of rec.x) if(!kx.has(id)){this.exits.delete(id);this.exitVer=(this.exitVer||0)+1;}}
   if(rec.sc&&this.schools){const ks=new Set();for(const r of this.packs.values()) if(r.sc) for(const id of r.sc) ks.add(id);for(const id of rec.sc) if(!ks.has(id)) this.schools.delete(id);}
   if(rec.rm&&this.rem){const kr=new Set();for(const r of this.packs.values()) if(r.rm) for(const id of r.rm) kr.add(id);
@@ -1339,6 +1340,16 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
       this.drawWay(L,w,one);yield* pause();
       this.drawWalks(L,w,one);if(w.pa&&!w.dw) this.drawStalls(L,w,one);yield* pause();
       this.drawLights(L,w,one);yield* pause();}
+  }
+  /* Draw mapped driveways without adding them to the legacy road graph. */
+  for(const w of this.visualDriveways.values()){
+    if(++nsc%400===0) yield* pause();
+    if(w.bb[1]<cb[0]||w.bb[0]>cb[1]||w.bb[3]<cb[2]||w.bb[2]>cb[3]) continue;
+    const P=w.pts,N=TN.normals(P),hw=TN.width(w)/2,y=TN.asphaltLift(w);
+    const pt=(j,side)=>[P[j][0]+N[j][0]*hw*side,y,P[j][1]+N[j][1]*hw*side];
+    for(let i=0;i<P.length-1;i++) if(inCell((P[i][0]+P[i+1][0])/2,(P[i][1]+P[i+1][1])/2))
+      TN.quad(L.road,pt(i,1),pt(i+1,1),pt(i+1,-1),pt(i,-1),TN.C.road);
+    yield* pause();
   }
   {const T=TN.toLocal(TN.CHAMPLAIN.lng,TN.CHAMPLAIN.lat);if(inCell(T[0],T[1])) this.champlainTower(L);}
   if(this.rem) for(const w of this.rem.values()){
