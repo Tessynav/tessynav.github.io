@@ -135,3 +135,26 @@ test('the directed view splits a two-way road at an interior node and honors a s
   const restricted=TN.directedSurfaceNetwork(scene,Lanes,{allowsTurn:(a,b)=>a.wayId!==11||b.wayId!==22});
   assert(!restricted.records.find(a=>a.g===r.g).successors.some(key=>key.startsWith('22:')));
 });
+
+test('pavement clearance checks real rails, grade and approach footprints',()=>{
+  const TN=require('../js/roads.js');
+  const quad=[[0,8,0],[0,10,10],[7,10,10],[7,8,0]];
+  assert(TN.quadClearance(quad,3,5,0,8.9,9.1));
+  assert(!TN.quadClearance(quad,3,5,0,0,3));
+  assert(TN.quadClearance(quad,7.4,5,.5,8.9,9.1));
+  assert(!TN.quadClearance(quad,7.6,5,.5,8.9,9.1));
+});
+
+test('both endpoints of a short REM joiner meet their neighbors without shifting ground tracks',()=>{
+  const TN=require('../js/roads.js');
+  const net=new TN.Net();
+  const left={keys:['0','a'],pts:[[0,0],[10,0]],cum:[0,10],L:10,ground:true};
+  const middle={keys:['a','b'],pts:[[10,0],[20,0]],cum:[0,10],L:10};
+  const right={keys:['b','c'],pts:[[20,0],[40,0]],cum:[0,20],L:20};
+  const raws=new Map([[left,[0,0]],[middle,[4,9]],[right,[7,8]]]);
+  net.remRaw=w=>raws.get(w);
+  net.remLinks=()=>new Map([['a',[[left,1],[middle,0]]],['b',[[middle,1],[right,0]]]]);
+  assert.deepEqual(net.remHeights(left),[0,0]);
+  assert.deepEqual(net.remHeights(middle),[0,8]);
+  assert.deepEqual(net.remHeights(right),[8,8]);
+});

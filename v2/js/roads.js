@@ -1117,6 +1117,58 @@ TN.Net.prototype.onOther=function(way,x,z,h,tol){
   });
   return hit;
 };
+// Share the asphalt emitter's geometry with placement checks, including
+// the V2 width taper, miter and grade. Cache only per loaded network revision.
+TN.asphaltLift=function(w){
+  const rank={motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[w.cls]||0;
+  return .04+(w.ramp?rank*.004-.002:rank*.004)+(Math.abs(w.id|0)%2)*.001;
+};
+TN.Net.prototype.pavementQuad=function(w,i){
+  const epoch=this.ver+':'+(this.hVer||0);
+  if(this._clearanceEpoch!==epoch){this._clearanceEpoch=epoch;this._clearanceProfiles=new WeakMap();}
+  let profile=this._clearanceProfiles.get(w);
+  if(!profile){
+    profile={normals:TN.normals(w.pts),widths:this.widthsAlong(w)};
+    this._clearanceProfiles.set(w,profile);
+  }
+  const point=(j,side)=>{
+    const [x,z]=w.pts[j],[nx,nz]=profile.normals[j],off=profile.widths[j]*side/2;
+    return [x+nx*off,(w.hs?w.hs[j]:w.br?w.H:0)+TN.asphaltLift(w),z+nz*off];
+  };
+  return [point(i,1),point(i+1,1),point(i+1,-1),point(i,-1)];
+};
+TN.quadClearance=function(quad,x,z,pad,bottom,top){
+  for(const ids of [[0,1,2],[0,2,3]]){
+    const [a,b,c]=ids.map(i=>quad[i]),ux=b[0]-a[0],uz=b[2]-a[2],
+      vx=c[0]-a[0],vz=c[2]-a[2],det=ux*vz-uz*vx;
+    if(Math.abs(det)<1e-8)continue;
+    const u=((x-a[0])*vz-(z-a[2])*vx)/det,v=(ux*(z-a[2])-uz*(x-a[0]))/det;
+    if(u>=0&&v>=0&&u+v<=1){
+      const y=a[1]+u*(b[1]-a[1])+v*(c[1]-a[1]);
+      if(y>=bottom&&y<=top)return true;
+    }
+    if(pad<=0)continue;
+    for(const [p,q] of [[a,b],[b,c],[c,a]]){
+      const dx=q[0]-p[0],dz=q[2]-p[2],den=dx*dx+dz*dz;
+      const t=den?Math.max(0,Math.min(1,((x-p[0])*dx+(z-p[2])*dz)/den)):0;
+      const y=p[1]+t*(q[1]-p[1]);
+      if(y>=bottom&&y<=top&&Math.hypot(x-p[0]-t*dx,z-p[2]-t*dz)<=pad)return true;
+    }
+  }
+  return false;
+};
+TN.Net.prototype.pavementConflict=function(x,z,pad,bottom,top,ignore){
+  let hit=false;
+  const check=(w,i)=>{
+    if(w===ignore||w.tun)return false;
+    if(TN.quadClearance(this.pavementQuad(w,i),x,z,pad,bottom,top)){hit=true;return true;}
+    return false;
+  };
+  // Use the network broad phase, expanded beyond the visible cell halo.
+  // Actual collision is decided by the tapered asphalt triangles.
+  this.near(x,z,pad+8,check);
+  return hit;
+};
 /* Schema 1 stores one record per asphalt quad, pointing at its six existing
    road indices. The mesh remains the source of truth for all XYZ values. */
 TN.DRIVABLE_SCHEMA=1;
@@ -1422,13 +1474,23 @@ TN.Net.prototype.remKey=function(){
 };
 TN.Net.prototype.remHeights=function(w){
   const v=this.remKey();if(w.hv===v&&w.rh) return w.rh;
-  /* each end meets its neighbours at the same height: blend over the last 80 m towards the average there */
+  // Compute both end corrections from the untouched profile. Sequential
+  // blending changed an already matched endpoint on short pieces.
   const raw=this.remRaw(w).slice(),links=this.remLinks(),P=w.pts;
-  for(const [end,dir] of [[0,1],[P.length-1,-1]]){
-    const nb=(links.get(w.keys[end])||[]).filter(l=>l[0]!==w);if(!nb.length) continue;
-    let sum=raw[end],n=1;for(const [o,k] of nb){sum+=this.remRaw(o)[k];n++;}
-    const target=sum/n,delta=target-raw[end];if(Math.abs(delta)<0.05) continue;
-    const BL=Math.min(200,w.L);for(let j=end;j>=0&&j<P.length;j+=dir){const d=Math.abs(w.cum[j]-w.cum[end]);if(d>BL) break;raw[j]+=delta*(1-d/BL);}
+  const endpoints=[0,P.length-1].map(end=>{
+    const members=links.get(w.keys[end])||[];
+    if(members.length<2)return raw[end];
+    if(members.some(([way])=>way.ground))return 0;
+    return members.reduce((sum,[way,i])=>sum+this.remRaw(way)[i],0)/members.length;
+  });
+  const span=Math.min(200,w.L/2);
+  if(span>0){
+    const a=endpoints[0]-raw[0],b=endpoints[1]-raw.at(-1);
+    const taper=d=>{
+      const t=Math.max(0,1-d/span);
+      return t*t*(3-2*t);
+    };
+    for(let i=0;i<raw.length;i++)raw[i]=Math.max(0,raw[i]+a*taper(w.cum[i])+b*taper(w.L-w.cum[i]));
   }
   w.rh=raw;w.hv=v;return raw;
 };
@@ -1469,22 +1531,31 @@ TN.Net.prototype.drawRem=function(L,w,a,b){
     const h0=hs[i],h1=hs[i+1];
     if(h0<0.6&&h1<0.6){
       /* at ground level: a bed of ballast with the two rails */
-      TN.quad(L.curb,at(i,-2.1,0.05),at(i+1,-2.1,0.05),at(i+1,2.1,0.05),at(i,2.1,0.05),TN.C.ballast);
-      for(const o of [-0.72,0.72]) TN.quad(L.mark,at(i,o-0.06,0.09),at(i+1,o-0.06,0.09),at(i+1,o+0.06,0.09),at(i,o+0.06,0.09),TN.C.rail);
+      TN.quad(L.curb,at(i,-2.1,Math.max(.05,h0)),at(i+1,-2.1,Math.max(.05,h1)),
+        at(i+1,2.1,Math.max(.05,h1)),at(i,2.1,Math.max(.05,h0)),TN.C.ballast);
+      for(const o of [-0.72,0.72]) TN.quad(L.mark,at(i,o-0.06,Math.max(.05,h0)+.08),
+        at(i+1,o-0.06,Math.max(.05,h1)+.08),at(i+1,o+0.06,Math.max(.05,h1)+.08),
+        at(i,o+0.06,Math.max(.05,h0)+.08),TN.C.rail);
       continue;
     }
-    TN.quad(G,at(i,-hw,h0),at(i+1,-hw,h1),at(i+1,hw,h1),at(i,hw,h0),TN.C.remdeck);
-    for(const o of [hw,-hw]){
-      TN.quad(G,at(i,o,Math.max(0,h0-1.6)),at(i+1,o,Math.max(0,h1-1.6)),at(i+1,o,h1+0.6),at(i,o,h0+0.6),TN.C.remside);
+    const y0=Math.max(.05,h0),y1=Math.max(.05,h1);
+    const width=h=>2.1+(hw-2.1)*Math.min(1,Math.max(0,(h-.6)/1.2));
+    const w0=width(h0),w1=width(h1);
+    TN.quad(G,at(i,-w0,y0),at(i+1,-w1,y1),at(i+1,w1,y1),at(i,w0,y0),TN.C.remdeck);
+    const thickness=h=>Math.min(1.6,Math.max(0,(h-.6)*1.3));
+    const low0=y0-thickness(h0),low1=y1-thickness(h1);
+    for(const side of [-1,1]){
+      const rim=h=>Math.min(.6,Math.max(0,(h-.6)*.5));
+      TN.quad(G,at(i,side*w0,low0),at(i+1,side*w1,low1),at(i+1,side*w1,y1+rim(h1)),at(i,side*w0,y0+rim(h0)),TN.C.remside);
     }
-    TN.quad(G,at(i,-hw,Math.max(0,h0-1.6)),at(i+1,-hw,Math.max(0,h1-1.6)),at(i+1,hw,Math.max(0,h1-1.6)),at(i,hw,Math.max(0,h0-1.6)),TN.C.girder);
+    TN.quad(G,at(i,-w0,low0),at(i+1,-w1,low1),at(i+1,w1,low1),at(i,w0,low0),TN.C.girder);
     /* the two rails of this track */
-    for(const o of [-0.72,0.72]) TN.quad(L.mark,at(i,o-0.06,h0+0.08),at(i+1,o-0.06,h1+0.08),at(i+1,o+0.06,h1+0.08),at(i,o+0.06,h0+0.08),TN.C.rail);
+    for(const o of [-0.72,0.72]) TN.quad(L.mark,at(i,o-0.06,y0+.08),at(i+1,o-0.06,y1+.08),at(i+1,o+0.06,y1+.08),at(i,o+0.06,y0+.08),TN.C.rail);
   }
   /* single-column piers with a cap, every 32 m, where the guideway is high enough and not above a road */
   for(let s=Math.ceil(w.cum[a]/32)*32+16;s<w.cum[b];s+=32){
     if(w.ground) break;const q=TN.remAt(w,hs,s);if(q.y<4) continue;
-    if(this.nearOther(null,q.x,q.z,1.0)) continue;
+    if(this.pavementConflict(q.x,q.z,1.45,-.25,q.y-1.5)) continue;
     TN.box(G,q.x,q.z,q.ux,q.uz,2.0,2.0,0,q.y-2.6,TN.C.pier);
     TN.box(G,q.x,q.z,-q.uz,q.ux,4.6,1.8,q.y-2.6,q.y-1.6,TN.C.cap);
   }
@@ -1551,7 +1622,7 @@ TN.Net.prototype.drawLights=function(L,w,runs){
       let x=0,z=0,ok=false;
       for(const extra of [0,1,2]){
         const off=(w.br||y0>0.5?hw+0.25:hw+0.9)+extra;x=x0+ox*off;z=z0+oz*off;
-        if(!this.roadAtHeight(x,z,y0,0.6,y0<6)){ok=true;break;}   /* (a low ramp's lamp: not over a street below either) */
+        if(!this.pavementConflict(x,z,.6,y0<6?-.25:y0-.4,y0+.4)){ok=true;break;}   /* (a low ramp's lamp: not over a street below either) */
         if(w.br||y0>0.5) break;
       }
       if(!ok) continue;
@@ -2065,7 +2136,7 @@ TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
       {const sx=P[i+1][0]-P[i][0],sz=P[i+1][1]-P[i][1];if(net.onCrossing(w,px,pz,py-0.07,sx/seg,sz/seg)) continue;}
       for(let k=0;k<ls.length;k++){const code=ls[k];if(!code) continue;
         const o=off(i,k),cx=px+nx/nl*o,cz=pz+nz/nl*o;
-        if(net.onOther(w,cx,cz,py-0.07)) continue;
+        if(net.pavementConflict(cx,cz,.42,py-.5,py+.4)) continue;
         /* a point of the arrow: u metres ahead, v metres to the right */
         const at=(u,v)=>[cx+dx*u*sc+rx*v*sc,py,cz+dz*u*sc+rz*v*sc];
         const bar=(u0,v0,u1,v1,hw)=>{const l=Math.hypot(u1-u0,v1-v0)||1,pu=-(v1-v0)/l*hw,pv=(u1-u0)/l*hw;
@@ -2203,7 +2274,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
       flush(b);}
     /* where two road surfaces overlap (joins, merges), the more important one is always drawn on top */
     const rk={motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[w.cls]||0;
-    strip(L.road,a,b,j=>hwJ(j),j=>-hwJ(j),0.04+(w.ramp?rk*0.004-0.002:rk*0.004)+(Math.abs(w.id|0)%2)*0.001,TN.C.road,true);
+    strip(L.road,a,b,j=>hwJ(j),j=>-hwJ(j),TN.asphaltLift(w),TN.C.road,true);
     /* (Nov 22) tire tracks for snowy days: two tracks down the middle of each lane, where the wheels go. Drawn only when
        there is snow on the ground (hidden otherwise). Not in tunnels, not on the narrowest lanes. */
     if(L.trk&&!w.tun&&W>=4.5){const nL=w.lanes||Math.max(1,Math.round(W/3.4)),dyT=0.05+(w.ramp?rk*0.004-0.002:rk*0.004)+(Math.abs(w.id|0)%2)*0.001;
@@ -2291,7 +2362,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         const ux=(P[i+1][0]-P[i][0])/sg,uz=(P[i+1][1]-P[i][1])/sg,nx=-uz,nz=ux;
         const cols=W>=9?[-W*0.3,W*0.3]:[0];
         let onRoad=false;
-        for(const o of cols){const px=x+nx*o,pz=z+nz*o;this.near(px,pz,0,(v,k)=>{if(v.br||v.tun) return;const r=TN.seg(v,k,px,pz);if(r.d<v.w/2+1.2){onRoad=true;return true;}});}
+        for(const o of cols) if(this.pavementConflict(x+nx*o,z+nz*o,.9,-.25,dh-1.2,w))onRoad=true;
         if(onRoad) continue;
         /* T-shaped piers: column(s) with a cap beam under the deck */
         for(const o of cols) TN.box(L.road,x+nx*o,z+nz*o,ux,uz,1.2,1.2,0,dh-2.1,TN.C.pier);
