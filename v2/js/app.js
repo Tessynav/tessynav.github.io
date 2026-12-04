@@ -337,18 +337,25 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   /* (Nov 21: upload setup in the car with the short code from the phone) */
   function upCode(trip){
     const st='display:block;width:260px;max-width:80vw;margin:8px auto;padding:9px;font-size:16px;border-radius:8px;border:0';
-    panel('<b>Reconnect private Trips</b><br><small>Enter your existing GitHub token with access to tessynav-trips and your existing trip password. Stored only in this browser.</small>'+
-      '<input id="up-token" type="password" placeholder="GitHub token" autocomplete="off" style="'+st+'">'+
+    panel('<b>Connect Trips</b><br><small>Generate a pairing code on your phone using this same development app.</small>'+
+      '<input id="up-code" placeholder="12-character code" autocomplete="off" autocapitalize="off" style="'+st+'">'+
       '<input id="up-cpass" type="password" placeholder="Trip password" autocomplete="off" style="'+st+'">',
-      [['Connect',async()=>{const token=$('up-token').value.trim(),pass=$('up-cpass').value;if(!token||!pass)return;
-        panel('Checking repository access…',[]);
-        try{
-          const repo='Tessynav/tessynav-trips';
-          const r=await fetch('https://api.github.com/repos/'+repo+'/contents/trips',{cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token}});
-          if(!r.ok)throw new Error('Repository access failed ('+r.status+')');
-          TN.up.set('repo',repo);TN.up.set('token',token);TN.up.set('pass',pass);
-          if(trip)uploadTrip(trip);else showTrips();
-        }catch(e){panel('Could not connect: '+String(e.message||e).replace(/[<>&]/g,''),[['Try again',()=>upCode(trip)],['Close',hide]]);}
+      [['Connect',async()=>{const code=$('up-code').value.trim().toLowerCase(),pass=$('up-cpass').value;if(!code||!pass)return;
+        panel('Connecting…',[]);
+        try{await TN.up.useCode(code,pass);if(trip)uploadTrip(trip);else showTrips();}
+        catch(e){panel('Could not connect: '+String(e.message||e).replace(/[<>&]/g,''),[['Try again',()=>upCode(trip)],['Close',hide]]);}
+      }],['Share from phone',shareTripCode],['Close',hide]]);
+  }
+  function shareTripCode(){
+    const st='display:block;width:260px;max-width:80vw;margin:8px auto;padding:9px;font-size:16px;border-radius:8px;border:0';
+    panel('<b>Share to car (phone only)</b><br><small>Use your existing credentials. They are never embedded in the application.</small>'+
+      '<input id="pair-token" type="password" placeholder="GitHub token" autocomplete="off" style="'+st+'">'+
+      '<input id="pair-pass" type="password" placeholder="Trip password" autocomplete="off" style="'+st+'">'+
+      '<input id="pair-admin" type="password" placeholder="Pairing admin secret" autocomplete="off" style="'+st+'">',
+      [['Generate code',async()=>{const token=$('pair-token').value.trim()||TN.up.get('token'),pass=$('pair-pass').value||TN.up.get('pass'),admin=$('pair-admin').value;if(!token||!pass||!admin)return;
+        panel('Creating encrypted code…',[]);
+        try{const code=await TN.up.shareCode(token,pass,admin);panel('<b style="font-size:26px;user-select:all">'+code+'</b><br><small>Enter on your Tesla within five minutes.</small>',[['Close',hide]]);}
+        catch(e){panel('Could not create code: '+String(e.message||e).replace(/[<>&]/g,''),[['Try again',shareTripCode],['Close',hide]]);}
       }],['Close',hide]]);
   }
   /* ---------- Trips: the list of recordings ---------- */
