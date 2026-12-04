@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=133;
+TN.APPBUILD=134;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -541,9 +541,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     [['Upload it',()=>uploadTrip(saved)],['Delete',()=>{try{localStorage.removeItem('tn2_rec');}catch(e){}hide();}]]),1500);
 
   /* ---------- version and updates ----------
-     The check asks GitHub itself (not the website copy, which can be up to 10 minutes behind), so it sees an
-     upload within about a minute. "Update now" reloads; if the website copy is still behind, it waits and retries
-     on its own until the new files are there. */
+     The development channel checks its own deployed HTML and module versions. */
   /* the files this page actually loaded (from the loader in index.html; older pages: the script tags) */
   const mine=(window.TN_FILES&&window.TN_FILES.length)?window.TN_FILES.slice():[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')).filter(s=>/^js\//.test(s));
   const label=s=>{const m=s.match(/js\/([\w-]+)\.js\?v=(\d+)/);return m?m[1]+' v'+m[2]:s;};
@@ -554,19 +552,15 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       it.map(x=>'<div style="display:flex;justify-content:space-between;gap:6px;border-bottom:1px solid rgba(127,127,127,.18);padding:1px 0;white-space:nowrap"><span>'+x[0]+'</span><span style="opacity:.6">'+x[1]+'</span></div>').join('')+'</div>';};
   async function latest(){
     const parse=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>m[1]);
-    const api='https://api.github.com/repos/Tessynav/tessynav.github.io/contents/v2/index.html?t='+Date.now();
-    const token=TN.up.get('token');
-    /* 1. GitHub itself (with the saved token if it works, otherwise without) */
-    for(const useTok of token?[true,false]:[false]){
-      try{
-        const h={'Accept':'application/vnd.github+json'};if(useTok) h['Authorization']='Bearer '+token;
-        const r=await fetch(api,{headers:h,cache:'no-store'});
-        if(r.ok){const j=await r.json();const l=parse(atob(j.content.replace(/\n/g,'')));if(l.length) return l;}
-      }catch(e){}
-    }
-    /* 2. GitHub's raw copy (a few minutes behind at most), 3. the website copy */
-    for(const u of ['https://raw.githubusercontent.com/Tessynav/tessynav.github.io/main/v2/index.html?t='+Date.now(),location.pathname+'?check='+Date.now()]){
-      try{const r=await fetch(u,{cache:'no-store'});if(r.ok){const l=parse(await r.text());if(l.length) return l;}}catch(e){}
+    const check=new URL(location.pathname,location.origin);
+    check.searchParams.set('check',Date.now());
+    const response=await fetch(check,{cache:'no-store'});
+    if(response.ok){
+      const html=await response.text();
+      if(/window\.TN_CHANNEL=['"]v2-first-dev['"]/.test(html)){
+        const list=parse(html).filter(f=>/^js\/[\w-]+\.js\?v=\d+$/.test(f));
+        if(list.length)return list;
+      }
     }
     throw new Error('no connection');
   }
@@ -592,13 +586,13 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     setTimeout(go,1200);
   }
   $('ver').onclick=async()=>{
-    panel('Checking GitHub…',[]);
+    panel('Checking development updates…',[]);
     try{
       const now=await latest();
       if(now.join('|')!==mine.join('|')){
         const changed=now.filter(x=>mine.indexOf(x)<0).map(label).join(', ');
         panel('Update available: <b>'+changed+'</b><br><br>Running now:'+table(mine),[['Update now',()=>update(now)],['Later',hide]]);
-      }else panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:4px">'+TN.roccoSVG(40)+'</div>':'')+'<b>MapKoon</b> · build '+TN.APPBUILD+'<br><span style="font-size:14px">Heights: '+(TN.HV2?'new':'current')+'</span>'+table(mine)+'<br>You have the latest version.',[['Close',hide]]);
+      }else panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:4px">'+TN.roccoSVG(40)+'</div>':'')+'<b>MapKoon</b> · dev build '+TN.APPBUILD+'<br><span style="font-size:14px">Heights: '+(TN.HV2?'new':'current')+'</span>'+table(mine)+'<br>You have the latest version.',[['Close',hide]]);
     }catch(e){panel('Could not check: '+String(e.message||e),[['Close',hide]]);}
   };
   /* the app checks for updates by itself (20 s after opening, then every 10 minutes); a found update shows a dot on

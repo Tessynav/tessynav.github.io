@@ -191,15 +191,13 @@ window.TN_PROGRESS=function(){};
 <script src="js/tunnel.js?v=3"></script>
 <script src="js/feedback.js?v=9"></script>
 <script src="js/rec.js?v=7"></script>
-<script src="js/app.js?v=169"></script>
+<script src="js/app.js?v=170"></script>
 <script src="js/layout.js?v=22"></script>
 <script src="js/music.js?v=13"></script>
 </template>
 <script>
-/* Fast updates: the newest files are loaded straight from the GitHub repo (through jsDelivr's copy of the
-   newest commit), so an upload is live within seconds instead of waiting for the website copy (up to 10 min).
-   If that is slow (over 3.5 s) or fails, the website's own copy is used, exactly as before.
-   ?local=1 in the address always uses the website copy. */
+/* Development builds load their pinned same-origin modules. */
+window.TN_CHANNEL='v2-first-dev';
 /* safeguard: if one of the app's files comes back as a web page instead of code (a broken saved copy, or a file
    caught while GitHub was still publishing it), reload once with fresh copies that skip the browser's saved files */
 window.addEventListener('error',function(e){
@@ -226,28 +224,7 @@ window.addEventListener('error',function(e){
       s.onerror=()=>{if(base&&!failed){failed=true;location.replace(location.pathname+'?local=1&r='+Date.now());}else n++;};
       document.body.appendChild(s);}
   };
-  if(/[?&]local=1/.test(location.search)){load('',localList);return;}
-  let done=false;const finish=(b,l)=>{if(done) return;done=true;load(b,l);};
-  /* (Nov 24) start at once with the version found last time (its files are already saved by the browser); the check for
-     a newer one goes on in the background, is remembered for the next start, and the app offers "Update" as before.
-     Only the very first time (nothing remembered yet) does it wait for the check, at most 1.5 s. */
-  let mem=null;try{mem=JSON.parse(localStorage.getItem('tn2_ver')||'null');}catch(e){}
-  if(!bust&&mem&&/^[0-9a-f]{40}$/.test(mem.sha)&&Array.isArray(mem.list)&&mem.list.length) finish('https://cdn.jsdelivr.net/gh/Tessynav/tessynav.github.io@'+mem.sha+'/v2/',mem.list);
-  setTimeout(()=>finish('',localList),1500);
-  (async()=>{
-    try{
-      const h={'Accept':'application/vnd.github+json'};let tok='';try{tok=localStorage.getItem('up:token')||'';}catch(e){}
-      let r=tok?await fetch('https://api.github.com/repos/Tessynav/tessynav.github.io/commits/main',{headers:Object.assign({'Authorization':'Bearer '+tok},h),cache:'no-store'}):null;
-      if(!r||!r.ok) r=await fetch('https://api.github.com/repos/Tessynav/tessynav.github.io/commits/main',{headers:h,cache:'no-store'});
-      if(!r.ok) throw 0;
-      const sha=(await r.json()).sha;if(!/^[0-9a-f]{40}$/.test(sha)) throw 0;
-      const base='https://cdn.jsdelivr.net/gh/Tessynav/tessynav.github.io@'+sha+'/v2/';
-      const ih=await fetch(base+'index.html',{cache:'no-store'});if(!ih.ok) throw 0;
-      const list=parse(await ih.text());if(!list.length) throw 0;
-      try{localStorage.setItem('tn2_ver',JSON.stringify({sha:sha,list:list}));}catch(e){}
-      finish(base,list);
-    }catch(e){finish('',localList);}
-  })();
+  load('',localList);
 })();
 </script>
 <script>

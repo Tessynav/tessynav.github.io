@@ -9,7 +9,7 @@
    - the lists of road and building packs: the newest one is kept, so the packs already saved on the car (by
      store.js) can be found offline
    Not kept (they need internet anyway): searching places, routes, traffic, roadwork, weather, Spotify, uploads. */
-const V='tn-sw-1',APP='tn-app',MAP='tn-map',IDX='tn-idx',MAPMAX=1500,APPMAX=250;
+const V='tn-v2-first-dev-1',APP=V+'-app',MAP=V+'-map',IDX=V+'-idx',MAPMAX=1500,APPMAX=250;
 const LIBS=['https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js','https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css',
   'https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js'];
 const SCOPE=self.registration.scope;   /* (…/v2/) */
@@ -17,7 +17,7 @@ const SCOPE=self.registration.scope;   /* (…/v2/) */
 /* the app's own file list, read from the page itself (the same list the page loads) */
 const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>new URL(m[1],SCOPE).href);
 async function saveApp(html){
-  const c=await caches.open(APP),want=filesOf(html).concat(LIBS,[new URL('../model3.glb',SCOPE).href]);
+  const c=await caches.open(APP),want=filesOf(html).concat(LIBS,[new URL('../model3.glb',SCOPE).href,new URL('js/roadworker.js?v=9&r='+((html.match(/js\/roads\.js\?v=(\d+)/)||[])[1]||'1')+'&b='+((html.match(/js\/buildings\.js\?v=(\d+)/)||[])[1]||'1')+'&s='+((html.match(/js\/shadows\.js\?v=(\d+)/)||[])[1]||'1'),SCOPE).href]);
   for(const u of want){try{if(await c.match(u)) continue;const r=await fetch(u,{mode:/^https:\/\/cdn\./.test(u)?'no-cors':'cors'});if(r.ok||r.type==='opaque') await c.put(u,r);}catch(e){}}
 }
 self.addEventListener('install',e=>{e.waitUntil((async()=>{
@@ -37,6 +37,7 @@ const timeout=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new 
 self.addEventListener('fetch',e=>{
   const req=e.request;if(req.method!=='GET') return;
   const u=new URL(req.url);
+  if(u.origin===location.origin&&u.href.startsWith(SCOPE)&&u.searchParams.has('check'))return;
   /* the page: internet first (4 s), the saved copy otherwise */
   if(req.mode==='navigate'&&u.href.startsWith(SCOPE)&&/\/v2\/(index\.html)?$/.test(u.pathname)){
     e.respondWith((async()=>{
