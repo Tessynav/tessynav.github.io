@@ -96,6 +96,21 @@ TN.Scene.prototype.meshOf=function(L){
   }
   return any?grp:null;
 };
+TN.Scene.prototype.surfaceForWay=function(wayId,x,z){
+  if(wayId==null)return null;
+  const [lng,lat]=TN.fromLocal(x,z);
+  const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL);
+  let best=null;
+  for(let i=cx-1;i<=cx+1;i++)for(let j=cy-1;j<=cy+1;j++){
+    const cell=this.cells.get(i+','+j),surface=cell?.surface;
+    if(!surface||cell.old||surface.revision!==this.net.ver)continue;
+    const hit=TN.sampleDrivable(surface,x,z,{wayId});
+    if(!hit)continue;
+    if(hit.ambiguous||best&&Math.abs(best.h-hit.h)>.05)return null;
+    best=hit;
+  }
+  return best;
+};
 TN.Scene.prototype.freeCell=function(k){
   const e=this.cells.get(k);if(!e) return;
   if(e.grp){this.three.scene.remove(e.grp);e.grp.traverse(o=>{if(o.geometry) o.geometry.dispose();});}

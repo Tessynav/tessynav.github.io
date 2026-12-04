@@ -754,7 +754,9 @@ TN.Nav.prototype.draw=function(from){
     /* never under the road it lies on: where the line is moved over to your lane it can land on the piece beside
        (a lane joining on a climb, a few dozen cm higher), which hid it on the Champlain approach. Roads more than
        2.5 m above it are bridges passing over, not the road it's on. */
-    try{let top=-1e9;this.api.net.near(cx,cz,3,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,cx,cz);if(r.d>TN.width(w)/2) return;
+    const surface=S.surfaceForWay?.(R.fit[i]?.w,cx,cz);
+    if(surface)y=surface.h+.22;
+    else try{let top=-1e9;this.api.net.near(cx,cz,3,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,cx,cz);if(r.d>TN.width(w)/2) return;
       const h=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);if(h<y+2.5&&h>top) top=h;});
       if(top+0.22>y) y=top+0.22;}catch(e){}
     CL.push([cx,y,cz,R.cum[i]]);

@@ -1177,11 +1177,23 @@ TN.packDrivable=function(cell){
   return {schema:cell.drivable.schema,revision:cell.drivable.revision,
     spans:Float64Array.from(cell.drivable.spans)};
 };
+const drivableLookup=new WeakMap();
 TN.sampleDrivable=function(surface,x,z,query={}){
   if(!surface||surface.schema!==TN.DRIVABLE_SCHEMA)return null;
   const {spans,positions,indices}=surface;
+  let lookup=drivableLookup.get(spans);
+  if(!lookup){
+    lookup={all:[],byWay:new Map()};
+    for(let i=0;i<spans.length;i+=TN.DRIVABLE_STRIDE){
+      const id=spans[i];
+      if(!lookup.byWay.has(id))lookup.byWay.set(id,[]);
+      lookup.all.push(i);lookup.byWay.get(id).push(i);
+    }
+    drivableLookup.set(spans,lookup);
+  }
   const hits=[];
-  for(let i=0;i<spans.length;i+=TN.DRIVABLE_STRIDE){
+  const selected=query.wayId==null?lookup.all:lookup.byWay.get(query.wayId)||[];
+  for(const i of selected){
     const [wayId,direction,layer,bridge,from,to,offset]=spans.subarray(i,i+TN.DRIVABLE_STRIDE);
     if(query.wayId!=null&&wayId!==query.wayId||query.layer!=null&&layer!==query.layer||
       query.direction!=null&&direction!==0&&query.direction!==direction)continue;
