@@ -2461,6 +2461,12 @@ TN.Net.prototype.rampPiers=function(L,w,a,b){
 /* triangles of a simple polygon (ear clipping); returns index triples */
 TN.earcut=function(P){
   const n=P.length;if(n<3) return [];
+  /* OSM closed rings repeat their first vertex. Remove duplicate and straight-through vertices while retaining original indices. */
+  const clean=[];
+  for(let i=0;i<n;i++){const q=clean.length?P[clean[clean.length-1]]:null;if(!q||Math.hypot(P[i][0]-q[0],P[i][1]-q[1])>1e-6) clean.push(i);}
+  if(clean.length>1&&Math.hypot(P[clean[0]][0]-P[clean[clean.length-1]][0],P[clean[0]][1]-P[clean[clean.length-1]][1])<=1e-6) clean.pop();
+  if(clean.length<3)return [];
+  if(clean.length!==n)return TN.earcut(clean.map(i=>P[i])).map(t=>t.map(i=>clean[i]));
   let a=0;for(let i=0;i<n;i++){const p=P[i],q=P[(i+1)%n];a+=p[0]*q[1]-q[0]*p[1];}
   const idx=[];for(let i=0;i<n;i++) idx.push(a>0?i:n-1-i);
   const out=[],cross=(o,p,q)=>(p[0]-o[0])*(q[1]-o[1])-(p[1]-o[1])*(q[0]-o[0]);
