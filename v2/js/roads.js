@@ -1158,16 +1158,31 @@ TN.quadClearance=function(quad,x,z,pad,bottom,top){
   return false;
 };
 TN.Net.prototype.pavementConflict=function(x,z,pad,bottom,top,ignore){
-  let hit=false;
   const check=(w,i)=>{
     if(w===ignore||w.tun)return false;
-    if(TN.quadClearance(this.pavementQuad(w,i),x,z,pad,bottom,top)){hit=true;return true;}
-    return false;
+    return TN.quadClearance(this.pavementQuad(w,i),x,z,pad,bottom,top);
   };
-  // Use the network broad phase, expanded beyond the visible cell halo.
-  // Actual collision is decided by the tapered asphalt triangles.
-  this.near(x,z,pad+8,check);
-  return hit;
+  // The normal nearest-road lookup only searches the containing bin.
+  // Clearance must also inspect ways indexed across a bin boundary.
+  const reach=pad+16,seen=new Set();
+  for(let gx=Math.floor((x-reach)/100);gx<=Math.floor((x+reach)/100);gx++){
+    for(let gz=Math.floor((z-reach)/100);gz<=Math.floor((z+reach)/100);gz++){
+      for(const w of this.idx.get(gx*1e6+gz)||[]){
+        if(seen.has(w)||w===ignore||w.tun)continue;
+        seen.add(w);
+        const box=w.bb;
+        if(x<box[0]-reach||x>box[1]+reach||z<box[2]-reach||z>box[3]+reach)continue;
+        const margin=w.w*.85+reach;
+        for(let i=0;i<w.pts.length-1;i++){
+          const [a,b]=[w.pts[i],w.pts[i+1]];
+          if(x<Math.min(a[0],b[0])-margin||x>Math.max(a[0],b[0])+margin||
+             z<Math.min(a[1],b[1])-margin||z>Math.max(a[1],b[1])+margin)continue;
+          if(check(w,i))return true;
+        }
+      }
+    }
+  }
+  return false;
 };
 /* Schema 1 stores one record per asphalt quad, pointing at its six existing
    road indices. The mesh remains the source of truth for all XYZ values. */
