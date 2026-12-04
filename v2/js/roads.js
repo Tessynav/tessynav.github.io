@@ -1301,6 +1301,18 @@ TN.ownJunctionPaint=function(mark,strokes){
   if(removed.size)mark.i=mark.i.filter((_,i)=>!removed.has(i));
   return removed.size;
 };
+TN.clipParkingCell=function(poly,cb){
+  for(const [axis,bound,sign] of [[0,cb[0],1],[0,cb[1],-1],[1,cb[2],1],[1,cb[3],-1]]){
+    const out=[];
+    for(let i=0;i<poly.length;i++){
+      const a=poly[i],b=poly[(i+1)%poly.length],da=(a[axis]-bound)*sign,db=(b[axis]-bound)*sign;
+      if(da>=0)out.push(a);
+      if((da<0&&db>0)||(da>0&&db<0)){const u=da/(da-db),q=[a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u];q[axis]=bound;out.push(q);}
+    }
+    poly=out;if(poly.length<3)return [];
+  }
+  return poly;
+};
 TN.Net.prototype.buildCell=function(tx,ty){const g=this.buildCellJob(tx,ty);let r;do{r=g.next();}while(!r.done);return r.value;};
 TN.Net.prototype.buildCellJob=function*(tx,ty){
   const L={lot:TN.geo(),curb:TN.geo(),road:TN.geo(),mark:TN.geo(),glow:TN.geo(),trk:TN.geo(),lamps:[],
@@ -1317,11 +1329,17 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
   SG=this.segGrid(cb);this._sg=SG;
   /* parking lots: their own layer, drawn first and never hiding anything (no flicker with the aisles) */
   if(this.parkings) for(const pk of this.parkings.values()){
-    if(!inCell(pk.c[0],pk.c[1])) continue;
+    if(pk.bb[1]<cb[0]||pk.bb[0]>cb[1]||pk.bb[3]<cb[2]||pk.bb[2]>cb[3]) continue;
     const tri=TN.earcut(pk.pts);
-    for(const t of tri){const base=L.lot.n;
-      for(const k of t){const q=pk.pts[k];L.lot.p.push(q[0],0.01,q[1]);L.lot.c.push(TN.C.park[0],TN.C.park[1],TN.C.park[2]);}
-      L.lot.i.push(base,base+1,base+2);L.lot.n+=3;}
+    /* Clip each triangle to this cell, so neighboring cells never duplicate pavement. */
+    for(const t of tri){
+      const poly=TN.clipParkingCell(t.map(k=>pk.pts[k]),cb);
+      for(let i=1;i+1<poly.length;i++){
+        const base=L.lot.n;
+        for(const q of [poly[0],poly[i],poly[i+1]]){L.lot.p.push(q[0],0.01,q[1]);L.lot.c.push(...TN.C.park);}
+        L.lot.i.push(base,base+1,base+2);L.lot.n+=3;
+      }
+    }
     yield* pause();
   }
   let nsc=0;
