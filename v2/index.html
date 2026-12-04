@@ -19,14 +19,14 @@
 <title>MapKoon</title>
 <!-- the map (MapLibre) and 3D (three.js) libraries: from jsDelivr, with unpkg as a backup if jsDelivr doesn't answer
      (an outage of a single library site used to leave the app without its map) -->
-<link href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css" rel="stylesheet" media="print" onload="this.media='all'" onerror="this.onerror=null;this.media='all';this.href='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'">
+<link href="../vendor/maplibre-gl.css" rel="stylesheet" media="print" onload="this.media='all'" onerror="this.onerror=null;this.media='all';this.href='https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.css'">
 <!-- (the two libraries are loaded at the end of the page, after the start screen is up: the screen used to stay white
      for several seconds while they downloaded) -->
 <style>html{background:#080e1a}</style>
 <!-- (the big libraries start downloading right away, while the start screen shows; the page only uses them further down) -->
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
-<link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js">
-<link rel="preload" as="script" href="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js">
+<link rel="preload" as="script" href="../vendor/maplibre-gl.js">
+<link rel="preload" as="script" href="../vendor/three.min.js">
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <style>
 html,body,#map{margin:0;height:100%;background:#e9ece6}
@@ -136,12 +136,12 @@ window.TN_PROGRESS=function(){};
 })();
 </script>
 <!-- the map (MapLibre) and 3D (three.js) libraries, from jsDelivr with unpkg as a backup -->
-<script src="https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js"></script>
+<script src="../vendor/maplibre-gl.js"></script>
 <script>window.maplibregl||document.write('<script src="https://unpkg.com/maplibre-gl@4.7.1/dist/maplibre-gl.js"><\/script>')</script>
 <!-- (Nov 24, a test: ?mbx=1 shows the city with Mapbox's own 3D map, "Mapbox Standard" (its buildings, landmarks, trees and
      light), with MapKoon's car, route and arrows on top. The normal app is unchanged) -->
 <script>if(/[?&]mbx=1/.test(location.search)){window.TN_MBXMODE=1;document.write('<link href="https://cdn.jsdelivr.net/npm/mapbox-gl@3.30.0/dist/mapbox-gl.css" rel="stylesheet"><script src="https://cdn.jsdelivr.net/npm/mapbox-gl@3.30.0/dist/mapbox-gl.js"><\/script><script>if(window.mapboxgl) window.maplibregl=window.mapboxgl;else window.TN_MBXMODE=0;<\/script>');}</script>
-<script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+<script src="../vendor/three.min.js"></script>
 <script>window.THREE||document.write('<script src="https://unpkg.com/three@0.158.0/build/three.min.js"><\/script>')</script>
 <div id="map"></div>
 <div id="status" class="hud">Finding your car…</div>

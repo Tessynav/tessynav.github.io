@@ -51,11 +51,19 @@ for(const site of read('sites.json')){
     const seam=sourceRoad.p.reduce((d,x,i,p)=>i>1&&i%2===0?d+Math.hypot(x-p[i-2],p[i+1]-p[i-1]):d,0);
     const from=ids.length>1?Math.max(1,seam-38):Math.max(1,length*.43-30);
     const to=ids.length>1?Math.min(length-1,seam+38):Math.min(length-1,length*.43+30);
-    for(const noisy of [false,true]){
-      const tracker=createBranchTrack(Lanes.Track,net,geometry,{sourceTags:tags});
+    const origin=Number(ids[0].slice(4));
+    const actual=ids[1]?Number(ids[1].slice(4)):null;
+    const matchingPlan=records.filter(r=>expected.has(r.wayId)).map(r=>r.g);
+    const alternatives=records.filter(r=>r.wayId===origin).flatMap(r=>r.successors)
+      .map(key=>records[net.byG.get(key)]).filter(r=>r.wayId!==origin&&r.wayId!==actual);
+    for(const scenario of ['no-plan','noisy-delay','correct-plan','wrong-plan']){
+      const noisy=scenario==='noisy-delay';
+      if(scenario==='wrong-plan'&&(!actual||!alternatives.length))continue;
+      const plannedRoads=scenario==='correct-plan'?matchingPlan:scenario==='wrong-plan'?[alternatives[0].g]:[];
+      const tracker=createBranchTrack(Lanes.Track,net,geometry,{sourceTags:tags,plannedRoads});
       const pending=[],times=[];
-      const row={site:site.id,ids,noisy,frames:0,unassociated:0,unsupportedCenter:0,unsupportedAxles:0,
-        wrongRoad:0,wrongDeck:0,stalled:0,maxAxleHeightDifference:0};
+      const row={site:site.id,ids,noisy,scenario,frames:0,unassociated:0,unsupportedCenter:0,unsupportedAxles:0,
+        wrongRoad:0,wrongDeck:0,stalled:0,maxLateralStep:0,maxAxleHeightDifference:0};
       let previous;
       const t0=performance.now();
       for(let d=from;d<=to;d+=2.5){
@@ -84,10 +92,15 @@ for(const site of read('sites.json')){
           const axle=net.axleSurface(pose);
           if(!axle)row.unsupportedAxles++;
           else if(on)row.maxAxleHeightDifference=Math.max(row.maxAxleHeightDifference,Math.abs(axle.h-on.h));
-          if(previous&&Math.hypot(pose.x-previous.x,pose.z-previous.z)<.005)row.stalled++;
+          if(previous){
+            const dx=pose.x-previous.x,dz=pose.z-previous.z;
+            if(Math.hypot(dx,dz)<.005)row.stalled++;
+            row.maxLateralStep=Math.max(row.maxLateralStep,Math.abs(dx*Math.cos(previous.hd3)-dz*Math.sin(previous.hd3)));
+          }
           previous=pose;
         }
       }
+      row.reportedLaneChanges=tracker.stats.laneChanges;
       row.runtimeMs=performance.now()-t0;
       row.poseP95Ms=times.sort((a,b)=>a-b)[Math.floor(times.length*.95)];
       metrics.push(row);
@@ -95,9 +108,9 @@ for(const site of read('sites.json')){
   }
 }
 fs.writeFileSync(output,JSON.stringify(metrics,null,2));
-for(const noisy of [false,true]){
-  const test=metrics.filter(row=>row.noisy===noisy);
+for(const scenario of ['no-plan','noisy-delay','correct-plan','wrong-plan']){
+  const test=metrics.filter(row=>row.scenario===scenario);
   const keys=['frames','unassociated','unsupportedCenter','unsupportedAxles','wrongRoad','wrongDeck','stalled'];
-  console.log(noisy?'Noisy with delayed fixes':'Clean',test.length,
+  console.log(scenario,test.length,
     Object.fromEntries(keys.map(k=>[k,test.reduce((sum,r)=>sum+r[k],0)])));
 }

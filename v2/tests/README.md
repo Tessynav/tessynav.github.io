@@ -41,3 +41,27 @@ The clean replay still has unresolved and unsupported poses, and the
 delayed/noisy run is worse. Live pose ownership and navigation route
 projection therefore remain unchanged. The adapter's route projection is
 available for a directed match, but is not enabled in the application.
+
+## Prepare an isolated full application
+
+From the application repository run
+`scripts/stage-v2-development.sh NEW_OUTPUT_DIRECTORY` on the experimental
+branch. It exports the complete V2 app and pinned versions of its existing
+MapLibre and Three.js libraries. The entry point is `/v2/` on the isolated
+origin. Serve the staged directory as the origin root. Keep previous staged
+snapshots for rollback. The version menu checks the same development origin
+and the service worker uses development-specific caches. Production V2
+services and the stock tracker are still used by the app.
+
+The road-clearance helpers share V2's asphalt cross-section and height
+calculation. The new rule covers vegetation, procedural lamps, bridge and
+ramp supports, and REM pillars. Geometry for mapped buildings and signs still
+needs a dedicated source-aware policy. REM endpoint blending uses the same
+connection target at both ends of short spans. Together with a common
+ground-to-deck surface at the rendering threshold, this removes a known
+geometric discontinuity. Tesla flicker on playback remains unverified.
+
+The synthetic replay harness includes clean, delayed and noisy, matching
+navigation, and misleading navigation cases. No expected road list is passed
+to the observation-only or noisy runs. Private trip analysis is separate;
+the encrypted repository and its authorized decryption artifact stay private.

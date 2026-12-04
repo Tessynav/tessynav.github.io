@@ -9,9 +9,8 @@
    - the lists of road and building packs: the newest one is kept, so the packs already saved on the car (by
      store.js) can be found offline
    Not kept (they need internet anyway): searching places, routes, traffic, roadwork, weather, Spotify, uploads. */
-const V='tn-v2-first-dev-1',APP=V+'-app',MAP=V+'-map',IDX=V+'-idx',MAPMAX=1500,APPMAX=250;
-const LIBS=['https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js','https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css',
-  'https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js'];
+const V='tn-v2-first-dev-2',APP=V+'-app',MAP=V+'-map',IDX=V+'-idx',MAPMAX=1500,APPMAX=250;
+const LIBS=['maplibre-gl.js','maplibre-gl.css','three.min.js'].map(f=>new URL('../vendor/'+f,self.registration.scope).href);
 const SCOPE=self.registration.scope;   /* (…/v2/) */
 
 /* the app's own file list, read from the page itself (the same list the page loads) */
@@ -52,7 +51,7 @@ self.addEventListener('fetch',e=>{
   /* the packs themselves: store.js keeps them (not doubled here) */
   if(/^\/tessynav-(roads|buildings)\//.test(u.pathname)) return;
   /* the app's own files and the 3D car (same site), the map and 3D libraries: the saved copy first */
-  const own=u.origin===location.origin&&(u.href.startsWith(SCOPE)||/\/(model3\.glb|trees\/)/.test(u.pathname));
+  const own=u.origin===location.origin&&(u.href.startsWith(SCOPE)||/\/(model3\.glb|trees\/|vendor\/)/.test(u.pathname));
   const lib=/^https:\/\/(cdn\.jsdelivr\.net\/npm|unpkg\.com)\//.test(u.href);
   if(own||lib){
     e.respondWith((async()=>{const c=await caches.open(APP),k=keyOf(req.url);
