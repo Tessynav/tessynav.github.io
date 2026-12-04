@@ -633,7 +633,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     let target=null,tries=0,prev=null;
     try{target=JSON.parse(sessionStorage.getItem('tn2_target')||'null');tries=+sessionStorage.getItem('tn2_tries')||0;prev=JSON.parse(sessionStorage.getItem('tn2_prev')||'null');}catch(e){}
     if(!target) return;
-    if(target.join('|')===mine.join('|')){
+    const legacyTarget=!target.some(x=>x.startsWith('revision:'));
+    const installed=legacyTarget?mine.filter(x=>!x.startsWith('revision:')):mine;
+    if(target.join('|')===installed.join('|')){
       try{sessionStorage.removeItem('tn2_target');}catch(e){}
       const changed=mine.filter(x=>!prev||prev.indexOf(x)<0).map(label).join(', ');
       setTimeout(()=>panel('Updated: <b>'+(changed||mine.map(label).join(', '))+'</b>',[['Close',hide]]),800);
