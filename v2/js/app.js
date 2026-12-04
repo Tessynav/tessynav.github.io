@@ -544,9 +544,11 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
      The development channel checks its own deployed HTML and module versions. */
   /* the files this page actually loaded (from the loader in index.html; older pages: the script tags) */
   const mine=(window.TN_FILES&&window.TN_FILES.length)?window.TN_FILES.slice():[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')).filter(s=>/^js\//.test(s));
-  const label=s=>{const m=s.match(/js\/([\w-]+)\.js\?v=(\d+)/);return m?m[1]+' v'+m[2]:s;};
+  const revision=document.querySelector('meta[name="mapkoon-revision"]')?.content;
+  if(/^[a-f0-9]{40}$/.test(revision||'')) mine.push('revision:'+revision);
+  const label=s=>{if(s.startsWith('revision:')) return 'Deployment '+s.slice(9,16);const m=s.match(/js\/([\w-]+)\.js\?v=(\d+)/);return m?m[1]+' v'+m[2]:s;};
   /* the files as a tidy two-column table, sorted by name (instead of one long line) */
-  const table=list=>{const it=list.map(f=>{const m=f.match(/js\/([\w-]+)\.js\?v=(\d+)/);return m?[m[1],'v'+m[2]]:[f,''];}).sort((x,y)=>x[0].localeCompare(y[0]));
+  const table=list=>{const it=list.filter(f=>!f.startsWith('revision:')).map(f=>{const m=f.match(/js\/([\w-]+)\.js\?v=(\d+)/);return m?[m[1],'v'+m[2]]:[f,''];}).sort((x,y)=>x[0].localeCompare(y[0]));
     /* (4 narrow columns, scrolling if needed: the list grew past the height of the Tesla screen and the Close button was cut off) */
     return '<div style="display:grid;grid-template-columns:repeat('+(innerWidth>620?4:2)+',minmax(0,1fr));gap:2px 12px;font-size:12.5px;text-align:left;margin:8px 0 2px;max-height:46vh;overflow:auto">'+
       it.map(x=>'<div style="display:flex;justify-content:space-between;gap:6px;border-bottom:1px solid rgba(127,127,127,.18);padding:1px 0;white-space:nowrap"><span>'+x[0]+'</span><span style="opacity:.6">'+x[1]+'</span></div>').join('')+'</div>';};
@@ -559,7 +561,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       const html=await response.text();
       if(/window\.TN_CHANNEL=['"]v2-first-dev['"]/.test(html)){
         const list=parse(html).filter(f=>/^js\/[\w-]+\.js\?v=\d+$/.test(f));
-        if(list.length)return list;
+        if(list.length){const rev=html.match(/<meta name="mapkoon-revision" content="([a-f0-9]{40})">/);if(rev) list.push('revision:'+rev[1]);return list;}
       }
     }
     throw new Error('no connection');
@@ -638,10 +640,10 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       return;
     }
     if(tries>=8){try{sessionStorage.removeItem('tn2_target');}catch(e){}
-      setTimeout(()=>panel('GitHub is taking longer than usual to publish. Try Version again in a few minutes.',[['Close',hide]]),800);return;}
+      setTimeout(()=>panel('Cloudflare is taking longer than usual to deliver the update. Try Version again in a few minutes.',[['Close',hide]]),800);return;}
     try{sessionStorage.setItem('tn2_tries',String(tries+1));}catch(e){}
     let left=20;
-    const tick=()=>{panel('Finishing the update… GitHub is still publishing the new files.<br><small>Trying again in '+left+' s (try '+(tries+1)+' of 8)</small>',[['Cancel',()=>{try{sessionStorage.removeItem('tn2_target');}catch(e){}hide();clearInterval(iv2);}]]);
+    const tick=()=>{panel('Finishing the update… Cloudflare is still delivering the new files.<br><small>Trying again in '+left+' s (try '+(tries+1)+' of 8)</small>',[['Cancel',()=>{try{sessionStorage.removeItem('tn2_target');}catch(e){}hide();clearInterval(iv2);}]]);
       if(left--<=0){clearInterval(iv2);location.replace(location.pathname+TN.keepQuery('r='+Date.now()));}};
     const iv2=setInterval(tick,1000);setTimeout(tick,500);
   })();
