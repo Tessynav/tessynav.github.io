@@ -28,3 +28,6 @@ be9633c4d870e26fb37f1cfe5c5a77181667114003ea16207ac7850d8da8add1  maplibre-gl.js
 HASHES
 )
 git -C "$root" rev-parse HEAD > "$target/revision.txt"
+revision=$(cat "$target/revision.txt")
+sed -i "s@</head>@<meta name=\"mapkoon-revision\" content=\"$revision\"></head>@" "$target/v2/index.html"
+
