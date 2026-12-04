@@ -96,14 +96,26 @@ TN.up={
     if(e.gz) pt=new Uint8Array(await new Response(new Blob([pt]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
     return JSON.parse(new TextDecoder().decode(pt));},
   /* the car code made on the phone (MapKoon v1 page → Trips → Setup → Share to car): no long token to type in the car */
-  async useCode(code,pass){const repo=TN.up.get('repo')||'Tessynav/tessynav-trips';
-    const r=await fetch('https://api.github.com/repos/'+repo+'/contents/setup/'+code+'.json',{headers:{'Accept':'application/vnd.github+json'}});
-    if(!r.ok) throw new Error(r.status===404?'code not found':'error '+r.status);
-    const j=await r.json();let s;
-    try{s=await TN.up.decrypt(atob(j.content.replace(/\n/g,'')),pass);}catch(e){throw new Error('wrong password');}
+  async useCode(code,pass){
+    if(!/^[a-f0-9]{12}$/.test(code))throw new Error('Enter the 12-character pairing code');
+    const r=await fetch('https://mapkoon-pairing.mznwattar.workers.dev/pair/'+code,{method:'POST',cache:'no-store'});
+    if(!r.ok)throw new Error(r.status===404?'Code expired or already used':'Pairing service error '+r.status);
+    const j=await r.json();
+    const s=await TN.up.decrypt(j.ciphertext,pass);
+    if(s.repo!=='Tessynav/tessynav-trips'||typeof s.token!=='string')throw new Error('Invalid pairing credentials');
+    const check=await fetch('https://api.github.com/repos/'+s.repo+'/contents/trips',{headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+s.token}});
+    if(!check.ok)throw new Error('Repository access failed '+check.status);
     TN.up.set('repo',s.repo);TN.up.set('token',s.token);TN.up.set('pass',pass);
-    try{await fetch('https://api.github.com/repos/'+s.repo+'/contents/setup/'+code+'.json',{method:'DELETE',
-      headers:{'Accept':'application/vnd.github+json','Content-Type':'application/json','Authorization':'Bearer '+s.token},body:JSON.stringify({message:'Remove setup code',sha:j.sha})});}catch(e){}
+  },
+  async shareCode(token,pass,admin){
+    const repo='Tessynav/tessynav-trips';
+    const check=await fetch('https://api.github.com/repos/'+repo+'/contents/trips',{headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token}});
+    if(!check.ok)throw new Error('Repository access failed '+check.status);
+    const code=Array.from(crypto.getRandomValues(new Uint8Array(6)),v=>v.toString(16).padStart(2,'0')).join('');
+    const encrypted=await TN.up.encrypt({repo,token},pass);
+    const r=await fetch('https://mapkoon-pairing.mznwattar.workers.dev/pair/'+code,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+admin},body:JSON.stringify({ciphertext:typeof encrypted==='string'?encrypted:JSON.stringify(encrypted)})});
+    if(r.status!==201)throw new Error('Pairing creation failed '+r.status);
+    return code;
   },
   b64:bytes=>{let s='';const c=0x8000;for(let i=0;i<bytes.length;i+=c) s+=String.fromCharCode.apply(null,bytes.subarray(i,i+c));return btoa(s);},
   async gzip(bytes){if(typeof CompressionStream==='undefined') return null;
