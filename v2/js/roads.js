@@ -1151,10 +1151,80 @@ TN.sampleDrivable=function(surface,x,z,query={}){
   if(query.wayId==null&&hits.some(hit=>hit.wayId!==firstHit.wayId))return {ambiguous:true,hits};
   return firstHit;
 };
+/* The corrective pass owns only longitudinal strokes at shared junctions.
+   Other paint in the same V2 layer (arrows, stop bars and crosswalks) stays intact. */
+TN.Net.prototype.paintPredecessor=function(w){
+  if(w.ow!==1||w.tun||w.ramp)return null;
+  const at=this.keys.get(w.keys[0])||[];
+  if(at.length!==2)return null;
+  const other=at.find(([road])=>road!==w);
+  if(!other)return null;
+  const [prev,end]=other;
+  if(end!==prev.pts.length-1||prev.ow!==1||prev.tun||prev.ramp||
+     prev.lanes!==w.lanes||!w.lanes||prev.layer!==w.layer)return null;
+  const a=prev.pts[end-1],b=prev.pts[end],c=w.pts[1];
+  const ab=[b[0]-a[0],b[1]-a[1]],bc=[c[0]-b[0],c[1]-b[1]];
+  if((ab[0]*bc[0]+ab[1]*bc[1])<.995*Math.hypot(...ab)*Math.hypot(...bc))return null;
+  if(Math.abs(TN.heightAt(prev,prev.L)-TN.heightAt(w,0))>.06)return null;
+  return Math.abs(this.widthsAlong(prev)[end]-this.widthsAlong(w)[0])<=.2?prev:null;
+};
+TN.Net.prototype.paintPhase=function(w,cache){
+  if(cache.has(w))return cache.get(w);
+  const seen=new Set(),chain=[];
+  let current=w;
+  while(current&&!cache.has(current)&&!seen.has(current)){
+    seen.add(current);chain.push(current);current=this.paintPredecessor(current);
+  }
+  if(current&&seen.has(current)){
+    for(const way of chain)cache.set(way,0);
+    return 0;
+  }
+  let phase=current?(cache.get(current)+current.L)%9:0;
+  for(let i=chain.length-1;i>=0;i--){
+    cache.set(chain[i],phase);phase=(phase+chain[i].L)%9;
+  }
+  return cache.get(w);
+};
+TN.ownJunctionPaint=function(mark,strokes){
+  if(!strokes.length)return 0;
+  const grid=new Map(),removed=new Set();
+  const overlaps=(a,b)=>{
+    for(const shape of [a,b])for(let i=0;i<4;i++){
+      const p=shape[i],q=shape[(i+1)%4];
+      const dx=q[2]-p[2],dz=p[0]-q[0],d=Math.hypot(dx,dz);
+      if(d<1e-8)continue;
+      const project=quad=>quad.map(v=>((v[0]-p[0])*dx+(v[2]-p[2])*dz)/d);
+      const u=project(a),v=project(b);
+      if(Math.min(Math.max(...u),Math.max(...v))-Math.max(Math.min(...u),Math.min(...v))<=.015)return false;
+    }
+    return true;
+  };
+  // Keep supported through strokes first, then use class and stable way ID.
+  strokes.sort((a,b)=>b.priority-a.priority||a.way.id-b.way.id||a.offset-b.offset);
+  for(const entry of strokes){
+    const x=entry.quad.map(v=>v[0]),z=entry.quad.map(v=>v[2]),keys=[];
+    for(let gx=Math.floor(Math.min(...x)/2);gx<=Math.floor(Math.max(...x)/2);gx++){
+      for(let gz=Math.floor(Math.min(...z)/2);gz<=Math.floor(Math.max(...z)/2);gz++)keys.push(gx+','+gz);
+    }
+    const peers=new Set(keys.flatMap(k=>grid.get(k)||[]));
+    if([...peers].some(peer=>peer.way!==entry.way&&
+       peer.nodes.some(key=>entry.nodes.includes(key))&&
+       Math.abs(peer.height-entry.height)<.30&&overlaps(entry.quad,peer.quad))){
+      for(let i=0;i<6;i++)removed.add(entry.offset+i);
+      continue;
+    }
+    for(const key of keys){
+      if(!grid.has(key))grid.set(key,[]);
+      grid.get(key).push(entry);
+    }
+  }
+  if(removed.size)mark.i=mark.i.filter((_,i)=>!removed.has(i));
+  return removed.size;
+};
 TN.Net.prototype.buildCell=function(tx,ty){const g=this.buildCellJob(tx,ty);let r;do{r=g.next();}while(!r.done);return r.value;};
 TN.Net.prototype.buildCellJob=function*(tx,ty){
   const L={lot:TN.geo(),curb:TN.geo(),road:TN.geo(),mark:TN.geo(),glow:TN.geo(),trk:TN.geo(),lamps:[],
-    drivable:{schema:TN.DRIVABLE_SCHEMA,revision:this.ver,spans:[]}};
+    drivable:{schema:TN.DRIVABLE_SCHEMA,revision:this.ver,spans:[]},paint:{strokes:[],phases:new Map()}};
   const net=this;let nn=0,SG=null;
   /* pause point: the fast road lookup belongs to this job only, so it is switched off while paused */
   const pause=function*(){net._sg=null;yield;net._sg=SG;};
@@ -1208,6 +1278,8 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
     if(++nmk%3===0) yield* pause();   /* (a few signs per slice) */
   }
   this._sg=null;
+  TN.ownJunctionPaint(L.mark,L.paint.strokes);
+  delete L.paint;
   return L;
 };
 /* ---------- street details: sidewalks, crosswalks, parking spaces, stop and yield signs ---------- */
@@ -2084,12 +2156,16 @@ TN.Net.prototype.drawWay=function(L,w,runs){
   if(/^Pont Victoria$/.test(w.name||'')&&P.length>1) try{this.drawTruss(L,w,P,N,hw,H);}catch(e){}
   if(/^Pont Jacques-Cartier$/.test(w.name||'')&&P.length>1) try{this.drawJC(L,w,P,N,hw,H);}catch(e){}
   if(w.ow&&!w.ramp&&!w.tun&&/^(motorway|trunk)$/.test(w.cls||'')&&TN.DIVIDERS!==false&&!(TN.settings&&TN.settings.dividers===false)) try{this.drawDivider(L,w);}catch(e){}
+  const paintNodes=L.paint?[0,P.length-1].filter(j=>(this.keys.get(w.keys[j])||[]).some(([v])=>v!==w)):[];
+  const hasContinuation=L.paint&&this.paintPredecessor(w);
+  const rank={motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[w.cls]||0;
   const line=(G,a,b,of,dash,gap,col,half,edgeOut)=>{
+    const phase=dash===3&&gap===6&&L.paint?net.paintPhase(w,L.paint.phases):0;
     for(let i=a;i<b;i++){
       const s0=w.cum[i],s1=w.cum[i+1],len=s1-s0;if(len<0.05) continue;
       const nx=N[i][0],nz=N[i][1],nl=Math.hypot(nx,nz)||1,ux=nx/nl,uz=nz/nl;
       const oa=of(i),ob=of(i+1),oo=u=>oa+(ob-oa)*u;
-      let s=Math.floor(s0/(dash+gap))*(dash+gap);
+      let s=Math.floor((s0+phase)/(dash+gap))*(dash+gap)-phase;
       for(;s<s1;s+=dash+gap){
         const d0=Math.max(s,s0),d1=Math.min(s+dash,s1);if(d1-d0<0.1) continue;
         const u0=(d0-s0)/len,u1=(d1-s0)/len;
@@ -2101,8 +2177,12 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         if(edgeOut&&net.onOther(w,mx+ux*edgeOut*2,mz+uz*edgeOut*2,hh(um)-0.06)) continue;
         if(edgeOut&&nearJoin(s0+(d0+d1)/2-s0)) continue;
         const o0=oo(u0),o1=oo(u1);
-        TN.quad(G,[A[0]+ux*(o0+half),hh(u0),A[1]+uz*(o0+half)],[B[0]+ux*(o1+half),hh(u1),B[1]+uz*(o1+half)],
-                  [B[0]+ux*(o1-half),hh(u1),B[1]+uz*(o1-half)],[A[0]+ux*(o0-half),hh(u0),A[1]+uz*(o0-half)],col);
+        const quad=[[A[0]+ux*(o0+half),hh(u0),A[1]+uz*(o0+half)],[B[0]+ux*(o1+half),hh(u1),B[1]+uz*(o1+half)],
+          [B[0]+ux*(o1-half),hh(u1),B[1]+uz*(o1-half)],[A[0]+ux*(o0-half),hh(u0),A[1]+uz*(o0-half)]];
+        const nodes=paintNodes.filter(j=>Math.abs((d0+d1)*.5-w.cum[j])<=24).map(j=>w.keys[j]);
+        if(nodes.length)L.paint.strokes.push({way:w,nodes,quad,offset:G.i.length,height:hh(um),
+          priority:(w.ramp?0:10)+rank+(edgeOut?2:0)+(hasContinuation?1:0)});
+        TN.quad(G,...quad,col);
       }
     }
   };

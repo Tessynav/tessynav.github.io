@@ -76,3 +76,14 @@ test('scene installs and unloads mesh buffers and the corresponding surface toge
   assert.equal(visible.size,0);
   assert(road.geometry.disposed);
 });
+
+test('junction ownership clips only the conflicting same-deck stroke and keeps other paint',()=>{
+  const TN=require('../js/roads.js');
+  const quad=[[0,0,0],[2,0,0],[2,0,1],[0,0,1]];
+  const mark={i:Array.from({length:27},(_,i)=>i)};
+  const stroke=(id,offset,priority,height=0,nodes=['shared'])=>({way:{id},offset,priority,height,quad,nodes});
+  TN.ownJunctionPaint(mark,[
+    stroke(1,3,4),stroke(2,9,1),stroke(3,15,2,6),stroke(4,21,1,0,['other'])
+  ]);
+  assert.deepEqual(mark.i,Array.from({length:27},(_,i)=>i).filter(i=>i<9||i>=15));
+});
