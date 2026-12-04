@@ -55,8 +55,8 @@ self.addEventListener('fetch',e=>{
   const lib=/^https:\/\/(cdn\.jsdelivr\.net\/npm|unpkg\.com)\//.test(u.href);
   if(own||lib){
     e.respondWith((async()=>{const c=await caches.open(APP),k=keyOf(req.url);
-      const hit=await c.match(k);if(hit) return hit;
-      try{const r=await fetch(req);if(r.ok||r.type==='opaque'){e.waitUntil(c.put(k,r.clone()).then(()=>{if(++puts%25===0) return trim(APP,APPMAX);}));}return r;}
+      const hit=await c.match(k);if(hit&&!u.searchParams.has('b')&&!u.searchParams.has('bust')) return hit;
+      try{const r=await fetch(req,{cache:u.searchParams.has('b')||u.searchParams.has('bust')?'no-store':'default'});if(r.ok||r.type==='opaque'){e.waitUntil(c.put(k,r.clone()).then(()=>{if(++puts%25===0) return trim(APP,APPMAX);}));}return r;}
       catch(x){return (await c.match(k,{ignoreSearch:true}))||Response.error();}})());
     return;}
   /* the base map (style, tiles, fonts, icons): the saved copy at once, refreshed in the background */
