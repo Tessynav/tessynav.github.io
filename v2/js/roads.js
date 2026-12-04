@@ -1953,8 +1953,9 @@ TN.wayPt=function(w,s,off){const P=w.pts,c=w.cum;if(!c) return null;s=Math.max(0
   let lo=0,hi=c.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(c[m]<=s) lo=m;else hi=m;}
   const a=P[lo],b=P[lo+1]||P[lo],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,u=(s-c[lo])/L,ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L;
   return [a[0]+(b[0]-a[0])*u-uz*off,a[1]+(b[1]-a[1])*u+ux*off];};
-TN.Net.prototype.drawGore=function(L,w,P,N,hw,H){
+TN.Net.prototype.drawGore=function(L,w,P,N,hw,H,runs){
   for(const end of [0,1]){
+    if(runs&&!runs.some(([a,b])=>end?b===P.length-1:a===0)) continue;
     const key=w.keys[end?w.keys.length-1:0],list=this.keys.get(key)||[];
     let M=null,mi=-1;for(const [v,vi] of list){if(v!==w&&!v.ramp&&/^(motorway|trunk)$/.test(v.cls||'')&&!v.tun){M=v;mi=vi;break;}}
     if(!M||!M.cum||!w.cum) continue;
@@ -2250,7 +2251,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
   /* ---- painted exits: where a ramp leaves (or joins) a highway, the narrow wedge between the two roads is paved and
      painted, like the real ones (white edges and diagonal stripes): from the split point out to where the roads are
      about 9 m apart, at most 120 m. Drawn with the ramp. ---- */
-  if((w.ramp||/_link$/.test(w.cls||''))&&!w.tun&&P.length>1&&!(TN.settings&&TN.settings.gores===false)) try{this.drawGore(L,w,P,N,hw,H);}catch(e){}
+  if((w.ramp||/_link$/.test(w.cls||''))&&!w.tun&&P.length>1&&!(TN.settings&&TN.settings.gores===false)) try{this.drawGore(L,w,P,N,hw,H,runs);}catch(e){}
   if(/^Pont Victoria$/.test(w.name||'')&&P.length>1) try{this.drawTruss(L,w,P,N,hw,H);}catch(e){}
   if(/^Pont Jacques-Cartier$/.test(w.name||'')&&P.length>1) try{this.drawJC(L,w,P,N,hw,H);}catch(e){}
   if(w.ow&&!w.ramp&&!w.tun&&/^(motorway|trunk)$/.test(w.cls||'')&&TN.DIVIDERS!==false&&!(TN.settings&&TN.settings.dividers===false)) try{this.drawDivider(L,w);}catch(e){}
@@ -2275,8 +2276,10 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         if(edgeOut&&net.onOther(w,mx+ux*edgeOut*2,mz+uz*edgeOut*2,hh(um)-0.06)) continue;
         if(edgeOut&&nearJoin(s0+(d0+d1)/2-s0)) continue;
         const o0=oo(u0),o1=oo(u1);
-        const quad=[[A[0]+ux*(o0+half),hh(u0),A[1]+uz*(o0+half)],[B[0]+ux*(o1+half),hh(u1),B[1]+uz*(o1+half)],
-          [B[0]+ux*(o1-half),hh(u1),B[1]+uz*(o1-half)],[A[0]+ux*(o0-half),hh(u0),A[1]+uz*(o0-half)]];
+        /* Interpolate the same mitered endpoint rails as the asphalt strip. */
+        const rail=(u,side)=>{const a=oa+side*half,b=ob+side*half;
+          return [P[i][0]+N[i][0]*a+(P[i+1][0]+N[i+1][0]*b-P[i][0]-N[i][0]*a)*u,hh(u),P[i][1]+N[i][1]*a+(P[i+1][1]+N[i+1][1]*b-P[i][1]-N[i][1]*a)*u];};
+        const quad=[rail(u0,1),rail(u1,1),rail(u1,-1),rail(u0,-1)];
         const nodes=paintNodes.filter(j=>Math.abs((d0+d1)*.5-w.cum[j])<=24).map(j=>w.keys[j]);
         if(nodes.length)L.paint.strokes.push({way:w,nodes,quad,offset:G.i.length,height:hh(um),
           priority:(w.ramp?0:10)+rank+(edgeOut?2:0)+(hasContinuation?1:0)});
