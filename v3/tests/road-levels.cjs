@@ -88,3 +88,16 @@ for(let i=0;i<35;i++){
 }
 assert.equal(wt.stats.laneChanges,0);
 console.log('PASS width interpolation, legacy fallback and widening lane continuity');
+
+const taperNet = new Net({roads: [{
+  ...road('exit', [0, 0, 50, 0, 100, 0], [0, 0, 0]),
+  w: 17, ln: 5, wp: [17, 13.6, 10.2],
+  lp: [[3.4, 3.4, 3.4, 3.4, 3.4], [1.7, 1.7, 3.4, 3.4, 3.4], [0, 0, 3.4, 3.4, 3.4]]
+}]});
+const taperTrack = new Track(taperNet);
+const taperRoad = taperNet.roads[0];
+const taperSeam = taperNet.at(0, 100);
+assert.ok(Math.abs(taperTrack.laneGeo(taperRoad, 1, 2, taperSeam.width, taperSeam).off + 3.4) < 1e-9);
+taperTrack.fix({x: 99, z: 3.4, v: 15, hd: 90, t: 1});
+assert.equal(taperTrack.st.lane, 2, 'a vanishing exit slot cannot capture the through lane');
+console.log('PASS through lane survives tapered exit');

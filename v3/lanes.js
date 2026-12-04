@@ -30,6 +30,10 @@
       for (let i = 1; i < n; i++) cs[i] = cs[i - 1] + Math.hypot(P[2 * i] - P[2 * i - 2], P[2 * i + 1] - P[2 * i - 1]);
       const k = this.roads.length;
       const r = { id: k, g: d.g, c: d.c, s: d.s, w: d.w, ow: !!d.ow, ln: d.ln || 1, P, h: d.h, wp: Array.isArray(d.wp) && d.wp.length===n && d.wp.every(v=>Number.isFinite(v)&&v>0) ? d.wp : null, cs, n, L: cs[n - 1], ends: [[], []], adj: new Set() };
+      const slots = d.lp;
+      if (r.ow && Array.isArray(slots) && slots.length === n &&
+          slots.every(row => Array.isArray(row) && row.length === r.ln &&
+            row.every(w => Number.isFinite(w) && w >= 0) && row.some(w => w > 0))) r.lp = slots;
       this.roads.push(r); nw.push(k);
       for (let i = 0; i < n; i++) { X0 = Math.min(X0, P[2 * i]); X1 = Math.max(X1, P[2 * i]); Z0 = Math.min(Z0, P[2 * i + 1]); Z1 = Math.max(Z1, P[2 * i + 1]); }
       for (let i = 0; i < n - 1; i++) {
@@ -134,12 +138,35 @@
     let tx = d1[0] + (u < 0.5 ? (d0[0] - d1[0]) * (0.5 - u) : (d2[0] - d1[0]) * (u - 0.5)), tz = d1[1] + (u < 0.5 ? (d0[1] - d1[1]) * (0.5 - u) : (d2[1] - d1[1]) * (u - 0.5));
     const tl = Math.hypot(tx, tz) || 1; tx /= tl; tz /= tl;
     const h = r.h[lo] + (r.h[hi] - r.h[lo]) * u;
-    return { x: ax + (bx - ax) * u, z: az + (bz - az) * u, tx, tz, h, width: widthAt(r,lo,u) };
+    return { x: ax + (bx - ax) * u, z: az + (bz - az) * u, tx, tz, h, width: widthAt(r,lo,u), i: lo, u };
   };
 
   const SLOW_ONLY = { driveway: 1, parking_aisle: 1, alley: 1 };
   function Track(net) { this.net = net; this.st = null; this.lastFix = null; this.stats = { switches: 0, jumps: 0, laneChanges: 0, lost: 0 }; }
-  Track.prototype.laneGeo = function (r, dir, lane, width = r.w) {
+  function slotWidth(r, point, lane) {
+    return r.lp[point.i][lane] * (1 - point.u) + r.lp[point.i + 1][lane] * point.u;
+  }
+  function lanePosition(r, point, u, uniformWidth) {
+    if (!r.lp) return u / uniformWidth;
+    u = Math.max(0, u);
+    let last = 0;
+    for (let lane = 0; lane < r.ln; lane++) {
+      const width = slotWidth(r, point, lane);
+      if (width >= 0.01) {
+        if (u < width) return lane + u / width;
+        last = lane;
+      }
+      u -= width;
+    }
+    return last + .999;
+  }
+  Track.prototype.laneGeo = function (r, dir, lane, width = r.w, point) {
+    if (r.lp && point && dir > 0) {
+      let offset = -width / 2;
+      for (let j = 0; j < lane; j++) offset += slotWidth(r, point, j);
+      const lw = slotWidth(r, point, lane);
+      return { lw, off: Math.max(-width / 2 + .95, Math.min(width / 2 - .95, offset + lw / 2)) };
+    }
     const two = !r.ow, band = two ? width / 2 : width, lw = band / r.ln;
     /* offset from the centre line (+ = left of drawing direction); lane 0 = rightmost in the travel direction */
     return { lw, off: dir > 0 ? (-width / 2 + (lane + 0.5) * lw) : (width / 2 - (lane + 0.5) * lw) };
@@ -226,15 +253,15 @@
       }
       /* lane: keep the same lane number across a junction when it still exists, else the measured one */
       const g0 = this.laneGeo(r, best.dir, 0, best.width), u = best.dir > 0 ? best.d + best.width / 2 : best.width / 2 - best.d;
-      const meas = Math.max(0, Math.min(r.ln - 1, Math.floor(u / g0.lw)));
+      const meas = Math.max(0, Math.min(r.ln - 1, Math.floor(lanePosition(r, best, u, g0.lw))));
       /* (v3, Nov 26 17:06 drive: where lanes are added or merge, keeping the lane NUMBER moved the car sideways) keep the
          car where it is drawn across the road instead, and pick the lane under it on the new road */
-      let lane = meas, lat = this.laneGeo(r, best.dir, meas, best.width).off;
+      let lane = meas, lat = this.laneGeo(r, best.dir, meas, best.width, best).off;
       if (st && !st.free) {
         const here = this.raw && net.near(this.raw.x, this.raw.z, 12).find(c => c.k === best.k);
         if (here) {
           const uh = best.dir > 0 ? here.d + here.width / 2 : here.width / 2 - here.d;
-          lane = Math.max(0, Math.min(r.ln - 1, Math.floor(uh / this.laneGeo(r,best.dir,0,here.width).lw)));
+          lane = Math.max(0, Math.min(r.ln - 1, Math.floor(lanePosition(r, here, uh, this.laneGeo(r,best.dir,0,here.width).lw))));
           /* (Nov 27 9:33 drive, end of the Champlain Bridge: switching onto the narrower ramp, the car was kept at the road's
              very edge, half of it over the side) the car's centre stays at least half a car inside the edge */
           const lim = Math.max(0, here.width / 2 - Math.max(1.0, this.laneGeo(r,best.dir,0,here.width).lw / 2)); lat = Math.max(-lim, Math.min(lim, here.d));
@@ -244,7 +271,7 @@
           if(alignment>0.85 && Number.isFinite(st.lat)){
             const lateral=st.lat*(q.tx*next.tx+q.tz*next.tz);
             const uh=best.dir>0?lateral+best.width/2:best.width/2-lateral;
-            lane=Math.max(0,Math.min(r.ln-1,Math.floor(uh/g0.lw)));
+            lane=Math.max(0,Math.min(r.ln-1,Math.floor(lanePosition(r, best, uh, g0.lw))));
             const lim=Math.max(0,best.width/2-Math.max(1,g0.lw/2));
             lat=Math.max(-lim,Math.min(lim,lateral));
           }
@@ -272,13 +299,16 @@
       st.s = Math.max(0, Math.min(r.L, s)); st.v = vUse; st.t = f.t; st.dir = best.dir;
       /* lane change only when the GPS stays in the other lane for 2.5 s and is clearly in it */
       const g0 = this.laneGeo(r, st.dir, 0, best.width), u = st.dir > 0 ? best.d + best.width / 2 : best.width / 2 - best.d;
-      const meas = Math.max(0, Math.min(r.ln - 1, Math.floor(u / g0.lw)));
+      const meas = Math.max(0, Math.min(r.ln - 1, Math.floor(lanePosition(r, best, u, g0.lw))));
       /* (v3, Nov 26 15:27 drive: the car changed lanes on the Champlain Bridge while you didn't) the GPS slowly drifts
          sideways, a couple of metres over a minute; that alone moved the car to another lane. A real lane change is a
          quick sideways move (about a lane in a few seconds): now the car changes lane only after one; a slow drift
          changes it only if it stays in the other lane for half a minute (to correct a wrong start) */
-      const LH = st.lh || (st.lh = []); LH.push([f.t, r.wp ? u/g0.lw : u]); while (LH.length > 2 && f.t - LH[0][0] > 8) LH.shift();
-      const moved = r.wp ? (u/g0.lw-LH[0][1])*g0.lw : u - LH[0][1], want = (st.lane + 0.5) * g0.lw, off = u - want;
+      const laneU = r.wp || r.lp ? lanePosition(r, best, u, g0.lw) : u;
+      const LH = st.lh || (st.lh = []); LH.push([f.t, laneU]); while (LH.length > 2 && f.t - LH[0][0] > 8) LH.shift();
+      const scaled = r.wp || r.lp;
+      const moved = (laneU - LH[0][1]) * (scaled ? g0.lw : 1);
+      const off = (scaled ? laneU * g0.lw : u) - (st.lane + 0.5) * g0.lw;
       const out = meas !== st.lane && Math.abs(off) > 0.8 * g0.lw;
       const quick = out && Math.sign(moved) === Math.sign(off) && Math.abs(moved) > 0.55 * g0.lw;
       // Evidence must be continuous and refer to the same candidate lane.
@@ -289,7 +319,7 @@
         st.acc = quick ? st.acc + dt : 0;
         st.slow = (st.slow || 0) + dt;
       }
-      if (st.acc > 2.0 || st.slow > 30) { st.lane += Math.sign(meas - st.lane); st.acc = 0; st.slow = 0; st.pendingLane = null; st.lh = [[f.t, r.wp ? u/g0.lw : u]]; this.stats.laneChanges++; }
+      if (st.acc > 2.0 || st.slow > 30) { st.lane += Math.sign(meas - st.lane); st.acc = 0; st.slow = 0; st.pendingLane = null; st.lh = [[f.t, laneU]]; this.stats.laneChanges++; }
       st.lane = Math.min(st.lane, r.ln - 1);
     }
     this.lastFix = f;
@@ -319,13 +349,13 @@
       // Preserve physical lane position across experimental width-profile seams.
       const next = net.roads[nb[0]];
       if (r.wp || next.wp || r.ln !== next.ln || r.ow !== next.ow || dir !== nb[1] || Math.abs(r.w-next.w)>0.05) {
-        const oldOff = this.laneGeo(r,dir,Math.min(lane,r.ln-1),here.width).off;
+        const oldOff = this.laneGeo(r,dir,Math.min(lane,r.ln-1),here.width,here).off;
         const q = net.at(nb[0],nb[2]-nb[1]*over);
         const x = here.x+here.tz*oldOff, z = here.z-here.tx*oldOff;
         const lateral = (x-q.x)*q.tz-(z-q.z)*q.tx;
         let err = Infinity, pick = 0;
         for(let j=0;j<next.ln;j++){
-          const d = Math.abs(this.laneGeo(next,nb[1],j,q.width).off-lateral);
+          const d = Math.abs(this.laneGeo(next,nb[1],j,q.width,q).off-lateral);
           if(d<err){err=d;pick=j;}
         }
         lane=pick;
@@ -334,7 +364,7 @@
     }
     /* glide toward the lane's centre (about 1.5 m/s sideways) */
     const p = net.at(k, s);
-    const want = this.laneGeo(r, dir, Math.min(lane, r.ln - 1), p.width).off;
+    const want = this.laneGeo(r, dir, Math.min(lane, r.ln - 1), p.width,p).off;
     if (k === st.k) { const step = 1.5 * (dt || 0.033); st.lat += Math.max(-step, Math.min(step, want - st.lat)); }
     const lat = k === st.k ? st.lat : want;
     /* left of drawing direction is (tz, -tx) */
@@ -380,10 +410,10 @@
         if (SLOW_ONLY[r.s] || !sameLevel(p.h, c)) continue; o = Math.min(o, c.dist - c.width / 2);
       }
       const over = o + cw;
-      if (over > 0.05 && over < 3 && mine && mine.dist > 1e-3 && mine.dist < p.road.w / 2 + 3) {
+      if (over > 0.05 && over < 3 && mine && mine.dist > 1e-3 && mine.dist < mine.width / 2 + 3) {
         /* toward the nearest point of its own road, just enough to be back on the asphalt, and gently (at most about
            half a metre a frame), so it is a glide, never a jump. Far from any road (a lot, a garage) it is left alone */
-        const lim = Math.max(0, p.road.w / 2 - cw), mv = Math.min(over, Math.max(0, mine.dist - lim), 15 * (dt || 0.033));
+        const lim = Math.max(0, mine.width / 2 - cw), mv = Math.min(over, Math.max(0, mine.dist - lim), 15 * (dt || 0.033));
         const ux = (mine.px - lp2.x) / mine.dist, uz = (mine.pz - lp2.z) / mine.dist;
         if (mv > 0) { lp2.x += ux * mv; lp2.z += uz * mv; this.ox += ux * mv; this.oz += uz * mv; this.edgeFix = (this.edgeFix || 0) + 1; }
       }
