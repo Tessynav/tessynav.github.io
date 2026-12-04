@@ -30,6 +30,7 @@
       for (let i = 1; i < n; i++) cs[i] = cs[i - 1] + Math.hypot(P[2 * i] - P[2 * i - 2], P[2 * i + 1] - P[2 * i - 1]);
       const k = this.roads.length;
       const r = { id: k, g: d.g, c: d.c, s: d.s, w: d.w, ow: !!d.ow, ln: d.ln || 1, P, h: d.h, wp: Array.isArray(d.wp) && d.wp.length===n && d.wp.every(v=>Number.isFinite(v)&&v>0) ? d.wp : null, cs, n, L: cs[n - 1], ends: [[], []], adj: new Set() };
+      if (Number.isInteger(d.kmh) && d.kmh > 0) r.kmh = d.kmh;
       const slots = d.lp;
       if (r.ow && Array.isArray(slots) && slots.length === n &&
           slots.every(row => Array.isArray(row) && row.length === r.ln &&

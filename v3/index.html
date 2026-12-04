@@ -28,9 +28,11 @@ canvas{display:block}
 #set .done{margin-top:16px;width:100%;border:0;border-radius:12px;padding:12px;background:#45474d;color:var(--text);font:600 16px system-ui}
 #set .ver{margin-top:12px;color:var(--sub);font-size:12px;text-align:center}
 @media (max-width:560px){#ctl{bottom:70px;flex-wrap:wrap;justify-content:center;width:calc(100% - 32px)}#stats{display:none}}
+#limit{position:absolute;left:16px;bottom:110px;padding:4px 7px;border:2px solid #242427;border-radius:5px;background:#fff;color:#18181b;font-weight:800;font-size:20px;box-shadow:0 1px 5px #0005}
 </style></head><body>
 <div id="top" class="hud">MapKoon v3 <span style="color:var(--accent)">test</span><small id="gps">Waiting for GPS…</small></div>
 <div id="stats" class="hud">…</div>
+<span id="limit" aria-label="Mapped speed limit" hidden></span>
 <div id="spd" class="hud">0<small>km/h</small></div>
 <div id="ctl" class="hud"><button id="bFollow" class="on">Follow car</button><button id="bLock" class="on">Lane lock</button><button id="bNight">Night</button><button id="bRec">● Record</button><button id="bUpload">Upload</button><button id="bFlag" style="display:none" title="Mark this moment for Claude">⚑ Flag</button><button id="bStats">Info</button><button id="bSet" title="Settings">⚙</button></div>
 <div id="set"><div class="box"><h2>Settings</h2><div id="setRows"></div><button class="done">Done</button><div class="ver" id="setVer"></div></div></div>
@@ -205,6 +207,13 @@ const pole=new THREE.CylinderGeometry(0.12,0.15,8,6);pole.translate(0,4,0);const
 const lampG=new THREE.SphereGeometry(0.45,8,6);const lampM=new THREE.MeshBasicMaterial({color:0xffe2a0});
 const boxG=new THREE.BoxGeometry(0.45,1.1,0.4);boxG.translate(0,4.6,0);const boxM=new THREE.MeshLambertMaterial({color:0x202226});
 const stopG=new THREE.CylinderGeometry(0.42,0.42,0.06,8);stopG.rotateX(Math.PI/2);stopG.translate(0,2.3,0);const stopM=new THREE.MeshBasicMaterial({color:0xc8202a});
+const yieldFace = new THREE.Shape();
+yieldFace.moveTo(-.48,.33); yieldFace.lineTo(0,-.50); yieldFace.lineTo(.48,.33); yieldFace.closePath();
+const yieldG=new THREE.ShapeGeometry(yieldFace);yieldG.rotateY(Math.PI);yieldG.translate(0,2.31,0);
+const yieldInsetG=yieldG.clone();yieldInsetG.translate(0,-2.31,0);yieldInsetG.scale(.72,.72,1);yieldInsetG.translate(0,2.31,-.01);
+const yieldInsetM=new THREE.MeshBasicMaterial({color:0xfff8eb});
+const busSignG = new THREE.BoxGeometry(.28,.38,.04); busSignG.translate(0,2.31,0);
+const busSignM = new THREE.MeshLambertMaterial({color:0x1c66a0});
 const thin=new THREE.CylinderGeometry(0.05,0.05,2.3,5);thin.translate(0,1.15,0);
 /* trees: a trunk and a low-poly crown, each tree a little different (size, lean of colour); pines as cones */
 const trunkG=new THREE.CylinderGeometry(0.16,0.24,2.6,5);trunkG.translate(0,1.3,0);const trunkM=new THREE.MeshLambertMaterial({color:0x5a4434});
@@ -215,7 +224,7 @@ const poolG=new THREE.PlaneGeometry(16,16);poolG.rotateX(-Math.PI/2);poolG.trans
 const poolM=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:U,
   vertexShader:`varying vec2 vU;void main(){vU=uv*2.0-1.0;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);}`,
   fragmentShader:`uniform float night;varying vec2 vU;void main(){float d=length(vU);float a=smoothstep(1.0,0.0,d);gl_FragColor=vec4(vec3(1.0,0.78,0.45)*a*a*0.55*night,1.0);}`});
-function props(list,grp){const by={lamp:[],light:[],stop:[],tree:[],pine:[]};for(const p of list) by[p[0]]&&by[p[0]].push(p);
+function props(list,grp){const by={lamp:[],light:[],stop:[],yield:[],bus_stop:[],tree:[],pine:[]};for(const p of list) by[p[0]]&&by[p[0]].push(p);
   const trees=by.tree.concat(by.pine);
   if(trees.length){const M=new THREE.Matrix4(),Sc=new THREE.Vector3(),Qn=new THREE.Quaternion(),Ps=new THREE.Vector3(),C=new THREE.Color();
     const tr=new THREE.InstancedMesh(trunkG,trunkM,trees.length);trees.forEach((p,i)=>{const k=0.8+(p[3]%40)/100;Sc.set(k,k,k);Ps.set(p[1],0,p[2]);M.compose(Ps,Qn,Sc);tr.setMatrixAt(i,M);});grp.add(tr);
@@ -224,8 +233,11 @@ function props(list,grp){const by={lamp:[],light:[],stop:[],tree:[],pine:[]};for
         const v=p[3]/99;C.setRGB(arr===by.pine?0.16+0.05*v:0.26+0.18*v,arr===by.pine?0.34+0.08*v:0.36+0.1*v,arr===by.pine?0.18:0.16+0.06*v);cr.setColorAt(i,C);});
       Qn.identity();grp.add(cr);}}
   if(by.lamp.length){const m=new THREE.InstancedMesh(poolG,poolM,by.lamp.length);const M=new THREE.Matrix4();by.lamp.forEach((p,i)=>{M.makeTranslation(p[1],0,p[2]);m.setMatrixAt(i,M);});m.renderOrder=5;grp.add(m);}
-  const inst=(geo,mat,arr,dy)=>{if(!arr.length) return;const m=new THREE.InstancedMesh(geo,mat,arr.length);const M=new THREE.Matrix4();arr.forEach((p,i)=>{M.makeTranslation(p[1],dy||0,p[2]);m.setMatrixAt(i,M);});grp.add(m);};
+  const inst=(geo,mat,arr,dy)=>{if(!arr.length) return;const m=new THREE.InstancedMesh(geo,mat,arr.length);const M=new THREE.Matrix4();arr.forEach((p,i)=>{
+    M.makeRotationY(p[0]==='yield'?Math.atan2(p[3],p[4]):0);M.setPosition(p[1],dy||0,p[2]);m.setMatrixAt(i,M);});grp.add(m);};
   inst(pole,poleM,by.lamp);inst(lampG,lampM,by.lamp,8);inst(thin,poleM,by.stop);inst(stopG,stopM,by.stop);
+  inst(thin,poleM,by.yield);inst(yieldG,stopM,by.yield);inst(yieldInsetG,yieldInsetM,by.yield);
+  inst(thin,poleM,by.bus_stop);inst(busSignG,busSignM,by.bus_stop);
   if(by.light.length) lights(by.light,grp);}
 /* traffic lights (Nov 28): a pole at the corner, an arm over the road, heads with red/yellow/green facing the drivers.
    New tiles give the driving direction [light,x,z,tx,tz,arm]; old tiles only a point (pole and one head). */
@@ -233,7 +245,8 @@ const tPoleG=new THREE.CylinderGeometry(0.13,0.16,6.3,8);tPoleG.translate(0,3.15
 const tArmG=new THREE.BoxGeometry(1,0.14,0.14);tArmG.translate(0.5,0,0);
 const tHeadG=new THREE.BoxGeometry(0.62,1.7,0.45);const tHeadM=new THREE.MeshLambertMaterial({color:0x1d2024});
 const tLampG=new THREE.CircleGeometry(0.21,14);tLampG.rotateY(Math.PI);
-const tLampM=[0xd8312e,0xe0a823,0x2fb35a].map(c=>new THREE.MeshBasicMaterial({color:c}));
+// Mapped signal locations have no phase feed. Use unlit, colored lenses.
+const tLampM=[0x612222,0x67501b,0x204a36].map(c=>new THREE.MeshLambertMaterial({color:c}));
 function lights(arr,grp){const M=new THREE.Matrix4(),B=new THREE.Matrix4(),O=new THREE.Matrix4(),Q=new THREE.Quaternion(),Y=new THREE.Vector3(0,1,0),Pp=new THREE.Vector3(),S=new THREE.Vector3(1,1,1);
   const heads=[],arms=[],poles=[];
   for(const p of arr){const dir=p.length>=6,th=dir?Math.atan2(p[3],p[4]):0;Q.setFromAxisAngle(Y,th);Pp.set(p[1],0,p[2]);B.compose(Pp,Q,S);
@@ -447,6 +460,8 @@ async function start(){
     ctrl.target.set(q[0],0,q[1]);cam.position.set(q[0]-120,160,q[1]+220);ctrl.update();}
   startGps();loop();
   const old=rec.saved();if(old&&old.g&&old.g.length>50) msg('A saved drive is available. Record starts a new drive; Upload sends saved drives.',9000);}
+const speedLimitBadge=document.getElementById('limit');
+let shownLimit=null;
 let last=performance.now(),fpsT=0,frames=0,fps=0,camHd=0,rawHd=0,showStats=false,pitch=0,pitchT=0,lastPH=null;const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();
 function rawPose(){/* plain GPS: the last fix, moved on at its speed for up to 1.5 s */
   const f=lastFix,dt=Math.min(1.5,now()-f.t);if(f.hd!=null&&f.v>1) rawHd=Math.PI-f.hd*Math.PI/180;
@@ -490,6 +505,9 @@ function loop(){requestAnimationFrame(loop);const t=performance.now(),dt=Math.mi
   }
   if(car){car.position.set(p.x,(p.h||0)+0.06,p.z);car.rotation.order='YXZ';car.rotation.y=p.hd3+Math.PI;car.rotation.x=pitch;if(car.userData.tail) car.userData.tail.opacity=night?1:0;}
   document.getElementById('spd').firstChild.nodeValue=now()-gpsT>1||!goodFix||now()-goodFix.t>1?'—':Math.round((goodFix.v||0)*3.6);
+  const currentLimit = goodFix && now()-goodFix.t<1 && pl && !pl.free ? pl.road?.kmh ?? null : null;
+  if(currentLimit!==shownLimit){shownLimit=currentLimit;speedLimitBadge.hidden=currentLimit===null;
+    speedLimitBadge.textContent=currentLimit===null?'':String(currentLimit);}
   let d=p.hd3-camHd;d=Math.atan2(Math.sin(d),Math.cos(d));camHd+=d*Math.min(1,dt*2.5);
   if(follow){camPos.set(p.x-Math.sin(camHd)*30,(p.h||0)+21,p.z-Math.cos(camHd)*30);camLook.set(p.x+Math.sin(camHd)*22,(p.h||0),p.z+Math.cos(camHd)*22);cam.position.lerp(camPos,Math.min(1,dt*4));cam.lookAt(camLook);want(p.x,p.z);}
   else{ctrl.update();want(ctrl.target.x,ctrl.target.z);}
