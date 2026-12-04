@@ -87,3 +87,51 @@ test('junction ownership clips only the conflicting same-deck stroke and keeps o
   ]);
   assert.deepEqual(mark.i,Array.from({length:27},(_,i)=>i).filter(i=>i<9||i>=15));
 });
+
+test('directed surface snapshot shares the rendered deck and rejects an unloaded cell',()=>{
+  const TN=require('../js/roads.js');
+  require('../js/surface-network.js');
+  const Lanes=require('../../v3/lanes.js');
+  const net=new TN.Net();
+  net.addPack('key',pack,true);
+  net.rebuildIndex();
+  const built=net.buildCell(cx,cy);
+  const k=cx+','+cy;
+  const scene={net,cells:new Map([[k,{surface:{...TN.packDrivable(built),
+    positions:Float32Array.from(built.road.p),indices:Uint32Array.from(built.road.i)}}]])};
+  const view=TN.directedSurfaceNetwork(scene,Lanes);
+  const rd=view.records.find(r=>r.wayId===123);
+  const [x,z]=TN.toLocal(-73.53941,45.471);
+  const matched=view.routePoint(rd.g,x,z);
+  assert(matched);
+  const kRoad=view.net.byG.get(rd.g);
+  assert.equal(view.net.surfaceAt({k:kRoad,x,z,h:matched.h}),matched.h);
+  const wheels=view.net.axleSurface({k:kRoad,x,z,h:matched.h,hd3:Math.PI/2});
+  assert(wheels&&Math.abs(wheels.h-matched.h)<1e-5);
+  scene.cells.delete(k);
+  assert.equal(view.routePoint(rd.g,x,z),null);
+});
+
+test('the directed view splits a two-way road at an interior node and honors a supplied turn restriction',()=>{
+  const TN=require('../js/roads.js');
+  require('../js/surface-network.js');
+  const Lanes=require('../../v3/lanes.js');
+  const net=new TN.Net();
+  net.addPack('key',{w:[
+    [11,'primary',0,7,'',1,2,2,[-73.5397,45.471,-73.5395,45.471,-73.5393,45.471]],
+    [22,'primary',1,4,'',2,3,1,[-73.5395,45.471,-73.5395,45.4712]]
+  ]},true);
+  net.rebuildIndex();
+  const built=net.buildCell(cx,cy);
+  const scene={net,cells:new Map([['test',{surface:{...TN.packDrivable(built),
+    positions:Float32Array.from(built.road.p),indices:Uint32Array.from(built.road.i)}}]])};
+  const geometry=TN.directedSurfaceNetwork(scene,Lanes);
+  assert.equal(geometry.records.filter(r=>r.wayId===11).length,4);
+  const r=geometry.records.find(r=>r.wayId===11&&r.sign===1&&r.from===0);
+  assert(r.successors.some(key=>key.startsWith('22:')));
+  const [x,z]=TN.toLocal(-73.53961,45.471);
+  assert(geometry.routePoint(r.g,x,z+1));
+  assert.equal(geometry.routePoint(r.g,x,z-1),null);
+  const restricted=TN.directedSurfaceNetwork(scene,Lanes,{allowsTurn:(a,b)=>a.wayId!==11||b.wayId!==22});
+  assert(!restricted.records.find(a=>a.g===r.g).successors.some(key=>key.startsWith('22:')));
+});

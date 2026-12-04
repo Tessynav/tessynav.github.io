@@ -1134,14 +1134,14 @@ TN.sampleDrivable=function(surface,x,z,query={}){
     if(query.wayId!=null&&wayId!==query.wayId||query.layer!=null&&layer!==query.layer||
       query.direction!=null&&direction!==0&&query.direction!==direction)continue;
     const first=indices[offset],second=indices[offset+1],third=indices[offset+2],fourth=indices[offset+5];
-    for(const [a,b,c,sa,sb,sc] of [[first,second,third,from,to,to],[first,third,fourth,from,to,from]]){
+    for(const [a,b,c,sa,sb,sc,secondRight] of [[first,second,third,from,to,to,false],[first,third,fourth,from,to,from,true]]){
       const ax=positions[a*3],az=positions[a*3+2],ux=positions[b*3]-ax,uz=positions[b*3+2]-az,
         vx=positions[c*3]-ax,vz=positions[c*3+2]-az,det=ux*vz-uz*vx;
       if(Math.abs(det)<1e-8)continue;
       const u=((x-ax)*vz-(z-az)*vx)/det,v=(ux*(z-az)-uz*(x-ax))/det;
       if(u<-.00001||v<-.00001||u+v>1.00001)continue;
       const h=positions[a*3+1]+(positions[b*3+1]-positions[a*3+1])*u+(positions[c*3+1]-positions[a*3+1])*v;
-      hits.push({wayId,direction,layer,bridge:!!bridge,station:sa+(sb-sa)*u+(sc-sa)*v,h});
+      hits.push({wayId,direction,layer,bridge:!!bridge,station:sa+(sb-sa)*u+(sc-sa)*v,across:v+(secondRight?u:0),h});
       break;
     }
   }
