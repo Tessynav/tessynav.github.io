@@ -7,7 +7,9 @@ fi
 root=$(git rev-parse --show-toplevel)
 mkdir -- "$1"
 target=$(cd -- "$1" && pwd)
-git -C "$root" archive HEAD v2 model3.glb trees account.html | tar -x -C "$target" --exclude=v2/tests
+git -C "$root" archive HEAD v2 model3.glb trees account.html soon.html | tar -x -C "$target" --exclude=v2/tests
+# Support both an isolated origin and an authenticated nested preview.
+sed -i "s@location.replace('/v2/@location.replace('./v2/@g" "$target/soon.html"
 mkdir -- "$target/vendor"
 fetch() {
   curl -fsSL --retry 2 --max-time 30 "$1" -o "$target/vendor/$2"
