@@ -337,13 +337,19 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   /* (Nov 21: upload setup in the car with the short code from the phone) */
   function upCode(trip){
     const st='display:block;width:260px;max-width:80vw;margin:8px auto;padding:9px;font-size:16px;border-radius:8px;border:0';
-    panel('<b>Set up upload</b><br><small>On your phone: app.mapkoon.com/v1.html → Trips → Setup → Share to car.<br>Then type that code and your trip password here.</small>'+
-      '<input id="up-code" placeholder="6-character code" autocapitalize="off" autocomplete="off" style="'+st+'">'+
-      '<input id="up-cpass" type="password" placeholder="Trip password" style="'+st+'">',
-      [['Connect',async()=>{const c=$('up-code').value.trim().toLowerCase(),p=$('up-cpass').value;if(!c||!p) return;
-        panel('Connecting…',[]);
-        try{await TN.up.useCode(c,p);if(trip) uploadTrip(trip);else panel('Connected! This car can now upload trips.',[['Close',hide]]);}
-        catch(e){panel('Could not connect: '+String(e.message||e),[['Try again',()=>upCode(trip)],['Close',hide]]);}}],['Close',hide]]);
+    panel('<b>Reconnect private Trips</b><br><small>Enter your existing GitHub token with access to tessynav-trips and your existing trip password. Stored only in this browser.</small>'+
+      '<input id="up-token" type="password" placeholder="GitHub token" autocomplete="off" style="'+st+'">'+
+      '<input id="up-cpass" type="password" placeholder="Trip password" autocomplete="off" style="'+st+'">',
+      [['Connect',async()=>{const token=$('up-token').value.trim(),pass=$('up-cpass').value;if(!token||!pass)return;
+        panel('Checking repository access…',[]);
+        try{
+          const repo='Tessynav/tessynav-trips';
+          const r=await fetch('https://api.github.com/repos/'+repo+'/contents/trips',{cache:'no-store',headers:{Accept:'application/vnd.github+json',Authorization:'Bearer '+token}});
+          if(!r.ok)throw new Error('Repository access failed ('+r.status+')');
+          TN.up.set('repo',repo);TN.up.set('token',token);TN.up.set('pass',pass);
+          if(trip)uploadTrip(trip);else showTrips();
+        }catch(e){panel('Could not connect: '+String(e.message||e).replace(/[<>&]/g,''),[['Try again',()=>upCode(trip)],['Close',hide]]);}
+      }],['Close',hide]]);
   }
   /* ---------- Trips: the list of recordings ---------- */
   function tripLabel(n){const m=n.match(/trip-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/);if(!m) return '';
@@ -365,7 +371,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       setTimeout(()=>{try{$('tn-rpp').focus();}catch(e){}},50);return;}
     panel('Loading '+n+'…',[]);
     let trip=null;
-    try{const r=await fetch('https://raw.githubusercontent.com/Tessynav/tessynav-trips/main/trips/'+n+'.json?t='+Date.now(),{cache:'no-store'});
+    try{const token=TN.up.get('token');const r=await fetch('https://api.github.com/repos/Tessynav/tessynav-trips/contents/trips/'+encodeURIComponent(n)+'.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',...(token?{Authorization:'Bearer '+token}:{})}});
       if(!r.ok) throw new Error('not found ('+r.status+')');
       const e=await r.json(),b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
       const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
@@ -505,7 +511,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     const render=()=>{
       const mine=new Set(L.map(x=>x.n));
       const rows=L.map(x=>({n:x.n,sub:tripLabel(x.n)+(x.d?' \u00b7 '+x.d+' min':'')+' \u00b7 this car'})).concat((more||[]).filter(n=>!mine.has(n)).map(n=>({n:n,sub:tripLabel(n)})));
-      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(repoErr?repoErr:more===null?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div>',[['Close',hide]]);return;}
+      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(repoErr?repoErr:more===null?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div>',[['Reconnect',()=>upCode(null)],['Close',hide]]);return;}
       const bin='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
       panel('<b>Recordings</b><div id="tn-trips" style="max-height:50vh;overflow:auto;margin-top:10px;text-align:left">'+
         rows.slice(0,30).map((r,i)=>'<div data-row="'+i+'" style="display:flex;align-items:center;gap:8px;padding:8px 6px 8px 10px;border-bottom:1px solid var(--tn-line)">'+
