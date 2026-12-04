@@ -67,9 +67,14 @@ try{await fresh('../v2/js/voice.js');}catch(e){console.error('voice.js',e);}   /
 try{await fresh('nav.js');}catch(e){console.error('nav.js',e);}   /* (step 6) navigation, part 1 */   /* (step 6) the Tesla connection, the same as v2's */
 const PAGE_T=Date.parse(document.lastModified)||0;let MAP_T=0;
 const PAGEV=21;
+const DEVELOPMENT_RELEASE='';
+const DEVELOPMENT_MAP='';
 let updateReady=false,updateDismissed=false;
 async function newerPage(){try{const r=await fetch(location.href,{cache:'no-store'});
- if(!r.ok)return false;const html=await r.text();const m=html.match(/const PAGEV\s*=\s*(\d+)/);return !!m&&Number(m[1])>PAGEV;}catch(e){return false;}}
+ if(!r.ok)return false;const html=await r.text();
+ if(DEVELOPMENT_RELEASE){const candidate=html.match(/const DEVELOPMENT_RELEASE='([0-9a-f]{64})';/);
+   return !!candidate&&candidate[1]!==DEVELOPMENT_RELEASE;}
+ const m=html.match(/const PAGEV\s*=\s*(\d+)/);return !!m&&Number(m[1])>PAGEV;}catch(e){return false;}}
 function updateSafe(){try{return !!lastFix&&Number.isFinite(lastFix.v)&&lastFix.v<=0.3&&!rec.rec&&!upBusy&&!vp.active&&(!vp.rec||vp.rec.state==='inactive')&&!segmentBusy&&!segmentQueue.length;}catch(e){return false;}}
 const updateBar=document.createElement('div');updateBar.style.cssText='display:none;position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:10000;background:#172333;color:white;padding:10px;border-radius:12px;gap:10px;align-items:center;font:16px system-ui';
 updateBar.innerHTML='<span>New update arrived</span><button>Update now</button><button>Later</button>';document.body.appendChild(updateBar);
@@ -78,12 +83,21 @@ updateButtons[0].onclick=async()=>{if(!updateSafe())return;await fetch(location.
 updateButtons[1].onclick=()=>{updateDismissed=true;updateBar.style.display='none';};
 function showUpdate(){updateBar.style.display=updateReady&&!updateDismissed&&updateSafe()?'flex':'none';}
 async function checkUpdate(){if(await newerPage())updateReady=true;showUpdate();}
+let parkedSince=null;
+function autoDevelopmentUpdate(){
+ if(!DEVELOPMENT_RELEASE||!updateReady||updateDismissed||document.hidden||
+    !updateSafe()||!goodFix||now()-goodFix.t>2){parkedSince=null;return;}
+ if(parkedSince===null)parkedSince=performance.now();
+ if(performance.now()-parkedSince>=10000)location.reload();
+}
+setInterval(autoDevelopmentUpdate,1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)void checkUpdate();});
 setTimeout(checkUpdate,5000);setInterval(checkUpdate,120000);setInterval(showUpdate,1000);
 const Q=new URLSearchParams(location.search);
 /* (Nov 30) the map now comes from Cloudflare R2 (map.mapkoon.com: free downloads, room for Québec and more); if it
    doesn't answer, the copy on GitHub Pages (../mapkoon-map/) is used instead, so the app never goes without a map */
 const R2BASE='https://map.mapkoon.com/',PAGESBASE='../mapkoon-map/';
-let base=Q.get('data')||R2BASE,MAP_SRC='';
+let base=DEVELOPMENT_MAP||Q.get('data')||R2BASE,MAP_SRC='';
 const R=new THREE.WebGLRenderer({antialias:true,powerPreference:'high-performance'});
 /* (Dec 1, his phone video: zooming the page out made the map flash empty) a zoomed-out page asks for a far bigger
    picture every frame; the drawing size is now kept under ~3 million pixels, so the graphics chip never runs out */
@@ -400,7 +414,7 @@ async function start(){
    if(base===R2BASE){try{const ac=new AbortController(),tm=setTimeout(()=>ac.abort(),5000);r=await fetch(base+'index.json',{cache:'no-cache',signal:ac.signal});clearTimeout(tm);if(!r.ok) r=null;}catch(e){r=null;}
      if(!r) base=PAGESBASE;}
    if(!r) r=await fetch(base+'index.json',{cache:'no-cache'});
-   MAP_SRC=base===R2BASE?'R2':'GitHub';IDX=await r.json();
+   MAP_SRC=DEVELOPMENT_MAP?'V4 development':base===R2BASE?'R2':'GitHub';IDX=await r.json();
    /* (Nov 27: "the 10:37 build isn't showing in the car") two builds on the same day both said "map 2026-11-27": the
       map's publish time is shown under Info too, so you can see which build the car has */
    MAP_T=Date.parse(r.headers.get('last-modified')||'')||0;}
