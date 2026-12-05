@@ -969,9 +969,12 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
     m.position.copy(A.clone().add(B).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());};
    g.rotation.y=-.12;
    for(const side of [-1,1]){
-    beam([0,0,side*23],[0,48,side*18],8);
-    beam([0,48,side*18],[0,170,side*12],6);
+    beam([0,0,side*23],[0,75,side*7],8);
+    beam([0,75,side*7],[0,170,side*7],6);
    }
+   /* Operator: bow tie 20m above deck, 10m high, 5.9m deep. Local elevations approximate. */
+   add(new THREE.BoxGeometry(5.9,10,14),0xd4d3cd,0,75,0);
+   add(new THREE.BoxGeometry(8,5,30),0xd4d3cd,0,53,0);
   }else if(type==='stadium'){
    const bowl=add(new THREE.CylinderGeometry(142,112,32,48),0xc4c3bd,0,16,0);bowl.scale.z=.86;
    const roof=add(new THREE.TorusGeometry(112,15,8,48),0xe1e0da,0,35,0);roof.rotation.x=Math.PI/2;roof.scale.y=.86;
