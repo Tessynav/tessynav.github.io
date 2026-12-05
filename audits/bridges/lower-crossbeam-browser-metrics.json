@@ -1,0 +1,38 @@
+{
+  "submission": [
+    {
+      "panel": 0,
+      "medianMs": 0.10000000149011612,
+      "p95Ms": 0.29999999701976776,
+      "calls": 10,
+      "triangles": 27816,
+      "geometries": 11
+    },
+    {
+      "panel": 1,
+      "medianMs": 0,
+      "p95Ms": 0.19999999925494194,
+      "calls": 10,
+      "triangles": 27820,
+      "geometries": 11
+    }
+  ],
+  "frameIntervals": [
+    {
+      "panel": 0,
+      "frames": 60,
+      "p50Ms": 33.40000000000009,
+      "p95Ms": 66.69999999999982,
+      "maxMs": 83.30000000000018,
+      "heapBytes": 21485416
+    },
+    {
+      "panel": 1,
+      "frames": 60,
+      "p50Ms": 33.400000000000546,
+      "p95Ms": 66.70000000000073,
+      "maxMs": 66.80000000000109,
+      "heapBytes": 21970396
+    }
+  ]
+}

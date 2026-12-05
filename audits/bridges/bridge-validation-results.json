@@ -1,28 +1,38 @@
 {
-  "baseline": "fc6cd04",
+  "baseline": "13b19f7",
   "cellsChecked": 9,
   "drivableFacesUnchanged": true,
   "exactSpansUnchanged": true,
   "singlePylonOwner": true,
+  "lowerCrossbeamDimensionsMeters": [
+    48,
+    8.7,
+    4
+  ],
   "mappedOrigin": [
     -73.5057186,
     45.4683481
   ],
-  "positionCorrectionMeters": 87.27304687964143,
+  "positionCorrectionMeters": 0,
   "before": {
-    "triangles": 132,
-    "p50BuildMs": 1.7350959999999986,
-    "p95BuildMs": 62.56715499999996,
-    "cellCount": 9
-  },
-  "after": {
     "emitted": {
       "stays": 60,
       "beams": 30
     },
     "triangles": 1180,
-    "p50BuildMs": 2.3268749999999727,
-    "p95BuildMs": 45.795582000000195,
+    "p50BuildMs": 0.9798419999999624,
+    "p95BuildMs": 66.29951500000004,
+    "cellCount": 9
+  },
+  "after": {
+    "emitted": {
+      "stays": 60,
+      "beams": 30,
+      "lowerCrossbeam": true
+    },
+    "triangles": 1184,
+    "p50BuildMs": 3.8423620000000938,
+    "p95BuildMs": 65.16454999999996,
     "cellCount": 9
   }
 }

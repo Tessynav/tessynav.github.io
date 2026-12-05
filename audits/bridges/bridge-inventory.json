@@ -1,4 +1,5 @@
 {
+ "regionalSourceInventory": {"rows": "regional-source-ways.jsonl", "summary": "regional-source-summary.json", "candidateBridgePackKeys": "regional-bridge-pack-keys.csv", "scope": "Dated Southern Quebec raw OSM census; separate from deployed pack and MTMD records"},
  "scope": {
   "packsScanned": 1088,
   "productionManifestPackCount": 52046,

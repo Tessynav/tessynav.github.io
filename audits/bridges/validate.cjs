@@ -7,7 +7,7 @@ const {performance}=require('node:perf_hooks');
 const vm=require('node:vm');
 const [packs,output,preview]=process.argv.slice(2);
 if(!packs||!output)throw Error('Usage: node validate.cjs PACK_DIRECTORY RESULTS_JSON [PREVIEW_JSON]');
-const baseline='fc6cd04';
+const baseline=process.env.BRIDGE_BASELINE||'fc6cd04';
 function load(source){
   const context=vm.createContext({performance,console});
   vm.runInContext(source,context);
@@ -59,17 +59,29 @@ for(const variant of [old,current]){
 }
 assert.equal(model[1].emitted.stays,60);
 assert.equal(model[1].emitted.beams,30);
+assert.equal(model[1].emitted.lowerCrossbeam,true);
 for(let i=0;i<cells[0].length;i++){
   assert.equal(faces(cells[0][i]),faces(cells[1][i]));
   assert.equal(JSON.stringify(cells[0][i].drivable.spans),JSON.stringify(cells[1][i].drivable.spans));
 }
 const deck=current.n.champlainDecks();
-assert.equal(current.n.champlainCrossSection(deck,0).size,2);
+const pylonSection=current.n.champlainCrossSection(deck,0);
+assert.equal(pylonSection.size,2);
+const calls=[],beam=current.T.bridgeBeam;
+current.T.bridgeBeam=(...args)=>{calls.push(args);return beam(...args);};
+try{current.n.champlainTower({road:current.T.geo()});}finally{current.T.bridgeBeam=beam;}
+const lower=calls.filter(([, , ,width,depth])=>width===8.7&&depth===4);
+assert.equal(lower.length,1);
+const [,lowerA,lowerB]=lower[0];
+assert.ok(Math.abs(Math.hypot(lowerA[0]-lowerB[0],lowerA[2]-lowerB[2])-48)<1e-6);
+const lowestRail=Math.min(...[...pylonSection.values()].flatMap(d=>d.rails.map(rail=>rail[1])));
+assert.ok(lowerA[1]+2<lowestRail);
+
 assert.equal(current.n.champlainCrossSection(deck,240).size,2);
 assert.equal(current.n.champlainCrossSection(deck,-124).size,2);
 const position=[deck.origin[0],deck.origin[1]];
 const oldPosition=old.T.toLocal(old.T.CHAMPLAIN.lng,old.T.CHAMPLAIN.lat);
-const facts={baseline,cellsChecked:cells[0].length,drivableFacesUnchanged:true,exactSpansUnchanged:true,singlePylonOwner:true,
+const facts={baseline,cellsChecked:cells[0].length,drivableFacesUnchanged:true,exactSpansUnchanged:true,singlePylonOwner:true,lowerCrossbeamDimensionsMeters:[48,8.7,4],
   mappedOrigin:[lng,lat],positionCorrectionMeters:Math.hypot(position[0]-oldPosition[0],position[1]-oldPosition[1]),
   before:model[0],after:model[1]};
 for(const entry of [facts.before,facts.after])delete entry.mesh;

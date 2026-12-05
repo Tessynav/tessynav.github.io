@@ -1,0 +1,32 @@
+{
+  "source": "quebec-261130.osm.pbf",
+  "bbox": [
+    -79.6,
+    44.98,
+    -64.2,
+    49.4
+  ],
+  "publishedPackCount": 52046,
+  "rawMappedWays": 19718,
+  "candidateBridgePacks": 7640,
+  "candidatePackWays": 12835,
+  "waysByMode": {
+    "rail": 1655,
+    "road": 11697,
+    "footway": 2472,
+    "path": 1210,
+    "cycleway": 774,
+    "other": 116,
+    "steps": 64,
+    "track": 1623,
+    "pedestrian": 16,
+    "construction": 39,
+    "proposed": 25,
+    "corridor": 13,
+    "busway": 5,
+    "bridleway": 7,
+    "raceway": 2
+  },
+  "invalidExtractWays": {},
+  "method": "Way envelope against regional bbox; source-derived candidates, independent of the deployed inventory."
+}

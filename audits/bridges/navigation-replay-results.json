@@ -1,0 +1,46 @@
+{
+  "baseline": "13b19f7",
+  "identicalPerRouteExcludingRuntime": true,
+  "scenarioTotals": {
+    "no-plan": {
+      "routes": 125,
+      "frames": 23709,
+      "unassociated": 754,
+      "unsupportedCenter": 1,
+      "unsupportedAxles": 20,
+      "wrongRoad": 0,
+      "wrongDeck": 0,
+      "stalled": 39
+    },
+    "noisy-delay": {
+      "routes": 125,
+      "frames": 23709,
+      "unassociated": 3125,
+      "unsupportedCenter": 2,
+      "unsupportedAxles": 5,
+      "wrongRoad": 216,
+      "wrongDeck": 0,
+      "stalled": 216
+    },
+    "correct-plan": {
+      "routes": 125,
+      "frames": 23709,
+      "unassociated": 726,
+      "unsupportedCenter": 1,
+      "unsupportedAxles": 20,
+      "wrongRoad": 0,
+      "wrongDeck": 0,
+      "stalled": 40
+    },
+    "wrong-plan": {
+      "routes": 25,
+      "frames": 4774,
+      "unassociated": 682,
+      "unsupportedCenter": 0,
+      "unsupportedAxles": 1,
+      "wrongRoad": 0,
+      "wrongDeck": 0,
+      "stalled": 25
+    }
+  }
+}
