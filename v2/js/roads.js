@@ -1788,26 +1788,54 @@ TN.Net.prototype.champlainUnsupportedSpan=function(x,z,ux,uz,halfWidth){
   return station>2&&station<TN.CHAMPLAIN.spans[0].length-2&&Math.abs(dx*normal[0]+dz*normal[1])<halfWidth;
 };
 
+TN.Net.prototype.champlainPathSection=function(w,j,p,q){
+  const rail=(a,b)=>{
+    if(a[2]>b[2])[a,b]=[b,a];
+    const length=Math.hypot(a[0]-b[0],a[2]-b[2]);
+    return length>1?{point:a,x:(a[0]-b[0])/length,z:(a[2]-b[2])/length}:null;
+  };
+  const own=rail(p,q);
+  if(!own)return null;
+  let base=own.point,x=own.x,z=own.z;
+  // At a mapped continuation, both ways use the same outside end section.
+  // The infill from each unchanged asphalt edge spans only its curb area.
+  if(j===0||j===w.pts.length-1){
+    const other=(this.keys.get(w.keys[j])||[]).filter(([way,k])=>
+      way!==w&&way.br&&TN.CHAMPLAIN.northDeck.has(way.id)&&(k===0||k===way.pts.length-1));
+    if(other.length===1){
+      const [way,k]=other[0];
+      const [A,B,C,D]=this.pavementQuad(way,k===0?0:k-1);
+      const joined=k===0?rail(A,D):rail(B,C);
+      if(joined&&Math.abs(own.point[1]-joined.point[1])<.4){
+        const n=Math.hypot(x+joined.x,z+joined.z);
+        if(n>1){
+          x=(x+joined.x)/n;z=(z+joined.z)/n;
+          const outward=([px,,pz])=>px*x+pz*z;
+          const delta=outward(own.point)-outward(joined.point);
+          base=[...((Math.abs(delta)<1e-7?w.id<way.id:delta>0)?own.point:joined.point)];
+          base[1]=Math.max(own.point[1],joined.point[1]);
+        }
+      }
+    }
+  }
+  return {base,road:own.point,x,z};
+};
+
 TN.Net.prototype.drawChamplainPath=function(G,w,a,b){
   for(let i=a;i<b;i++){
     const [A,B,C,D]=this.pavementQuad(w,i);
     if(Math.min(A[1],B[1])<3)continue;
-    // Choose the northern edge at each cross-section. The path is
-    // cantilevered away from the rendered asphalt and has no drivable spans.
-    const north=(p,q)=>p[2]<q[2]?[p,q]:[q,p];
-    const offset=([p,q],out,y)=>{
-      const d=Math.hypot(p[0]-q[0],p[2]-q[2]);
-      return [p[0]+(p[0]-q[0])*out/d,p[1]+y,p[2]+(p[2]-q[2])*out/d];
-    };
-    const u=north(A,D),v=north(B,C);
-    if(Math.min(Math.hypot(u[0][0]-u[1][0],u[0][2]-u[1][2]),
-                Math.hypot(v[0][0]-v[1][0],v[0][2]-v[1][2]))<1)continue;
+    // Geographic north side, attached to the pavement rail. This mesh
+    // never emits drivable spans.
+    const u=this.champlainPathSection(w,i,A,D),v=this.champlainPathSection(w,i+1,B,C);
+    if(!u||!v)continue;
+    const offset=({base,x,z,road},out,y)=>out===0?
+      [road[0],road[1]+y,road[2]]:[base[0]+x*out,base[1]+y,base[2]+z*out];
     // Published usable width. Connections, curb setback and section depth
     // are modeled from the installed V2 road edge rather than surveyed.
     const inside=.22,outside=inside+TN.CHAMPLAIN.pathWidth;
     const quad=(l,r,y0,y1,color)=>{
-      const p=offset(u,l,y0),q=offset(v,l,y0),r1=offset(v,r,y1),s=offset(u,r,y1);
-      TN.quad(G,p,q,r1,s,color);
+      TN.quad(G,offset(u,l,y0),offset(v,l,y0),offset(v,r,y1),offset(u,r,y1),color);
     };
     quad(0,inside,.07,.07,TN.C.side);
     quad(inside,outside,.07,.07,TN.C.walk);
@@ -1816,9 +1844,9 @@ TN.Net.prototype.drawChamplainPath=function(G,w,a,b){
     quad(outside,outside,1.06,1.15,TN.C.rail);
     // Each segment owns a half-open range of posts.
     const n=Math.ceil((w.cum[i+1]-w.cum[i])/4);
+    const p=offset(u,outside,0),q=offset(v,outside,0);
     for(let j=0;j<n;j++){
-      const p=offset(u,outside,0),q=offset(v,outside,0),t=j/n;
-      const x=p[0]+(q[0]-p[0])*t,z=p[2]+(q[2]-p[2])*t,y=p[1]+(q[1]-p[1])*t;
+      const t=j/n,x=p[0]+(q[0]-p[0])*t,z=p[2]+(q[2]-p[2])*t,y=p[1]+(q[1]-p[1])*t;
       TN.box(G,x,z,1,0,.045,.045,y+.18,y+1.12,TN.C.rail);
     }
   }
@@ -2259,7 +2287,13 @@ TN.DIVIDERS=!(typeof location!=='undefined'&&/[?&]dividers=0/.test(location.sear
    see the steel frame right beside you. Each deck draws the side of the truss next to it (toward the other deck): a
    bottom and top chord, verticals every 8 m, alternating diagonals, a heavier portal every 80 m (one span), and
    cross beams on top reaching halfway to the other side. Flat steel strips, all in the same road shape. ---- */
-TN.Net.prototype.drawTruss=function(L,w,P,N,hw,H){
+// A longitudinal module belongs to the cell owning its start station.
+TN.ownsBridgeStation=function(w,runs,station){
+  return runs.some(([a,b])=>station>=w.cum[a]&&
+    (station<w.cum[b]||(b===w.cum.length-1&&station===w.L)));
+};
+
+TN.Net.prototype.drawTruss=function(L,w,P,N,hw,H,runs){
   const net=this,G=L.road,col=TN.C.steel||[0.27,0.29,0.30],dark=[col[0]*0.8,col[1]*0.8,col[2]*0.8];
   const Lw=w.cum[w.cum.length-1];if(Lw<12) return;
   /* which side the other deck is on, and how far (from the middle of this piece) */
@@ -2279,6 +2313,7 @@ TN.Net.prototype.drawTruss=function(L,w,P,N,hw,H){
     TN.quad(G,[A[0]-ex,A[1]-ey,A[2]-ez],[B[0]-ex,B[1]-ey,B[2]-ez],[B[0]+ex,B[1]+ey,B[2]+ez],[A[0]+ex,A[1]+ey,A[2]+ez],c);};
   const step=8,n=Math.max(1,Math.round(Lw/step)),ds=Lw/n;
   for(let k=0;k<n;k++){const s0=k*ds,s1=(k+1)*ds;
+    if(!TN.ownsBridgeStation(w,runs,s0))continue;
     bar(at(s0,0.3),at(s1,0.3),0.6,col);              /* bottom chord */
     bar(at(s0,TH-0.35),at(s1,TH-0.35),0.7,col);      /* top chord */
     const portal=Math.round(w.cum[0]+s0)%80<ds;      /* (about one heavy post per 80 m span) */
@@ -2287,7 +2322,7 @@ TN.Net.prototype.drawTruss=function(L,w,P,N,hw,H){
     /* a cross beam on top toward the middle of the truss (the other deck draws the other half) */
     {const A=at(s0,TH-0.1),B=at(s0,TH-0.1,half);TN.quad(G,[A[0],A[1]-0.25,A[2]],[B[0],B[1]-0.25,B[2]],[B[0],B[1]+0.25,B[2]],[A[0],A[1]+0.25,A[2]],dark);}
   }
-  const e=at(Lw,0);bar(at(Lw,0),[e[0],e[1]+TH,e[2]],0.4,col);
+  if(TN.ownsBridgeStation(w,runs,Lw)){const e=at(Lw,0);bar(e,[e[0],e[1]+TH,e[2]],0.4,col);}
 };
 /* ---- the Jacques-Cartier Bridge's main span: the big green steel cantilever over the river's main channel, the
    road running through it. The frame rises from about 12 m at its ends to its peaks (about 48 m) over the two main
@@ -2295,7 +2330,7 @@ TN.Net.prototype.drawTruss=function(L,w,P,N,hw,H){
    and the four small ornamental towers ("the Eiffel Towers", about 4.6 m) on the peaks. Only over the main channel (between the Montréal shore and
    Île Sainte-Hélène); the rest of the bridge has its steel underneath. ---- */
 TN.JC={a:[-73.5470,45.5240],b:[-73.5376,45.5212],col:[0.085,0.19,0.13]};   /* (a deep steel green; the colours here are before the screen brightens them) */
-TN.Net.prototype.drawJC=function(L,w,P,N,hw,H){
+TN.Net.prototype.drawJC=function(L,w,P,N,hw,H,runs){
   const G=L.road,col=TN.C.jcSteel||TN.JC.col,dark=[col[0]*0.78,col[1]*0.78,col[2]*0.78],Lw=w.cum[w.cum.length-1];
   /* where the main span starts and ends along this road: the points nearest the two shores */
   const near=ll=>{const q=TN.toLocal(ll[0],ll[1]);let bs=null,bd=1e9;for(let i=0;i<P.length-1;i++){const r=TN.seg(w,i,q[0],q[1]);if(r.d<bd){bd=r.d;bs=r.s;}}return bd<80?bs:null;};
@@ -2307,7 +2342,7 @@ TN.Net.prototype.drawJC=function(L,w,P,N,hw,H){
      between them and a cross beam every 10 m. Only where the deck is at least 6 m up. (Nov 17: under it on the
      Longueuil side it was plain grey.) ---- */
   {const gd=3.2,go=hw+0.08,stp=10;
-    for(let i=0;i<P.length-1;i++){const a0=w.cum[i],a1=w.cum[i+1];
+    for(const [a,b] of runs)for(let i=a;i<b;i++){const a0=w.cum[i],a1=w.cum[i+1];
       for(let x=Math.ceil(a0/stp)*stp;x<a1;x+=stp){const xa=x,xb=Math.min(a1,x+stp);if(xb-xa<1) continue;
         if(s1>s0&&xb>s0&&xa<s1) continue;   /* (the main span has its own frame) */
         const ha=H(i)+(H(i+1)-H(i))*((xa-a0)/(a1-a0||1));if(ha<6) continue;
@@ -2334,17 +2369,18 @@ TN.Net.prototype.drawJC=function(L,w,P,N,hw,H){
   const n=Math.max(8,Math.round(len/14)),ds=len/n,side=hw+0.9;
   for(const sg of [-1,1]){const o=sg*side;
     for(let k=0;k<n;k++){const sa=s0+k*ds,sb=sa+ds,fa=k/n,fb=(k+1)/n,ha=top(fa),hb=top(fb);
+      if(!TN.ownsBridgeStation(w,runs,sa))continue;
       bar(at(sa,0.6,o),at(sb,0.6,o),1.3,col);                 /* bottom chord, beside the road */
       bar(at(sa,ha,o),at(sb,hb,o),1.8,col);                   /* top chord, following the profile */
       bar(at(sa,0,o),at(sa,ha,o),k%4===0?2.0:1.0,k%4===0?dark:col);   /* verticals */
       if(k%2) bar(at(sa,0.6,o),at(sb,hb,o),0.9,col);else bar(at(sa,ha,o),at(sb,0.6,o),0.9,col);   /* diagonals */
     }
-    bar(at(s1,0,o),at(s1,top(1),o),2.0,dark);}
+    if(TN.ownsBridgeStation(w,runs,s1))bar(at(s1,0,o),at(s1,top(1),o),2.0,dark);}
   /* beams across the top, every other panel, wherever the frame is high enough above the traffic */
-  for(let k=0;k<=n;k+=2){const s=s0+k*ds,h=top(k/n);if(h<9) continue;const A=at(s,h,-side),B=at(s,h,side);
+  for(let k=0;k<=n;k+=2){const s=Math.min(s1,s0+k*ds),h=top(k/n);if(h<9||!TN.ownsBridgeStation(w,runs,s)) continue;const A=at(s,h,-side),B=at(s,h,side);
     flat([A[0],A[1]-0.6,A[2]],[B[0],B[1]-0.6,B[2]],[B[0],B[1]+0.6,B[2]],[A[0],A[1]+0.6,A[2]],dark);}
   /* the four small towers on the peaks (one on each side of each peak) */
-  for(const f of [0.24,0.76]) for(const sg of [-1,1]){const s=s0+f*len,h=top(f),c=at(s,h,sg*side),d=1.3;
+  for(const f of [0.24,0.76]) for(const sg of [-1,1]){const s=s0+f*len;if(!TN.ownsBridgeStation(w,runs,s))continue;const h=top(f),c=at(s,h,sg*side),d=1.3;
     const lo=c[1],hi=c[1]+3,pts=[[-d,-d],[d,-d],[d,d],[-d,d]],X=(p,y)=>{const q=at(s+p[0],0,sg*side+p[1]);return [q[0],y,q[2]];};
     for(let i=0;i<4;i++){const p=pts[i],q=pts[(i+1)%4];flat(X(p,lo),X(q,lo),X(q,hi),X(p,hi),col);
       TN.quad(G,X(p,hi),X(q,hi),[c[0],hi+1.8,c[2]],[c[0],hi+1.8,c[2]],dark);}}
@@ -2469,8 +2505,8 @@ TN.Net.prototype.drawWay=function(L,w,runs){
      painted, like the real ones (white edges and diagonal stripes): from the split point out to where the roads are
      about 9 m apart, at most 120 m. Drawn with the ramp. ---- */
   if((w.ramp||/_link$/.test(w.cls||''))&&!w.tun&&P.length>1&&!(TN.settings&&TN.settings.gores===false)) try{this.drawGore(L,w,P,N,hw,H,runs);}catch(e){}
-  if(/^Pont Victoria$/.test(w.name||'')&&P.length>1) try{this.drawTruss(L,w,P,N,hw,H);}catch(e){}
-  if(/^Pont Jacques-Cartier$/.test(w.name||'')&&P.length>1) try{this.drawJC(L,w,P,N,hw,H);}catch(e){}
+  if(/^Pont Victoria$/.test(w.name||'')&&P.length>1) try{this.drawTruss(L,w,P,N,hw,H,runs);}catch(e){}
+  if(/^Pont Jacques-Cartier$/.test(w.name||'')&&P.length>1) try{this.drawJC(L,w,P,N,hw,H,runs);}catch(e){}
   if(w.ow&&!w.ramp&&!w.tun&&/^(motorway|trunk)$/.test(w.cls||'')&&TN.DIVIDERS!==false&&!(TN.settings&&TN.settings.dividers===false)) try{this.drawDivider(L,w);}catch(e){}
   const paintNodes=L.paint?[0,P.length-1].filter(j=>(this.keys.get(w.keys[j])||[]).some(([v])=>v!==w)):[];
   const hasContinuation=L.paint&&this.paintPredecessor(w);
