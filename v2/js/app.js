@@ -108,7 +108,9 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
 
   /* ---------- road tiles: the packs around the car (about 5 x 7 km), loaded in the background ---------- */
   const ROADS='https://app.mapkoon.com/tessynav-roads/';
+  const PREVIEW='https://raw.githubusercontent.com/Tessynav/tessynav-roads/preview-parking-data/';
   let idx=null,loading=new Set(),pending=[],covered=true;
+  function packURL(k){const [x,y]=k.split('_').map(Number),d=idx.r3t*idx.pack;return Math.abs(d-0.02)<1e-8&&x*d>=-74&& (x+1)*d<=-73.35&&y*d>=45.35&&(y+1)*d<=45.75?PREVIEW+'p/'+k+'.json':ROADS+'p/'+k+'.json';}
   fetch(ROADS+'index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>{idx=j;if(j&&TN.Store) TN.Store.use('roads',j.built||j.v);}).catch(()=>{});
   /* the packs along a planned route, saved in advance (roads and buildings), so nothing waits for data on the way */
   TN.prefetchRoute=function(coords){
@@ -118,7 +120,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
       const px=Math.floor(Math.floor(lng/idx.r3t)/idx.pack),py=Math.floor(Math.floor(lat/idx.r3t)/idx.pack);
       for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++) rk.add((px+dx)+'_'+(py+dy));
       const cx=Math.floor(lng/C),cy=Math.floor(lat/C);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++) bk.add(Math.floor((cx+dx*4)/4)+'_'+Math.floor((cy+dy*4)/4));}
-    TN.Store.prefetch('roads',[...rk].map(k=>ROADS+'p/'+k+'.json'));
+    TN.Store.prefetch('roads',[...rk].map(packURL));
     if(TN.BTILES) TN.Store.prefetch('bld',[...bk].map(k=>TN.BTILES+'b/'+k+'.json'));
     if(TN.fb) TN.fb.note('prefetch',{roads:rk.size,buildings:bk.size});
   };
@@ -132,7 +134,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
       if(net.packs.has(k)||loading.has(k)||pending.some(q=>q[0]===k)||(net.inAdd&&net.inAdd.has(k))) continue;
       loading.add(k);
       /* (from Tessy's storage when already saved; downloaded and saved otherwise) */
-      (TN.Store?TN.Store.json('roads',ROADS+'p/'+k+'.json'):fetch(ROADS+'p/'+k+'.json').then(r=>r.status===404?{missing:true}:(r.ok?r.json():null))).then(P=>{
+      (async()=>{const url=packURL(k);const get=u=>TN.Store?TN.Store.json('roads',u):fetch(u).then(r=>r.status===404?{missing:true}:(r.ok?r.json():null));if(url.startsWith(PREVIEW)){try{const p=await get(url);if(p&&!p.missing&&Array.isArray(p.w)&&p.w.length)return p;}catch(e){}}return get(ROADS+'p/'+k+'.json');})().then(P=>{
         if(P&&P.missing) P={w:[],b:[]};
         loading.delete(k);if(P) pending.push([k,P]);
       }).catch(()=>loading.delete(k));
