@@ -402,10 +402,14 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     }
     const g=(trip.g||[]).filter(r=>r&&r[1]!=null&&r[2]!=null);
     if(g.length<10){panel('This trip has no GPS to replay.',[['Close',hide]]);return;}
-    hide();startReplay(g,n,trip.start);
+    hide();startReplay(g,n,trip.start,trip.n||[]);
   }
   function resetTrack(){const f=new TN.Track(net);for(const k of Object.keys(track)) delete track[k];Object.assign(track,f);}
-  function startReplay(g,n,t0){
+  function startReplay(g,n,t0,events=[]){
+    const routes=events.filter(e=>e[1]==='route line'&&Array.isArray(e[2]?.c)&&e[2].c.length>1).sort((a,b)=>a[0]-b[0]);
+    let shownRoute=null;
+    const replayLine=()=>{if(!TN.replay||!map.isStyleLoaded()) return;const e=routes.filter(e=>e[0]<=TN.replay.t).pop();if(e===shownRoute&&map.getSource('tn-replay-route')) return;const data={type:'FeatureCollection',features:e?[{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:e[2].c}}]:[]};try{if(map.getSource('tn-replay-route')) map.getSource('tn-replay-route').setData(data);else{map.addSource('tn-replay-route',{type:'geojson',data});map.addLayer({id:'tn-replay-route',type:'line',source:'tn-replay-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#2684ff','line-width':7}});}shownRoute=e;}catch(err){}};
+    const routeTimer=setInterval(replayLine,500);
     /* (the sky, sun and shadows are worked out again right away, for the replayed moment) */
     const sky=()=>{try{scene.sunT=0;if(TN.shadows) TN.shadows.sunT=0;night();}catch(e){}};
     try{if(watchId!==null&&watchId>=0) navigator.geolocation.clearWatch(watchId);}catch(e){}
@@ -495,7 +499,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     bar.querySelector('.x').onclick=()=>{
       clearInterval(R.timer);clearTimeout(idleT);bar.remove();st.remove();document.body.classList.remove('tn-film');FILM_G.forEach(g=>document.body.classList.remove('tnh-'+g[0]));
       document.removeEventListener('pointerdown',wake,true);document.removeEventListener('mousemove',wake,true);
-      TN.replay=null;frameBody.rpCar=null;resetTrack();restartGps();sky();
+      clearInterval(routeTimer);try{if(map.getLayer('tn-replay-route')) map.removeLayer('tn-replay-route');if(map.getSource('tn-replay-route')) map.removeSource('tn-replay-route');}catch(e){} TN.replay=null;frameBody.rpCar=null;resetTrack();restartGps();sky();
       $('speed').innerHTML='0 <small>km/h</small>';};
     /* the clock: recorded GPS fixes are given to the app at the moment they came in that day (times the speed) */
     let last=performance.now(),uiT=0;
