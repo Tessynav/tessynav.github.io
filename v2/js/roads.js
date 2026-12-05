@@ -1812,7 +1812,10 @@ TN.Net.prototype.champlainTower=function(L){
     TN.bridgeBeam(G,point(0,side*6,bow),point(0,side*6,top),4.5,4.5,tower);
   }
   TN.box(G,cx,cz,nx,nz,45,15,-4,0,TN.C.cap);
-  TN.box(G,cx,cz,nx,nz,33,5,deck-4,deck-1.6,TN.C.cap);
+  // The operator documents a 48 m transverse span, 8.7 m longitudinal
+  // depth and 4 m height. Its elevation here is relative to the V2 decks.
+  const lowerBeamTop=Math.min(...[...section.values()].map(d=>d.center[1]))-1.6;
+  TN.bridgeBeam(G,point(0,-24,lowerBeamTop-2),point(0,24,lowerBeamTop-2),8.7,4,TN.C.cap);
   // The documented connecting bow tie is above the deck, not at the top
   // of the tower. The two upper legs stay distinct.
   TN.bridgeBeam(G,point(0,-6,bow),point(0,6,bow),5.9,6,tower);
@@ -1837,7 +1840,7 @@ TN.Net.prototype.champlainTower=function(L){
     TN.bridgeBeam(G,a,b,1.35,.82,TN.C.girder);
     beams++;
   }
-  return {stays,beams};
+  return {stays,beams,lowerCrossbeam:true};
 };
 /* the painted parking space nearest to (x,z), within 3.5 m of its middle: its middle and the heading of a car
    parked in it (nose in or backed in, whichever is closer to the car's current heading) */
