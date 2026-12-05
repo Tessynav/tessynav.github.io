@@ -356,7 +356,19 @@ TN.Track.prototype.frame=function(now,dt){
      onto one only when really on it (within 2 m of its edge, or 4 m above 30 km/h); on a road it lets go at 6 m as before) */
   const dRoad=h?(h.side!=null?h.side:h.r.d)-TN.width(h.w)/2:1e9;
   const tolOn=inTun?30:(this.offRoad?(L.v>8?4:2):6)+mergeTol;
-  const snapped=!!h&&dRoad<=tolOn;
+  const eligible=!!h&&dRoad<=tolOn;
+  // V44: require sustained fresh GPS evidence for marginal lock transitions.
+  // Never hold a missing hypothesis or a clearly departed road.
+  let snapped=eligible;
+  if(h&&this.offRoad!=null&&eligible===this.offRoad){
+    const hardDeparture=!eligible&&dRoad>tolOn+3;
+    if(!hardDeparture){
+      const pending=this._lockPending;
+      if(!pending||pending.on!==eligible||pending.w!==h.w){this._lockPending={on:eligible,w:h.w,t:L.t};}
+      if(L.t-this._lockPending.t<(eligible?650:900)) snapped=!this.offRoad;
+    }
+  }
+  if(snapped===eligible) this._lockPending=null;
   this.offRoad=!snapped;
   let car=this.car;
   /* turning at an intersection: when the car is near a junction and its real direction (filtered GPS) differs
