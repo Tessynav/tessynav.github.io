@@ -366,18 +366,18 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     const d=new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5]);return d.toLocaleDateString('en-CA',{month:'short',day:'numeric'})+' \u00b7 '+m[4]+':'+m[5];}
   function showTrip(n){
     panel('Trip name:<br><b style="font-size:22px;user-select:all">'+n+'</b><br><small>Send this name to Claude.</small>',
-      [['\u25b6 Replay',()=>replay(n)],['Copy',()=>{try{navigator.clipboard.writeText(n).then(()=>panel('Copied:<br><b>'+n+'</b>',[['Close',hide]]),()=>{});}catch(e){}}],['Back',showTrips],['Close',hide]]);
+      [['\u25b6 Replay',()=>replay(n)],['Export diagnostics',()=>replay(n,undefined,true)],['Copy',()=>{try{navigator.clipboard.writeText(n).then(()=>panel('Copied:<br><b>'+n+'</b>',[['Close',hide]]),()=>{});}catch(e){}}],['Back',showTrips],['Close',hide]]);
   }
   /* ---------- Replay: play a recorded drive back on this screen (for videos, and to look at a moment again) ----------
      The recorded GPS goes through the same tracking, map and 3D as a live drive, so it looks like it did that day.
      Play / pause, a timeline to jump anywhere, 1x 2x 4x, and Film mode: every button hidden, only the map, car and
      buildings (tap the screen to bring the bar back for 3 s). The real GPS is ignored while replaying; X reloads the app. */
-  async function replay(n,passTry){
+  async function replay(n,passTry,exportOnly=false){
     if(rec.rec){panel('Stop the recording first, then replay.',[['Close',hide]]);return;}
     let pass=passTry||TN.up.get('pass');try{if(!pass) pass=sessionStorage.getItem('tn_rp_pass')||'';}catch(e){}
     if(!pass){
       panel('Trip password<br><small>The password the recordings are locked with (kept only until this page closes).</small><br><input id="tn-rpp" type="password" style="margin-top:10px;width:90%;font-size:18px;padding:10px;border-radius:10px;border:1px solid var(--tn-line);background:transparent;color:inherit">',
-        [['Open',()=>{const v=($('tn-rpp')||{}).value||'';if(v) replay(n,v);}],['Cancel',hide]]);
+        [['Open',()=>{const v=($('tn-rpp')||{}).value||'';if(v) replay(n,v,exportOnly);}],['Cancel',hide]]);
       setTimeout(()=>{try{$('tn-rpp').focus();}catch(e){}},50);return;}
     panel('Loading '+n+'…',[]);
     let trip=null;
@@ -387,11 +387,19 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
       const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b(e.salt),iterations:e.iter||200000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
       let d;try{d=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b(e.iv)},key,b(e.data)));}
-      catch(x){try{sessionStorage.removeItem('tn_rp_pass');}catch(y){}panel('That password doesn’t open this trip.',[['Try again',()=>replay(n,'')],['Close',hide]]);return;}
+      catch(x){try{sessionStorage.removeItem('tn_rp_pass');}catch(y){}panel('That password doesn’t open this trip.',[['Try again',()=>replay(n,'',exportOnly)],['Close',hide]]);return;}
       if(e.gz) d=new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       trip=JSON.parse(new TextDecoder().decode(d));
       try{sessionStorage.setItem('tn_rp_pass',pass);}catch(x){}
     }catch(err){panel('Couldn’t load this trip: '+String(err.message||err).replace(/[<>&]/g,''),[['Back',showTrips],['Close',hide]]);return;}
+    if(exportOnly){
+      const data={v:trip.v,start:trip.start,dur:trip.dur,g:trip.g,f:trip.f,p:trip.p,e:trip.e,x:trip.x,n:trip.n};
+      const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+      const url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=url;a.download=n+'-diagnostics.json';a.textContent='Download diagnostics JSON';
+      panel('Diagnostics decrypted locally. This file contains private location data. Share only if you choose.',[['Download',()=>{document.body.appendChild(a);a.click();a.remove();}],['Back',()=>{URL.revokeObjectURL(url);showTrip(n); }]]);
+      setTimeout(()=>URL.revokeObjectURL(url),300000);return;
+    }
     const g=(trip.g||[]).filter(r=>r&&r[1]!=null&&r[2]!=null);
     if(g.length<10){panel('This trip has no GPS to replay.',[['Close',hide]]);return;}
     hide();startReplay(g,n,trip.start);
