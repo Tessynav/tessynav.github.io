@@ -1,0 +1,126 @@
+{
+  "baseline": "842e344",
+  "matchedPathSeams": 7,
+  "sites": [
+    {
+      "name": "champlain",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 0,
+      "hits": {
+        "pathSections": 57,
+        "pathQuads": 57,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 0,
+        "suppressedPiers": 26
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 1.7512800000000084,
+          "buildP95Ms": 41.09877399999999,
+          "roadTriangles": 26176,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 1.8982409999999845,
+          "buildP95Ms": 54.50724100000002,
+          "roadTriangles": 29026,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "concorde",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 0,
+      "hits": {
+        "pathSections": 0,
+        "pathQuads": 0,
+        "pathConflicts": 0,
+        "concordeCalls": 4,
+        "boxSections": 56,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 7.757610999999997,
+          "buildP95Ms": 31.716153000000077,
+          "roadTriangles": 17246,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 6.962856999999985,
+          "buildP95Ms": 31.36793899999998,
+          "roadTriangles": 16166,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "victoria",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 6,
+      "hits": {
+        "pathSections": 0,
+        "pathQuads": 0,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 0,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 1.553433000000041,
+          "buildP95Ms": 46.93609199999992,
+          "roadTriangles": 38630,
+          "dedicatedFaces": 4178,
+          "duplicateFacesAcrossCells": 3874
+        },
+        {
+          "buildMedianMs": 2.2309510000000046,
+          "buildP95Ms": 42.07970800000021,
+          "roadTriangles": 26084,
+          "dedicatedFaces": 3254,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "jacques-cartier",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 9,
+      "hits": {
+        "pathSections": 0,
+        "pathQuads": 0,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 0,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 24.17468800000006,
+          "buildP95Ms": 115.20143999999982,
+          "roadTriangles": 39946,
+          "dedicatedFaces": 2142,
+          "duplicateFacesAcrossCells": 1918
+        },
+        {
+          "buildMedianMs": 20.608932000000095,
+          "buildP95Ms": 119.05768699999953,
+          "roadTriangles": 35592,
+          "dedicatedFaces": 1624,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    }
+  ]
+}

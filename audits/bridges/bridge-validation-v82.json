@@ -1,0 +1,40 @@
+{
+  "baseline": "842e344",
+  "cellsChecked": 9,
+  "drivableFacesUnchanged": true,
+  "exactSpansUnchanged": false,
+  "semanticSpansUnchanged": true,
+  "singlePylonOwner": true,
+  "lowerCrossbeamDimensionsMeters": [
+    48,
+    8.7,
+    4
+  ],
+  "mappedOrigin": [
+    -73.5057186,
+    45.4683481
+  ],
+  "positionCorrectionMeters": 0,
+  "before": {
+    "emitted": {
+      "stays": 60,
+      "beams": 30,
+      "lowerCrossbeam": true
+    },
+    "triangles": 1184,
+    "p50BuildMs": 3.6956109999999853,
+    "p95BuildMs": 55.04255899999998,
+    "cellCount": 9
+  },
+  "after": {
+    "emitted": {
+      "stays": 60,
+      "beams": 30,
+      "lowerCrossbeam": true
+    },
+    "triangles": 1184,
+    "p50BuildMs": 4.092546999999968,
+    "p95BuildMs": 72.58137299999999,
+    "cellCount": 9
+  }
+}

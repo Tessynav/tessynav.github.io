@@ -42,5 +42,11 @@
       "wrongDeck": 0,
       "stalled": 25
     }
+  },
+  "v82Comparison": {
+    "baseline": "842e344",
+    "identicalPerRouteExcludingRuntime": true,
+    "runs": 400,
+    "trackingChanges": false
   }
 }

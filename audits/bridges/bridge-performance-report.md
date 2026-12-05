@@ -7,3 +7,16 @@ The desktop Chromium comparison drew 10 calls and used 11 geometries in either p
 ## Lower crossbeam follow-up
 
 Against checkpoint 13b19f7 the structural batch increased by four triangles. The matched inspection scene stayed at 10 calls and 11 geometries, with 27,816 and 27,820 visible triangles. Desktop SwiftShader Chromium, using 60 measured animation callbacks per panel after warm-up, gave 33.4 ms median and 66.7 ms P95 on both panels. The heap readings, about 21.5 and 22.0 MB, refer to the same sequential benchmark page and cannot isolate the beam. CPU cell timings are in the validation JSON. Neither this isolated scene nor the short sample establishes actual Tesla or full-app performance.
+
+## Visual batch
+
+Four matched nine-cell fixtures compare v81 to the v82 development candidate. Triangle counts are for complete built road batches in the nine cells. Counts of draw calls and frame intervals in the JSON come from an isolated, desktop software-rendered inspection scene.
+
+| Site | Stock road triangles | Candidate road triangles |
+| --- | ---: | ---: |
+| Champlain | 26,176 | 29,026 |
+| Concorde | 17,246 | 16,166 |
+| Victoria | 38,630 | 26,084 |
+| Jacques-Cartier | 39,946 | 35,592 |
+
+Raw CPU, draw-call and frame timing data are available in `visual-batch-results.json` and `visual-batch-browser-metrics.json`. No Tesla performance classification follows from this benchmark.

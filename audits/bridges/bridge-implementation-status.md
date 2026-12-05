@@ -19,3 +19,23 @@ Run `node audits/bridges/validate.cjs` with the archive location expected by the
 - All seven existing drivable tests passed. Archived synthetic replay results were identical by scenario and route, excluding runtime measurements. The clean no-plan scenario still records 754 unassociated frames, one unsupported center and 20 frames with unsupported axles. The noisy-delay scenario still records 216 wrong-road frames, two unsupported centers and five unsupported axle frames. This exercises the experimental directed adapter. Stock navigation, recording and Tesla device testing remain outside this replay.
 - No other verified geometry correction reached the necessary geographic and dimensional gate. The source references update records independent research while the Champlain gate is open.
 - Rebuild the source census with `regional-source.py EXTRACT ROAD_BUILDER_REPO PRODUCTION_INDEX OUTPUT_DIRECTORY`. The census uses pyosmium. To reproduce the nine-cell checkpoint comparison, set `BRIDGE_BASELINE=13b19f7` for `validate.cjs`.
+
+## Visual acceptance after 842e344
+
+| Implementation | Geographic and visual | Engineering dimensions | Tesla |
+| --- | --- | --- | --- |
+| Champlain north path and channel opening | Bounded browser views and road clearance passed; seven join sections matched across the complete eight-way chain | Side, usable width and main-span length sourced; path attachment and appearance estimated | Pending |
+| Concorde steel soffit | Bounded browser views passed; paired-way ownership and drivable faces checked | Structural type sourced; section and finish estimated | Pending |
+| Victoria and Jacques-Cartier ownership | Bounded browser views checked; no duplicate dedicated faces across checked cells and no partition-induced loss | Existing estimated designs preserved | Pending |
+| Regional bridge renderer coverage | Grouping and fallback eligibility classified wherever source evidence permits; insufficient evidence remains explicit | Pending by structure | Pending |
+
+All seven drivable tests pass. Both the four-site mesh comparison and nine-cell Champlain comparison preserved positions and identities for every checked drivable triangle. Changes in decorative triangle counts can change index offsets; the new offsets still point to the same asphalt faces. Existing archived replay diagnostics stayed identical. Live tracking and recording code are unaffected.
+
+The deployed-pack job uses a serial limiter and commits validated responses and 404 observations to SQLite per key. It stops and logs a retry delay on HTTP 429 or 503. Resume with:
+
+```sh
+python audits/bridges/fetch-bridge-packs.py audits/bridges/regional-bridge-pack-keys.csv /workspace/scratch/bridge-regional/deployed.sqlite --interval .65 --pause 10
+python audits/bridges/group-structures.py audits/bridges /workspace/scratch/bridge-regional/deployed.sqlite /workspace/scratch/bridge-regional/groups
+```
+
+`structure-group-summary.json` records a snapshot while the mirror runs. The SQLite checkpoint remains outside the repository. Geographically plausible groups should retain their way records and uncertain associations even after all candidate packs have been queried.

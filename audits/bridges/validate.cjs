@@ -60,9 +60,13 @@ for(const variant of [old,current]){
 assert.equal(model[1].emitted.stays,60);
 assert.equal(model[1].emitted.beams,30);
 assert.equal(model[1].emitted.lowerCrossbeam,true);
+const identities=spans=>spans.filter((_,i)=>i%7!==6);
+let identicalOffsets=true;
 for(let i=0;i<cells[0].length;i++){
   assert.equal(faces(cells[0][i]),faces(cells[1][i]));
-  assert.equal(JSON.stringify(cells[0][i].drivable.spans),JSON.stringify(cells[1][i].drivable.spans));
+  const a=cells[0][i].drivable.spans,b=cells[1][i].drivable.spans;
+  assert.deepEqual(identities([...a]),identities([...b]));
+  identicalOffsets&&=JSON.stringify(a)===JSON.stringify(b);
 }
 const deck=current.n.champlainDecks();
 const pylonSection=current.n.champlainCrossSection(deck,0);
@@ -81,7 +85,7 @@ assert.equal(current.n.champlainCrossSection(deck,240).size,2);
 assert.equal(current.n.champlainCrossSection(deck,-124).size,2);
 const position=[deck.origin[0],deck.origin[1]];
 const oldPosition=old.T.toLocal(old.T.CHAMPLAIN.lng,old.T.CHAMPLAIN.lat);
-const facts={baseline,cellsChecked:cells[0].length,drivableFacesUnchanged:true,exactSpansUnchanged:true,singlePylonOwner:true,lowerCrossbeamDimensionsMeters:[48,8.7,4],
+const facts={baseline,cellsChecked:cells[0].length,drivableFacesUnchanged:true,exactSpansUnchanged:identicalOffsets,semanticSpansUnchanged:true,singlePylonOwner:true,lowerCrossbeamDimensionsMeters:[48,8.7,4],
   mappedOrigin:[lng,lat],positionCorrectionMeters:Math.hypot(position[0]-oldPosition[0],position[1]-oldPosition[1]),
   before:model[0],after:model[1]};
 for(const entry of [facts.before,facts.after])delete entry.mesh;

@@ -1,0 +1,80 @@
+{
+  "ways": 19718,
+  "deckGroups": 19297,
+  "multiWayGroups": 285,
+  "assemblies": {
+    "samuel-de-champlain": {
+      "roadAnchorWays": [
+        1074359239,
+        646417293
+      ],
+      "pathwayWays": [
+        646417305,
+        646417312,
+        701936759
+      ],
+      "type": "cable-stayed and beam approaches",
+      "deckGroups": [
+        646417293,
+        646417301
+      ]
+    },
+    "concorde": {
+      "roadAnchorWays": [
+        23027211,
+        393737478
+      ],
+      "type": "orthotropic steel box",
+      "deckGroups": [
+        23027211
+      ]
+    }
+  },
+  "structuralClasses": {
+    "unknown": 18906,
+    "beam": 66,
+    "42 - Pont à pout. béton précont., préfabr.": 37,
+    "41 - Pont à poutres en béton armé": 48,
+    "truss": 30,
+    "orthotropic steel box": 1,
+    "58 - Pont à poutres-caissons en acier": 4,
+    "44 - Pont à poutres en acier": 65,
+    "72 - Pont à tablier inférieur, en acier": 4,
+    "61 - Pont à tablier inférieur, en acier": 17,
+    "85 - Pont mobile": 5,
+    "67 - Pont couvert": 26,
+    "45 - Pont acier-bois": 33,
+    "31 - Pont à dalle pleine en béton armé": 6,
+    "75 - Pont à tablier supér., béton armé": 3,
+    "52 - Pont à poutres en acier enr. de béton": 1,
+    "57 - Pont à pout.-cais. en béton précont.": 1,
+    "77 - Pont à tablier supérieur, en bois": 1,
+    "cable-stayed": 7,
+    "50 - Pont à béquilles en béton": 1,
+    "64 - Pont de type Bailey, en acier": 1,
+    "suspension": 13,
+    "63 - Pont de type Pony-Warren, en acier": 4,
+    "simple-suspension": 7,
+    "81 - Pont suspendu": 1,
+    "cable-stayed and beam approaches": 2,
+    "floating": 1,
+    "82 - Pont à haubans": 1,
+    "arch": 2,
+    "76 - Pont à tablier supérieur, en acier": 1,
+    "51 - Pont à béquilles, en acier": 1,
+    "covered": 1
+  },
+  "rendererCategories": {
+    "REM only when retained by the V2 loader": 1613,
+    "V2 frame and barriers when raised": 11348,
+    "outside standard vehicle bridge pack classes": 6316,
+    "V2 bridge with existing dedicated structure": 17,
+    "V2 bridge with specific Concorde soffit": 1,
+    "V2 bridge with specific Champlain structural model": 2
+  },
+  "checkpoint": {
+    "200": 1198
+  },
+  "deployedBridgeWays": 1526,
+  "deployedWaysAbsentFromDatedExtract": 0
+}
