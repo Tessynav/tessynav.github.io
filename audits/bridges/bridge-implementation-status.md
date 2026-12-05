@@ -39,3 +39,7 @@ python audits/bridges/group-structures.py audits/bridges /workspace/scratch/brid
 ```
 
 `structure-group-summary.json` records a snapshot while the mirror runs. The SQLite checkpoint remains outside the repository. Geographically plausible groups should retain their way records and uncertain associations even after all candidate packs have been queried.
+
+## v83
+
+Seven structures received a bounded visual update. Eight bridge fixtures, including Concorde as a control, retained the same drivable geometry across 72 cells. All four Champlain lookout placements and seven path seams passed the geometry checks. The seven existing drivable tests and archived replay comparison passed. Forty matched browser images cover side, overhead, driver, support and night views across the fixtures. These are map geometry views with a common water and lighting fixture, not actual drives. Refer to the engineering audit for estimates and unimplemented bridges. No Tesla acceptance is claimed. v82 remains the rollback asset.

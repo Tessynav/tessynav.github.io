@@ -1,0 +1,247 @@
+{
+  "baseline": "bd7d6fd",
+  "matchedPathSeams": 7,
+  "verifiedLookouts": 4,
+  "sites": [
+    {
+      "name": "champlain",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 0,
+      "hits": {
+        "pathSections": 57,
+        "pathQuads": 69,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 0,
+        "suppressedPiers": 26
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 1.678241000000071,
+          "buildP95Ms": 87.50791100000004,
+          "roadTriangles": 29026,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 0.6383489999999483,
+          "buildP95Ms": 70.89028800000006,
+          "roadTriangles": 29298,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "ile-des-soeurs",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 0,
+      "hits": {
+        "pathSections": 0,
+        "pathQuads": 0,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 0,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 55.352196000000276,
+          "buildP95Ms": 161.4897179999998,
+          "roadTriangles": 40776,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 56.217186000000765,
+          "buildP95Ms": 150.0337870000003,
+          "roadTriangles": 40776,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "mederic-martin",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 0,
+      "hits": {
+        "pathSections": 0,
+        "pathQuads": 0,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 0,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 65.68250999999873,
+          "buildP95Ms": 113.11140499999965,
+          "roadTriangles": 44672,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 57.451278999998976,
+          "buildP95Ms": 102.88000800000009,
+          "roadTriangles": 44672,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "louis-bisson",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 0,
+      "hits": {
+        "pathSections": 0,
+        "pathQuads": 0,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 49,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 25.30667799999901,
+          "buildP95Ms": 106.33324399999947,
+          "roadTriangles": 14564,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 20.79262799999924,
+          "buildP95Ms": 90.52114399999846,
+          "roadTriangles": 14270,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "estacade",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 0,
+      "hits": {
+        "pathSections": 55,
+        "pathQuads": 63,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 0,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 0.5883539999995264,
+          "buildP95Ms": 47.55278900000121,
+          "roadTriangles": 28134,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 0.4702559999986988,
+          "buildP95Ms": 40.60997300000054,
+          "roadTriangles": 28238,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "concorde",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 0,
+      "hits": {
+        "pathSections": 0,
+        "pathQuads": 0,
+        "pathConflicts": 0,
+        "concordeCalls": 4,
+        "boxSections": 56,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 8.963780999998562,
+          "buildP95Ms": 58.85573800000202,
+          "roadTriangles": 16166,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 9.775120999998762,
+          "buildP95Ms": 70.38657299999977,
+          "roadTriangles": 16166,
+          "dedicatedFaces": 0,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "victoria",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 6,
+      "hits": {
+        "pathSections": 0,
+        "pathQuads": 0,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 0,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 1.5863030000000435,
+          "buildP95Ms": 76.66509799999767,
+          "roadTriangles": 26084,
+          "dedicatedFaces": 3254,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 1.5834279999980936,
+          "buildP95Ms": 83.10565099999803,
+          "roadTriangles": 28046,
+          "dedicatedFaces": 5216,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    },
+    {
+      "name": "jacques-cartier",
+      "cells": 9,
+      "matchingDrivableFacesAndIdentities": true,
+      "partitionedWays": 9,
+      "hits": {
+        "pathSections": 0,
+        "pathQuads": 0,
+        "pathConflicts": 0,
+        "concordeCalls": 0,
+        "boxSections": 0,
+        "suppressedPiers": 0
+      },
+      "measurements": [
+        {
+          "buildMedianMs": 33.74531399999978,
+          "buildP95Ms": 122.73808799999824,
+          "roadTriangles": 35592,
+          "dedicatedFaces": 1624,
+          "duplicateFacesAcrossCells": 0
+        },
+        {
+          "buildMedianMs": 44.77702099999806,
+          "buildP95Ms": 157.03940099999818,
+          "roadTriangles": 36108,
+          "dedicatedFaces": 2140,
+          "duplicateFacesAcrossCells": 0
+        }
+      ]
+    }
+  ]
+}

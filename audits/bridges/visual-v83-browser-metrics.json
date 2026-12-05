@@ -1,0 +1,306 @@
+{
+  "champlain": {
+    "submission": [
+      {
+        "panel": 0,
+        "medianMs": 0.10000000149011612,
+        "p95Ms": 0.19999999925494194,
+        "calls": 6,
+        "triangles": 20168,
+        "geometries": 9
+      },
+      {
+        "panel": 1,
+        "medianMs": 0.10000000149011612,
+        "p95Ms": 4.599999997764826,
+        "calls": 6,
+        "triangles": 20440,
+        "geometries": 9
+      }
+    ],
+    "frameIntervals": [
+      {
+        "panel": 0,
+        "frames": 60,
+        "p50Ms": 66.59999999999854,
+        "p95Ms": 100,
+        "maxMs": 150,
+        "heapBytes": 33604545
+      },
+      {
+        "panel": 1,
+        "frames": 60,
+        "p50Ms": 66.70000000000073,
+        "p95Ms": 116.69999999999891,
+        "maxMs": 166.6999999999989,
+        "heapBytes": 34075005
+      }
+    ]
+  },
+  "concorde": {
+    "submission": [
+      {
+        "panel": 0,
+        "medianMs": 0,
+        "p95Ms": 0.19999999925494194,
+        "calls": 14,
+        "triangles": 16229,
+        "geometries": 18
+      },
+      {
+        "panel": 1,
+        "medianMs": 0,
+        "p95Ms": 0.10000000149011612,
+        "calls": 14,
+        "triangles": 16229,
+        "geometries": 18
+      }
+    ],
+    "frameIntervals": [
+      {
+        "panel": 0,
+        "frames": 60,
+        "p50Ms": 16.699999999999818,
+        "p95Ms": 33.29999999999973,
+        "maxMs": 33.40000000000009,
+        "heapBytes": 28990355
+      },
+      {
+        "panel": 1,
+        "frames": 60,
+        "p50Ms": 16.699999999999818,
+        "p95Ms": 16.800000000000182,
+        "maxMs": 50,
+        "heapBytes": 29591947
+      }
+    ]
+  },
+  "victoria": {
+    "submission": [
+      {
+        "panel": 0,
+        "medianMs": 0,
+        "p95Ms": 0.10000000149011612,
+        "calls": 7,
+        "triangles": 16406,
+        "geometries": 7
+      },
+      {
+        "panel": 1,
+        "medianMs": 0,
+        "p95Ms": 0.10000000149011612,
+        "calls": 7,
+        "triangles": 17618,
+        "geometries": 7
+      }
+    ],
+    "frameIntervals": [
+      {
+        "panel": 0,
+        "frames": 60,
+        "p50Ms": 16.700000000000273,
+        "p95Ms": 49.900000000000546,
+        "maxMs": 50,
+        "heapBytes": 24629463
+      },
+      {
+        "panel": 1,
+        "frames": 60,
+        "p50Ms": 16.699999999999818,
+        "p95Ms": 50,
+        "maxMs": 66.60000000000036,
+        "heapBytes": 25147655
+      }
+    ]
+  },
+  "jacques-cartier": {
+    "submission": [
+      {
+        "panel": 0,
+        "medianMs": 0.09999999776482582,
+        "p95Ms": 0.10000000149011612,
+        "calls": 15,
+        "triangles": 49175,
+        "geometries": 23
+      },
+      {
+        "panel": 1,
+        "medianMs": 0,
+        "p95Ms": 0.10000000149011612,
+        "calls": 15,
+        "triangles": 49691,
+        "geometries": 23
+      }
+    ],
+    "frameIntervals": [
+      {
+        "panel": 0,
+        "frames": 60,
+        "p50Ms": 16.699999999999818,
+        "p95Ms": 50,
+        "maxMs": 50.09999999999991,
+        "heapBytes": 46793605
+      },
+      {
+        "panel": 1,
+        "frames": 60,
+        "p50Ms": 16.699999999999818,
+        "p95Ms": 50,
+        "maxMs": 66.60000000000036,
+        "heapBytes": 47423105
+      }
+    ]
+  },
+  "estacade": {
+    "submission": [
+      {
+        "panel": 0,
+        "medianMs": 0,
+        "p95Ms": 0.10000000149011612,
+        "calls": 5,
+        "triangles": 26958,
+        "geometries": 5
+      },
+      {
+        "panel": 1,
+        "medianMs": 0,
+        "p95Ms": 0.10000000149011612,
+        "calls": 5,
+        "triangles": 26958,
+        "geometries": 5
+      }
+    ],
+    "frameIntervals": [
+      {
+        "panel": 0,
+        "frames": 60,
+        "p50Ms": 16.699999999999818,
+        "p95Ms": 16.800000000000182,
+        "maxMs": 50,
+        "heapBytes": 88374355
+      },
+      {
+        "panel": 1,
+        "frames": 60,
+        "p50Ms": 16.699999999999818,
+        "p95Ms": 16.700000000000273,
+        "maxMs": 16.799999999999727,
+        "heapBytes": 88733583
+      }
+    ]
+  },
+  "ile-des-soeurs": {
+    "submission": [
+      {
+        "panel": 0,
+        "medianMs": 0.09999999776482582,
+        "p95Ms": 0.19999999925494194,
+        "calls": 21,
+        "triangles": 69612,
+        "geometries": 26
+      },
+      {
+        "panel": 1,
+        "medianMs": 0,
+        "p95Ms": 0.10000000149011612,
+        "calls": 21,
+        "triangles": 69612,
+        "geometries": 26
+      }
+    ],
+    "frameIntervals": [
+      {
+        "panel": 0,
+        "frames": 60,
+        "p50Ms": 66.69999999999891,
+        "p95Ms": 100,
+        "maxMs": 116.59999999999854,
+        "heapBytes": 45391482
+      },
+      {
+        "panel": 1,
+        "frames": 60,
+        "p50Ms": 66.70000000000073,
+        "p95Ms": 116.70000000000073,
+        "maxMs": 149.89999999999964,
+        "heapBytes": 46168636
+      }
+    ]
+  },
+  "mederic-martin": {
+    "submission": [
+      {
+        "panel": 0,
+        "medianMs": 0,
+        "p95Ms": 0.10000000149011612,
+        "calls": 12,
+        "triangles": 42322,
+        "geometries": 21
+      },
+      {
+        "panel": 1,
+        "medianMs": 0,
+        "p95Ms": 0.19999999925494194,
+        "calls": 12,
+        "triangles": 42322,
+        "geometries": 21
+      }
+    ],
+    "frameIntervals": [
+      {
+        "panel": 0,
+        "frames": 60,
+        "p50Ms": 33.400000000000546,
+        "p95Ms": 83.29999999999927,
+        "maxMs": 100,
+        "heapBytes": 51473936
+      },
+      {
+        "panel": 1,
+        "frames": 60,
+        "p50Ms": 50,
+        "p95Ms": 100,
+        "maxMs": 300,
+        "heapBytes": 52061272
+      }
+    ]
+  },
+  "louis-bisson": {
+    "submission": [
+      {
+        "panel": 0,
+        "medianMs": 0.09999999776482582,
+        "p95Ms": 0.19999999925494194,
+        "calls": 17,
+        "triangles": 26908,
+        "geometries": 18
+      },
+      {
+        "panel": 1,
+        "medianMs": 0.09999999776482582,
+        "p95Ms": 0.9000000022351742,
+        "calls": 17,
+        "triangles": 26614,
+        "geometries": 18
+      }
+    ],
+    "frameIntervals": [
+      {
+        "panel": 0,
+        "frames": 60,
+        "p50Ms": 16.699999999999818,
+        "p95Ms": 50,
+        "maxMs": 50.100000000000364,
+        "heapBytes": 36789558
+      },
+      {
+        "panel": 1,
+        "frames": 60,
+        "p50Ms": 16.699999999999818,
+        "p95Ms": 50,
+        "maxMs": 66.60000000000036,
+        "heapBytes": 37494922
+      }
+    ]
+  }
+}

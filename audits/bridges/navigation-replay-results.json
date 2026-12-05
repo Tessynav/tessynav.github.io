@@ -48,5 +48,11 @@
     "identicalPerRouteExcludingRuntime": true,
     "runs": 400,
     "trackingChanges": false
+  },
+  "v83Comparison": {
+    "baseline": "bd7d6fd",
+    "identicalPerRouteExcludingRuntime": true,
+    "runs": 400,
+    "trackingChanges": false
   }
 }

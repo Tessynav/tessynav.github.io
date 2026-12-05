@@ -20,3 +20,9 @@ Four matched nine-cell fixtures compare v81 to the v82 development candidate. Tr
 | Jacques-Cartier | 39,946 | 35,592 |
 
 Raw CPU, draw-call and frame timing data are available in `visual-batch-results.json` and `visual-batch-browser-metrics.json`. No Tesla performance classification follows from this benchmark.
+
+## v83 targeted batch
+
+Deck geometry measures compare v82 with v83 across nine cells per site. Road triangles changed from 29,026 to 29,298 at Champlain, 26,084 to 28,046 at Victoria, 35,592 to 36,108 at Jacques-Cartier, 28,134 to 28,238 at Estacade, and 14,564 to 14,270 at Louis-Bisson. The Île-des-Sœurs and Médéric-Martin triangle counts were equal with different girder geometry. Concorde is a control.
+
+The v83 browser and CPU data are fixture measurements. Tesla and full-drive browser performance remain unverified.

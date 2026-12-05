@@ -9,11 +9,15 @@ const {performance}=require('node:perf_hooks');
 const [packs,output]=process.argv.slice(2);
 if(!packs||!output)throw Error('Usage: node validate-visual-batch.cjs PACK_DIRECTORY OUTPUT_DIRECTORY');
 fs.mkdirSync(output,{recursive:true});
-const baseline='842e344';
+const baseline=process.env.BRIDGE_BASELINE||'842e344';
 const oldSource=execFileSync('git',['show',baseline+':v2/js/roads.js'],{encoding:'utf8'});
 const newSource=fs.readFileSync('v2/js/roads.js','utf8');
 const sites=[
   {name:'champlain',point:[-73.5057186,45.4683481],east:[-73.501,45.46791]},
+  {name:'ile-des-soeurs',point:[-73.5495,45.4710],east:[-73.5474,45.47085]},
+  {name:'mederic-martin',point:[-73.7119,45.54034],east:[-73.7089,45.5383]},
+  {name:'louis-bisson',point:[-73.7648,45.51173],east:[-73.7629,45.5098]},
+  {name:'estacade',point:[-73.518,45.4662],east:[-73.511,45.4652]},
   {name:'concorde',point:[-73.5391,45.50545],east:[-73.5357,45.5072]},
   {name:'victoria',point:[-73.531,45.491],east:[-73.527,45.4924],method:'drawTruss'},
   {name:'jacques-cartier',point:[-73.54235,45.52255],east:[-73.5376,45.5212],method:'drawJC'},
@@ -154,8 +158,11 @@ for(const site of sites){
     assert(hits.concordeCalls>0);
     assert(hits.boxSections>0);
   }
+  if(['ile-des-soeurs','mederic-martin','louis-bisson','estacade'].includes(site.name)){
+    assert(meshes[0].some((c,i)=>JSON.stringify(c.road.p)!==JSON.stringify(meshes[1][i].road.p)),site.name+' rendered geometry');
+  }
   if(site.method){
-    assert(measurements[0].duplicateFacesAcrossCells>0);
+    if(baseline==='842e344')assert(measurements[0].duplicateFacesAcrossCells>0);
     assert(measurements[1].dedicatedFaces>0);
     assert.equal(measurements[1].duplicateFacesAcrossCells,0);
   }
@@ -185,5 +192,23 @@ for(const id of T.CHAMPLAIN.northDeck){
   }
 }
 assert.equal(matchedPathSeams,T.CHAMPLAIN.northDeck.size-1);
-fs.writeFileSync(path.join(output,'results.json'),JSON.stringify({baseline,matchedPathSeams,sites:results},null,2)+'\n');
+const verifiedLookouts=new Set();
+if(T.CHAMPLAIN.lookouts){
+  const quad=T.quad;
+  T.quad=(G,a,b,c,d,color)=>{
+    if(color===T.C.walk&&Math.max(Math.hypot(a[0]-d[0],a[2]-d[2]),Math.hypot(b[0]-c[0],b[2]-c[2]))>4.8){
+      const x=(a[0]+b[0]+c[0]+d[0])/4,z=(a[2]+b[2]+c[2]+d[2])/4;
+      T.CHAMPLAIN.lookouts.forEach(([px,pz],i)=>{if(Math.hypot(x-px,z-pz)<16)verifiedLookouts.add(i);});
+    }
+    return quad(G,a,b,c,d,color);
+  };
+  try{
+    for(const id of T.CHAMPLAIN.northDeck){
+      const w=net.ways.get(id);
+      net.drawChamplainPath(T.geo(),w,0,w.pts.length-1);
+    }
+  }finally{T.quad=quad;}
+  assert.equal(verifiedLookouts.size,T.CHAMPLAIN.lookouts.length);
+}
+fs.writeFileSync(path.join(output,'results.json'),JSON.stringify({baseline,matchedPathSeams,verifiedLookouts:verifiedLookouts.size,sites:results},null,2)+'\n');
 console.log(results);
