@@ -6,6 +6,7 @@ var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.Rec=function(){this.rec=null;this.t0=0;this.timer=null;};
 TN.Rec.prototype.start=function(){
+  this.videoUnavailable=!!this.video;
   this.t0=Date.now();
   if(typeof TN.PROF==='object') TN.PROF={};   /* (timings start from zero: the first second used to include everything since the app opened) */
   this.rec={v:1,start:this.t0,app:'v2',info:{ua:navigator.userAgent,w:innerWidth,h:innerHeight,dpr:devicePixelRatio,view:'street',date:new Date().toISOString()},
@@ -35,6 +36,7 @@ TN.Rec.prototype.topCheck=function(map){
 };
 TN.Rec.prototype.shoot=function(canvas,map){
   if(!this.rec) return;
+  this.videoFrame(canvas);
   const now=Date.now(),R=this.rec;R.shots=R.shots||[];
   const due=now-(this.shotT||0)>10000,ev=this.shotWhy&&now-(this.shotT||0)>2500;
   if(!(due||ev)||R.shots.length>=300) return;
@@ -48,6 +50,31 @@ TN.Rec.prototype.shoot=function(canvas,map){
     this.shotT=now;this.shotWhy=null;
   }catch(e){}
 };
+/* Development video capture: local playback only until private upload is authorized. */
+TN.Rec.prototype.videoFrame=function(canvas){
+  if(!this.rec||this.videoUnavailable)return;
+  try{
+    if(!this.video){
+      if(!globalThis.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error('Video unsupported');
+      const cv=document.createElement('canvas');cv.width=960;cv.height=Math.max(2,Math.round(960*canvas.height/canvas.width/2)*2);
+      const cx=cv.getContext('2d',{alpha:false}),stream=cv.captureStream(15);
+      const v=this.video={cv,cx,stream,last:0,bytes:0,chunks:[],offset:this.t()};
+      const mime=['video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
+      if(!mime)throw Error('WebM unsupported');
+      const mr=v.mr=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:800000});
+      this.rec.info.video={offsetMs:v.offset,fps:15,width:960,localOnly:true};
+      mr.ondataavailable=e=>{if(e.data.size){v.chunks.push(e.data);v.bytes+=e.data.size;}};
+      mr.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(v.chunks.length){if(this.videoURL)URL.revokeObjectURL(this.videoURL);this.videoURL=URL.createObjectURL(new Blob(v.chunks,{type:mime}));const a=document.createElement('a');a.href=this.videoURL;a.download='mapkoon-video.webm';a.textContent='Save recorded video';a.style.cssText='position:fixed;bottom:90px;left:12px;z-index:9999;background:#222;color:white;padding:12px;border-radius:8px';if(this.videoLink)this.videoLink.remove();this.videoLink=a;document.body.appendChild(a);}if(this.video===v)this.video=null;};
+      mr.onerror=()=>{this.videoUnavailable=true;if(mr.state!=='inactive')mr.stop();};
+      mr.start(1000);
+    }
+    const v=this.video,now=performance.now();if(!v.mr||v.mr.state!=='recording'||now-v.last<1000/15)return;
+    v.last=now;v.cx.drawImage(canvas,0,0,v.cv.width,v.cv.height);
+    v.cx.fillStyle='#222';v.cx.fillRect(0,0,220,28);v.cx.fillStyle='white';v.cx.font='18px sans-serif';v.cx.fillText('Trip '+(this.t()/1000).toFixed(1)+' s',8,20);
+    if(v.bytes>=40*1024*1024||this.t()-v.offset>=300000){this.videoUnavailable=true;this.note('video local limit',null);v.mr.stop();}
+  }catch(e){this.videoUnavailable=true;this.note('video unavailable',String(e.message));const v=this.video;if(v){if(v.mr&&v.mr.state!=='inactive')v.mr.stop();else{v.stream.getTracks().forEach(t=>t.stop());this.video=null;}}}
+};
+
 TN.Rec.prototype.gps=function(c){
   if(!this.rec) return;
   this.rec.g.push([this.t(),+c.latitude.toFixed(7),+c.longitude.toFixed(7),Math.round((c.accuracy||0)*10)/10,
@@ -77,6 +104,7 @@ TN.Rec.prototype.save=function(){
 };
 TN.Rec.prototype.stop=function(){
   if(!this.rec) return null;
+  if(this.video&&this.video.mr&&this.video.mr.state!=='inactive')this.video.mr.stop();
   clearInterval(this.timer);this.rec.dur=this.t();
   /* (v2, Nov 21: the drive stays saved in this browser until it is uploaded; a failed upload never loses it) */
   this.save();const r=this.rec;this.rec=null;
