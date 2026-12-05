@@ -10,7 +10,7 @@
   const f={t:t/1000,x,z,v:Number.isFinite(speed)?speed:(this.good?.v||0),hd:Number.isFinite(heading)?heading:null};
   const batch=[];for(const w of this.net.ways.values()){if(this.ids.has(w.id)||!w.bb||x<w.bb[0]-250||x>w.bb[1]+250||z<w.bb[2]-250||z>w.bb[3]+250)continue;
    const width=TN.width(w),h=w.cum.map(s=>TN.heightAt(w,s));if(!h.every(Number.isFinite)||!(width>0))continue;
-   const total=w.lanes||Math.max(w.ow?1:2,Math.round(width/3.5));const pts=w.ow===-1?w.pts.slice().reverse():w.pts; if(w.ow===-1)h.reverse();batch.push({g:w.id,p:pts.flat(),h,w:width,ow:!!w.ow,ln:w.ow?total:Math.max(1,Math.floor(total/2)),c:w.cls,s:w.dw?'driveway':w.pa?'parking_aisle':w.ramp?'link':w.cls});this.ids.add(w.id);}
+   const total=w.lanes||0;const lanes=w.ow?(total||Math.max(1,Math.round(width/3.5))):(total>=2?Math.floor(total/2):(width>=14?2:1));const pts=w.ow===-1?w.pts.slice().reverse():w.pts; if(w.ow===-1)h.reverse();batch.push({g:w.id,p:pts.flat(),h,w:width,ow:!!w.ow,ln:lanes,c:w.cls,s:w.dw?'driveway':w.pa?'parking_aisle':w.ramp?'link':w.cls});this.ids.add(w.id);}
   if(batch.length)this.mn.add(batch);this.mt.fix(f);this.good={...f,t};return L;
  };
  Hybrid.prototype.frame=function(now,dt){
