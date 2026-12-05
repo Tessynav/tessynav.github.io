@@ -118,7 +118,7 @@ TN.Scene.prototype.freeCell=function(k){
 };
 TN.Scene.prototype.update=function(lng,lat){
   if(!this.three) return;
-  try{this.updateLandmarks(lng,lat);}catch(e){if(!this.landmarkError){this.landmarkError=true;console.warn('Landmark preview',e);}}
+  try{const c=this.map.getCenter();this.updateLandmarks(c.lng,c.lat);}catch(e){if(!this.landmarkError){this.landmarkError=true;console.warn('Landmark preview',e);}}
   const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL),net=this.net;
   /* new road data: only the areas around the packs that changed are rebuilt (not every area around you) */
   if(net.ver!==this.netVer){
