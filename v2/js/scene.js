@@ -908,7 +908,8 @@ TN.Scene.prototype.updateLandmarks=function(lng,lat){
   if(!this.three||!Number.isFinite(lng)||!Number.isFinite(lat))return;
   const now=performance.now();if(now-(this.landmarkCheck||-1000)<1000)return;
   this.landmarkCheck=now;
-  const site={lng:-73.5317,lat:45.5086};
+  // OSM way 1097403710; height and 42 cabins: Tourisme Montréal.
+  const site={lng:-73.54867,lat:45.50848};
   const distance=Math.hypot((lng-site.lng)*78000,(lat-site.lat)*111000);
   if(this.landmarkRoot){
     if(distance<2200)return;
@@ -928,8 +929,9 @@ TN.Scene.prototype.updateLandmarks=function(lng,lat){
   for(let i=0;i<12;i++){
     const a=i*Math.PI/6;
     const spoke=mesh(new THREE.BoxGeometry(.25,radius,.25),Math.sin(a)*radius/2,center+Math.cos(a)*radius/2,0);spoke.rotation.z=-a;
-    mesh(new THREE.BoxGeometry(3,2.5,2.4),Math.sin(a)*radius,center+Math.cos(a)*radius,0);
+    
   }
+  for(let i=0;i<42;i++){const a=i*Math.PI*2/42;mesh(new THREE.BoxGeometry(2.6,2.4,2.4),Math.sin(a)*radius,center+Math.cos(a)*radius,0);}
   for(const sign of [-1,1]){
     const leg=mesh(new THREE.BoxGeometry(1.5,34,1.5),sign*7,16,0);leg.rotation.z=sign*.42;
   }
