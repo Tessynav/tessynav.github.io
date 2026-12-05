@@ -947,7 +947,9 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
  const sites=[
  ['Biosphere',-73.531389,45.514092,'sphere'],
  ['Bell Centre',-73.56927,45.49605,'arena'],
- ['Le 1000',-73.566274,45.498243,'tower']
+ ['Le 1000',-73.566274,45.498243,'tower'],
+ ['Olympic Stadium',-73.551640,45.557820,'stadium'],
+ ['Place Ville Marie',-73.568400,45.501500,'crossTower']
  ];
  for(const [name,x,y,type] of sites){
   const d=Math.hypot((lng-x)*78000,(lat-y)*111000),old=roots.get(name);
@@ -959,6 +961,15 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
   if(type==='sphere'){
    const geo=new THREE.IcosahedronGeometry(38,3);const edges=new THREE.WireframeGeometry(geo);geo.dispose();
    const wire=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xc8cbd0}));wire.position.y=24;g.add(wire);
+  }else if(type==='stadium'){
+   const bowl=add(new THREE.CylinderGeometry(142,112,32,48),0xc4c3bd,0,16,0);bowl.scale.z=.86;
+   const roof=add(new THREE.TorusGeometry(112,15,8,48),0xe1e0da,0,35,0);roof.rotation.x=Math.PI/2;roof.scale.y=.86;
+   const mast=add(new THREE.BoxGeometry(20,175,23),0xd8d7d1,85,83,0);mast.rotation.z=-.30;
+   add(new THREE.BoxGeometry(28,12,26),0x81949c,110,162,0);
+  }else if(type==='crossTower'){
+   add(new THREE.BoxGeometry(24,188,62),0x84939c,0,94,0);
+   add(new THREE.BoxGeometry(62,188,24),0x84939c,0,94,0);
+   add(new THREE.BoxGeometry(70,5,70),0xb9b9b3,0,2.5,0);
   }else if(type==='arena'){
    add(new THREE.BoxGeometry(100,24,80),0xa7a39c,0,12,0);
    add(new THREE.BoxGeometry(102,3,82),0x626b74,0,25,0);
