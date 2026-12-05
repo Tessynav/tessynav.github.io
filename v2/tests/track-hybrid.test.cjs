@@ -350,3 +350,28 @@ test('worker rebuild scales through tile replacement without changing an active 
       heapMiB:+(process.memoryUsage().heapUsed/1048576).toFixed(2),arrayBuffersMiB:+(process.memoryUsage().arrayBuffers/1048576).toFixed(2)}));
   }
 });
+
+test('an out-of-range lock cannot displace a valid junction candidate',()=>{
+  const {track,gps,frame}=fixture(
+    road(1,[[0,0],[200,0]],{width:3.6,lanes:1}),
+    road(2,[[0,0],[20,18],[200,18]],{width:3.6,lanes:1}));
+  gps(1000,40,0);frame(1000);
+  assert.equal(track.mn.roads[track.mt.st.k].g,1);
+  track.mt.acc.set(track.mn.byG.get(1),0);
+  track.mt.acc.set(track.mn.byG.get(2),12);
+  gps(1100,41,18,10,90);
+  assert.equal(track.mt.st.free,undefined);
+  assert.equal(track.mn.roads[track.mt.st.k].g,2);
+});
+
+test('unavailable browser worker falls back to V46 with usable poses',()=>{
+  for(const Worker of [undefined,class { constructor(){throw Error('worker blocked');} }]){
+    const box=load('?hybrid',{document:{},Worker,console:{warn(){}}});
+    const {track,gps,frame}=fixtureWith(box,[road(1,[[0,0],[200,0]])]);
+    gps(1000,30,0);
+    for(let i=0;i<10&&!track.workerFailed;i++)frame(1000+i*33);
+    assert.equal(track.workerFailed,true);
+    assert.equal(track.engine,null);
+    assert.equal(frame(1400).x,999);
+  }
+});

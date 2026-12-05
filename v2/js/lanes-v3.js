@@ -238,7 +238,10 @@
       const atEnd = st.dir > 0 ? (r.L - cur.s < 12) : (cur.s < 12);
       /* at the end of the current road: take the best next one right away. Before the end: switch only when the other
          road is clearly better now AND has been better over the last second */
-      const stay = atEnd ? cur.cost <= pick.cost + 0.3 : (cur.cost <= pick.cost + 1.2 || A.get(st.k) <= A.get(pick.k) + 0.3);
+      // Do not let historical evidence replace a valid candidate with a
+      // road that will immediately fail the common off-map cutoff below.
+      const stay = cur.cost <= 14 && (atEnd ? cur.cost <= pick.cost + 0.3 :
+        (cur.cost <= pick.cost + 1.2 || A.get(st.k) <= A.get(pick.k) + 0.3));
       if (stay) pick = Object.assign({}, cur, { dir: st.dir });
     }
     best = pick;

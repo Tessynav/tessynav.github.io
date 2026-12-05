@@ -113,3 +113,10 @@ and reports aggregate figures and missing pack count. It runs locally with
 no network requests. It excludes route decisions and worker timing. A
 diagnostic export contains private GPS locations, so keep both the export and
 the trip password private. No password or token is needed by the importer.
+
+Append `--events` to the local diagnostics command for exact trip-relative
+timestamps and road IDs for road changes, lock losses, large lateral or
+heading steps, and the hybrid's same-road lane-index changes. Lane indices
+are tracker decisions rather than ground truth. This output contains
+route-sensitive information, so keep it local. V46 has no comparable lane
+index in this importer.

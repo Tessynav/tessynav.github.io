@@ -3,10 +3,10 @@
  if(!MK||!new URLSearchParams(location.search).has('hybrid'))return;
  const Legacy=TN.Track;
  const browser=typeof document!=='undefined';
- const adapterVersion=7;
+ const adapterVersion=8;
  function builder(){
   if(typeof Worker!=='function')return null;
-  try{return new Worker('js/track-hybrid-worker.js?v='+adapterVersion+'&engine=1');}
+  try{return new Worker('js/track-hybrid-worker.js?v='+adapterVersion+'&engine=2');}
   catch(error){console.warn('Hybrid road worker unavailable',error);return null;}
  }
  let worker,workerId=0,inFlight=null,send=null;
