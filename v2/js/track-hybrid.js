@@ -2,7 +2,7 @@
 (function(TN,MK){
  if(!MK||!new URLSearchParams(location.search).has('hybrid'))return;
  const Legacy=TN.Track;
- function Hybrid(net){this.net=net;this.legacy=new Legacy(net);this.mn=new MK.Net({roads:[]});this.mt=new MK.Track(this.mn);this.last=null;this.car=null;this.cur=null;this.hd=null;this.ids=new Set();}
+ function Hybrid(net){this.net=net;this.legacy=new Legacy(net);this.mn=new MK.Net({roads:[]});this.mt=new MK.Track(this.mn);this.last=null;this.car=null;this.cur=null;this.hd=null;this.ids=new Set();this.engine='v3';}
  Hybrid.prototype.gps=function(t,lng,lat,acc,speed,heading){
   const L=this.legacy.gps(t,lng,lat,acc,speed,heading);this.last=this.legacy.last;this.hd=this.legacy.hd;
   const [x,z]=TN.toLocal(lng,lat);if(!Number.isFinite(x)||!Number.isFinite(z))return L;
@@ -10,16 +10,17 @@
   const f={t:t/1000,x,z,v:Number.isFinite(speed)?speed:(this.good?.v||0),hd:Number.isFinite(heading)?heading:null};
   const batch=[];for(const w of this.net.ways.values()){if(this.ids.has(w.id)||!w.bb||x<w.bb[0]-250||x>w.bb[1]+250||z<w.bb[2]-250||z>w.bb[3]+250)continue;
    const width=TN.width(w),h=w.cum.map(s=>TN.heightAt(w,s));if(!h.every(Number.isFinite)||!(width>0))continue;
-   const total=w.lanes||Math.max(w.ow?1:2,Math.round(width/3.5));batch.push({g:w.id,p:w.pts.flat(),h,w:width,ow:!!w.ow,ln:w.ow?total:Math.max(1,Math.floor(total/2)),c:w.cls,s:w.ramp?'link':w.cls});this.ids.add(w.id);}
+   const total=w.lanes||Math.max(w.ow?1:2,Math.round(width/3.5));batch.push({g:w.id,p:w.pts.flat(),h,w:width,ow:!!w.ow,ln:w.ow?total:Math.max(1,Math.floor(total/2)),c:w.cls,s:w.dw?'driveway':w.pa?'parking_aisle':w.ramp?'link':w.cls});this.ids.add(w.id);}
   if(batch.length)this.mn.add(batch);this.mt.fix(f);this.good={...f,t};return L;
  };
  Hybrid.prototype.frame=function(now,dt){
   const fallback=this.legacy.frame(now,dt),p=this.mt.pose(now/1000,dt);const w=p&&p.road&&this.net.ways.get(p.road.g);
-  if(!p||!w||p.free||!Number.isFinite(p.x)||!Number.isFinite(p.z)){this.car=fallback;this.cur=this.legacy.cur;return fallback;}
+  if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)){this.car=fallback;this.cur=this.legacy.cur;return fallback;}
+  if(!w||p.free){this.cur=null;this.car={...fallback,x:p.x,z:p.z,hd:(Math.atan2(Math.sin(p.hd3),-Math.cos(p.hd3))*180/Math.PI+360)%360,w:null,wid:null,snapped:false,engine:'v3-free'};return this.car;}
   let best=null;for(let i=0;i<w.pts.length-1;i++){const q=TN.seg(w,i,p.x,p.z);if(!best||q.d<best.d)best=q;}
   if(!best){this.car=fallback;this.cur=this.legacy.cur;return fallback;}
   const hd=(Math.atan2(Math.sin(p.hd3),-Math.cos(p.hd3))*180/Math.PI+360)%360;
-  this.cur={w,r:best};this.car={...fallback,x:p.x,z:p.z,y:TN.heightAt(w,best.s),hd,w,wid:w.id,s:best.s,lat:best.lat,cls:w.cls,br:w.br,snapped:true,v:this.good?.v||0};return this.car;
+  this.cur={w,r:best};this.car={...fallback,x:p.x,z:p.z,y:TN.heightAt(w,best.s),hd,w,wid:w.id,s:best.s,lat:best.lat,cls:w.cls,br:w.br,snapped:true,engine:'v3-locked',v:this.good?.v||0};return this.car;
  };
  TN.Track=Hybrid;
 })(globalThis.TN,globalThis.MKLanes);
