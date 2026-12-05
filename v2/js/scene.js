@@ -118,7 +118,7 @@ TN.Scene.prototype.freeCell=function(k){
 };
 TN.Scene.prototype.update=function(lng,lat){
   if(!this.three) return;
-  try{const c=this.map.getCenter();this.updateLandmarks(c.lng,c.lat);}catch(e){if(!this.landmarkError){this.landmarkError=true;console.warn('Landmark preview',e);}}
+  try{const c=this.map.getCenter();this.updateLandmarks(c.lng,c.lat);this.updateCityLandmarks(c.lng,c.lat);}catch(e){if(!this.landmarkError){this.landmarkError=true;console.warn('Landmark preview',e);}}
   const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL),net=this.net;
   /* new road data: only the areas around the packs that changed are rebuilt (not every area around you) */
   if(net.ver!==this.netVer){
@@ -936,4 +936,37 @@ TN.Scene.prototype.updateLandmarks=function(lng,lat){
     const leg=mesh(new THREE.BoxGeometry(1.5,34,1.5),sign*7,16,0);leg.rotation.z=sign*.42;
   }
   this.landmarkRoot=root;this.three.scene.add(root);
+};
+
+/* Original low-poly preview models; coordinates from mapped building centers.
+   Footprints and orientation remain approximate. */
+TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
+ const now=performance.now();if(now-(this.cityLandmarkCheck||-1000)<1000)return;
+ this.cityLandmarkCheck=now;
+ const roots=this.cityLandmarks||(this.cityLandmarks=new Map());
+ const sites=[
+ ['Biosphere',-73.531389,45.514092,'sphere'],
+ ['Bell Centre',-73.56927,45.49605,'arena'],
+ ['Le 1000',-73.566274,45.498243,'tower']
+ ];
+ for(const [name,x,y,type] of sites){
+  const d=Math.hypot((lng-x)*78000,(lat-y)*111000),old=roots.get(name);
+  if(old){if(d>2200){this.three.scene.remove(old);old.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});roots.delete(name);}continue;}
+  if(d>1800)continue;
+  const p=maplibregl.MercatorCoordinate.fromLngLat([x,y],0);
+  const g=new THREE.Group();g.name=name;g.position.set(p.x,p.y,p.z).applyMatrix4(this.three.model.clone().invert());
+  const add=(geo,color,x,y,z)=>{const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:.85}));m.position.set(x,y,z);g.add(m);return m;};
+  if(type==='sphere'){
+   const geo=new THREE.IcosahedronGeometry(38,3);const edges=new THREE.WireframeGeometry(geo);geo.dispose();
+   const wire=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xc8cbd0}));wire.position.y=24;g.add(wire);
+  }else if(type==='arena'){
+   add(new THREE.BoxGeometry(100,24,80),0xa7a39c,0,12,0);
+   add(new THREE.BoxGeometry(102,3,82),0x626b74,0,25,0);
+  }else{
+   add(new THREE.BoxGeometry(39,170,39),0x697d8a,0,85,0);
+   add(new THREE.BoxGeometry(30,18,30),0x83918c,0,179,0);
+   add(new THREE.ConeGeometry(21,17,4),0x547c72,0,196.5,0).rotation.y=Math.PI/4;
+  }
+  roots.set(name,g);this.three.scene.add(g);
+ }
 };
