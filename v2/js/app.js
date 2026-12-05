@@ -140,7 +140,8 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
       }).catch(()=>loading.delete(k));
     }
     /* forget packs far behind */
-    if(!net.job) for(const k of [...net.packs.keys()]){const [x,y]=k.split('_').map(Number);if(Math.abs(x-px)>2||Math.abs(y-py)>2){net.dropPack(k,true);if(!net._dirty) net.dirtyT=Date.now();net._dirty=true;}}
+    const neighborhoodReady=[-1,0,1].every(dx=>[-1,0,1].every(dy=>net.packs.has((px+dx)+'_'+(py+dy))));
+    if(!net.job&&neighborhoodReady) for(const k of [...net.packs.keys()]){const [x,y]=k.split('_').map(Number);if(Math.abs(x-px)>2||Math.abs(y-py)>2){net.dropPack(k,true);if(!net._dirty) net.dirtyT=Date.now();net._dirty=true;}}
   }
   setInterval(()=>{
     /* add the packs that arrived, then rebuild the network in small steps (see the main loop) */
@@ -174,7 +175,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     else if(c.accuracy>60) $('status').innerHTML='Finding your car… <span class="g">GPS '+(c.accuracy>=9999?'searching':Math.round(c.accuracy)+' m')+'</span>';
     else $('status').innerHTML=(road||'Finding the road…')+' <span class="g">· GPS '+Math.round(c.accuracy)+' m'+(covered?'':' · outside the map')+'</span>';
     if(c.accuracy<100){try{localStorage.setItem('lastPos',JSON.stringify([+c.longitude.toFixed(5),+c.latitude.toFixed(5)]));}catch(e){}}
-    wantPacks(c.longitude,c.latitude);
+    if(follow) wantPacks(c.longitude,c.latitude);
   }
   let gpsStartT=0,gpsGoodT=0,gpsLastAcc=1e9,gpsRestarts=0;
   function startFollow(){
@@ -984,6 +985,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   }
   requestAnimationFrame(loop);
   /* when not following, still load roads where the map is looked at */
+  let browsePackAt=0;
+  map.on('move',()=>{if(!follow&&Date.now()-browsePackAt>350){browsePackAt=Date.now();const c=map.getCenter();wantPacks(c.lng,c.lat);}});
   map.on('moveend',()=>{if(!follow){const c=map.getCenter();wantPacks(c.lng,c.lat);}});
   const iv=setInterval(()=>{if(idx){const c=map.getCenter();wantPacks(c.lng,c.lat);clearInterval(iv);}},500);
 })();
