@@ -2,15 +2,17 @@
 (function(TN,MK){
  if(!MK||!new URLSearchParams(location.search).has('hybrid'))return;
  const Legacy=TN.Track;
- function Hybrid(net){this.net=net;this.legacy=new Legacy(net);this.mn=new MK.Net({roads:[]});this.mt=new MK.Track(this.mn);this.last=null;this.car=null;this.cur=null;this.hd=null;this.ids=new Set();this.engine='v3';}
+ function Hybrid(net){this.net=net;this.legacy=new Legacy(net);this.mn=new MK.Net({roads:[]});this.mt=new MK.Track(this.mn);this.last=null;this.car=null;this.cur=null;this.hd=null;this.ids=new Map();this.engine='v3';}
  Hybrid.prototype.gps=function(t,lng,lat,acc,speed,heading){
   const L=this.legacy.gps(t,lng,lat,acc,speed,heading);this.last=this.legacy.last;this.hd=this.legacy.hd;
   const [x,z]=TN.toLocal(lng,lat);if(!Number.isFinite(x)||!Number.isFinite(z))return L;
   if(acc>=80&&(!this.good||t-this.good.t>3000||Math.hypot(x-this.good.x,z-this.good.z)>(this.good.v||0)*(t-this.good.t)/1000+6))return L;
   const f={t:t/1000,x,z,v:Number.isFinite(speed)?speed:(this.good?.v||0),hd:Number.isFinite(heading)?heading:null};
+  // Rebuild only when an imported road disappears or its geometry changes.
+  for(const [id,old] of this.ids){const w=this.net.ways.get(id);if(w!==old.w||TN.width(w)!==old.width||w.hs!==old.hs){this.mn=new MK.Net({roads:[]});this.mt=new MK.Track(this.mn);this.ids.clear();break;}}
   const batch=[];for(const w of this.net.ways.values()){if(this.ids.has(w.id)||!w.bb||x<w.bb[0]-250||x>w.bb[1]+250||z<w.bb[2]-250||z>w.bb[3]+250)continue;
    const width=TN.width(w),h=w.cum.map(s=>TN.heightAt(w,s));if(!h.every(Number.isFinite)||!(width>0))continue;
-   const total=w.lanes||0;const lanes=w.ow?(total||Math.max(1,Math.round(width/3.5))):(total>=2?Math.floor(total/2):(width>=14?2:1));const pts=w.ow===-1?w.pts.slice().reverse():w.pts; if(w.ow===-1)h.reverse();batch.push({g:w.id,p:pts.flat(),h,w:width,ow:!!w.ow,ln:lanes,c:w.cls,s:w.dw?'driveway':w.pa?'parking_aisle':w.ramp?'link':w.cls});this.ids.add(w.id);}
+   const total=w.lanes||0;const lanes=w.ow?(total||Math.max(1,Math.round(width/3.5))):(total>=2?Math.floor(total/2):(width>=14?2:1));const pts=w.ow===-1?w.pts.slice().reverse():w.pts; if(w.ow===-1)h.reverse();batch.push({g:w.id,p:pts.flat(),h,w:width,ow:!!w.ow,ln:lanes,c:w.cls,s:w.dw?'driveway':w.pa?'parking_aisle':w.ramp?'link':w.cls});this.ids.set(w.id,{w,width,hs:w.hs});}
   if(batch.length)this.mn.add(batch);this.mt.fix(f);this.good={...f,t};return L;
  };
  Hybrid.prototype.frame=function(now,dt){
