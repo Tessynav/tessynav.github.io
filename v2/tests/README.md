@@ -85,3 +85,31 @@ straight-road fixes, reverse one-way geometry, active replacement, height-only
 updates and both active and unrelated eviction. It is synthetic and does not
 validate live GPS or Tesla hardware. The archived rolling-matcher suite above
 is a separate regression, rather than a recording replay of this hybrid.
+
+### Worker profiling and local journey diagnostics
+
+```sh
+PROFILE_HYBRID=1 node --expose-gc --test --test-name-pattern='worker rebuild' v2/tests/track-hybrid.test.cjs
+```
+
+The harness builds the same V3 road graph used by the browser worker. It
+reports the cost of synchronous construction and its spatial neighbor
+queries, then runs worker-backed tile replacements with 381, 750 and 1,500
+roads. The heap figures represent the Node test process after collection,
+including fixtures. They exclude the separate worker heap and Tesla browser
+memory. The frame timing includes matching and the test's V46 pose stub.
+
+If the private artifact is unavailable, open the saved journey in MapKoon,
+choose **Export diagnostics**, decrypt it locally, and download the resulting
+JSON. Keep it outside the checkout. Use a local V2 road-pack directory that
+covers the journey and contains files named `<east>_<north>.json`.
+
+```sh
+node v2/tests/replay-local-diagnostics.cjs /private/path/trip-diagnostics.json /local/path/to/v2/p
+```
+
+The importer reads GPS samples from the file, compares V46 with the hybrid,
+and reports aggregate figures and missing pack count. It runs locally with
+no network requests. It excludes route decisions and worker timing. A
+diagnostic export contains private GPS locations, so keep both the export and
+the trip password private. No password or token is needed by the importer.

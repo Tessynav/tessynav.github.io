@@ -5,8 +5,8 @@ const {readFileSync}=require('node:fs');
 const vm=require('node:vm');
 const {join}=require('node:path');
 
-function load(search='?hybrid'){
-  const box=vm.createContext({URLSearchParams,location:{search},performance,console});
+function load(search='?hybrid',globals={}){
+  const box=vm.createContext({URLSearchParams,location:{search},performance,console,...globals});
   for(const name of ['roads','track','lanes-v3','track-hybrid'])
     vm.runInContext(readFileSync(join(__dirname,'../js',name+'.js'),'utf8'),box);
   return box;
@@ -18,8 +18,9 @@ function road(id,pts,{width=10.5,ow=1,lanes=3,cls='primary',height=0}={}){
   return {id,pts,cum,w:width,ow,lanes,cls,H:height,br:height>0,L:cum.at(-1),
     bb:[Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)]};
 }
-function fixture(...ways){
-  const {TN}=load(),net={ways:new Map(ways.map(w=>[w.id,w])),ver:1,
+function fixture(...ways){return fixtureWith(load(),ways);}
+function fixtureWith({TN},ways){
+  const net={ways:new Map(ways.map(w=>[w.id,w])),ver:1,
     widthsAlong:w=>w.wp||w.pts.map(()=>w.w), near(){}};
   const track=new TN.Track(net);
   // Only substitute V46 output. All matching and frame blending use the loaded V3 engine.
@@ -232,4 +233,120 @@ test('repeated road-network revisions keep the active lane and expose update cos
     return {p50Ms:+a[Math.floor(a.length*.5)].toFixed(3),p95Ms:+a[Math.floor(a.length*.95)].toFixed(3)};
   };
   t.diagnostic(JSON.stringify({importedRoads:track.ids.size,update:report(updates),steady:report(steady)}));
+});
+
+test('worker rebuild scales through tile replacement without changing an active bridge lane',async t=>{
+  const {Worker}=require('node:worker_threads');
+  const workerDir=join(__dirname,'../js');
+  let thread,lastWorker,received=null;
+  class BrowserWorker {
+    constructor(){
+      lastWorker=this;
+      thread=new Worker(`
+        const {parentPort,workerData}=require('node:worker_threads');
+        const vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
+        const self={location:{search:'?engine=1'},postMessage:(data,transfer)=>parentPort.postMessage(data,transfer)};
+        const sandbox=vm.createContext({self,URLSearchParams});
+        sandbox.window=self;
+        sandbox.importScripts=name=>vm.runInContext(fs.readFileSync(path.join(workerData,name.split('?')[0]),'utf8'),sandbox);
+        vm.runInContext(fs.readFileSync(path.join(workerData,'track-hybrid-worker.js'),'utf8'),sandbox);
+        parentPort.on('message',data=>self.onmessage({data}));
+      `,{eval:true,workerData:workerDir});
+      thread.on('message',data=>{received=()=>this.onmessage?.({data});});
+      thread.on('error',error=>this.onerror?.(error));
+    }
+    postMessage(data){thread.postMessage(data);}
+    terminate(){thread.terminate();}
+  }
+  t.after(async()=>{if(lastWorker)await thread.terminate();});
+  const box=load('?hybrid',{document:{},Worker:BrowserWorker,setTimeout,clearTimeout});
+  const fixtureRoads=count=>{
+    const ways=[road(1,[[-200,0],[0,0],[200,0]],{height:12})];
+    for(let i=1;i<count;i++){
+      const x=(i%46)*9-200,z=Math.floor(i/46)*9+12;
+      ways.push(road(i+1,[[x,z],[x+8.5,z]]));
+    }
+    return ways;
+  };
+  const stats=samples=>{
+    samples.sort((a,b)=>a-b);
+    return {p95:+samples[Math.floor(samples.length*.95)].toFixed(2),max:+samples.at(-1).toFixed(2)};
+  };
+  for(const count of [381,750,1500]){
+    const ways=fixtureRoads(count);
+    // Keep this upper synthetic row inside the adapter's 250 m load window.
+    for(const w of ways)if(w.bb[2]>240){for(const p of w.pts)p[1]-=325;w.bb[2]-=325;w.bb[3]-=325;}
+    const {net,track,gps,frame}=fixtureWith(box,ways);
+    let time=1000;
+    gps(time,20,3.5,0,90);
+    const slices=[],workerInstall=[];
+    async function settle(){
+      for(let i=0;i<400;i++){
+        const start=performance.now();
+        frame(time);
+        slices.push(performance.now()-start);
+        if(received){
+          const apply=received;received=null;
+          const receivedAt=performance.now();apply();workerInstall.push(performance.now()-receivedAt);
+        }
+        if(track.revision===net.ver&&track.heightRevision===net.hVer&&!track.workerRequest)return;
+        await new Promise(resolve=>setTimeout(resolve,1));
+      }
+      assert.fail('worker snapshot did not settle');
+    }
+    await settle();
+    if(process.env.PROFILE_HYBRID==='1'){
+      const data={roads:[...track.ids.values()].map(entry=>entry.data)};
+      const {Net}=require('../js/lanes-v3.js');
+      const original=Net.prototype.near,rebuild=[],joins=[];
+      try{
+        for(let i=0;i<7;i++){
+          let cost=0;
+          Net.prototype.near=function(...args){
+            const start=performance.now();
+            try{return original.apply(this,args);}finally{cost+=performance.now()-start;}
+          };
+          const start=performance.now();
+          new Net(data);
+          if(i){rebuild.push(performance.now()-start);joins.push(cost);}
+        }
+      }finally{Net.prototype.near=original;}
+      t.diagnostic(JSON.stringify({roads:count,syncGraphMs:stats(rebuild),neighborQueriesMs:stats(joins)}));
+    }
+    assert.equal(track.ids.size,count);
+    const original=frame(time);
+    assert.equal(original.wid,1);
+    assert.equal(original.y,12);
+    const evicted=ways.at(-1);
+    for(let cycle=0;cycle<12;cycle++){
+      time+=100;
+      if(cycle%2===0)net.ways.delete(evicted.id);
+      else net.ways.set(evicted.id,evicted);
+      net.ver++;
+      gps(time,20,3.5,0,90);
+      await settle();
+      assert.equal(track.mn.roads.length,net.ways.size);
+      assert.equal(track.ids.size,net.ways.size);
+      const pose=frame(time);
+      assert.equal(pose.wid,1);
+      assert.equal(pose.y,12);
+      assert.equal(track.mt.st.lane,0);
+    }
+    if(count===381){
+      const active=ways[0];
+      net.ways.set(active.id,road(active.id,[[-202,0],[0,0],[200,0]],{height:12}));
+      net.ver++;
+      time+=100;
+      gps(time,20,3.5,0,90);
+      const pending=frame(time);
+      assert.equal(pending.wid,null);
+      assert.equal(pending.y,12);
+      await settle();
+      assert.equal(frame(time).wid,1);
+      assert.equal(frame(time).y,12);
+    }
+    global.gc?.();
+    t.diagnostic(JSON.stringify({roads:count,cycles:12,frameMs:stats(slices),installMs:stats(workerInstall),
+      heapMiB:+(process.memoryUsage().heapUsed/1048576).toFixed(2),arrayBuffersMiB:+(process.memoryUsage().arrayBuffers/1048576).toFixed(2)}));
+  }
 });
