@@ -92,7 +92,8 @@ TN.Net.prototype.addPackJob=function*(key,P){
     if(pts.length<3) continue;
     let cx=0,cz=0;for(const q of pts){cx+=q[0];cz+=q[1];}
     let bx0=1e9,bx1=-1e9,bz0=1e9,bz1=-1e9;for(const q of pts){if(q[0]<bx0)bx0=q[0];if(q[0]>bx1)bx1=q[0];if(q[1]<bz0)bz0=q[1];if(q[1]>bz1)bz1=q[1];}
-    this.parkings.set(r[0],{pts:pts,c:[cx/pts.length,cz/pts.length],bb:[bx0,bx1,bz0,bz1],fuel:r[2]==='f'});   /* (fuel: a gas station's grounds, paved, no painted spaces) */
+    const holes=(r[4]||[]).map(f=>{const p=[];for(let i=0;i+1<f.length;i+=2)p.push(TN.toLocal(f[i],f[i+1]));return p;});
+    this.parkings.set(r[0],{pts:pts,holes:holes,c:[cx/pts.length,cz/pts.length],bb:[bx0,bx1,bz0,bz1],fuel:r[2]==='f'});   /* (fuel: a gas station's grounds, paved, no painted spaces) */
   }
   /* the REM at ground level (road tiles v5): same line as the elevated parts, drawn on the ground */
   for(const r of P.rg||[]){
@@ -1301,6 +1302,34 @@ TN.ownJunctionPaint=function(mark,strokes){
   if(removed.size)mark.i=mark.i.filter((_,i)=>!removed.has(i));
   return removed.size;
 };
+/* Subtract triangulated interior rings from outer pavement, preserving convex pieces. */
+TN.parkingPieces=function(outer,holes){
+  let pieces=TN.earcut(outer).map(t=>t.map(i=>outer[i]));
+  const clip=(poly,a,b,sign)=>{
+    const out=[],d=p=>sign*((b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]));
+    for(let i=0;i<poly.length;i++){
+      const p=poly[i],q=poly[(i+1)%poly.length],u=d(p),v=d(q);
+      if(u>=0)out.push(p);
+      if((u<0&&v>0)||(u>0&&v<0)){const f=u/(u-v);out.push([p[0]+f*(q[0]-p[0]),p[1]+f*(q[1]-p[1])]);}
+    }
+    return out;
+  };
+  for(const hole of holes||[]){
+    for(const t of TN.earcut(hole)){
+      const tri=t.map(i=>hole[i]),next=[];
+      for(const piece of pieces){
+        let inside=piece;
+        for(let j=0;j<3&&inside.length>=3;j++){
+          const a=tri[j],b=tri[(j+1)%3],outside=clip(inside,a,b,-1);
+          if(outside.length>=3)next.push(outside);
+          inside=clip(inside,a,b,1);
+        }
+      }
+      pieces=next;
+    }
+  }
+  return pieces;
+};
 TN.clipParkingCell=function(poly,cb){
   for(const [axis,bound,sign] of [[0,cb[0],1],[0,cb[1],-1],[1,cb[2],1],[1,cb[3],-1]]){
     const out=[];
@@ -1330,10 +1359,10 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
   /* parking lots: their own layer, drawn first and never hiding anything (no flicker with the aisles) */
   if(this.parkings) for(const pk of this.parkings.values()){
     if(pk.bb[1]<cb[0]||pk.bb[0]>cb[1]||pk.bb[3]<cb[2]||pk.bb[2]>cb[3]) continue;
-    const tri=TN.earcut(pk.pts);
+    const pieces=pk.pieces||(pk.pieces=TN.parkingPieces(pk.pts,pk.holes));
     /* Clip each triangle to this cell, so neighboring cells never duplicate pavement. */
-    for(const t of tri){
-      const poly=TN.clipParkingCell(t.map(k=>pk.pts[k]),cb);
+    for(const piece of pieces){
+      const poly=TN.clipParkingCell(piece,cb);
       for(let i=1;i+1<poly.length;i++){
         const base=L.lot.n;
         for(const q of [poly[0],poly[i],poly[i+1]]){L.lot.p.push(q[0],0.01,q[1]);L.lot.c.push(...TN.C.park);}
