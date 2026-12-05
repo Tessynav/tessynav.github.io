@@ -1728,52 +1728,116 @@ TN.Net.prototype.drawLights=function(L,w,runs){
     }
   }
 };
-/* the Samuel-De Champlain Bridge pylon: a twin-leg concrete tower about 168 m tall standing between the two road
-   decks, about 1 km from the Brossard end, with harp-pattern cables (parallel lines) down to both decks: the
-   240 m main span towards Brossard over the Seaway and the 124 m back span towards Nuns' Island.
-   Position estimated from the bridge's published ends and span lengths (within about 100 m). */
-TN.CHAMPLAIN={lng:-73.5048,lat:45.4679};
-TN.Net.prototype.champlainTower=function(L){
-  const T=TN.toLocal(TN.CHAMPLAIN.lng,TN.CHAMPLAIN.lat);
-  /* the two road decks nearest the tower point */
-  const decks=new Map();
-  this.near(T[0],T[1],80,(w,i)=>{if(!w.br||!/champlain/i.test(w.name||'')) return;const r=TN.seg(w,i,T[0],T[1]);
-    const k=w.ow===-1?'b':'f',o=decks.get(k);if(!o||r.d<o.d) decks.set(k,{w:w,i:i,u:r.u,d:r.d,x:r.qx,z:r.qz});});
-  if(!decks.size) return;
-  const D=[...decks.values()];
-  let cx=0,cz=0;for(const d of D){cx+=d.x;cz+=d.z;}cx/=D.length;cz/=D.length;
-  const w0=D[0].w,p0=w0.pts[D[0].i],p1=w0.pts[D[0].i+1];
-  let ax=p1[0]-p0[0],az=p1[1]-p0[1];const al=Math.hypot(ax,az)||1;ax/=al;az/=al;
-  /* main span side: the one heading east (towards Brossard) */
-  const east=ax>=0?1:-1;
-  const nx=-az,nz=ax,deck=TN.heightAt(w0,w0.cum[D[0].i]+D[0].u*(w0.cum[D[0].i+1]-w0.cum[D[0].i]))||15;
-  const G=L.road,top=deck+150;
-  /* two legs leaning in, joined near the top, with a cross beam under the decks */
-  for(const sd of [1,-1]){
-    const seg=[[0,deck+30,9,5.5],[deck+30,deck+95,6.5,4.5],[deck+95,top,4,3.4]];
-    for(const [y0,y1,off,sz] of seg) TN.box(G,cx+nx*sd*off,cz+nz*sd*off,ax,az,sz,sz*0.8,y0,y1,TN.C.tower);
-  }
-  TN.box(G,cx,cz,nx,nz,22,4,deck-4,deck-1.5,TN.C.cap);
-  TN.box(G,cx,cz,nx,nz,9,3.4,top-12,top-8,TN.C.tower);
-  TN.box(G,cx,cz,ax,az,4.5,4.5,top-8,top+4,TN.C.tower);
-  /* harp cables: 15 pairs per side, parallel, from the legs to each deck */
-  const cc=TN.C.cable;
-  for(const d of D){
-    const w=d.w,s0=w.cum[d.i]+d.u*(w.cum[d.i+1]-w.cum[d.i]);
-    const side=Math.sign((d.x-cx)*nx+(d.z-cz)*nz)||1,lx=cx+nx*side*3.5,lz=cz+nz*side*3.5;
-    /* this deck's own drawing direction relative to east */
-    const q0=w.pts[d.i],q1=w.pts[d.i+1],dirE=Math.sign((q1[0]-q0[0])*ax*east+(q1[1]-q0[1])*az*east)||1;
-    /* harp: every cable on a side has the same slope (parallel lines); anchors climb the tower evenly */
-    for(const [span,slope] of [[1,0.62],[-1,1.2]]) for(let k=1;k<=15;k++){
-      const rise=20+k*8.5,sa=s0+dirE*span*rise/slope;if(sa<0||sa>w.L) continue;
-      let i=0;while(i<w.pts.length-2&&w.cum[i+1]<sa) i++;
-      const sg=w.cum[i+1]-w.cum[i]||1,t=Math.max(0,Math.min(1,(sa-w.cum[i])/sg));
-      let bx=w.pts[i][0]+(w.pts[i+1][0]-w.pts[i][0])*t,bz=w.pts[i][1]+(w.pts[i+1][1]-w.pts[i][1])*t;const by=TN.heightAt(w,sa)+1.0;
-      {const toT=Math.sign((cx-bx)*nx+(cz-bz)*nz)||1,hw2=TN.width(w)/2+0.3;bx+=nx*toT*hw2;bz+=nz*toT*hw2;}
-      const ay=deck+rise;
-      TN.quad(G,[lx,ay,lz],[bx,by,bz],[bx,by+0.3,bz],[lx,ay+0.3,lz],cc);
+/* Samuel-De Champlain Bridge, pilot structural model.
+   Geographic anchor: OSM 8615751661. Published project dimensions are
+   distinguished from modeled members in audits/bridges/bridge-source-references.md. */
+TN.CHAMPLAIN={lng:-73.5057186,lat:45.4683481,height:170,
+  // FHECOR: crossbeam pitch 12.6 m seaway side, 8.4 m back span.
+  spans:[{direction:1,length:240,pitch:12.6},{direction:-1,length:124,pitch:8.4}]};
+
+TN.bridgeBeam=function(G,a,b,width,depth,color){
+  if(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])<.001)return;
+  const dx=b[0]-a[0],dz=b[2]-a[2],horizontal=Math.hypot(dx,dz);
+  const nx=horizontal>1e-6?-dz/horizontal:1,nz=horizontal>1e-6?dx/horizontal:0;
+  // Use a horizontal transverse face and a second axis normal to the
+  // beam. A solid prism remains visible from the side and along the deck.
+  const dy=b[1]-a[1],length=Math.hypot(dx,dy,dz);
+  const sx=(dy*nz)/length,sy=(dz*nx-dx*nz)/length,sz=(-dy*nx)/length;
+  const ring=p=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([n,s])=>
+    [p[0]+nx*n*width/2+sx*s*depth/2,p[1]+sy*s*depth/2,p[2]+nz*n*width/2+sz*s*depth/2]);
+  const A=ring(a),B=ring(b);
+  for(let i=0;i<4;i++){const j=(i+1)%4;TN.quad(G,A[i],A[j],B[j],B[i],color);}
+  TN.quad(G,A[0],A[3],A[2],A[1],color);
+  TN.quad(G,B[0],B[1],B[2],B[3],color);
+};
+
+TN.Net.prototype.champlainDecks=function(){
+  const p=this._champlainDecks;
+  if(p&&p.revision===this.ver&&p.heightRevision===this.hVer)return p;
+  const origin=TN.toLocal(TN.CHAMPLAIN.lng,TN.CHAMPLAIN.lat);
+  const out={origin,revision:this.ver,heightRevision:this.hVer,ways:[]};
+  let nearest;
+  for(const w of this.ways.values()){
+    if(!w.br||w.tun||w.cls!=='motorway'||!w.name.includes('Samuel-De Champlain'))continue;
+    out.ways.push(w);
+    for(let i=0;i<w.pts.length-1;i++){
+      const hit=TN.seg(w,i,...origin);
+      if(!nearest||hit.d<nearest.d)nearest=hit;
     }
   }
+  if(nearest&&nearest.d<40){
+    const sign=nearest.tx>=0?1:-1;
+    out.axis=[nearest.tx*sign,nearest.tz*sign];
+    out.normal=[-out.axis[1],out.axis[0]];
+  }
+  return (this._champlainDecks=out);
+};
+
+TN.Net.prototype.champlainCrossSection=function(data,station){
+  const {origin,axis,normal,ways}=data,sections=new Map();
+  const along=([x,z])=>(x-origin[0])*axis[0]+(z-origin[1])*axis[1];
+  const lateral=([x,,z])=>(x-origin[0])*normal[0]+(z-origin[1])*normal[1];
+  for(const w of ways){
+    for(let i=0;i<w.pts.length-1;i++){
+      const a=along(w.pts[i]),b=along(w.pts[i+1]);
+      if(station<Math.min(a,b)||station>Math.max(a,b)||Math.abs(b-a)<.1)continue;
+      const t=(station-a)/(b-a),[A,B,C,D]=this.pavementQuad(w,i);
+      const mix=(p,q)=>p.map((v,k)=>v+t*(q[k]-v));
+      const rails=[mix(A,B),mix(D,C)].sort((x,y)=>Math.abs(lateral(x))-Math.abs(lateral(y)));
+      const center=rails[0].map((v,k)=>(v+rails[1][k])/2);
+      const offset=lateral(center),side=Math.sign(offset);
+      if(Math.abs(offset)<6||Math.abs(offset)>40)continue;
+      const match=sections.get(side);
+      if(!match||Math.abs(offset)<Math.abs(match.offset))sections.set(side,{rails,center,offset,side});
+    }
+  }
+  return sections;
+};
+
+TN.Net.prototype.champlainTower=function(L){
+  const data=this.champlainDecks();
+  if(!data.axis)return null;
+  const section=this.champlainCrossSection(data,0);
+  if(section.size!==2)return null;
+  const {origin:[cx,cz],axis:[ax,az],normal:[nx,nz]}=data;
+  const G=L.road,deck=[...section.values()].reduce((sum,d)=>sum+d.center[1],0)/2;
+  const point=(s,o,y)=>[cx+s*ax+o*nx,y,cz+s*az+o*nz];
+  const tower=TN.C.tower,top=TN.CHAMPLAIN.height;
+  const bow=deck+20;
+  // The structure is documented; leg offsets and member sections remain
+  // visual estimates pending a dimensioned as-built transverse drawing.
+  for(const side of [-1,1]){
+    TN.bridgeBeam(G,point(0,side*18,0),point(0,side*9,deck-3),7,6,tower);
+    TN.bridgeBeam(G,point(0,side*9,deck-3),point(0,side*6,bow),6,5,tower);
+    TN.bridgeBeam(G,point(0,side*6,bow),point(0,side*6,top),4.5,4.5,tower);
+  }
+  TN.box(G,cx,cz,nx,nz,45,15,-4,0,TN.C.cap);
+  TN.box(G,cx,cz,nx,nz,33,5,deck-4,deck-1.6,TN.C.cap);
+  // The documented connecting bow tie is above the deck, not at the top
+  // of the tower. The two upper legs stay distinct.
+  TN.bridgeBeam(G,point(0,-6,bow),point(0,6,bow),5.9,6,tower);
+
+  let stays=0,beams=0;
+  for(const span of TN.CHAMPLAIN.spans)for(let i=0;i<15;i++){
+    const station=span.direction*(span.length-span.pitch*(15-i-.5));
+    const row=this.champlainCrossSection(data,station);
+    if(row.size!==2)continue;
+    // The count and pitch are sourced. The first anchorage station and
+    // upper leg attachments are estimates, tied to the installed decks.
+    const low=bow+19,high=top-8;
+    const attach=low+(high-low)*i/14;
+    for(const d of row.values()){
+      const anchor=d.rails[0].slice();
+      anchor[1]+=.16;
+      TN.bridgeBeam(G,point(0,d.side*6,attach),anchor,.23,.23,TN.C.cable);
+      stays++;
+    }
+    const a=row.get(-1).rails[1].slice(),b=row.get(1).rails[1].slice();
+    a[1]-=1.25;b[1]-=1.25;
+    TN.bridgeBeam(G,a,b,1.35,.82,TN.C.girder);
+    beams++;
+  }
+  return {stays,beams};
 };
 /* the painted parking space nearest to (x,z), within 3.5 m of its middle: its middle and the heading of a car
    parked in it (nose in or backed in, whichever is closer to the car's current heading) */
