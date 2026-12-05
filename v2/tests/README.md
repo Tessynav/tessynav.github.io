@@ -65,3 +65,23 @@ The synthetic replay harness includes clean, delayed and noisy, matching
 navigation, and misleading navigation cases. No expected road list is passed
 to the observation-only or noisy runs. Private trip analysis is separate;
 the encrypted repository and its authorized decryption artifact stay private.
+
+## V46 and original V3 hybrid adapter
+
+V46 remains the default. Add `?hybrid` to try the V2 adapter with the bundled
+original V3 matcher. Run its offline regression suite with
+`node --test v2/tests/track-hybrid.test.cjs`.
+
+The adapter imports V2 road vertices, endpoint heights and varying widths in
+travel order for reverse one-way roads. On a V2 network or height revision it
+keeps the same V3 tracker and display blend. Unchanged layouts retain station,
+lane evidence, and compatible candidate scores. Compatible changed layouts
+reproject station and lateral position, then reset evidence tied to the old
+geometry. Evicted or incompatible roads release their lock before rendering
+another frame. The legacy matcher is still available as the default.
+
+The fixture covers a through intersection, one-sided lane reduction, noisy
+straight-road fixes, reverse one-way geometry, active replacement, height-only
+updates and both active and unrelated eviction. It is synthetic and does not
+validate live GPS or Tesla hardware. The archived rolling-matcher suite above
+is a separate regression, rather than a recording replay of this hybrid.
