@@ -140,3 +140,96 @@ test('alternating noisy fixes do not cross lanes on a straight road',()=>{
   assert.ok(maxOffset<.12,String(maxOffset));
   assert.equal(track.mt.stats.laneChanges,0);
 });
+
+test('ambiguous fork observations do not oscillate before the travelled branch separates',()=>{
+  const {track,gps,frame}=fixture(
+    road(1,[[0,0],[70,0]],{width:3.6,lanes:1}),
+    road(2,[[70,0],[110,-6],[145,-25],[200,-55]],{width:3.6,lanes:1}),
+    road(3,[[70,0],[110,6],[145,25],[200,55]],{width:3.6,lanes:1}));
+  const settled=new Set();
+  let previous,maxStep=0;
+  for(let i=0;i<150;i++){
+    const x=22+i,z=x<70?0:x<=110?(x-70)*.15:6+(x-110)*19/35;
+    const t=1000+i*100;
+    gps(t,x,z+(i%2?.65:-.65),10,x<70?90:x<110?98.53:118.50);
+    for(let j=0;j<3;j++){
+      const p=frame(t+j*100/3);
+      if(x>105&&p.wid!=null)settled.add(p.wid);
+      if(previous)maxStep=Math.max(maxStep,Math.hypot(p.x-previous.x,p.z-previous.z));
+      previous=p;
+    }
+  }
+  assert.deepEqual([...settled],[3]);
+  assert.ok(maxStep<1.2,String(maxStep));
+  assert.equal(track.mt.stats.laneChanges,0);
+});
+
+test('stacked parallel roads retain the acquired deck where GPS overlaps',()=>{
+  const {net,track,gps,frame}=fixture(
+    road(1,[[0,0],[70,0],[160,0]],{width:7,lanes:2,height:10}),
+    road(2,[[35,2],[70,0],[160,0]],{width:7,lanes:2}));
+  const deck=[];
+  for(let i=0;i<118;i++){
+    const t=1000+i*100,x=10+i;
+    gps(t,x,(i%2?.2:-.2));
+    if(i===55){net.ways.set(1,road(1,[[-3,0],[70,0],[160,0]],{width:7,lanes:2,height:10}));net.ver++;}
+    const p=frame(t);
+    deck.push(p.wid);
+    assert.equal(p.y,10);
+  }
+  assert.deepEqual([...new Set(deck)],[1]);
+  assert.equal(track.mt.stats.jumps,0);
+});
+
+test('bridge approaches predict across connected deck sections without using a lower crossing',t=>{
+  const options={width:3.6,lanes:1};
+  const approach=road(1,[[0,0],[35,0],[70,0]],options);
+  approach.hs=[0,4,8];
+  const bridge=road(2,[[70,0],[140,0]],{...options,height:8});
+  const exit=road(3,[[140,0],[180,0],[220,0]],options);
+  exit.hs=[8,4,0];
+  const {gps,frame}=fixture(approach,bridge,exit,road(4,[[110,-50],[110,0],[110,50]],{...options,ow:0}));
+  const roads=new Set();
+  let previous,maxGradeStep=0;
+  for(let i=0;i<195;i++){
+    const t=1000+i*100;
+    gps(t,15+i,0);
+    for(let j=0;j<3;j++){
+      const p=frame(t+j*100/3);
+      roads.add(p.wid);
+      if(previous)maxGradeStep=Math.max(maxGradeStep,Math.abs(p.y-previous.y));
+      previous=p;
+    }
+  }
+  assert.deepEqual([...roads],[1,2,3]);
+  assert.ok(maxGradeStep<.10,String(maxGradeStep));
+  t.diagnostic('maximum 30 Hz bridge height step: '+maxGradeStep.toFixed(3)+' m');
+});
+
+test('repeated road-network revisions keep the active lane and expose update cost',t=>{
+  const ways=[road(1,[[-100,0],[0,0],[100,0]])];
+  for(let i=0;i<400;i++){
+    const x=(i%20)*18-180,z=Math.floor(i/20)*18-180;
+    if(Math.abs(z)>1)ways.push(road(i+2,[[x,z],[x+17,z]]));
+  }
+  const {net,track,gps,frame}=fixture(...ways);
+  gps(1000,20,3.5,0,90);frame(1000);
+  const updates=[],steady=[];
+  for(let i=0;i<125;i++){
+    const t=1033+(i+1)*33;
+    if(i%2===0){
+      const id=2+(i%19),w=net.ways.get(id);
+      net.ways.set(id,{...w,hs:w.hs?null:[.12,.12]});
+      net.hVer=i+1;
+    }
+    const start=performance.now(),p=frame(t),elapsed=performance.now()-start;
+    if(i>=15)(i%2===0?updates:steady).push(elapsed);
+    assert.equal(p.wid,1);
+    assert.equal(track.mt.st.lane,0);
+  }
+  const report=a=>{
+    a.sort((x,y)=>x-y);
+    return {p50Ms:+a[Math.floor(a.length*.5)].toFixed(3),p95Ms:+a[Math.floor(a.length*.95)].toFixed(3)};
+  };
+  t.diagnostic(JSON.stringify({importedRoads:track.ids.size,update:report(updates),steady:report(steady)}));
+});

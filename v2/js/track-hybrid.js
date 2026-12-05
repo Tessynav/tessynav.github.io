@@ -106,13 +106,34 @@
   this.sync(x,z);
   this.mt.fix(f);this.good={...f,t};return L;
  };
+ function project(w,x,z){
+  let best=null;
+  for(let i=0;i<w.pts.length-1;i++){
+   const sample=TN.seg(w,i,x,z);
+   if(!best||sample.d<best.d)best={...sample,i};
+  }
+  return best;
+ }
  Hybrid.prototype.frame=function(now,dt){
   if(this.good&&(this.revision!==this.net.ver||this.heightRevision!==this.net.hVer))this.sync(this.good.x,this.good.z);
-  const fallback=this.legacy.frame(now,dt),p=this.mt.pose(now/1000,dt);const w=p&&p.road&&this.net.ways.get(p.road.g);
+  const fallback=this.legacy.frame(now,dt),p=this.mt.pose(now/1000,dt);let w=p&&p.road&&this.net.ways.get(p.road.g);
   if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.z)){this.car=fallback;this.cur=this.legacy.cur;return fallback;}
   if(!w||p.free){this.cur=null;this.car={...fallback,x:p.x,z:p.z,hd:(Math.atan2(Math.sin(p.hd3),-Math.cos(p.hd3))*180/Math.PI+360)%360,w:null,wid:null,snapped:false,engine:'v3-free'};return this.car;}
-  let best=null;for(let i=0;i<w.pts.length-1;i++){const q=TN.seg(w,i,p.x,p.z);if(!best||q.d<best.d)best=q;}
+  let best=project(w,p.x,p.z);
   if(!best){this.car=fallback;this.cur=this.legacy.cur;return fallback;}
+  // V3 can predict onto the next road before its blended display pose
+  // reaches that road. Sample the connected deck still under the car.
+  const previous=this.cur?.w;
+  const pastEnd=(best.i===0&&best.ur<0)||(best.i===w.pts.length-2&&best.ur>1);
+  if(pastEnd&&previous&&previous!==w&&this.net.ways.get(previous.id)===previous){
+   const k=this.mn.byG.get(previous.id);
+   if(k!==undefined&&this.mn.roads[k].adj.has(p.k)){
+    const support=project(previous,p.x,p.z);
+    if(support&&support.ur>=0&&support.ur<=1&&support.d<TN.width(previous)/2){
+     w=previous;best=support;
+    }
+   }
+  }
   const hd=(Math.atan2(Math.sin(p.hd3),-Math.cos(p.hd3))*180/Math.PI+360)%360;
   this.cur={w,r:best};this.car={...fallback,x:p.x,z:p.z,y:TN.heightAt(w,best.s),hd,w,wid:w.id,s:best.s,lat:best.lat,cls:w.cls,br:w.br,snapped:true,engine:'v3-locked',v:this.good?.v||0};return this.car;
  };
