@@ -499,7 +499,10 @@ TN.Track.prototype.frame=function(now,dt){
   const lanes=this.lanesOf(w);
   let hold=this.lateralHold;
   if(!hold||hold.w!==w||hold.dir!==dir){
-    hold=this.lateralHold={w,dir,target:clamp(car.lat),candidate:null,since:L.t,lastFix:0,count:0};
+    // V45: initialize a lane target from the projected position, not a permanent arbitrary offset.
+    const seed=clamp(car.lat);
+    const center=lanes&&lanes.length?lanes.reduce((a,b)=>Math.abs(b-seed)<Math.abs(a-seed)?b:a):seed;
+    hold=this.lateralHold={w,dir,target:clamp(center),candidate:null,since:L.t,lastFix:0,count:0};
   }
   if(L.t!==hold.lastFix){
     hold.lastFix=L.t;
