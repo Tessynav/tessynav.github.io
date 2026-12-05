@@ -465,7 +465,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     document.body.appendChild(bar);
     bar.querySelector('.nm').textContent='Replay · '+n;
     const auditBtn=document.createElement('button');auditBtn.textContent='Test';auditBtn.title='Export replay tracking measurements';
-    auditBtn.onclick=()=>{const data={trip:n,tracking:46,samples:R.audit||[],duration:R.dur,complete:R.i>=g.length};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=n+'-tracking-v46.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
+    auditBtn.onclick=()=>{const data={trip:n,tracking:track.engine?48:46,engine:track.engine||'v2',samples:R.audit||[],duration:R.dur,complete:R.i>=g.length};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=n+'-tracking-v'+(track.engine?48:46)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
     bar.appendChild(auditBtn);
     const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
     const sl=bar.querySelector('input'),tm=bar.querySelector('.tm'),pp=bar.querySelector('.pp');
@@ -821,7 +821,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       const R=TN.replay,A=R.audit||(R.audit=[]),p=A[A.length-1];
       if(!p||R.t<p.t||R.t-p.t>=100){
         if(p&&R.t<p.t) A.length=0;
-        if(A.length<30000) A.push({t:R.t,x:car.x,z:car.z,hd:car.hd,lat:car.lat,w:car.w?.id??car.wid??null,on:!!car.snapped,net:net.ver});
+        if(A.length<30000) A.push({t:R.t,x:car.x,z:car.z,hd:car.hd,lat:car.lat,w:car.w?.id??car.wid??null,on:!!car.snapped,engine:car.engine||'v2',net:net.ver});
       }
     }
     if(garage&&car){try{car=garage.frame(car,track.last?track.last.v:0);}catch(e){}}
@@ -833,7 +833,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       /* navigating: on straight roads the car keeps its normal tracking (steady); in turns it follows the route's curve,
          blended in and out gradually (Settings: glue Off / In turns / Always) */
       const glueAll=TN.glueAll(),glueTurns=!(TN.settings&&TN.settings.glueTurns===false);
-      if(nav&&nav.active&&(glueAll||glueTurns)){try{const pc=nav.place(car,track.last,Date.now(),dt);
+      if(!track.engine&&nav&&nav.active&&(glueAll||glueTurns)){try{const pc=nav.place(car,track.last,Date.now(),dt);
           /* (Nov 22, trip 16:00: in the tunnel the car's own position estimate drifted up to 9 m sideways and the car
              swung across the lanes: in a tunnel, on a route, the car stays on the route's line, moving at its speed) */
           if(glueAll||(pc&&track.last&&track.last.dr)){if(pc) car=pc;frameBody.gw=0;}
@@ -844,7 +844,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       /* the car on screen is DRIVEN like a real car: it only moves forward along its nose and steers toward where
          it should be (a point a little ahead on its path), within a real turning circle. Corrections happen by
          steering, never by sliding, so it can't move sideways (corners, roundabouts, parking lots). */
-      {const vT=track.last?track.last.v:0;
+      if(track.engine&&car.engine){dX=car.x;dZ=car.z;dH=car.hd;dispHd=car.hd;TN.drawnCar={x:dX,z:dZ};}
+      else {const vT=track.last?track.last.v:0;
        /* (just released from the route after leaving it: placed straight at the real position if it's more than
           8 m away, rather than driving across a median to get there) */
        const justRel=nav&&nav.relAt&&Date.now()-nav.relAt<1500;
