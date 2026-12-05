@@ -408,7 +408,27 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   function startReplay(g,n,t0,events=[]){
     const routes=events.filter(e=>e[1]==='route line'&&Array.isArray(e[2]?.c)&&e[2].c.length>1).sort((a,b)=>a[0]-b[0]);
     let shownRoute=null;
-    const replayLine=()=>{if(!TN.replay||!map.isStyleLoaded()) return;const e=routes.filter(e=>e[0]<=TN.replay.t).pop();if(e===shownRoute&&map.getSource('tn-replay-route')) return;const data={type:'FeatureCollection',features:e?[{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:e[2].c}}]:[]};try{if(map.getSource('tn-replay-route')) map.getSource('tn-replay-route').setData(data);else{map.addSource('tn-replay-route',{type:'geojson',data});map.addLayer({id:'tn-replay-route',type:'line',source:'tn-replay-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#2684ff','line-width':7}});}shownRoute=e;}catch(err){}};
+    let fittedRoute=null,fitVersion=null;
+    const replayLine=()=>{
+      if(!TN.replay||!map.isStyleLoaded()) return;
+      const e=routes.filter(e=>e[0]<=TN.replay.t).pop();
+      const version=net.ver+':'+(net.hVer||0);
+      if(e===shownRoute&&fitVersion===version&&map.getSource('tn-replay-route')) return;
+      try{
+        if(e!==shownRoute||!fittedRoute){
+          fittedRoute=null;
+          if(e){const raw=e[2].c.map(c=>TN.toLocal(c[0],c[1])),pts=[raw[0]],cum=[0];
+            for(let i=1;i<raw.length;i++){const a=raw[i-1],b=raw[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/5));for(let j=1;j<=n;j++){const p=[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n],q=pts[pts.length-1];cum.push(cum[cum.length-1]+Math.hypot(p[0]-q[0],p[1]-q[1]));pts.push(p);}}
+            fittedRoute={api:{net},route:{pts,cum,L:cum[cum.length-1]}};}
+        }
+        let coords=[];
+        if(fittedRoute){const R=fittedRoute.route;TN.Nav.prototype.fitRange.call(fittedRoute,0,R.pts.length-1);
+          coords=R.pts.map((p,i)=>{const a=R.pts[Math.max(0,i-1)],b=R.pts[Math.min(R.pts.length-1,i+1)],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz)||1,m=R.sm[i]||[0,0,0,0];return TN.fromLocal(p[0]+m[1]-dz/len*m[0],p[1]+m[2]+dx/len*m[0]);});}
+        const data={type:'FeatureCollection',features:coords.length>1?[{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:coords}}]:[]};
+        if(map.getSource('tn-replay-route')) map.getSource('tn-replay-route').setData(data);else{map.addSource('tn-replay-route',{type:'geojson',data});map.addLayer({id:'tn-replay-route',type:'line',source:'tn-replay-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#2684ff','line-width':7}});}
+        shownRoute=e;fitVersion=version;
+      }catch(err){console.warn('Replay route fit',err);}
+    };
     const routeTimer=setInterval(replayLine,500);
     /* (the sky, sun and shadows are worked out again right away, for the replayed moment) */
     const sky=()=>{try{scene.sunT=0;if(TN.shadows) TN.shadows.sunT=0;night();}catch(e){}};
