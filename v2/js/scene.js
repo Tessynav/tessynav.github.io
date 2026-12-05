@@ -949,7 +949,8 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
  ['Bell Centre',-73.56927,45.49605,'arena'],
  ['Le 1000',-73.566274,45.498243,'tower'],
  ['Olympic Stadium',-73.551640,45.557820,'stadium'],
- ['Place Ville Marie',-73.568400,45.501500,'crossTower']
+ ['Place Ville Marie',-73.568400,45.501500,'crossTower'],
+ ['Champlain pylon preview',-73.50572,45.46835,'champlain']
  ];
  for(const [name,x,y,type] of sites){
   const d=Math.hypot((lng-x)*78000,(lat-y)*111000),old=roots.get(name);
@@ -961,6 +962,16 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
   if(type==='sphere'){
    const geo=new THREE.IcosahedronGeometry(38,3);const edges=new THREE.WireframeGeometry(geo);geo.dispose();
    const wire=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xc8cbd0}));wire.position.y=24;g.add(wire);
+   }else if(type==='champlain'){
+   /* OSM node 8615751661. Visual preview only; deck and cable alignment pending. */
+   const beam=(a,b,w)=>{const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b),v=B.clone().sub(A);
+    const m=add(new THREE.BoxGeometry(w,v.length(),w),0xd4d3cd,0,0,0);
+    m.position.copy(A.clone().add(B).multiplyScalar(.5));m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),v.normalize());};
+   g.rotation.y=-.12;
+   for(const side of [-1,1]){
+    beam([0,0,side*23],[0,48,side*18],8);
+    beam([0,48,side*18],[0,170,side*12],6);
+   }
   }else if(type==='stadium'){
    const bowl=add(new THREE.CylinderGeometry(142,112,32,48),0xc4c3bd,0,16,0);bowl.scale.z=.86;
    const roof=add(new THREE.TorusGeometry(112,15,8,48),0xe1e0da,0,35,0);roof.rotation.x=Math.PI/2;roof.scale.y=.86;
