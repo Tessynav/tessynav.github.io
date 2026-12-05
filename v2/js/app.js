@@ -464,6 +464,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       '<button data-k="1" class="on">1×</button><button data-k="2">2×</button><button data-k="4">4×</button><button class="cl">Clip</button><button class="fm">Film</button><button class="x" aria-label="End replay">✕</button>';
     document.body.appendChild(bar);
     bar.querySelector('.nm').textContent='Replay · '+n;
+    const auditBtn=document.createElement('button');auditBtn.textContent='Test';auditBtn.title='Export replay tracking measurements';
+    auditBtn.onclick=()=>{const data={trip:n,tracking:46,samples:R.audit||[],duration:R.dur,complete:R.i>=g.length};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=n+'-tracking-v46.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
+    bar.appendChild(auditBtn);
     const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
     const sl=bar.querySelector('input'),tm=bar.querySelector('.tm'),pp=bar.querySelector('.pp');
     let dragging=false;
@@ -471,7 +474,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     pp.onclick=()=>{if(R.i>=g.length) seek(0);R.play=!R.play;ui();};
     bar.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{R.k=+b.dataset.k;bar.querySelectorAll('[data-k]').forEach(o=>o.classList.toggle('on',o===b));});
     /* jumping on the timeline: the car starts fresh from there, like opening the app at that spot */
-    const seek=f=>{R.t=g[0][0]+f*(R.dur-g[0][0]);let i=0;while(i<g.length&&g[i][0]<R.t) i++;R.i=i;resetTrack();frameBody.rpCar=null;
+    const seek=f=>{R.audit=[];R.t=g[0][0]+f*(R.dur-g[0][0]);let i=0;while(i<g.length&&g[i][0]<R.t) i++;R.i=i;resetTrack();frameBody.rpCar=null;
       if(!R.play){R.play=true;setTimeout(()=>{R.play=false;ui();},1200);}   /* (paused: play 1 s so the car appears at the new spot, then hold) */
       startFollow();ui();sky();};
     sl.oninput=()=>{dragging=true;tm.textContent=fmt(+sl.value/1000*(R.dur-g[0][0]))+' / '+fmt(R.dur-g[0][0]);};
@@ -813,6 +816,14 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     let car;
     if(TN.replay&&!TN.replay.play&&frameBody.rpCar) car=Object.assign({},frameBody.rpCar);
     else{car=track.frame(Date.now(),dt);if(TN.replay&&car) frameBody.rpCar=Object.assign({},car);}
+    // Replay-only telemetry; never modifies tracking or sends location data.
+    if(TN.replay?.play&&car&&Number.isFinite(car.x)&&Number.isFinite(car.z)){
+      const R=TN.replay,A=R.audit||(R.audit=[]),p=A[A.length-1];
+      if(!p||R.t<p.t||R.t-p.t>=100){
+        if(p&&R.t<p.t) A.length=0;
+        if(A.length<30000) A.push({t:R.t,x:car.x,z:car.z,hd:car.hd,lat:car.lat,w:car.w?.id??car.wid??null,on:!!car.snapped,net:net.ver});
+      }
+    }
     if(garage&&car){try{car=garage.frame(car,track.last?track.last.v:0);}catch(e){}}
     TN.prof('track',performance.now()-t0);
     if(car&&car.x!=null){
