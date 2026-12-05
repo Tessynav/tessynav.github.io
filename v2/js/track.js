@@ -444,7 +444,7 @@ TN.Track.prototype.frame=function(now,dt){
          no road piece), or landing beyond the new road's edge, it now starts where the GPS says, kept 1 m inside the
          edge; the drawn car still steers smoothly onto it, it never jumps) */
       {const lim=Math.max(0.5,TN.width(w)/2-1);
-       if(!car.w||car.turning||Math.abs(lat0)>lim+1){const g0=TN.latOf(h,L.x,L.z);lat0=Math.max(-lim,Math.min(lim,g0));}}
+       if(car.turning||Math.abs(lat0)>lim+1){const g0=TN.latOf(h,L.x,L.z);lat0=Math.max(-lim,Math.min(lim,g0));}}
     }
     car={w:w,dir:dir,s:s0,lat:lat0,v:car?car.v:L.v,cv:car&&car.cv||0,x:car?car.x:null,z:car?car.z:null,hd:car?car.hd:h.hd,y:car?car.y:0,gl:lat0,
       ease:{lat0:lat0,s0:s0,len:car&&car.hd!=null&&TN.angDiff(car.hd,h.hd)>45?12:Math.max(35,(L.v||0)*3)}};   /* (about 3 s of driving: at 90 km/h a switch is a lane change, not a 13-degree swerve) */
