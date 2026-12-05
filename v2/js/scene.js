@@ -949,8 +949,7 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
  ['Bell Centre',-73.56927,45.49605,'arena'],
  ['Le 1000',-73.566274,45.498243,'tower'],
  ['Olympic Stadium',-73.551640,45.557820,'stadium'],
- ['Place Ville Marie',-73.568400,45.501500,'crossTower'],
- ['Champlain pylon preview',-73.50572,45.46835,'champlain']
+ ['Place Ville Marie',-73.568400,45.501500,'crossTower']
  ];
  for(const [name,x,y,type] of sites){
   const d=Math.hypot((lng-x)*78000,(lat-y)*111000),old=roots.get(name);
