@@ -118,6 +118,7 @@ TN.Scene.prototype.freeCell=function(k){
 };
 TN.Scene.prototype.update=function(lng,lat){
   if(!this.three) return;
+  try{this.updateLandmarks(lng,lat);}catch(e){if(!this.landmarkError){this.landmarkError=true;console.warn('Landmark preview',e);}}
   const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL),net=this.net;
   /* new road data: only the areas around the packs that changed are rebuilt (not every area around you) */
   if(net.ver!==this.netVer){
@@ -899,4 +900,38 @@ TN.srcFeat=function(map,layer){
   if(e&&e.v===S.v&&now-e.t<20000) return e.f;
   const t0=performance.now();let f=[];try{f=map.querySourceFeatures('openmaptiles',{sourceLayer:layer});}catch(x){f=[];}
   S.c[layer]={v:S.v,t:now,f:f};TN.prof('mapshapes',performance.now()-t0);return f;
+};
+
+/* Experimental landmark layer: independent of road meshes and tracking.
+   Original procedural approximation, not a surveyed architectural model. */
+TN.Scene.prototype.updateLandmarks=function(lng,lat){
+  if(!this.three||!Number.isFinite(lng)||!Number.isFinite(lat))return;
+  const now=performance.now();if(now-(this.landmarkCheck||-1000)<1000)return;
+  this.landmarkCheck=now;
+  const site={lng:-73.5317,lat:45.5086};
+  const distance=Math.hypot((lng-site.lng)*78000,(lat-site.lat)*111000);
+  if(this.landmarkRoot){
+    if(distance<2200)return;
+    this.three.scene.remove(this.landmarkRoot);
+    this.landmarkRoot.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});
+    this.landmarkRoot=null;return;
+  }
+  if(distance>1800)return;
+  const p=maplibregl.MercatorCoordinate.fromLngLat([site.lng,site.lat],0);
+  const pos=new THREE.Vector3(p.x,p.y,p.z).applyMatrix4(this.three.model.clone().invert());
+  const root=new THREE.Group();root.position.copy(pos);
+  root.name='La Grande Roue — experimental';
+  const mat=new THREE.MeshStandardMaterial({color:0xe5e5e5,roughness:.8});
+  const mesh=(g,x,y,z)=>{const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);root.add(m);return m;};
+  const radius=27,center=32;
+  mesh(new THREE.TorusGeometry(radius,.45,5,48),0,center,0);
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6;
+    const spoke=mesh(new THREE.BoxGeometry(.25,radius,.25),Math.sin(a)*radius/2,center+Math.cos(a)*radius/2,0);spoke.rotation.z=-a;
+    mesh(new THREE.BoxGeometry(3,2.5,2.4),Math.sin(a)*radius,center+Math.cos(a)*radius,0);
+  }
+  for(const sign of [-1,1]){
+    const leg=mesh(new THREE.BoxGeometry(1.5,34,1.5),sign*7,16,0);leg.rotation.z=sign*.42;
+  }
+  this.landmarkRoot=root;this.three.scene.add(root);
 };
