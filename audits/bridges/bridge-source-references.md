@@ -1,0 +1,17 @@
+# Source references
+
+## Samuel-De Champlain
+
+- Operator construction records document 30 stays on each side, 170 m tower height above river, 42 foundation piles and the 45 × 15 × 4 m foundation dimensions. The bow-tie lift records the crosspiece about 20 m above the roadway. [Construction account](https://www.samueldechamplainbridge.ca/2016/03/the-evolution-of-the-work-on-the-cable-stayed-bridge-march-18-2016/) · [Bow tie](https://www.samueldechamplainbridge.ca/2017/07/final-lift-main-pylons-bow-tie/)
+- SYSTRA describes three separated deck structures, typical overall width of 50.255 m, two nominal 5 m gaps and 38.5 m clearance above high water. [Designer project page](https://www.systra.com/australia/project/samuel-de-champlain-bridge/)
+- FHECOR reports a 240 m main span, design crossbeam pitches of 12.6 and 8.4 m, and main-section width of about 60 m. The design drawing identifies span sequence 80 + 124 + 240 + 73 m. Typical and main-section widths apply to different cross-sections. [Designer project page](https://www.fhecor.com/proyecto.php?cort=1&id=358&lang=de) · [Engineering drawing](https://www.fhecor.com/multimedia/proyectos/file/000000005000/Nuevo%20puente%20Champlain%20_5680.pdf)
+- Arup's project article documents a 3.5 m multipurpose route on the north side and describes the tower as 160 m. A common datum with the operator's above-river height was unavailable. [Engineering journal](https://www.arup.com/globalassets/downloads/arup-journal/the-arup-journal-2020-issue-1.pdf)
+- OpenStreetMap provides mapped coordinates and outlines, with survey accuracy unspecified. [Pylon](https://www.openstreetmap.org/node/8615751661) · [Path segments](https://www.openstreetmap.org/way/646417305) · [Path continuation](https://www.openstreetmap.org/way/646417312) · [Path continuation](https://www.openstreetmap.org/way/701936759)
+
+## Inventory and secondary structures
+
+- Packed inputs are from `Tessynav/tessynav-roads` archive `65de005`, preview archive `d961c5d` and generator `1bc8f8a`. OpenStreetMap data is attributed to contributors. The provincial MTMD structure registry is CC BY 4.0. [MTMD registry](https://www.donneesquebec.ca/recherche/dataset/structure) · [OpenStreetMap copyright](https://www.openstreetmap.org/copyright)
+- Jacques-Cartier has a five-lane steel cantilever structure and a dedicated V2 branch. Victoria has a steel through-truss and a dedicated V2 branch. [Jacques-Cartier operator](https://jacquescartierchamplain.ca/en/structures/jacques-cartier-bridge/about/) · [Victoria engineering history](https://legacy.csce.ca/en/historic-site/victoria-bridge/)
+- Honoré-Mercier has two related registry IDs, 03226 and 03228. Papineau-Leblanc is cable-stayed, MTMD 13968. [Mercier impact assessment](https://iaac-aeic.gc.ca/050/evaluations/proj/88618?culture=en-CA) · [Papineau-Leblanc project](https://dywidag.com/fr-FR/projects/papineau-leblanc-bridge)
+- Registry classification provides initial structural evidence for Olivier-Charbonneau 15020 (cable-stayed), Pie-IX 14270 (steel beams), Médéric-Martin 15641 (steel beams), Louis-Bisson 14301 (steel box), and Lachapelle 02274, 03874 and 15166 (separate records). Section dimensions, support positions and verified per-deck geometry still require engineering records. [MTMD registry](https://www.donneesquebec.ca/recherche/dataset/structure)
+- Île-des-Sœurs, Pont de la Concorde, Pont des Îles and Estacade remain pending engineering-source verification. Nearby structures and historic replacements must be resolved before using names to assign structure classes.

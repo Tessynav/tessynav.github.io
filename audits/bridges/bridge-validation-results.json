@@ -1,0 +1,28 @@
+{
+  "baseline": "fc6cd04",
+  "cellsChecked": 9,
+  "drivableFacesUnchanged": true,
+  "exactSpansUnchanged": true,
+  "singlePylonOwner": true,
+  "mappedOrigin": [
+    -73.5057186,
+    45.4683481
+  ],
+  "positionCorrectionMeters": 87.27304687964143,
+  "before": {
+    "triangles": 132,
+    "p50BuildMs": 1.7350959999999986,
+    "p95BuildMs": 62.56715499999996,
+    "cellCount": 9
+  },
+  "after": {
+    "emitted": {
+      "stays": 60,
+      "beams": 30
+    },
+    "triangles": 1180,
+    "p50BuildMs": 2.3268749999999727,
+    "p95BuildMs": 45.795582000000195,
+    "cellCount": 9
+  }
+}
