@@ -31,23 +31,27 @@
   var t=document.getElementById('t'),m=document.getElementById('m'),b=document.getElementById('b');b.textContent=T.back;
   function fail(why){t.textContent=T.err;t.className='err';m.textContent=T.again+(why?' ('+why+')':'');b.style.display='inline-block';}
   var q=new URLSearchParams(location.search),code=q.get('code'),state=q.get('state');
+  var want=null,resume=null;
+  try{want=localStorage.getItem('tn2_tesla_state');resume=JSON.parse(localStorage.getItem('tn2_tesla_return')||'null');}catch(e){}
+  var returnTo=new URL('/v2/',location.origin);
+  if(want&&state===want&&resume&&resume.state===want&&Date.now()-resume.created<900000)returnTo.search=resume.query;
+  b.href=returnTo.href;
   if(q.get('error')) return fail(q.get('error_description')||q.get('error'));
   if(!code) return fail('no code');
-  var want=null;try{want=localStorage.getItem('tn2_tesla_state');}catch(e){}
-  if(want&&state!==want) return fail('state');
+  if(!want||state!==want) return fail('state');
   try{
-    var r=await fetch(SERVER+'/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code})});
+    var r=await fetch(SERVER+'/token',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({code:code,redirect_uri:new URL('/v2/tesla.html',location.origin).href})});
     var j=await r.json();
     if(!r.ok||!j.access_token) return fail(j.error_description||j.error||('server '+r.status));
     var a={access:j.access_token,refresh:j.refresh_token,exp:Date.now()+(j.expires_in||28800)*1000};
-    localStorage.setItem('tn2_tesla',JSON.stringify(a));localStorage.removeItem('tn2_tesla_state');
+    localStorage.setItem('tn2_tesla',JSON.stringify(a));localStorage.removeItem('tn2_tesla_state');localStorage.removeItem('tn2_tesla_return');
     /* the car (first on the account) */
     var name='';
     try{var v=await fetch(SERVER+'/api/1/vehicles',{headers:{Authorization:'Bearer '+a.access}});var vj=await v.json();
       var c=vj.response&&vj.response[0];if(c){a.vin=c.vin;a.name=c.display_name||'';name=a.name;localStorage.setItem('tn2_tesla',JSON.stringify(a));}}catch(e){}
     history.replaceState(null,'','/v2/tesla.html');   /* (the one-time code leaves the address bar) */
     t.textContent=T.ok+' ✓';m.textContent=T.okm+(name||(fr?'votre Tesla':'your Tesla'))+'.';b.style.display='inline-block';
-    setTimeout(function(){location.replace('/v2/');},2500);
+    setTimeout(function(){location.replace(returnTo.href);},2500);
   }catch(e){fail(e.message);}
 })();
 </script>

@@ -5,12 +5,53 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.Rec=function(){this.rec=null;this.t0=0;this.timer=null;};
+function capped(rows,row,limit,diag){
+  // Preserve the opening trace, then stop growing the encrypted payload.
+  if(rows.length<limit)rows.push(row);else diag.dropped++;
+}
+TN.Rec.prototype.event=function(kind,data){
+  const d=this.rec?.diag;if(d)capped(d.events,[this.t(),kind,data],2048,d);
+};
+TN.Rec.prototype.gpsDiagnostic=function(source,sourceTime,arrival,accepted,matcherAcceptance){
+  const d=this.rec?.diag;if(!d)return;
+  capped(d.fixes,[this.rec.g.length-1,source,sourceTime,arrival,accepted,matcherAcceptance],24000,d);
+};
+TN.Rec.prototype.displayFrame=function(frame,gap,track,raw,draw,map,policy,net,follow){
+  const d=this.rec?.diag;if(!d)return;
+  const t=this.t(),s=track.surfaceState,worker=globalThis.TN.RW;
+  const key=[track.presentationState,s?.confirmed??raw?.id,s?.vertical,s?.rejection,policy?.kind,net.ver,net.hVer,draw?.visible].join('|');
+  if(gap>50)capped(d.gaps,[frame,t,Math.round(gap),Math.round(this.previousFrameMs||0),!!net.job,track.workerRequest??null],2048,d);
+  if(key===this.displayKey&&t-this.displayAt<500&&gap<=50)return;
+  this.displayKey=key;this.displayAt=t;
+  const camera=map.getCenter();
+  capped(d.frames,{frame,t,gap:Math.round(gap),engine:track.engine||'V46',owner:track.presentationState??null,
+    raw,draw,camera:[camera.lng,camera.lat,map.getBearing(),map.getPitch(),map.getZoom(),follow],
+    road:[s?.candidate??null,s?.predicted??null,s?.confirmed??null,track.car?.s??null,track.car?.lat??null,s?.roadConfidence??null],
+    vertical:[s?.vertical??null,track.verticalSurface?.hit?.s??null,!!track.verticalExpired,s?.verticalStatus??null,s?.rejection??null],
+    revisions:[net.ver,net.hVer??0,track.revision??null,track.heightRevision??null,worker?.ver??null,worker?.hVer??null],
+    surface:policy??null},4800,d);
+};
 TN.Rec.prototype.start=function(){
-  this.videoUnavailable=!!this.video;
-  this.t0=Date.now();
+  this.videoUnavailable=!!this.video||!TN.videoQueue?.enabled()||!TN.up.get('pass');
+  if(!this.videoUnavailable)this.videoSession=TN.videoQueue.session(TN.up.get('pass')).catch(error=>{
+    TN.videoQueue.status('Private video unavailable · '+error.message);return null;
+  });
+  this.t0=Date.now();this.monotonicStart=performance.now();this.displayKey=null;this.displayAt=-Infinity;
   if(typeof TN.PROF==='object') TN.PROF={};   /* (timings start from zero: the first second used to include everything since the app opened) */
   this.rec={v:1,start:this.t0,app:'v2',info:{ua:navigator.userAgent,w:innerWidth,h:innerHeight,dpr:devicePixelRatio,view:'street',date:new Date().toISOString()},
-    g:[],f:[],p:[],e:[],x:[],dur:0};
+    g:[],f:[],p:[],e:[],x:[],dur:0,
+    diag:{v:1,session:crypto.randomUUID?.()??String(this.t0),build:TN.APPBUILD??null,
+      revision:document.querySelector('meta[name="mapkoon-revision"]')?.content??null,
+      assets:Array.from(document.scripts,s=>s.getAttribute('src')).filter(src=>src?.startsWith('js/')),
+      initial:this.initialState?.()??null,fixes:[],events:[],frames:[],gaps:[],longTasks:[],dropped:0}};
+  try{
+    const diag=this.rec.diag,start=this.monotonicStart;
+    this.longTasks=new PerformanceObserver(list=>{
+      for(const e of list.getEntries())if(e.startTime>=start)
+        capped(diag.longTasks,[Math.round(e.startTime-start),Math.round(e.duration)],1024,diag);
+    });
+    this.longTasks.observe({type:'longtask'});
+  }catch{}
   this.timer=setInterval(()=>this.save(),20000);
 };
 TN.Rec.prototype.t=function(){return Math.round(Date.now()-this.t0);};
@@ -23,10 +64,15 @@ TN.Rec.prototype.wantShot=function(why){if(this.rec&&!this.shotWhy) this.shotWhy
 /* (Nov 23, trip 21:21: the top of the picture (the far buildings, the sky) stayed exactly the same for minutes while the
    car turned, with floating arrows stuck in it) every picture also checks the top strip: when it is pixel for pixel the
    same as on the previous picture although the map turned more than 20°, a 'top frozen' note records the map's state */
-TN.Rec.prototype.topCheck=function(map){
-  if(!map||!this.cv) return;const w=this.cv.width,h=this.cv.height;
-  const px=this.cx.getImageData(0,Math.round(h*0.06),w,Math.round(h*0.14)).data;let sum=0,sig=[];
-  for(let i=0;i<px.length;i+=4*97){const v=px[i]+px[i+1]+px[i+2];sig.push(v);sum+=v;}
+TN.Rec.prototype.topCheck=function(map,sig,sum){
+  if(!map)return;
+  if(!sig){
+    if(!this.cv)return;
+    const w=this.cv.width,h=this.cv.height;
+    const px=this.cx.getImageData(0,Math.round(h*.06),w,Math.max(1,Math.round(h*.14))).data;
+    sum=0;sig=[];
+    for(let i=0;i<px.length;i+=4*97){const v=px[i]+px[i+1]+px[i+2];sig.push(v);sum+=v;}
+  }
   const b=map.getBearing(),prev=this.topSig;this.topSig={sig:sig,b:b};if(!prev||prev.sig.length!==sig.length) return;
   let same=0;for(let i=0;i<sig.length;i++) if(Math.abs(sig[i]-prev.sig[i])<6) same++;
   const turned=Math.abs(((b-prev.b+540)%360)-180);
@@ -35,46 +81,107 @@ TN.Rec.prototype.topCheck=function(map){
       cw:map.getCanvas().width,ch:map.getCanvas().height,hz:tr.getHorizon?Math.round(tr.getHorizon()):null,sky:!!(map.getSky&&map.getSky())});}
 };
 TN.Rec.prototype.shoot=function(canvas,map){
-  if(!this.rec) return;
-  this.videoFrame(canvas);
-  const now=Date.now(),R=this.rec;R.shots=R.shots||[];
-  const due=now-(this.shotT||0)>10000,ev=this.shotWhy&&now-(this.shotT||0)>2500;
-  if(!(due||ev)||R.shots.length>=300) return;
-  try{
+  const R=this.rec;if(!R)return;
+  const begin=performance.now();this.videoFrame(canvas);TN.prof?.('record-video',performance.now()-begin);
+  const now=Date.now();R.shots=R.shots||[];
+  const since=now-(this.shotT||0),why=this.shotWhy;
+  const due=since>10000,ev=why&&since>2500;
+  if(!(due||ev)||R.shots.length>=300||this.shotPending)return;
+  const w=320,h=Math.max(1,Math.round(320*canvas.height/canvas.width)),stamp=this.t();
+  const save=source=>{
+    if(this.rec!==R)return;
+    const t=performance.now();
     if(!this.cv){this.cv=document.createElement('canvas');this.cx=this.cv.getContext('2d');}
-    const w=320,h=Math.round(320*canvas.height/canvas.width);
-    if(this.cv.width!==w){this.cv.width=w;this.cv.height=h;}
-    this.cx.drawImage(canvas,0,0,w,h);
-    try{this.topCheck(map);}catch(e){}
-    R.shots.push([this.t(),this.cv.toDataURL('image/jpeg',0.6),ev?this.shotWhy:'']);
-    this.shotT=now;this.shotWhy=null;
-  }catch(e){}
+    if(this.cv.width!==w||this.cv.height!==h){this.cv.width=w;this.cv.height=h;}
+    this.cx.drawImage(source,0,0,w,h);
+    try{this.topCheck(map);}catch{}
+    R.shots.push([stamp,this.cv.toDataURL('image/jpeg',0.6),ev?why:'']);
+    TN.prof?.('record-snapshot-encode',performance.now()-t);
+  };
+  this.shotT=now;this.shotWhy=null;
+  if(typeof createImageBitmap==='function'&&typeof OffscreenCanvas==='function'&&!this.snapshotWorkerFailed){
+    if(!this.snapshotWorker){
+      try{this.snapshotWorker=new Worker('js/record-snapshot-worker.js?v=1');}
+      catch{this.snapshotWorkerFailed=true;return;}
+    }
+    const worker=this.snapshotWorker,id=(this.shotId||0)+1;this.shotId=id;this.shotPending=true;
+    const failed=()=>{
+      clearTimeout(timeout);this.shotPending=false;this.snapshotWorkerFailed=true;
+      worker.terminate();this.snapshotWorker=null;
+    };
+    const timeout=setTimeout(failed,10000);
+    worker.onerror=failed;
+    worker.onmessage=({data})=>{
+      if(data?.id!==id)return;
+      clearTimeout(timeout);this.shotPending=false;
+      if(this.rec!==R||!data.jpeg)return;
+      try{this.topCheck(map,data.signature,data.sum);}catch{}
+      R.shots.push([stamp,data.jpeg,ev?why:'']);
+    };
+    const t=performance.now();
+    try{
+      createImageBitmap(canvas).then(bitmap=>{
+        if(this.rec!==R||this.snapshotWorkerFailed){bitmap.close();clearTimeout(timeout);this.shotPending=false;return;}
+        try{worker.postMessage({id,bitmap,width:w,height:h},[bitmap]);}catch{bitmap.close();failed();}
+      },failed);
+    }catch{failed();}
+    TN.prof?.('record-snapshot-submit',performance.now()-t);
+  }else if(due&&!this.video){
+    try{save(canvas);}catch{}
+  }
 };
-/* Development video capture: local playback only until private upload is authorized. */
+/* Capture in small MediaRecorder chunks. The queue stores only ciphertext. */
 TN.Rec.prototype.videoFrame=function(canvas){
   if(!this.rec||this.videoUnavailable)return;
   try{
     if(!this.video){
       if(!globalThis.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error('Video unsupported');
-      const cv=document.createElement('canvas');cv.width=960;cv.height=Math.max(2,Math.round(960*canvas.height/canvas.width/2)*2);
-      const cx=cv.getContext('2d',{alpha:false}),stream=cv.captureStream(15);
-      const v=this.video={cv,cx,stream,last:0,bytes:0,chunks:[],offset:this.t()};
       const mime=['video/webm;codecs=vp8','video/webm'].find(m=>MediaRecorder.isTypeSupported(m));
       if(!mime)throw Error('WebM unsupported');
-      const mr=v.mr=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:800000});
-      const info=this.rec.info.video||(this.rec.info.video={offsetMs:v.offset,fps:15,width:960,localOnly:true,segments:[]});
-      const part=info.segments.length+1;info.segments.push({part,offsetMs:v.offset});
-      const tripStart=this.rec.start;
-      mr.ondataavailable=e=>{if(e.data.size){v.chunks.push(e.data);v.bytes+=e.data.size;}};
-      mr.onstop=()=>{stream.getTracks().forEach(t=>t.stop());if(v.chunks.length){const url=URL.createObjectURL(new Blob(v.chunks,{type:mime}));const a=document.createElement('a');a.href=url;a.download='mapkoon-'+tripStart+'-part-'+part+'.webm';a.textContent='Save video part '+part;a.style.cssText='position:fixed;bottom:90px;left:12px;z-index:9999;background:#222;color:white;padding:12px;border-radius:8px';a.style.bottom=(90+44*((part-1)%5))+'px';document.body.appendChild(a);a.addEventListener('click',()=>{setTimeout(()=>{URL.revokeObjectURL(url);a.remove();},60000);},{once:true});}if(this.video===v)this.video=null;};
-      mr.onerror=()=>{this.videoUnavailable=true;if(mr.state!=='inactive')mr.stop();};
-      mr.start(1000);
+      // Capture the rendered canvas directly. Copying WebGL to a second
+      // canvas for every video frame synchronously drained the GPU queue.
+      const stream=canvas.captureStream(10);
+      let mr;
+      try{mr=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:350000});}
+      catch(error){stream.getTracks().forEach(t=>t.stop());throw error;}
+      const v=this.video={stream,mr,pending:0,chain:Promise.resolve(),offset:this.t(),next:0,failed:false};
+      const info=this.rec.info.video={v:1,offsetMs:v.offset,fps:10,width:canvas.width,mime,chunks:0,complete:false};
+      const session=this.videoSession;
+      const tripStart=this.t0;
+      this.videoDone=new Promise(resolve=>{
+        mr.onstop=()=>{
+          stream.getTracks().forEach(t=>t.stop());
+          v.chain.finally(()=>{info.complete=!v.failed&&info.chunks>0;if(this.video===v)this.video=null;resolve();});
+        };
+      });
+      let chunkStart=v.offset;
+      const fail=error=>{
+        v.failed=true;this.videoUnavailable=true;info.error=String(error.message||error).slice(0,160);
+        TN.videoQueue.status('Private video stopped · '+info.error);
+        if(mr.state!=='inactive')mr.stop();
+      };
+      mr.ondataavailable=e=>{
+        if(!e.data.size||v.failed)return;
+        if(v.pending>=3){fail(new Error('Encryption queue could not keep up'));return;}
+        const index=v.next++,startMs=chunkStart,endMs=chunkStart=Math.max(chunkStart,Date.now()-tripStart);
+        v.pending++;
+        v.chain=v.chain.then(async()=>{
+          if(v.failed)return;
+          const key=await session;
+          if(!key)throw Error('Private video setup unavailable');
+          info.id=key.id;
+          await TN.videoQueue.queue(key,e.data,index,startMs,endMs);
+          info.chunks++;
+        }).catch(fail).finally(()=>{v.pending--;});
+      };
+      mr.onerror=()=>fail(new Error('Capture failed'));
+      mr.start(4000);
     }
-    const v=this.video,now=performance.now();if(!v.mr||v.mr.state!=='recording'||now-v.last<1000/15)return;
-    v.last=now;v.cx.drawImage(canvas,0,0,v.cv.width,v.cv.height);
-    v.cx.fillStyle='#222';v.cx.fillRect(0,0,220,28);v.cx.fillStyle='white';v.cx.font='18px sans-serif';v.cx.fillText('Trip '+(this.t()/1000).toFixed(1)+' s',8,20);
-    if(v.bytes>=40*1024*1024||this.t()-v.offset>=300000){this.note('video segment boundary',null);v.mr.stop();}
-  }catch(e){this.videoUnavailable=true;this.note('video unavailable',String(e.message));const v=this.video;if(v){if(v.mr&&v.mr.state!=='inactive')v.mr.stop();else{v.stream.getTracks().forEach(t=>t.stop());this.video=null;}}}
+    const v=this.video;
+    if(v.mr.state==='recording'&&this.t()-v.offset>=600000){this.videoUnavailable=true;v.mr.stop();}
+  }catch(e){this.videoUnavailable=true;this.note('video unavailable',e.message);
+    if(this.video?.mr.state!=='inactive')this.video?.stream.getTracks().forEach(t=>t.stop());
+  }
 };
 
 TN.Rec.prototype.gps=function(c){
@@ -101,12 +208,13 @@ TN.Rec.prototype.save=function(){
   /* (snapshots are too big for the browser storage: the crash backup keeps the drive data only) */
   try{localStorage.setItem('tn2_rec',JSON.stringify(Object.assign({},this.rec,{shots:undefined})));}catch(e){
     /* too big for the browser storage: keep the newest part */
-    try{const r=Object.assign({},this.rec,{shots:undefined,g:this.rec.g.slice(-20000),f:this.rec.f.slice(-6000)});localStorage.setItem('tn2_rec',JSON.stringify(r));}catch(e2){}
+    try{const r=Object.assign({},this.rec,{shots:undefined,diag:undefined,g:this.rec.g.slice(-20000),f:this.rec.f.slice(-6000)});localStorage.setItem('tn2_rec',JSON.stringify(r));}catch(e2){}
   }
 };
 TN.Rec.prototype.stop=function(){
   if(!this.rec) return null;
   if(this.video&&this.video.mr&&this.video.mr.state!=='inactive')this.video.mr.stop();
+  this.longTasks?.disconnect();this.longTasks=null;
   clearInterval(this.timer);this.rec.dur=this.t();
   /* (v2, Nov 21: the drive stays saved in this browser until it is uploaded; a failed upload never loses it) */
   this.save();const r=this.rec;this.rec=null;

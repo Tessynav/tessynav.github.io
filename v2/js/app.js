@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=136;
+TN.APPBUILD=138;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -20,24 +20,36 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     attributionControl:{customAttribution:'Roads: © OpenStreetMap contributors | Signs: Ville de Montréal'}});
   document.body.classList.add('tn-app');   /* (the buttons can show now) */
   const net=new TN.Net(),track=new TN.Track(net),scene=new TN.Scene(map,net),rec=new TN.Rec();
+  // A model attaches when the owner supplies its first display pose.
+  const boot=Date.now();
+  const wireDiagnostic=()=>{track.diagnose=(kind,data)=>rec.event(kind,data);};
+  wireDiagnostic();
+  rec.initialState=()=>({sessionAgeMs:Date.now()-boot,
+    navigationType:performance.getEntriesByType('navigation')[0]?.type??null,
+    update:new URLSearchParams(location.search).has('r'),lastKnown:start,engine:track.engine||'V46',
+    owner:track.presentationState??null,pose:track.world?{x:track.world.x,z:track.world.z,y:track.world.y,hd:track.world.hd}:null,
+    expired:!!track.verticalExpired,verticalRoad:track.verticalSurface?.ref?.id??null,
+    verticalStation:track.verticalSurface?.hit?.s??null,roadRevision:net.ver,heightRevision:net.hVer??0});
+
   /* the background road builder: builds the 3D road areas on its own thread (the screen never waits for it); it gets
      the same road packs and the heights worked out here. Off with ?rw=0, and it switches itself off if it fails. */
   TN.RW=null;
   if(typeof Worker!=='undefined'&&!/[?&]rw=0/.test(location.search)){try{
     const sv=n=>{const e=document.querySelector('script[src*="'+n+'.js"]');return e&&(e.getAttribute('src').match(/v=(\d+)/)||[])[1]||'1';},rv=sv('roads');
-    const W=new Worker('js/roadworker.js?v=9&r='+rv+'&b='+sv('buildings')+'&s='+sv('shadows')),RW={w:W,ready:false,ver:-1,syncVer:-1,sj:null,pend:new Map(),id:0,failed:false,t0:performance.now()};
+    const W=new Worker('js/roadworker.js?v=10&r='+rv+'&b='+sv('buildings')+'&s='+sv('shadows')),RW={w:W,ready:false,ver:-1,syncVer:-1,sj:null,pend:new Map(),id:0,failed:false,t0:performance.now()};
     /* if it stops: everything is done here again as before, heights included (a full rebuild) */
     const failAll=()=>{if(RW.failed&&!net.remoteHeights) return;RW.failed=true;net.mirror=false;
       if(net.remoteHeights){net.remoteHeights=false;if(!net.job) net.startRebuild();else net._dirty=true;}
       for(const cb of RW.pend.values()){try{cb(null,'stopped');}catch(e){}}RW.pend.clear();};
     TN.RWfail=failAll;
     /* (for the trip recording: what the background builder did) */
-    const rwNote=(k,d)=>{try{if(rec&&rec.rec) rec.note('road builder',Object.assign({ev:k},d||{}));}catch(e){}};RW.note=rwNote;
+    const rwNote=(k,d)=>{rec.event('road-worker-'+k,d);};RW.note=rwNote;
     W.onmessage=e=>{const m=e.data;
       if(m.t==='ready'){RW.ready=true;rwNote('ready');}
-      else if(m.t==='heights'){const t0=performance.now();net.applyHeights(m.h);net.hVer=(net.hVer||0)+1;TN.prof('network',performance.now()-t0);}
-      else if(m.t==='synced'){RW.ver=m.ver;RW.syncedT=performance.now();}
-      else if(m.t==='cell'||m.t==='bld'||m.t==='error'){const cb=RW.pend.get(m.id);RW.pend.delete(m.id);if(cb) cb(m.t==='cell'?m.L:m.t==='bld'?m.R:null,m.t==='error'?m.msg:null,m.ver);
+      else if(m.t==='heights'&&m.ver===net.ver){rwNote('heights-installed',[m.ver,m.hVer]);const t0=performance.now();net.applyHeights(m.h);net.hVer=m.hVer;TN.prof('network',performance.now()-t0);}
+      else if(m.t==='synced'){rwNote('completed',[m.ver,m.hVer]);RW.ver=m.ver;RW.hVer=m.hVer;RW.syncedT=performance.now();}
+      else if(m.t==='cell'||m.t==='bld'||m.t==='error'){const cb=RW.pend.get(m.id);RW.pend.delete(m.id);if(cb) cb(m.t==='cell'?m.L:m.t==='bld'?m.R:null,m.t==='error'?m.msg:null,m.ver,m.hVer);
+        if(m.t==='cell')rwNote('cell-completed',[m.id,m.k,m.ver,m.hVer]);
         if(m.t==='error'){rwNote('error',{msg:String(m.msg).slice(0,200)});
           /* an error while catching up with the network (not one area): the background builder is out of step, so
              everything goes back to being done here */
@@ -128,6 +140,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     if(!idx) return;
     const tx=Math.floor(lng/idx.r3t),ty=Math.floor(lat/idx.r3t),px=Math.floor(tx/idx.pack),py=Math.floor(ty/idx.pack);
     covered=idx.regions.some(r=>lng>=r.bbox[0]&&lng<=r.bbox[2]&&lat>=r.bbox[1]&&lat<=r.bbox[3]);
+    track.outsideCoverage=!covered;
     for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
       const k=(px+dx)+'_'+(py+dy);
       /* (not again if it's already here, on its way, waiting to be added, or being added right now) */
@@ -157,10 +170,32 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   },600);
 
   /* ---------- GPS ---------- */
+  let lastObservation=-Infinity,lastLocationWrite=0,pendingLocation=null,savedLocation=null;
+  function persistLiveLocation(now,force=false){
+    if(!pendingLocation||!force&&now-lastLocationWrite<1000)return;
+    lastLocationWrite=now;
+    const value=JSON.stringify(pendingLocation);
+    if(value!==savedLocation){
+      try{localStorage.setItem('lastPos',value);savedLocation=value;}catch(e){}
+    }
+  }
+  addEventListener('pagehide',()=>persistLiveLocation(Date.now(),true));
   function onPos(p){
     const c=p.coords,now=Date.now();
     rec.gps(c);
-    track.gps(now,c.longitude,c.latitude,c.accuracy,c.speed==null?null:c.speed*(TN.replay?TN.replay.k:1),c.heading);
+    const observation=track.isHybrid?TN.hybridFixTime(TN.replay?p.replayTime:p.timestamp,now,lastObservation):now;
+    // Preserve the established matcher clock on live navigation. Source
+    // time orders observations and rejects stale fixes, while the matcher
+    // integrates pose from the time an accepted observation is applied.
+    const stamp=observation===null?null:now;
+    if(stamp!==null){
+      lastObservation=observation;
+      track.gps(stamp,c.longitude,c.latitude,c.accuracy,c.speed==null?null:c.speed*(TN.replay?TN.replay.k:1),c.heading);
+    }
+    if(rec.rec)rec.gpsDiagnostic(TN.replay?'replay':'browser-geolocation',p.timestamp??null,now,
+      stamp!==null&&track.last?.t===stamp?stamp:null,
+      stamp!==null&&track.good?.t===stamp?(track.fixPending?'pending-worker':stamp):null);
+    if(stamp===null)return;
     if(garage){try{garage.fix(c.accuracy,c.speed);}catch(e){}}
     if(TN.habits){try{TN.habits.pos(c.longitude,c.latitude,c.speed,c.accuracy);}catch(e){}}   /* (a replay at 2x or 4x: the car moves that much faster) */
     $('speed').innerHTML=Math.round((c.speed||0)*3.6)+' <small>km/h</small>';
@@ -174,7 +209,10 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     else if(c.accuracy>=9999&&road){}
     else if(c.accuracy>60) $('status').innerHTML='Finding your car… <span class="g">GPS '+(c.accuracy>=9999?'searching':Math.round(c.accuracy)+' m')+'</span>';
     else $('status').innerHTML=(road||'Finding the road…')+' <span class="g">· GPS '+Math.round(c.accuracy)+' m'+(covered?'':' · outside the map')+'</span>';
-    if(c.accuracy<100){try{localStorage.setItem('lastPos',JSON.stringify([+c.longitude.toFixed(5),+c.latitude.toFixed(5)]));}catch(e){}}
+    if(!TN.replay&&c.accuracy<100){
+      pendingLocation=[+c.longitude.toFixed(5),+c.latitude.toFixed(5)];
+      persistLiveLocation(now);
+    }
     if(follow) wantPacks(c.longitude,c.latitude);
   }
   let gpsStartT=0,gpsGoodT=0,gpsLastAcc=1e9,gpsRestarts=0;
@@ -317,6 +355,12 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   /* while recording, the button shows the time since the recording started (minutes:seconds), so a moment can be
      pointed out ("at 12:30 I turned on ..."); the same time is what the recording uses */
   let recTick=null;
+  TN.configurePrivateVideo=()=>{
+    panel('<b>Private video</b><br><small>Enter the existing video upload password. Leave blank to disable video on this browser. The trip password encrypts the recording.</small>'+
+      '<br><input id="tn-video-pass" type="password" autocomplete="off" aria-label="Video upload password">',
+      [['Save',()=>{const input=$('tn-video-pass');try{TN.videoQueue.configure(input.value);hide();}
+         catch{panel('Video configuration could not be saved in this browser.',[['Close',hide]]);}}],['Cancel',hide]]);
+  };
   const recTime=()=>{const s=Math.max(0,Math.floor((Date.now()-rec.t0)/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
   $('rec').onclick=async(ev,force)=>{
     /* (a drive not uploaded yet: offered first, so a new recording doesn't replace it) */
@@ -330,12 +374,12 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   };
   async function uploadTrip(trip){
     panel('Encrypting and uploading…',[]);
-    try{const name=await TN.up.upload(trip);
+    try{if(trip.info?.video)await rec.videoDone;const name=await TN.up.upload(trip);
       /* remember it in this car's list of recordings (Trips button) */
       try{localStorage.removeItem('tn2_rec');}catch(e){}
   try{const L=JSON.parse(localStorage.getItem('tn2_trips')||'[]');L.unshift({n:name,t:Date.now(),d:Math.round((trip.dur||0)/60000)});localStorage.setItem('tn2_trips',JSON.stringify(L.slice(0,40)));}catch(e){}
-panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>Send this name to Claude.</small>',[['Close',hide]]);}
-    catch(e){panel('Upload failed:<br><small>'+String(e.message||e)+'</small><br><small>Your drive is kept in this car, it will be offered again next time.</small>',[['Try again',()=>uploadTrip(trip)],['Set up',()=>upCode(trip)],['Close',hide]]);}
+panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>Send this name to Claude.</small>',[['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);}
+    catch(e){panel('Upload failed:<br><small>'+String(e.message||e)+'</small><br><small>Your drive is kept in this car, it will be offered again next time.</small>',[['Try again',()=>uploadTrip(trip)],['Set up',()=>upCode(trip)],['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);}
   }
   /* (Nov 21: upload setup in the car with the short code from the phone) */
   function upCode(trip){
@@ -393,19 +437,27 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       try{sessionStorage.setItem('tn_rp_pass',pass);}catch(x){}
     }catch(err){panel('Couldn’t load this trip: '+String(err.message||err).replace(/[<>&]/g,''),[['Back',showTrips],['Close',hide]]);return;}
     if(exportOnly){
-      const data={v:trip.v,start:trip.start,dur:trip.dur,g:trip.g,f:trip.f,p:trip.p,e:trip.e,x:trip.x,n:trip.n};
+      const data={v:trip.v,start:trip.start,dur:trip.dur,g:trip.g,f:trip.f,p:trip.p,e:trip.e,x:trip.x,n:trip.n,diag:trip.diag,video:trip.info?.video};
       const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
       const url=URL.createObjectURL(blob),a=document.createElement('a');
       a.href=url;a.download=n+'-diagnostics.json';a.textContent='Download diagnostics JSON';
       panel('Diagnostics decrypted locally. This file contains private location data. Share only if you choose.',[['Download',()=>{document.body.appendChild(a);a.click();a.remove();}],['Back',()=>{URL.revokeObjectURL(url);showTrip(n); }]]);
       setTimeout(()=>URL.revokeObjectURL(url),300000);return;
     }
-    const g=(trip.g||[]).filter(r=>r&&r[1]!=null&&r[2]!=null);
+    const delivery=new Map((trip.diag?.fixes||[]).map(entry=>[entry[0],entry]));
+    const g=(trip.g||[]).map((r,i)=>{
+      if(!r)return r;
+      const row=delivery.get(i),t=row?.[2],arrival=row?.[3]-trip.start;
+      return Number.isFinite(arrival)&&Math.abs(arrival-r[0])<=100?[arrival,...r.slice(1),t??null]:r;
+    }).filter(r=>r&&r[1]!=null&&r[2]!=null);
     if(g.length<10){panel('This trip has no GPS to replay.',[['Close',hide]]);return;}
-    hide();startReplay(g,n,trip.start,trip.n||[]);
+    hide();startReplay(g,n,trip.start,trip.n||[],trip.diag?.initial);
   }
-  function resetTrack(){const f=new TN.Track(net);for(const k of Object.keys(track)) delete track[k];Object.assign(track,f);}
-  function startReplay(g,n,t0,events=[]){
+  function resetTrack(reason){
+    const f=new TN.Track(net);for(const k of Object.keys(track)) delete track[k];Object.assign(track,f);
+    lastObservation=-Infinity;wireDiagnostic();rec.event('pose-reset',reason);
+  }
+  function startReplay(g,n,t0,events=[],initial=null){
     const routes=events.filter(e=>e[1]==='route line'&&Array.isArray(e[2]?.c)&&e[2].c.length>1).sort((a,b)=>a[0]-b[0]);
     let shownRoute=null;
     let fittedRoute=null,fitVersion=null;
@@ -445,7 +497,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       ['pins','Map pins','.maplibregl-marker',false]];
     const R=TN.replay={g:g,i:0,t:g[0][0],k:1,play:true,dur:g[g.length-1][0],n:n,film:false,t0:typeof t0==='number'?t0:0};
     sky();
-    resetTrack();startFollow();
+    resetTrack('replay-start');
+    if(track.isHybrid&&initial?.pose)track.replayInitial=initial;
+    startFollow();
     const st=document.createElement('style');
     st.textContent='#tn-rp{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:18px;background:rgba(20,22,26,.92);color:#fff;font:600 14px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4);width:min(760px,calc(100vw - 32px));box-sizing:border-box;transition:opacity .4s}'+
       '#tn-rp button{background:rgba(255,255,255,.12);border:0;color:#fff;border-radius:12px;height:40px;min-width:44px;padding:0 10px;font:600 14px system-ui;cursor:pointer;flex:none}#tn-rp button.on{background:#2f6fe4}#tn-rp .tm{font-variant-numeric:tabular-nums;flex:none;min-width:92px;text-align:center}'+
@@ -489,7 +543,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     pp.onclick=()=>{if(R.i>=g.length) seek(0);R.play=!R.play;ui();};
     bar.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{R.k=+b.dataset.k;bar.querySelectorAll('[data-k]').forEach(o=>o.classList.toggle('on',o===b));});
     /* jumping on the timeline: the car starts fresh from there, like opening the app at that spot */
-    const seek=f=>{R.audit=[];R.telemetry=null;R.telemetryState=null;R.telemetryBin=null;R.previousMainMs=null;R.t=g[0][0]+f*(R.dur-g[0][0]);let i=0;while(i<g.length&&g[i][0]<R.t) i++;R.i=i;resetTrack();frameBody.rpCar=null;
+    const seek=f=>{R.audit=[];R.telemetry=null;R.telemetryState=null;R.telemetryBin=null;R.previousMainMs=null;R.t=g[0][0]+f*(R.dur-g[0][0]);let i=0;while(i<g.length&&g[i][0]<R.t) i++;R.i=i;resetTrack('replay-seek');if(i===0&&track.isHybrid&&initial?.pose)track.replayInitial=initial;frameBody.rpCar=null;
       if(!R.play){R.play=true;setTimeout(()=>{R.play=false;ui();},1200);}   /* (paused: play 1 s so the car appears at the new spot, then hold) */
       startFollow();ui();sky();};
     sl.oninput=()=>{dragging=true;tm.textContent=fmt(+sl.value/1000*(R.dur-g[0][0]))+' / '+fmt(R.dur-g[0][0]);};
@@ -537,14 +591,14 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     bar.querySelector('.x').onclick=()=>{
       clearInterval(R.timer);clearTimeout(idleT);bar.remove();st.remove();document.body.classList.remove('tn-film');FILM_G.forEach(g=>document.body.classList.remove('tnh-'+g[0]));
       document.removeEventListener('pointerdown',wake,true);document.removeEventListener('mousemove',wake,true);
-      clearInterval(routeTimer);try{if(map.getLayer('tn-replay-route')) map.removeLayer('tn-replay-route');if(map.getSource('tn-replay-route')) map.removeSource('tn-replay-route');}catch(e){} TN.replay=null;frameBody.rpCar=null;resetTrack();restartGps();sky();
+      clearInterval(routeTimer);try{if(map.getLayer('tn-replay-route')) map.removeLayer('tn-replay-route');if(map.getSource('tn-replay-route')) map.removeSource('tn-replay-route');}catch(e){} TN.replay=null;frameBody.rpCar=null;resetTrack('replay-end');restartGps();sky();
       $('speed').innerHTML='0 <small>km/h</small>';};
     /* the clock: recorded GPS fixes are given to the app at the moment they came in that day (times the speed) */
     let last=performance.now(),uiT=0;
-    R.timer=setInterval(()=>{const now=performance.now(),dt=Math.min(250,now-last);last=now;
+    R.timer=setInterval(()=>{const now=performance.now(),dt=now-last;last=now;
       if(R.play&&!dragging){R.t+=dt*R.k;
         while(R.i<g.length&&g[R.i][0]<=R.t){const r=g[R.i++];
-          onPos({coords:{latitude:r[1],longitude:r[2],accuracy:r[3]==null?5:r[3],speed:r[4],heading:r[5]}});}
+          onPos({timestamp:r[6]??null,replayTime:Date.now()-(R.t-r[0])/R.k,coords:{latitude:r[1],longitude:r[2],accuracy:r[3]==null?5:r[3],speed:r[4],heading:r[5]}});}
         if(R.i>=g.length){R.play=false;R.t=R.dur;}
         if(R.clipEnd&&R.t>=R.clipEnd){R.play=false;R.clipEnd=null;}}
       if(now-uiT>250){uiT=now;ui();}
@@ -571,12 +625,12 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     const render=()=>{
       const mine=new Set(L.map(x=>x.n));
       const rows=L.map(x=>({n:x.n,sub:tripLabel(x.n)+(x.d?' \u00b7 '+x.d+' min':'')+' \u00b7 this car'})).concat((more||[]).filter(n=>!mine.has(n)).map(n=>({n:n,sub:tripLabel(n)})));
-      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(repoErr?repoErr:more===null?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div>',[['Reconnect',()=>upCode(null)],['Close',hide]]);return;}
+      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(repoErr?repoErr:more===null?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div>',[['Reconnect',()=>upCode(null)],['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);return;}
       const bin='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
       panel('<b>Recordings</b><div id="tn-trips" style="max-height:50vh;overflow:auto;margin-top:10px;text-align:left">'+
         rows.slice(0,30).map((r,i)=>'<div data-row="'+i+'" style="display:flex;align-items:center;gap:8px;padding:8px 6px 8px 10px;border-bottom:1px solid var(--tn-line)">'+
           '<div data-i="'+i+'" style="flex:1;min-width:0;padding:4px 0;cursor:pointer">'+r.n+'<br><small style="color:var(--tn-sub)">'+r.sub+'</small></div>'+
-          '<button data-del="'+i+'" aria-label="Delete trip" style="flex:none;width:48px;height:48px;border:none;border-radius:10px;background:transparent;color:#e5534b;display:flex;align-items:center;justify-content:center;cursor:pointer">'+bin+'</button></div>').join('')+'</div>',[['Close',hide]]);
+          '<button data-del="'+i+'" aria-label="Delete trip" style="flex:none;width:48px;height:48px;border:none;border-radius:10px;background:transparent;color:#e5534b;display:flex;align-items:center;justify-content:center;cursor:pointer">'+bin+'</button></div>').join('')+'</div>',[['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);
       document.querySelectorAll('#tn-trips [data-i]').forEach(el=>el.onclick=()=>showTrip(rows[+el.dataset.i].n));
       /* the trash button asks first, right in that row */
       document.querySelectorAll('#tn-trips [data-del]').forEach(el=>el.onclick=()=>{
@@ -794,15 +848,16 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         setTimeout(()=>d.classList.remove('on'),5200);setTimeout(()=>{d.remove();st.remove();},6000);
         try{if(TN.voice&&TN.voice.say&&!(TN.settings&&TN.settings.voice===false)) TN.voice.say(fr?'Salut, moi c\u2019est Rocco. Bienvenue dans MapKoon !':'Hi, I\u2019m Rocco. Welcome to MapKoon!');}catch(e){}};}}catch(e){}
   /* snapshots are taken right after the map is drawn (the picture is only complete at that moment) */
-  map.on('render',()=>{if(rec.rec) rec.shoot(map.getCanvas(),map);});
+  map.on('render',()=>{if(rec.rec){const t=performance.now();rec.shoot(map.getCanvas(),map);TN.prof('recording',performance.now()-t);}});
   let last=performance.now(),fpsN=0,fpsT=performance.now(),worst=0,lastRec=0,prevCar=null,lastFps=0;
   let loopErr=0;
+  let displayFrameId=0;
   function loop(){
     requestAnimationFrame(loop);
     const measure=replayTelemetry&&TN.replay?.play;
-    const start=measure?performance.now():0;
+    const record=!!rec.rec,start=measure||record?performance.now():0;displayFrameId++;
     try{frameBody();}catch(e){if(loopErr++<5) console.warn('frame',e);}
-    finally{if(measure&&TN.replay)TN.replay.previousMainMs=performance.now()-start;}
+    finally{if(measure&&TN.replay)TN.replay.previousMainMs=performance.now()-start;if(record)rec.previousFrameMs=performance.now()-start;}
   }
   const replayTelemetry=new URLSearchParams(location.search).has('replayTelemetry');
   function appendReplayTelemetry(report,rows,row,limit){
@@ -864,7 +919,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     {const RW=TN.RW;if(RW&&RW.ready&&!RW.failed&&!net.job&&RW.syncVer!==net.ver&&!(RW.syncVer!==RW.ver&&RW.syncT&&performance.now()-RW.syncT<15000)){const tn=performance.now();
       if(!RW.sj){RW.sj=net.workerSyncJob();RW.sjVer=net.ver;}
       let r;do{r=RW.sj.next();}while(!r.done&&performance.now()-tn<Math.max(1,Math.min(3,TN.workLeft())));
-      if(r.done){RW.sj=null;if(RW.sjVer===net.ver){try{RW.w.postMessage(r.value.msg,r.value.transfer);RW.syncVer=net.ver;RW.syncT=performance.now();}catch(e){if(TN.RWfail) TN.RWfail();}}}
+      if(r.done){RW.sj=null;if(RW.sjVer===net.ver){try{r.value.msg.hVer=(net.hVer||0)+(r.value.msg.remote?1:0);RW.w.postMessage(r.value.msg,r.value.transfer);RW.note?.('requested',[net.ver,r.value.msg.hVer]);RW.syncVer=net.ver;RW.syncT=performance.now();}catch(e){if(TN.RWfail) TN.RWfail();}}}
       TN.prof('network',performance.now()-tn);}}
     const t0=performance.now();
     /* (a paused replay: the car stays exactly where it is. The tracking otherwise kept moving it ahead on its last
@@ -872,6 +927,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     let car;
     if(TN.replay&&!TN.replay.play&&frameBody.rpCar) car=Object.assign({},frameBody.rpCar);
     else{car=track.frame(Date.now(),dt);if(TN.replay&&car) frameBody.rpCar=Object.assign({},car);}
+    const rawDiagnostic=(rec.rec||replayTelemetry&&TN.replay?.play)&&car?{pose:[car.x,car.y,car.z,car.hd],id:car.wid??null,locked:!!car.snapped}:null;
     // Replay-only telemetry; never modifies tracking or sends location data.
     if(TN.replay?.play&&car&&Number.isFinite(car.x)&&Number.isFinite(car.z)){
       const R=TN.replay,A=R.audit||(R.audit=[]),p=A[A.length-1];
@@ -901,7 +957,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       /* the car on screen is DRIVEN like a real car: it only moves forward along its nose and steers toward where
          it should be (a point a little ahead on its path), within a real turning circle. Corrections happen by
          steering, never by sliding, so it can't move sideways (corners, roundabouts, parking lots). */
-      if(track.engine&&car.engine){dX=car.x;dZ=car.z;dH=car.hd;dispHd=car.hd;TN.drawnCar={x:dX,z:dZ};}
+      if(track.isHybrid&&car.engine){dX=car.x;dZ=car.z;dH=car.hd;dispHd=car.hd;TN.drawnCar={x:dX,z:dZ};}
       else {const vT=track.last?track.last.v:0;
        /* (just released from the route after leaving it: placed straight at the real position if it's more than
           8 m away, rather than driving across a median to get there) */
@@ -933,9 +989,22 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        car=Object.assign({},car,{x:dX,z:dZ,hd:dH});dispHd=dH;}
       /* the car's height changes at most 5 m per second: when it moves onto a road piece at another height (a ramp
          beside a raised highway, after navigation ends), it glides up or down instead of jumping 10 m at once */
-      {const yT=car.y||0;if(TN._ys==null||Math.abs(yT-TN._ys)>30) TN._ys=yT;else{const st=5*Math.min(0.1,dt||0.016);TN._ys+=Math.max(-st,Math.min(st,yT-TN._ys));}}
+      {const yT=car.y||0;if(TN._ys==null||car.groundReset||Math.abs(yT-TN._ys)>30) TN._ys=yT;else{const st=5*Math.min(0.1,dt||0.016);TN._ys+=Math.max(-st,Math.min(st,yT-TN._ys));}}
       /* (the drawn car follows the tracking directly again: the extra sideways smoothing of builds 116 and 117 caused the
          stepping and the zigzag on screen, while the tracking itself, in the recordings, was smooth) */
+      let presentation=null;
+      if(track.isHybrid&&!TN.inGarage){
+        presentation=scene.vehicleSurface(car,track.good?.acc);
+        if(presentation?.kind==='unsupported-near-road'){
+          const status=$('status');
+          if(status)status.textContent='GPS position approximate · road uncertain';
+        }
+        if(presentation?.point){
+          car=Object.assign({},car,{x:presentation.point[0],z:presentation.point[1]});
+          TN.drawnCar={x:car.x,z:car.z};
+        }
+      }
+
       scene.placeCar(car.x,car.z,TN._ys,dispHd,track.last?track.last.v:0,dt);
       if(ground){try{ground.update({x:car.x,z:car.z,hd:dispHd},dt);}catch(e){}}
       if(TN.shadows){try{const sl=TN.fromLocal(car.x,car.z);TN.shadows.update(sl[0],sl[1],{x:car.x,z:car.z,y:car.y,hd:dispHd,br:car.br});}catch(e){}}
@@ -1061,6 +1130,23 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        const on=braking||Date.now()-(brk.hold||0)<800||(v<0.5&&Date.now()-brk.moved<600000);
        brk.k+=((on?1:0)-brk.k)*Math.min(1,dt*(on?12:5));try{scene.setBrake(Math.round(brk.k*20)/20);}catch(e){}}
       try{scene.blinkTick(performance.now());}catch(e){}
+      if(replayTelemetry&&TN.replay?.play){
+        const R=TN.replay,t=R.telemetry;
+        if(t&&(!R.lastDisplay||R.t-R.lastDisplay>=200||gap>50)){
+          R.lastDisplay=R.t;
+          const model=scene.car3d,p=model?.position,center=map.getCenter();
+          appendReplayTelemetry(t,t.display||(t.display=[]),{frame:displayFrameId,t:Math.round(R.t),
+            raw:rawDiagnostic??null,draw:p?[p.x,p.y,p.z,-model.rotation.y/TN.R,model.visible]:null,
+            camera:[center.lng,center.lat,map.getBearing(),map.getPitch(),map.getZoom()],
+            revisions:[net.ver,net.hVer??0,track.revision??null,track.heightRevision??null],
+            surface:presentation,association:track.surfaceState??null},4800);
+        }
+      }
+      if(rec.rec){
+        const model=scene.car3d,p=model?.position;
+        rec.displayFrame(displayFrameId,gap,track,rawDiagnostic,p?{x:p.x,y:p.y,z:p.z,heading:-model.rotation.y/TN.R,visible:model.visible}:null,
+          map,presentation,net,follow);
+      }
       if(rec.rec&&Date.now()-lastRec>=500){
         lastRec=Date.now();rec.frame(car,map.getZoom(),follow);
         /* something looks wrong: take a snapshot right away */
@@ -1074,6 +1160,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         prevCar={x:car.x,z:car.z,y:car.y||0};
       }
     }else{
+
+      if(rec.rec)rec.displayFrame(displayFrameId,gap,track,null,null,map,null,net,follow);
       const c=map.getCenter();scene.update(c.lng,c.lat);
       if(trees){try{trees.update(c.lng,c.lat,lastFps);}catch(e){}}
       if(buildings){try{buildings.update(c.lng,c.lat,lastFps);}catch(e){}}
