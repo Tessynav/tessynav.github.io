@@ -161,6 +161,9 @@
     }
     return last + .999;
   }
+  function laneTravelU(dir, width, offset) {
+    return width / 2 + dir * offset;
+  }
   Track.prototype.laneGeo = function (r, dir, lane, width = r.w, point) {
     if (r.lp && point && dir > 0) {
       let offset = -width / 2;
@@ -188,6 +191,17 @@
       let dir;
       if (hv) dir = (c.tx * hv[0] + c.tz * hv[1]) >= 0 ? 1 : -1;
       else if (st && st.k === c.k) dir = st.dir; else dir = 1;
+      if (st && !st.free && st.k === c.k && !r.ow) {
+        if (dir === st.dir) st.turnSince = null;
+        else {
+          const heading = f.hd == null ? null : f.hd * Math.PI / 180;
+          const course = heading == null || dir * (c.tx * Math.sin(heading) - c.tz * Math.cos(heading)) > .5;
+          const moving = v >= 3 && mvl > 3 && dir * (mvx * c.tx + mvz * c.tz) > mvl * .6;
+          if (!moving || !course || (this.lastFix && f.t - this.lastFix.t > 1)) st.turnSince = null;
+          else if (st.turnSince == null) st.turnSince = f.t;
+          if (st.turnSince == null || f.t - st.turnSince < .45) dir = st.dir;
+        }
+      }
       if (r.ow && dir < 0) { if (v > 1) continue; dir = 1; }
       const band = r.ow ? c.width / 2 : c.width / 4, ctr = r.ow ? 0 : -dir * c.width / 4;
       /* how far outside your half of the road you are, counting past-the-end too (a road that has ended is not yours) */
@@ -250,21 +264,22 @@
       this.st = { free: true, x: f.x, z: f.z, hd: f.hd, v, t: f.t }; this.lastFix = f; return;
     }
     const r = net.roads[best.k];
-    if (!st || st.free || st.k !== best.k) {
-      if (st && !st.free) {
+    const reversing = st && !st.free && st.k === best.k && st.dir !== best.dir;
+    if (!st || st.free || st.k !== best.k || reversing) {
+      if (st && !st.free && !reversing) {
         this.stats.switches++;
         if (!net.joined(st.k, best.k)) this.stats.jumps++;
       }
       /* lane: keep the same lane number across a junction when it still exists, else the measured one */
-      const g0 = this.laneGeo(r, best.dir, 0, best.width), u = best.dir > 0 ? best.d + best.width / 2 : best.width / 2 - best.d;
+      const g0 = this.laneGeo(r, best.dir, 0, best.width), u = laneTravelU(best.dir, best.width, best.d);
       const meas = Math.max(0, Math.min(r.ln - 1, Math.floor(lanePosition(r, best, u, g0.lw))));
       /* (v3, Nov 26 17:06 drive: where lanes are added or merge, keeping the lane NUMBER moved the car sideways) keep the
          car where it is drawn across the road instead, and pick the lane under it on the new road */
       let lane = meas, lat = this.laneGeo(r, best.dir, meas, best.width, best).off;
-      if (st && !st.free) {
+      if (st && !st.free && !reversing) {
         const here = this.raw && net.near(this.raw.x, this.raw.z, 12).find(c => c.k === best.k);
         if (here) {
-          const uh = best.dir > 0 ? here.d + here.width / 2 : here.width / 2 - here.d;
+          const uh = laneTravelU(best.dir, here.width, here.d);
           lane = Math.max(0, Math.min(r.ln - 1, Math.floor(lanePosition(r, here, uh, this.laneGeo(r,best.dir,0,here.width).lw))));
           /* (Nov 27 9:33 drive, end of the Champlain Bridge: switching onto the narrower ramp, the car was kept at the road's
              very edge, half of it over the side) the car's centre stays at least half a car inside the edge */
@@ -274,7 +289,7 @@
           const alignment = (q.tx*st.dir)*(next.tx*best.dir)+(q.tz*st.dir)*(next.tz*best.dir);
           if(alignment>0.85 && Number.isFinite(st.lat)){
             const lateral=st.lat*(q.tx*next.tx+q.tz*next.tz);
-            const uh=best.dir>0?lateral+best.width/2:best.width/2-lateral;
+            const uh=laneTravelU(best.dir, best.width, lateral);
             lane=Math.max(0,Math.min(r.ln-1,Math.floor(lanePosition(r, best, uh, g0.lw))));
             const lim=Math.max(0,best.width/2-Math.max(1,g0.lw/2));
             lat=Math.max(-lim,Math.min(lim,lateral));
@@ -284,7 +299,7 @@
       /* (v3, Nov 26 drive: right after turning onto the next road the car raced ~5 m ahead) start on the new road where the
          car is drawn now, not where the GPS is: the gentle catch-up below closes any gap instead of a sudden slide */
       let s0 = best.s;
-      if (st && !st.free && this.raw) for (const c of net.near(this.raw.x, this.raw.z, 12)) if (c.k === best.k && Math.abs(c.s - best.s) < 20) s0 = c.s;
+      if (st && !st.free && !reversing && this.raw) for (const c of net.near(this.raw.x, this.raw.z, 12)) if (c.k === best.k && Math.abs(c.s - best.s) < 20) s0 = c.s;
       this.st = { k: best.k, dir: best.dir, s: s0, lane, lat, v, t: f.t, acc: 0 };
     } else {
       /* (v3, Nov 26 drive: pulling away from a stop, the car surged ahead at twice your speed for a second) the GPS's
@@ -302,12 +317,18 @@
       else if ((s - st.s) * st.dir < 0) s = st.s;                  /* never backwards */
       st.s = Math.max(0, Math.min(r.L, s)); st.v = vUse; st.t = f.t; st.dir = best.dir;
       /* lane change only when the GPS stays in the other lane for 2.5 s and is clearly in it */
-      const g0 = this.laneGeo(r, st.dir, 0, best.width), u = st.dir > 0 ? best.d + best.width / 2 : best.width / 2 - best.d;
+      const g0 = this.laneGeo(r, st.dir, 0, best.width), u = laneTravelU(st.dir, best.width, best.d);
       const meas = Math.max(0, Math.min(r.ln - 1, Math.floor(lanePosition(r, best, u, g0.lw))));
       /* (v3, Nov 26 15:27 drive: the car changed lanes on the Champlain Bridge while you didn't) the GPS slowly drifts
          sideways, a couple of metres over a minute; that alone moved the car to another lane. A real lane change is a
          quick sideways move (about a lane in a few seconds): now the car changes lane only after one; a slow drift
          changes it only if it stays in the other lane for half a minute (to correct a wrong start) */
+      const precise = !Number.isFinite(f.acc) || f.acc <= Math.max(2.5, .9 * g0.lw);
+      if (!precise || v < 2) {
+        st.lh = []; st.acc = 0; st.slow = 0; st.pendingLane = null;
+        this.lastFix = f;
+        return;
+      }
       const laneU = r.wp || r.lp ? lanePosition(r, best, u, g0.lw) : u;
       const LH = st.lh || (st.lh = []); LH.push([f.t, laneU]); while (LH.length > 2 && f.t - LH[0][0] > 8) LH.shift();
       const scaled = r.wp || r.lp;
@@ -332,7 +353,12 @@
   Track.prototype.pose = function (t, dt) {
     const st = this.st, net = this.net; if (!st) return null;
     const predictionSpeed = t - st.t < 1 ? st.v : 0;
-    if (st.free) return this.blend({ x: st.x, z: st.z, h: 0, hd3: st.hd != null ? Math.atan2(Math.sin(st.hd * Math.PI / 180), -Math.cos(st.hd * Math.PI / 180)) : 0, free: true }, dt, 0);
+    if (st.free) {
+      const hd3 = st.hd != null && st.v >= 1.5 ?
+        Math.atan2(Math.sin(st.hd * Math.PI / 180), -Math.cos(st.hd * Math.PI / 180)) :
+        (this.raw?.hd3 ?? this.yaw ?? 0);
+      return this.blend({ x: st.x, z: st.z, h: 0, hd3, free: true }, dt, 0);
+    }
     let k = st.k, dir = st.dir, s = st.s + dir * st.v * Math.max(0, Math.min(1, t - st.t));
     let r = net.roads[k], lane = st.lane;
     /* past the end of this road piece: carry on into the connecting piece that continues straightest */
@@ -372,7 +398,7 @@
     if (k === st.k) { const step = 1.5 * (dt || 0.033); st.lat += Math.max(-step, Math.min(step, want - st.lat)); }
     const lat = k === st.k ? st.lat : want;
     /* left of drawing direction is (tz, -tx) */
-    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, lane: Math.min(lane,r.ln-1), road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt, predictionSpeed);
+    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, dir, matchedHd3:Math.atan2(p.tx * dir, p.tz * dir), lane: Math.min(lane,r.ln-1), road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt, predictionSpeed);
   };
   /* when the answer changes suddenly (a new road chosen at a junction), slide there over about a second instead of jumping
      (v3, Nov 26: was half a second, which looked like a push forward after turns) */

@@ -134,3 +134,10 @@ route-derived information. Record a V46 comparison with `?replayTelemetry`
 on the same browser if needed. The telemetry lane index identifies the
 displayed road's lane, including predicted junction transitions. It does not
 claim the driver's true lane.
+
+Hybrid v10's optional replay telemetry adds 5 Hz pose samples. Headings
+are compass degrees. `direction` is relative to the stored V2 way and
+`rightOffsetM` is positive to the right in the direction of travel.
+Hybrid lane indices run from zero at the rightmost lane toward the left.
+Headlight heading is null when the beam is off. Road, lane, and offset
+describe the map match and rendered position rather than surveyed lane truth.

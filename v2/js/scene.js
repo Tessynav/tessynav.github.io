@@ -756,13 +756,18 @@ TN.Scene.prototype.beamPatch=function(mat){
 TN.Scene.prototype.beamPath=function(car){
   /* points every 3 m along the road ahead of the car, shifted by the car's own place in its lane */
   const pts=[],N=TN.BEAMN,st=TN.BEAMSTEP,net=this.net;
-  const straight=()=>{const h=(car.hd||0)*TN.R,ux=Math.sin(h),uz=-Math.cos(h);
-    for(let k=0;k<N;k++){const d=1.5+k*st;pts.push([car.x+ux*d,(car.y||0),car.z+uz*d,uz*-1,ux]);}return pts;};
+  const h=(car.hd||0)*TN.R,ux0=Math.sin(h),uz0=-Math.cos(h);
+  const hybrid=car.engine==='v3-locked'||car.engine==='v3-free';
+  const fromCar=(d,y)=>[car.x+ux0*d,y,car.z+uz0*d,-uz0,ux0];
+  const straight=()=>{pts.length=0;
+    for(let k=0;k<N;k++)pts.push(fromCar(1.5+k*st,car.y||0));return pts;};
   if(!car.w||car.s==null) return straight();
   let w=car.w,dir=car.dir||1,s=car.s;
   const at=(w,s)=>{const P=w.pts;let i=0;while(i<P.length-2&&w.cum[i+1]<s) i++;const sg=w.cum[i+1]-w.cum[i]||1,t=Math.max(0,Math.min(1,(s-w.cum[i])/sg));
     return [P[i][0]+(P[i+1][0]-P[i][0])*t,P[i][1]+(P[i+1][1]-P[i][1])*t,(P[i+1][0]-P[i][0])/sg,(P[i+1][1]-P[i][1])/sg,TN.heightAt(w,s)];};
-  const q0=at(w,s),rx0=-q0[3]*dir,rz0=q0[2]*dir,off=(car.x-q0[0])*rx0+(car.z-q0[1])*rz0;
+  const q0=at(w,s);
+  if(hybrid&&(q0[2]*ux0+q0[3]*uz0)*dir<.65)return straight();
+  const rx0=-q0[3]*dir,rz0=q0[2]*dir,off=(car.x-q0[0])*rx0+(car.z-q0[1])*rz0;
   let d=1.5,guard=0;
   for(let k=0;k<N;k++){
     let target=s+dir*(k===0?1.5:st);
@@ -772,13 +777,21 @@ TN.Scene.prototype.beamPath=function(car){
       const over=target<0?-target:target-w.L;let best=null,bs=-1e9;
       const ex=at(w,dir>0?w.L:0),ux=ex[2]*dir,uz=ex[3]*dir;
       for(const [v,j] of links){if(j!==0&&j!==v.pts.length-1) continue;const vd=j===0?1:-1,q=at(v,j===0?0:v.L);
+        if(hybrid&&((v.ow&&v.ow!==vd)||Math.abs(q[4]-ex[4])>1.5))continue;
         const sc=(q[2]*vd*ux+q[3]*vd*uz)+(v.name&&v.name===w.name?0.5:0);if(sc>bs){bs=sc;best={v:v,vd:vd};}}
       if(!best||bs<0.3) break;
       w=best.v;dir=best.vd;target=dir>0?over:w.L-over;
     }
     target=Math.max(0,Math.min(w.L,target));s=target;
     const q=at(w,s),rx=-q[3]*dir,rz=q[2]*dir;
-    pts.push([q[0]+rx*off,q[4],q[1]+rz*off,rx,rz]);d+=st;
+    const surface=[q[0]+rx*off,q[4],q[1]+rz*off,rx,rz];
+    if(hybrid&&k<4){
+      const nose=fromCar(d,q[4]),blend=k/4;
+      const point=nose.map((value,j)=>value+(surface[j]-value)*blend);
+      if((point[0]-car.x)*ux0+(point[2]-car.z)*uz0<.5)return straight();
+      pts.push(point);
+    }else pts.push(surface);
+    d+=st;
   }
   return pts;
 };
@@ -803,6 +816,7 @@ TN.Scene.prototype.updateBeam=function(car){
     TN.BEAMU.beamP.value[k].set(p[0],p[1],p[2]);TN.BEAMU.beamR.value[k].set(p[3],0,p[4]);
     for(let c=0;c<xs.length;c++){const o=(k*xs.length+c)*3;pa.array[o]=p[0]+p[3]*xs[c];pa.array[o+1]=p[1]+0.22;pa.array[o+2]=p[2]+p[4]*xs[c];}}
   pa.needsUpdate=true;
+  return (Math.atan2(pts[0][4],pts[0][3])/TN.R+360)%360;
 };
 /* the moon: position and phase (low-precision, good to about a degree) */
 TN.moonInfo=function(date,lat,lng){

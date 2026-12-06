@@ -375,3 +375,94 @@ test('unavailable browser worker falls back to V46 with usable poses',()=>{
     assert.equal(frame(1400).x,999);
   }
 });
+
+test('physical lane centres and V2 travel offsets agree for one to six lanes in each direction',()=>{
+  for(let count=1;count<=6;count++)for(const ow of [-1,0,1]){
+    for(const direction of ow?[ow]:[-1,1])for(let lane=0;lane<count;lane++){
+      const width=count*3.5*(ow?1:2);
+      const {gps,frame}=fixture(road(1,[[-100,0],[200,0]],{width,lanes:ow?count:2*count,ow}));
+      const right=width/2-(lane+.5)*3.5;
+      gps(1000,40,right*direction,10,direction===1?90:270);
+      const car=frame(1000);
+      assert.equal(car.dir,direction);
+      assert.equal(car.lane,lane);
+      assert.ok(Math.abs(car.lat-right)<1e-6);
+      assert.ok(Math.abs(car.z-right*direction)<1e-6);
+      assert.ok(Math.abs(car.matchedHeading-(direction===1?90:270))<1e-6);
+    }
+  }
+});
+
+test('weak GPS cannot confirm a lane change but sustained precise lateral movement can',()=>{
+  const {track,gps,frame}=fixture(road(1,[[0,0],[800,0]],{lanes:2,width:7}));
+  const {TN}=load();
+  const fix=(t,x,z,accuracy)=>track.gps(t,...TN.fromLocal(x,z),accuracy,10,90);
+  gps(1000,20,1.75);
+  for(let i=1;i<=38;i++){
+    fix(1000+i*100,20+i,-1.75,8);
+    frame(1000+i*100);
+  }
+  assert.equal(track.mt.st.lane,0);
+  assert.equal(track.mt.stats.laneChanges,0);
+  let before=frame(4800),maxSide=0;
+  for(let i=1;i<=55;i++){
+    const z=i<=10?1.75-3.5*(i-1)/9:-1.75;
+    const t=4800+i*100;
+    fix(t,58+i,z,1.5);
+    for(let j=0;j<3;j++){
+      const p=frame(t+j*100/3);
+      maxSide=Math.max(maxSide,Math.abs(p.z-before.z));
+      before=p;
+    }
+  }
+  assert.equal(track.mt.st.lane,1);
+  assert.equal(track.mt.stats.laneChanges,1);
+  assert.ok(maxSide<.2,String(maxSide));
+});
+
+test('slow backwards GPS drift and a missing course do not spin the rendered vehicle',()=>{
+  const {track,gps,frame}=fixture(road(1,[[0,0],[300,0]],{lanes:4,width:14,ow:0}));
+  gps(1000,50,1.75,10,90);frame(1000);
+  for(let i=1;i<=15;i++){
+    gps(1000+i*100,50-i*.35,1.75,1,270);
+    const p=frame(1000+i*100);
+    assert.equal(p.dir,1);
+    assert.ok(Math.abs(p.hd-90)<1);
+  }
+  track.mt.st={free:true,hd:null,x:45,z:1.75,v:0,t:2.6};
+  const free=frame(2600);
+  assert.equal(free.dir,null);
+  assert.ok(Math.abs(free.hd-90)<1);
+});
+
+test('the hybrid headlight starts at the rendered nose and never follows a reversed road tangent',()=>{
+  const box=load('?hybrid',{THREE:{Vector3:class{},Color:class{}}});
+  vm.runInContext(readFileSync(join(__dirname,'../js/scene.js'),'utf8'),box);
+  const {TN}=box,w=road(1,[[0,0],[100,0]],{ow:-1});
+  const scene={net:{keys:new Map()}};
+  const pose={x:55,z:2,y:0,hd:270,w,s:55,dir:-1,engine:'v3-locked'};
+  const points=TN.Scene.prototype.beamPath.call(scene,pose);
+  for(let i=0;i<points.length;i++){
+    assert.ok(Math.abs(points[i][0]-(53.5-3*i))<1e-8);
+    assert.ok(Math.abs(points[i][2]-2)<1e-8);
+  }
+  const contradictory=TN.Scene.prototype.beamPath.call(scene,{...pose,dir:1});
+  assert.ok(contradictory.every((p,i)=>Math.abs(p[0]-points[i][0])<1e-8));
+});
+
+test('confirmed reverse travel reacquires the physical lane on a two-way road',()=>{
+  const {gps,frame}=fixture(road(1,[[0,0],[300,0]],{lanes:4,width:14,ow:0}));
+  for(let i=0;i<20;i++){
+    gps(1000+i*100,60+i,1.75,10,90);frame(1000+i*100);
+  }
+  assert.equal(frame(3000).dir,1);
+  let pose;
+  for(let i=0;i<75;i++){
+    const t=3100+i*100;
+    gps(t,79-i,-5.25,10,270);
+    for(let j=0;j<3;j++)pose=frame(t+j*100/3);
+  }
+  assert.equal(pose.dir,-1);
+  assert.equal(pose.lane,0);
+  assert.ok(Math.abs(pose.z+5.25)<.15, JSON.stringify({z:pose.z,x:pose.x,lat:pose.lat,hd:pose.hd}));
+});

@@ -793,12 +793,12 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   function appendReplayTelemetry(report,rows,row,limit){
     if(rows.length<limit)rows.push(row);else report.dropped++;
   }
-  function recordReplayFrame(R,car,gap,trackingMs){
+  function recordReplayFrame(R,car,gap,trackingMs,renderedHeading,headlightHeading){
     const road=car.snapped?(car.w?.id??car.wid??null):null;
     const lane=road!==null&&Number.isInteger(car.lane)?car.lane:null;
     const worker=track.workerFailed?'fallback':!track.engine?'legacy':
       track.workerRequest||track.syncJob?'building':track.revision===undefined?'starting':'ready';
-    const report=R.telemetry||(R.telemetry={schema:1,seconds:[],transitions:[],gaps:[],dropped:0});
+    const report=R.telemetry||(R.telemetry={schema:2,seconds:[],transitions:[],gaps:[],pose:[],dropped:0});
     const second=Math.floor(R.t/1000);
     let bin=R.telemetryBin;
     if(!bin||bin.second!==second){
@@ -814,6 +814,14 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       const next={t:Math.round(R.t),road,lane,worker,net:net.ver};
       appendReplayTelemetry(report,report.transitions,next,4096);
       R.telemetryState=next;
+    }
+    const last=report.pose[report.pose.length-1];
+    if(!last||R.t-last.t>=200){
+      const finite=n=>Number.isFinite(n)?Math.round(n*100)/100:null;
+      appendReplayTelemetry(report,report.pose,{t:Math.round(R.t),road,lane,
+        rawHeading:finite(track.rawGpsHeading),matchedHeading:finite(car.matchedHeading),
+        renderedHeading:finite(renderedHeading),rightOffsetM:finite(car.snapped?car.lat:null),
+        direction:car.snapped?(car.dir??null):null,headlightHeading:finite(headlightHeading)},18000);
     }
     if(gap>50)appendReplayTelemetry(report,report.gaps,{t:Math.round(R.t),gapMs:Math.round(gap),road,worker,
       previousMainMs:R.previousMainMs==null?null:Math.round(R.previousMainMs*10)/10,
@@ -857,7 +865,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         if(A.length<30000) A.push({t:R.t,x:car.x,z:car.z,hd:car.hd,lat:car.lat,w:car.w?.id??car.wid??null,on:!!car.snapped,engine:car.engine||'v2',net:net.ver});
       }
     }
-    if(replayTelemetry&&TN.replay?.play&&car)recordReplayFrame(TN.replay,car,gap,performance.now()-t0);
+    const replayTrackingMs=replayTelemetry&&TN.replay?.play?performance.now()-t0:0;
     if(garage&&car){try{car=garage.frame(car,track.last?track.last.v:0);}catch(e){}}
     TN.prof('track',performance.now()-t0);
     if(car&&car.x!=null){
@@ -916,7 +924,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       scene.placeCar(car.x,car.z,TN._ys,dispHd,track.last?track.last.v:0,dt);
       if(ground){try{ground.update({x:car.x,z:car.z,hd:dispHd},dt);}catch(e){}}
       if(TN.shadows){try{const sl=TN.fromLocal(car.x,car.z);TN.shadows.update(sl[0],sl[1],{x:car.x,z:car.z,y:car.y,hd:dispHd,br:car.br});}catch(e){}}
-      try{scene.updateBeam(car);}catch(e){}
+      let beamHeading;
+      try{beamHeading=scene.updateBeam(car);}catch(e){}
+      if(replayTelemetry&&TN.replay?.play)recordReplayFrame(TN.replay,car,gap,replayTrackingMs,dispHd,beamHeading);
       if(nav){try{nav.update(dt);}catch(e){}}
       /* without a route: the speed limit of the road the car is on (from the road tiles) */
       if(nav&&!nav.active){try{const rc=track.car;nav.showLimit(rc&&rc.w&&rc.snapped?(rc.w.lim||null):null,(track.last?track.last.v:0)*3.6);}catch(e){}}

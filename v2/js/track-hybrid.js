@@ -3,10 +3,10 @@
  if(!MK||!new URLSearchParams(location.search).has('hybrid'))return;
  const Legacy=TN.Track;
  const browser=typeof document!=='undefined';
- const adapterVersion=9;
+ const adapterVersion=10;
  function builder(){
   if(typeof Worker!=='function')return null;
-  try{return new Worker('js/track-hybrid-worker.js?v='+adapterVersion+'&engine=2');}
+  try{return new Worker('js/track-hybrid-worker.js?v='+adapterVersion+'&engine=3');}
   catch(error){console.warn('Hybrid road worker unavailable',error);return null;}
  }
  let worker,workerId=0,inFlight=null,send=null;
@@ -201,15 +201,17 @@
   return true;
  };
  Hybrid.prototype.gps=function(t,lng,lat,acc,speed,heading){
+  this.rawGpsHeading=Number.isFinite(heading)?heading:null;
   const L=this.legacy.gps(t,lng,lat,acc,speed,heading);this.last=this.legacy.last;this.hd=this.legacy.hd;
   const [x,z]=TN.toLocal(lng,lat);if(!Number.isFinite(x)||!Number.isFinite(z))return L;
   if(acc>=80&&(!this.good||t-this.good.t>3000||Math.hypot(x-this.good.x,z-this.good.z)>(this.good.v||0)*(t-this.good.t)/1000+6))return L;
   if(this.workerFailed)return L;
-  const f={t:t/1000,x,z,v:Number.isFinite(speed)?speed:(this.good?.v||0),hd:Number.isFinite(heading)?heading:null};
+  const f={t:t/1000,x,z,acc,v:Number.isFinite(speed)?speed:(this.good?.v||0),hd:Number.isFinite(heading)?heading:null};
   this.sync(x,z);
   if(!browser||this.mn.roads.length)this.mt.fix(f);else this.fixPending=f;
   this.good={...f,t};return L;
  };
+ const bearing=angle=>(Math.atan2(Math.sin(angle),-Math.cos(angle))*180/Math.PI+360)%360;
  function project(w,x,z){
   let best=null;
   for(let i=0;i<w.pts.length-1;i++){
@@ -230,7 +232,7 @@
    const height=replacing&&this.supportHeight?.id===w.id?this.supportHeight.y:fallback?.y;
    if(!replacing)this.supportHeight=null;
    this.cur=null;
-   this.car={...fallback,x:p.x,z:p.z,y:height,hd:(Math.atan2(Math.sin(p.hd3),-Math.cos(p.hd3))*180/Math.PI+360)%360,w:null,wid:null,snapped:false,engine:'v3-free'};return this.car;}
+   this.car={...fallback,x:p.x,z:p.z,y:height,hd:bearing(p.hd3),w:null,wid:null,dir:null,lane:null,snapped:false,engine:'v3-free'};return this.car;}
   let best=project(w,p.x,p.z);
   if(!best){this.car=fallback;this.cur=this.legacy.cur;return fallback;}
   // V3 can predict onto the next road before its blended display pose
@@ -246,10 +248,13 @@
     }
    }
   }
-  const hd=(Math.atan2(Math.sin(p.hd3),-Math.cos(p.hd3))*180/Math.PI+360)%360;
+  const hd=bearing(p.hd3);
   const y=TN.heightAt(w,best.s);
   this.supportHeight={id:w.id,y};
-  this.cur={w,r:best};this.car={...fallback,x:p.x,z:p.z,y,hd,w,wid:w.id,s:best.s,lat:best.lat,cls:w.cls,br:w.br,snapped:true,lane:w.id===p.road.g?p.lane:null,engine:'v3-locked',v:this.good?.v||0};return this.car;
+  const followsMatched=w.id===p.road.g;
+  const dir=followsMatched?p.dir*(w.ow===-1?-1:1):
+    (best.tx*Math.sin(p.hd3)+best.tz*Math.cos(p.hd3)>=0?1:-1);
+  this.cur={w,r:best};this.car={...fallback,x:p.x,z:p.z,y,hd,w,wid:w.id,s:best.s,dir,lat:best.lat*dir,matchedHeading:bearing(p.matchedHd3),cls:w.cls,br:w.br,snapped:true,lane:w.id===p.road.g?p.lane:null,engine:'v3-locked',v:this.good?.v||0};return this.car;
  };
  TN.Track=Hybrid;
 })(globalThis.TN,globalThis.MKLanes);
