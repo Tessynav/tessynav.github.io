@@ -754,11 +754,20 @@ TN.Nav.prototype.draw=function(from){
     /* never under the road it lies on: where the line is moved over to your lane it can land on the piece beside
        (a lane joining on a climb, a few dozen cm higher), which hid it on the Champlain approach. Roads more than
        2.5 m above it are bridges passing over, not the road it's on. */
-    const surface=S.surfaceForWay?.(R.fit[i]?.w,cx,cz);
+    // Use the selected carriageway for both rendered and fallback heights.
+    // Never lift the route onto an unrelated crossing road.
+    const wayId=R.fit[i]?.w;
+    const surface=S.surfaceForWay?.(wayId,cx,cz);
     if(surface)y=surface.h+.22;
-    else try{let top=-1e9;this.api.net.near(cx,cz,3,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,cx,cz);if(r.d>TN.width(w)/2) return;
-      const h=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);if(h<y+2.5&&h>top) top=h;});
-      if(top+0.22>y) y=top+0.22;}catch(e){}
+    else if(wayId!=null)try{
+      let nearest=null;
+      this.api.net.near(cx,cz,8,(w,k)=>{
+        if(w.id!==wayId)return;
+        const r=TN.seg(w,k,cx,cz);
+        if(!nearest||r.d<nearest.d)nearest={d:r.d,h:TN.heightAt(w,r.s)};
+      });
+      if(nearest&&Number.isFinite(nearest.h))y=nearest.h+.22;
+    }catch(e){}
     CL.push([cx,y,cz,R.cum[i]]);
     pos.push(cx-uz*hw,y,cz+ux*hw,cx+uz*hw,y,cz-ux*hw);
     tc.set(TN.TRAFFIC_COL[R.cong?R.cong[i]:'unknown']||'#3b82f6');col.push(tc.r,tc.g,tc.b,tc.r,tc.g,tc.b);
