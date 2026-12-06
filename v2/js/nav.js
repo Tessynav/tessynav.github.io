@@ -623,7 +623,7 @@ TN.Nav.prototype.setRoute=function(rt){
   try{if(TN.prefetchRoute&&rt&&rt.geometry) TN.prefetchRoute(rt.geometry.coordinates);}catch(e){}   /* (the map data along the route, saved in advance) */
   /* a new route starts from scratch: where the car is along it, its lane, the release timers (a leftover position
      from a previous route made the car look for itself in the wrong part of the new one, for the whole trip) */
-  this.blk=null;this.pi=0;this.ps=null;this.noGlue=false;this.latS=null;this.laneI=null;this.latF=null;this.relT=0;this.turnW=0;this.relAt=0;this.fullT=0;
+  this.ribbonLat=null;this.ribbonS=null;this.blk=null;this.pi=0;this.ps=null;this.noGlue=false;this.latS=null;this.laneI=null;this.latF=null;this.relT=0;this.turnW=0;this.relAt=0;this.fullT=0;
   /* the route line in local metres, densified to about every 5 m, with distances along it */
   const C=rt.geometry.coordinates,pts=[];
   /* each corner of the route becomes a real arc, about as wide as a car drives (up to 12 m radius, tighter
@@ -748,7 +748,8 @@ TN.Nav.prototype.draw=function(from){
   for(let i=a0;i<=a1;i++){
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     const m=R.sm[i]||[0,0,0,0];let y=m[3]+0.22;let lo=m[0];
-    if(this.latS!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<500){const t=Math.max(0,ah-400)/100,k=t*t*(3-2*t);lo=this.latS+(m[0]-this.latS)*k;}}
+    if(this.ribbonLat!=null&&this.ribbonS!=null){const ah=R.cum[i]-this.ribbonS;if(ah<120){const t=Math.max(0,ah-25)/95,k=t*t*(3-2*t);lo=this.ribbonLat+(m[0]-this.ribbonLat)*k;lo=Math.max(-Math.max(0,(R.fit[i]?.hw||0)-hw),Math.min(Math.max(0,(R.fit[i]?.hw||0)-hw),lo));}}
+    else if(this.latS!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<500){const t=Math.max(0,ah-400)/100,k=t*t*(3-2*t);lo=this.latS+(m[0]-this.latS)*k;}}
     else if(this.latD!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<200){const t=Math.max(0,ah-60)/140,k=t*t*(3-2*t);lo=this.latD+(m[0]-this.latD)*k;}}
     const cx=p[0]+m[1]-uz*lo,cz=p[1]+m[2]+ux*lo;
     /* never under the road it lies on: where the line is moved over to your lane it can land on the piece beside
@@ -1816,7 +1817,19 @@ TN.Nav.prototype.curveAt=function(s){
   if(Math.hypot(p1[0]-p0[0],p1[1]-p0[1])<5||Math.hypot(p2[0]-p1[0],p2[1]-p1[1])<5) return 0;
   const k=Math.max(0,Math.min(1,(dh-12)/13));return k*k*(3-2*k);
 };
-TN.Nav.prototype.update=function(dt){
+// Hybrid route ribbon alignment is read-only with respect to vehicle tracking.
+TN.Nav.prototype.hybridRibbonOffset=function(c,i,u,off){
+  const R=this.route,a=R.pts[i],b=R.pts[i+1],f=R.fit?.[i],m=R.sm?.[i],n=R.sm?.[i+1]||m;
+  if(!c?.snapped||!a||!b||!f||f.miss||!m||off>15||String(c.w?.id??c.wid)!==String(f.w))return null;
+  const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+  if(len<.01||!Number.isFinite(c.hd))return null;
+  const h=c.hd*Math.PI/180;
+  if((dx*Math.sin(h)-dz*Math.cos(h))/len<.85)return null;
+  const x=a[0]+u*dx+m[1]+u*(n[1]-m[1]),z=a[1]+u*dz+m[2]+u*(n[2]-m[2]);
+  const lat=((c.x-x)*(-dz)+(c.z-z)*dx)/len;
+  return Number.isFinite(lat)&&Math.abs(lat)<=Math.max(0,f.hw-1.3)?lat:null;
+};
+TN.Nav.prototype.update=function(dt,renderedCar){
   try{this.roccoWatch();}catch(e){}
   if(this.mesh){const rb=!!(TN.settings&&TN.settings.rainbow);
     if(rb){const m=this.rainbowMat();if(this.mesh.material!==m) this.mesh.material=m;m.uniforms.shift.value=(m.uniforms.shift.value+dt*0.35)%1;m.uniforms.op.value=this.mat?this.mat.opacity:0.85;}
@@ -1843,8 +1856,13 @@ TN.Nav.prototype.update=function(dt){
   if(R.pts.length<2){bd=(R.pts[0][0]-px)**2+(R.pts[0][1]-pz)**2;}
   const off=Math.sqrt(bd);this.idx=bi;const s=R.cum[bi]+bu*((R.cum[bi+1]||R.cum[bi])-R.cum[bi]),left=R.L-s;this.lastOff=off;
   this.stT=(this.stT||0)+dt;if(this.stT>5){this.stT=0;this.note('status',{at:Math.round(s),left:Math.round(left),off:+off.toFixed(1),onRoute:this.ps!=null,glued:TN.glueAll(),drawn:this.drawn});}
-  const lnow=this.latS!=null?this.latS:this.latD,laneMoved=Math.abs((lnow==null?0:lnow)-(this.drawLat==null?0:this.drawLat))>(this.latS!=null?0.35:0.5);
-  if(R.cum[bi]-R.cum[Math.max(0,this.drawn)]>100||bi<this.drawn||(this.api.net.ver+':'+(this.api.net.hVer||0))!==this.drawVer||laneMoved){this.draw(Math.max(0,bi-4));this.drawLat=this.latS!=null?this.latS:this.latD;}
+  if(renderedCar?.engine){
+    const target=this.hybridRibbonOffset(renderedCar,bi,bu,off);
+    this.ribbonS=s;
+    this.ribbonLat=target==null?null:(this.ribbonLat==null?target:this.ribbonLat+(target-this.ribbonLat)*Math.min(1,dt*4));
+  }else{this.ribbonS=null;this.ribbonLat=null;}
+  const lnow=renderedCar?.engine?this.ribbonLat:(this.latS!=null?this.latS:this.latD),laneMoved=Math.abs((lnow==null?0:lnow)-(this.drawLat==null?0:this.drawLat))>(this.latS!=null?0.35:0.5);
+  if(R.cum[bi]-R.cum[Math.max(0,this.drawn)]>100||bi<this.drawn||(this.api.net.ver+':'+(this.api.net.hVer||0))!==this.drawVer||laneMoved){this.draw(Math.max(0,bi-4));this.drawLat=lnow;}
   if(this.rerouting) return;
   /* a stop reached (passed its arrival point): dropped from the list, so a recalculation won't send you back */
   {const st=R.steps.find(q=>q.stop===1);if(st&&s>st.at+30&&this.stops.length){this.stops.shift();this.stopPins();for(const q of R.steps) if(q.stop) q.stop--;}}
