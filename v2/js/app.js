@@ -942,7 +942,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       let beamHeading;
       try{beamHeading=scene.updateBeam(car);}catch(e){}
       if(replayTelemetry&&TN.replay?.play)recordReplayFrame(TN.replay,car,gap,replayTrackingMs,dispHd,beamHeading);
-      if(nav){try{nav.update(dt);}catch(e){}}
+      if(nav){try{nav.update(dt,track.engine?car:null);}catch(e){}}
       /* without a route: the speed limit of the road the car is on (from the road tiles) */
       if(nav&&!nav.active){try{const rc=track.car;nav.showLimit(rc&&rc.w&&rc.snapped?(rc.w.lim||null):null,(track.last?track.last.v:0)*3.6);}catch(e){}}
       /* live traffic lines when browsing the map or looking at a route overview (not while following the car) */
