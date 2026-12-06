@@ -687,7 +687,7 @@ TN.Nav.prototype.setRoute=function(rt){
 TN.Nav.prototype.fitRange=function(i0,i1){
   const R=this.route,net=this.api.net;if(!R.fit) R.fit=new Array(R.pts.length).fill(null);
   for(let i=i0;i<=i1;i++){
-    const f0=R.fit[i];if(f0&&(!f0.miss||f0.ver===net.ver)) continue;
+    const f0=R.fit[i];if(f0&&f0.ver===net.ver&&f0.hVer===(net.hVer||0)) continue;
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     const prev=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1].h:null;
     /* (the road the previous point was laid on: staying on it is preferred, so the line doesn't hop between roads side by
@@ -695,7 +695,7 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     const prevW=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1].w:null;
     let best=null;
     net.near(p[0],p[1],15,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>TN.width(w)/2+7) return;
-      if(w.ow&&(r.tx*ux+r.tz*uz)<0.3) return;   /* (the other carriageway of a divided road, or a one-way going the other way) */
+      if(w.ow&&(r.tx*ux+r.tz*uz)*(w.ow===-1?-1:1)<0.3) return;   /* (the other carriageway of a divided road, or a one-way going the other way) */
       const h0=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);
       const sc=r.d+(1-Math.abs(r.tx*ux+r.tz*uz))*20+(prev==null?0:Math.abs(h0-prev)*4)+(prevW!=null&&w.id!==prevW?6:0);
       if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,lane:w.ow?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id};});
@@ -713,7 +713,7 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     const follows=best&&best.dot>0.94&&Math.hypot(best.dx,best.dz)<best.hw+2.5;
     if(best&&turnHere&&!ring&&!follows){const pp=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1]:null;best.dx=pp?pp.dx*0.5:0;best.dz=pp?pp.dz*0.5:0;}
     const pf=i>0&&R.fit[i-1]&&!turnHere&&R.cum[i]-R.cum[i-1]<25?R.fit[i-1]:null;
-    R.fit[i]=best?{h:best.h,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,rg:!!(ring&&turnHere)}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver};
+    R.fit[i]=best?{h:best.h,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,ver:net.ver,hVer:net.hVer||0,rg:!!(ring&&turnHere)}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver,hVer:net.hVer||0};
   }
   /* smoothed values for drawing and placing the car (lane and shift change gradually, over about 40 m) */
   R.sm=R.sm||{};const sm=R.sm;
