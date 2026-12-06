@@ -465,7 +465,22 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     document.body.appendChild(bar);
     bar.querySelector('.nm').textContent='Replay · '+n;
     const auditBtn=document.createElement('button');auditBtn.textContent='Test';auditBtn.title='Export replay tracking measurements';
-    auditBtn.onclick=()=>{const data={trip:n,tracking:track.engine?48:46,engine:track.engine||'v2',samples:R.audit||[],telemetry:R.telemetry||null,duration:R.dur,complete:R.i>=g.length};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=n+'-tracking-v'+(track.engine?48:46)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
+    auditBtn.onclick=()=>{const data={trip:n,tracking:track.engine?48:46,engine:track.engine||'v2',samples:R.audit||[],telemetry:R.telemetry||null,duration:R.dur,complete:R.i>=g.length};
+      const download=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=n+'-tracking-v'+data.tracking+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
+      const name=n.replace(/[^a-zA-Z0-9_-]/g,'_')+'-tracking-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+      let encrypted=null,busy=false;
+      const upload=async()=>{if(busy)return;busy=true;panel('Encrypting and uploading replay diagnostics…',[]);
+        try{const token=TN.up.get('token'),pass=TN.up.get('pass')||sessionStorage.getItem('tn_rp_pass');if(!token||!pass)throw Error('Pair this browser with your trips repository first.');
+          if(!encrypted)encrypted=await TN.up.encrypt(data,pass);
+          const url='https://api.github.com/repos/Tessynav/tessynav-trips/contents/diagnostics/'+name+'.json';
+          const headers={Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'Content-Type':'application/json'};
+          const res=await fetch(url,{method:'PUT',headers,body:JSON.stringify({message:'Replay diagnostics '+name,content:btoa(encrypted)})});
+          if(!res.ok)throw Error('GitHub '+res.status);
+          panel('Encrypted diagnostics uploaded successfully.<br><small>'+name+'.json</small>',[['Close',hide]]);
+        }catch(e){panel('Diagnostics upload failed: '+String(e.message||e).replace(/[<>&]/g,'')+'<br><small>Keep this replay open to retry.</small>',[['Retry',upload],['Download JSON',download],['Close',hide]]);}finally{busy=false;}
+      };
+      panel('Replay diagnostics contain private route data. Upload encrypted to your existing private trips repository?', [['Upload encrypted',upload],['Download JSON',download],['Cancel',hide]]);
+    };
     bar.appendChild(auditBtn);
     const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
     const sl=bar.querySelector('input'),tm=bar.querySelector('.tm'),pp=bar.querySelector('.pp');
