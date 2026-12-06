@@ -184,10 +184,32 @@
     if (mvl > 3) hv = [mvx / mvl, mvz / mvl];
     else if (f.hd != null && v > 3) hv = [Math.sin(f.hd * Math.PI / 180), -Math.cos(f.hd * Math.PI / 180)];
     const C = net.near(f.x, f.z, 30);
+    // A sustained crossing of a road at a distance beyond GPS uncertainty
+    // is not evidence that the vehicle is traveling along that road.
+    const course = Number.isFinite(f.hd) ? f.hd * Math.PI / 180 : null;
+    const consistentCourse = course != null && H.length > 2 && f.t - o.t >= .6 &&
+      Number.isFinite(o.hd) && Math.cos(course - o.hd * Math.PI / 180) > .85;
+    const corroboratedCourse = consistentCourse && Number.isFinite(f.acc) && f.acc <= 5 &&
+      v >= 3 && mvl >= Math.max(2, f.acc) &&
+      (mvx * Math.sin(course) - mvz * Math.cos(course)) / mvl > .7;
+    const reliableCrossing = Number.isFinite(f.acc) && f.acc <= 5 &&
+      v >= 3 && mvl >= Math.max(5, 2 * f.acc) && course != null &&
+      (mvx * Math.sin(course) - mvz * Math.cos(course)) / mvl > .8;
     let best = null; const now = new Map();
     for (const c of C) {
       const r = net.roads[c.k];
       if (SLOW_ONLY[r.s] && v > 5) continue;                       /* (no driveways at street speed: last night's lesson) */
+      const acquiring = !st || st.free || st.k !== c.k;
+      if (acquiring && corroboratedCourse && c.dist > c.width / 2 &&
+          (r.s === 'service' || SLOW_ONLY[r.s]) &&
+          Math.abs(c.tx * Math.sin(course) - c.tz * Math.cos(course)) < .5) continue;
+      if (reliableCrossing) {
+        const alignment = acquiring ? .75 : Math.SQRT1_2;
+        const margin = acquiring ? Math.max(2, f.acc) : Math.max(2, 2 * f.acc);
+        if (Math.abs(c.tx * hv[0] + c.tz * hv[1]) < alignment &&
+            Math.abs(c.tx * Math.sin(course) - c.tz * Math.cos(course)) < alignment &&
+            c.dist > c.width / 2 + margin) continue;
+      }
       let dir;
       if (hv) dir = (c.tx * hv[0] + c.tz * hv[1]) >= 0 ? 1 : -1;
       else if (st && st.k === c.k) dir = st.dir; else dir = 1;
@@ -261,7 +283,7 @@
     best = pick;
     if (!best || best.cost > 14) {                                 /* nowhere sensible: off the map (a lot, a garage) */
       if (st && !st.free) this.stats.lost++;
-      this.st = { free: true, x: f.x, z: f.z, hd: f.hd, v, t: f.t }; this.lastFix = f; return;
+      this.st = { free: true, x: f.x, z: f.z, hd: f.hd, v, t: f.t, courseTrusted: corroboratedCourse }; this.lastFix = f; return;
     }
     const r = net.roads[best.k];
     const reversing = st && !st.free && st.k === best.k && st.dir !== best.dir;
@@ -357,7 +379,10 @@
       const hd3 = st.hd != null && st.v >= 1.5 ?
         Math.atan2(Math.sin(st.hd * Math.PI / 180), -Math.cos(st.hd * Math.PI / 180)) :
         (this.raw?.hd3 ?? this.yaw ?? 0);
-      return this.blend({ x: st.x, z: st.z, h: 0, hd3, free: true }, dt, 0);
+      const age = Math.max(0, t - st.t), moving = st.hd != null && st.v >= 1.5 && age < 1;
+      const step = moving ? st.v * Math.min(age, .5) : 0;
+      return this.blend({ x: st.x + Math.sin(hd3)*step, z: st.z + Math.cos(hd3)*step,
+        h: 0, hd3, free: true, courseTrusted: moving && st.courseTrusted }, dt, moving ? st.v : 0);
     }
     let k = st.k, dir = st.dir, s = st.s + dir * st.v * Math.max(0, Math.min(1, t - st.t));
     let r = net.roads[k], lane = st.lane;
@@ -398,7 +423,7 @@
     if (k === st.k) { const step = 1.5 * (dt || 0.033); st.lat += Math.max(-step, Math.min(step, want - st.lat)); }
     const lat = k === st.k ? st.lat : want;
     /* left of drawing direction is (tz, -tx) */
-    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, dir, matchedHd3:Math.atan2(p.tx * dir, p.tz * dir), lane: Math.min(lane,r.ln-1), road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt, predictionSpeed);
+    return this.blend({ x: p.x + p.tz * lat, z: p.z - p.tx * lat, h: p.h, hd3: Math.atan2(p.tx * dir, p.tz * dir), k, dir, seg: p.i, supportedFix: k === st.k && t - st.t < .5, matchedHd3:Math.atan2(p.tx * dir, p.tz * dir), lane: Math.min(lane,r.ln-1), road: r, cx: p.x, cz: p.z, nx: p.tz, nz: -p.tx }, dt, predictionSpeed);
   };
   /* when the answer changes suddenly (a new road chosen at a junction), slide there over about a second instead of jumping
      (v3, Nov 26: was half a second, which looked like a push forward after turns) */
@@ -408,8 +433,10 @@
     if (r0) {
       /* where the car should be if it just kept going: last answer moved forward at your speed */
       const ex = r0.x + Math.sin(p.hd3) * v * dt, ez = r0.z + Math.cos(p.hd3) * v * dt, jump = Math.hypot(p.x - ex, p.z - ez);
-      if (jump > 0.25 && jump < 40) { this.ox += ex - p.x; this.oz += ez - p.z; this.oy += (r0.h || 0) - p.h; }
-      let dh = p.hd3 - r0.hd3; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); if (Math.abs(dh) > 0.12) this.oh -= dh;
+      // Preserve continuity across station rebases and road transitions.
+      const handoff = p.free !== r0.free || p.k !== r0.k || p.dir !== r0.dir;
+      if (!(p.free && r0.free) && jump > 0.25 && jump < 40) { this.ox += ex - p.x; this.oz += ez - p.z; this.oy += (r0.h || 0) - p.h; }
+      let dh = p.hd3 - r0.hd3; dh = Math.atan2(Math.sin(dh), Math.cos(dh)); if (p.free) this.oh = 0; else if (handoff && Math.abs(dh) > 0.12) this.oh -= dh;
     }
     this.raw = p;
     const k = Math.exp(-dt / 0.8);
@@ -448,15 +475,75 @@
         if (mv > 0) { lp2.x += ux * mv; lp2.z += uz * mv; this.ox += ux * mv; this.oz += uz * mv; this.edgeFix = (this.edgeFix || 0) + 1; }
       }
     }
+    // Recover from display compensation only when the fix and raw pose
+    // independently support the same strip. Keep the rate limit through
+    // re-entry, so handing control back to the blend cannot cause a jump.
+    const recovering = p.road && this.surfaceRecovery === p.road.g;
+    this.surfaceRecovery = null;
+    const fix = this.lastFix;
+    if (this.surface && lp && p.road && (recovering ||
+        (p.supportedFix && Number.isFinite(fix?.acc) && fix.acc <= 5))) {
+      const support = (x, z) => this.surface(p, x, z);
+      const mx = this.lp.x - lp.x, mz = this.lp.z - lp.z;
+      const lateral = Math.abs(mx * p.nx + mz * p.nz);
+      const tooFast = lateral > 3 * dt || Math.hypot(mx, mz) > (v + 2) * dt;
+      const sideError = (x,z) => Math.abs((p.x-x)*p.nx+(p.z-z)*p.nz);
+      // For a pose already outside, leave a converging blend in control
+      // so recovery cannot prolong the departure.
+      const carriedSide = Math.abs(this.ox*p.nx+this.oz*p.nz);
+      // A sideways handoff offset larger than the forward distance over
+      // its decay window deserves recovery even when slowly converging.
+      const offsetDominates = carriedSide > Math.max(1, v * .8);
+      const enteringRecovery = !support(this.lp.x, this.lp.z) &&
+        (offsetDominates || support(lp.x, lp.z) || sideError(this.lp.x,this.lp.z) >= sideError(lp.x,lp.z));
+      const needsRecovery = (recovering && tooFast) || enteringRecovery;
+      if (needsRecovery && p.supportedFix && Number.isFinite(fix?.acc) && fix.acc <= 5 &&
+          support(fix.x, fix.z) && support(p.x, p.z)) {
+        const dx = p.x - lp.x, dz = p.z - lp.z;
+        // Sideways recovery must not scale down valid progress along
+        // the strip. Split the step in the target road's local basis and
+        // preserve the existing total and lateral movement budgets.
+        const maxStep = (v + 2) * dt;
+        const side = Math.max(-3*dt, Math.min(3*dt, dx*p.nx + dz*p.nz));
+        const limitedSide = Math.max(-maxStep, Math.min(maxStep,side));
+        const reach = Math.sqrt(Math.max(0,maxStep*maxStep-limitedSide*limitedSide));
+        const along = Math.max(-reach, Math.min(reach, dx*p.nz - dz*p.nx));
+        const x = lp.x + along*p.nz + limitedSide*p.nx;
+        const z = lp.z - along*p.nx + limitedSide*p.nz;
+        if (support(x, z) || !support(lp.x, lp.z)) {
+          this.lp.x = x;
+          this.lp.z = z;
+        } else {
+          this.lp.x = lp.x;
+          this.lp.z = lp.z;
+        }
+        this.surfaceRecovery = p.road.g;
+        const decay = Math.exp(-dt / .25);
+        this.ox *= decay;
+        this.oz *= decay;
+      } else if (recovering && tooFast) {
+        // The fix can leave the strip before the display catches up. End
+        // surface steering here, but hand back to the ordinary blend
+        // gradually instead of applying the accumulated gap in one frame.
+        const fraction = Math.min(1, (v + 2) * dt / (Math.hypot(mx, mz) || 1),
+          lateral > 0 ? 3 * dt / lateral : 1);
+        this.lp.x = lp.x + mx * fraction;
+        this.lp.z = lp.z + mz * fraction;
+        this.surfaceRecovery = p.road.g;
+      }
+    }
     const out = Object.assign(q, this.lp);
     /* (Nov 27, 19:17 drive: "the car is just shifting, not turning like a normal car") the car's nose points where the car
        is really going: its own drawn path over the last ~0.3 s (the road's direction alone left it sliding sideways
        through turns and slides). Slow or stopped: the road's direction. It turns at most ~57° a second, like a car */
     const vv = v, H = this.drawn || (this.drawn = []);
     this.clk = (this.clk || 0) + dt; H.push([this.clk, out.x, out.z]); while (H.length > 2 && this.clk - H[1][0] > 0.3) H.shift();
-    let want = out.hd3;
+    // Corroborated free-driving course already passed the fix-history
+    // checks. Use the single final yaw filter to avoid cascading heading
+    // lag while keeping the same rate limit and stationary behavior.
+    let want = p.courseTrusted ? p.hd3 : out.hd3;
     const a0 = H[0], mvd = Math.hypot(out.x - a0[1], out.z - a0[2]);
-    if (vv > 1.5 && mvd > 0.6 && Math.hypot(out.x - a0[1], out.z - a0[2]) < 30) {
+    if (!p.free && vv > 1.5 && mvd > 0.6 && Math.hypot(out.x - a0[1], out.z - a0[2]) < 30) {
       let dm = Math.atan2(out.x - a0[1], out.z - a0[2]) - out.hd3; dm = Math.atan2(Math.sin(dm), Math.cos(dm));
       if (Math.abs(dm) < 1.4) want = out.hd3 + dm * Math.min(1, (vv - 1.5) / 2.5);   /* (backwards or sideways jumps: ignored) */
     }
