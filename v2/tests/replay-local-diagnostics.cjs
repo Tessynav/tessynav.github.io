@@ -29,7 +29,7 @@ const frame=(variant,t,dt)=>{
     metrics.poses++;
     if(p.snapped)metrics.snapped++;
     const last=variant.previous;
-    const lock=tracker.mt?.st, lane=lock&&!lock.free?lock.lane:null;
+    const lane=Number.isInteger(p.lane)?p.lane:null;
     const id=p.wid??p.w?.id??null;
     const savedLane=variant.previousLane;
     if(last&&lane!==null&&savedLane!==null&&savedLane!==undefined&&id!==null&&id===(last.wid??last.w?.id)&&lane!==savedLane){

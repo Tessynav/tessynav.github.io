@@ -120,3 +120,17 @@ heading steps, and the hybrid's same-road lane-index changes. Lane indices
 are tracker decisions rather than ground truth. This output contains
 route-sensitive information, so keep it local. V46 has no comparable lane
 index in this importer.
+
+### Controlled Tesla replay
+
+Open the development V2 app with `?hybrid&replayTelemetry`, select the
+saved journey, and replay it at 1× without seeking. The replay bar's **Test**
+button exports the existing tracking measurements and includes the opt-in
+telemetry section. It records per-second frame gaps, tracking duration, road
+and lane transitions, hybrid worker state, and the preceding application
+frame time for slow frames. Telemetry collection is bounded, and seeking
+starts a fresh trace. The export stays local and includes private
+route-derived information. Record a V46 comparison with `?replayTelemetry`
+on the same browser if needed. The telemetry lane index identifies the
+displayed road's lane, including predicted junction transitions. It does not
+claim the driver's true lane.

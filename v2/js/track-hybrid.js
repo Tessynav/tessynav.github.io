@@ -3,7 +3,7 @@
  if(!MK||!new URLSearchParams(location.search).has('hybrid'))return;
  const Legacy=TN.Track;
  const browser=typeof document!=='undefined';
- const adapterVersion=8;
+ const adapterVersion=9;
  function builder(){
   if(typeof Worker!=='function')return null;
   try{return new Worker('js/track-hybrid-worker.js?v='+adapterVersion+'&engine=2');}
@@ -249,7 +249,7 @@
   const hd=(Math.atan2(Math.sin(p.hd3),-Math.cos(p.hd3))*180/Math.PI+360)%360;
   const y=TN.heightAt(w,best.s);
   this.supportHeight={id:w.id,y};
-  this.cur={w,r:best};this.car={...fallback,x:p.x,z:p.z,y,hd,w,wid:w.id,s:best.s,lat:best.lat,cls:w.cls,br:w.br,snapped:true,engine:'v3-locked',v:this.good?.v||0};return this.car;
+  this.cur={w,r:best};this.car={...fallback,x:p.x,z:p.z,y,hd,w,wid:w.id,s:best.s,lat:best.lat,cls:w.cls,br:w.br,snapped:true,lane:w.id===p.road.g?p.lane:null,engine:'v3-locked',v:this.good?.v||0};return this.car;
  };
  TN.Track=Hybrid;
 })(globalThis.TN,globalThis.MKLanes);

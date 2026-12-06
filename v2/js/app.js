@@ -465,7 +465,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     document.body.appendChild(bar);
     bar.querySelector('.nm').textContent='Replay · '+n;
     const auditBtn=document.createElement('button');auditBtn.textContent='Test';auditBtn.title='Export replay tracking measurements';
-    auditBtn.onclick=()=>{const data={trip:n,tracking:track.engine?48:46,engine:track.engine||'v2',samples:R.audit||[],duration:R.dur,complete:R.i>=g.length};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=n+'-tracking-v'+(track.engine?48:46)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
+    auditBtn.onclick=()=>{const data={trip:n,tracking:track.engine?48:46,engine:track.engine||'v2',samples:R.audit||[],telemetry:R.telemetry||null,duration:R.dur,complete:R.i>=g.length};const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=n+'-tracking-v'+(track.engine?48:46)+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
     bar.appendChild(auditBtn);
     const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
     const sl=bar.querySelector('input'),tm=bar.querySelector('.tm'),pp=bar.querySelector('.pp');
@@ -474,7 +474,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     pp.onclick=()=>{if(R.i>=g.length) seek(0);R.play=!R.play;ui();};
     bar.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{R.k=+b.dataset.k;bar.querySelectorAll('[data-k]').forEach(o=>o.classList.toggle('on',o===b));});
     /* jumping on the timeline: the car starts fresh from there, like opening the app at that spot */
-    const seek=f=>{R.audit=[];R.t=g[0][0]+f*(R.dur-g[0][0]);let i=0;while(i<g.length&&g[i][0]<R.t) i++;R.i=i;resetTrack();frameBody.rpCar=null;
+    const seek=f=>{R.audit=[];R.telemetry=null;R.telemetryState=null;R.telemetryBin=null;R.previousMainMs=null;R.t=g[0][0]+f*(R.dur-g[0][0]);let i=0;while(i<g.length&&g[i][0]<R.t) i++;R.i=i;resetTrack();frameBody.rpCar=null;
       if(!R.play){R.play=true;setTimeout(()=>{R.play=false;ui();},1200);}   /* (paused: play 1 s so the car appears at the new spot, then hold) */
       startFollow();ui();sky();};
     sl.oninput=()=>{dragging=true;tm.textContent=fmt(+sl.value/1000*(R.dur-g[0][0]))+' / '+fmt(R.dur-g[0][0]);};
@@ -784,10 +784,43 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   let loopErr=0;
   function loop(){
     requestAnimationFrame(loop);
+    const measure=replayTelemetry&&TN.replay?.play;
+    const start=measure?performance.now():0;
     try{frameBody();}catch(e){if(loopErr++<5) console.warn('frame',e);}
+    finally{if(measure&&TN.replay)TN.replay.previousMainMs=performance.now()-start;}
+  }
+  const replayTelemetry=new URLSearchParams(location.search).has('replayTelemetry');
+  function appendReplayTelemetry(report,rows,row,limit){
+    if(rows.length<limit)rows.push(row);else report.dropped++;
+  }
+  function recordReplayFrame(R,car,gap,trackingMs){
+    const road=car.snapped?(car.w?.id??car.wid??null):null;
+    const lane=road!==null&&Number.isInteger(car.lane)?car.lane:null;
+    const worker=track.workerFailed?'fallback':!track.engine?'legacy':
+      track.workerRequest||track.syncJob?'building':track.revision===undefined?'starting':'ready';
+    const report=R.telemetry||(R.telemetry={schema:1,seconds:[],transitions:[],gaps:[],dropped:0});
+    const second=Math.floor(R.t/1000);
+    let bin=R.telemetryBin;
+    if(!bin||bin.second!==second){
+      bin=R.telemetryBin={second,frames:0,maxGapMs:0,maxTrackingMs:0,over33Ms:0,over50Ms:0};
+      appendReplayTelemetry(report,report.seconds,bin,3600);
+    }
+    bin.frames++;bin.maxGapMs=Math.max(bin.maxGapMs,Math.round(gap*10)/10);
+    bin.maxTrackingMs=Math.max(bin.maxTrackingMs,Math.round(trackingMs*10)/10);
+    if(gap>33.4)bin.over33Ms++;
+    if(gap>50)bin.over50Ms++;
+    const prev=R.telemetryState;
+    if(!prev||prev.road!==road||prev.lane!==lane||prev.worker!==worker){
+      const next={t:Math.round(R.t),road,lane,worker,net:net.ver};
+      appendReplayTelemetry(report,report.transitions,next,4096);
+      R.telemetryState=next;
+    }
+    if(gap>50)appendReplayTelemetry(report,report.gaps,{t:Math.round(R.t),gapMs:Math.round(gap),road,worker,
+      previousMainMs:R.previousMainMs==null?null:Math.round(R.previousMainMs*10)/10,
+      mapNetworkBusy:!!net.job,mapWorkerReady:!!(TN.RW?.ready&&!TN.RW.failed)},1024);
   }
   function frameBody(){
-    const pnow=performance.now(),dt=Math.min(0.25,(pnow-last)/1000);worst=Math.max(worst,pnow-last);last=pnow;
+    const pnow=performance.now(),gap=pnow-last,dt=Math.min(0.25,gap/1000);worst=Math.max(worst,gap);last=pnow;
     fpsN++;if(pnow-fpsT>=1000){rec.second(fpsN,worst);if(TN.fb) TN.fb.second(fpsN,worst);lastFps=fpsN;fpsN=0;worst=0;fpsT=pnow;}
     if(!ready) return;
     /* one shared budget for background work each frame (about 7 ms): the road network first, then roads,
@@ -824,6 +857,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         if(A.length<30000) A.push({t:R.t,x:car.x,z:car.z,hd:car.hd,lat:car.lat,w:car.w?.id??car.wid??null,on:!!car.snapped,engine:car.engine||'v2',net:net.ver});
       }
     }
+    if(replayTelemetry&&TN.replay?.play&&car)recordReplayFrame(TN.replay,car,gap,performance.now()-t0);
     if(garage&&car){try{car=garage.frame(car,track.last?track.last.v:0);}catch(e){}}
     TN.prof('track',performance.now()-t0);
     if(car&&car.x!=null){
