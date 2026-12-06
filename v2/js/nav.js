@@ -748,7 +748,7 @@ TN.Nav.prototype.draw=function(from){
   for(let i=a0;i<=a1;i++){
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     const m=R.sm[i]||[0,0,0,0];let y=m[3]+0.22;let lo=m[0];
-    if(this.ribbonLat!=null&&this.ribbonS!=null){const ah=R.cum[i]-this.ribbonS;if(ah<120){const t=Math.max(0,ah-25)/95,k=t*t*(3-2*t);lo=this.ribbonLat+(m[0]-this.ribbonLat)*k;lo=Math.max(-Math.max(0,(R.fit[i]?.hw||0)-hw),Math.min(Math.max(0,(R.fit[i]?.hw||0)-hw),lo));}}
+    if(this.ribbonLat!=null&&this.ribbonS!=null&&this.ribbonWay!=null&&String(R.fit[i]?.w)===this.ribbonWay){const ah=R.cum[i]-this.ribbonS;if(ah<120){const t=Math.max(0,ah-25)/95,k=t*t*(3-2*t);lo=this.ribbonLat+(m[0]-this.ribbonLat)*k;lo=Math.max(-Math.max(0,(R.fit[i]?.hw||0)-hw),Math.min(Math.max(0,(R.fit[i]?.hw||0)-hw),lo));}}
     else if(this.latS!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<500){const t=Math.max(0,ah-400)/100,k=t*t*(3-2*t);lo=this.latS+(m[0]-this.latS)*k;}}
     else if(this.latD!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<200){const t=Math.max(0,ah-60)/140,k=t*t*(3-2*t);lo=this.latD+(m[0]-this.latD)*k;}}
     const cx=p[0]+m[1]-uz*lo,cz=p[1]+m[2]+ux*lo;
@@ -1859,10 +1859,13 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   if(renderedCar?.engine){
     const target=this.hybridRibbonOffset(renderedCar,bi,bu,off);
     this.ribbonS=s;
+    this.ribbonWay=target==null?null:String(renderedCar.w?.id??renderedCar.wid);
     this.ribbonLat=target==null?null:(this.ribbonLat==null?target:this.ribbonLat+(target-this.ribbonLat)*Math.min(1,dt*4));
-  }else{this.ribbonS=null;this.ribbonLat=null;}
+  }else{this.ribbonS=null;this.ribbonLat=null;this.ribbonWay=null;}
   const lnow=renderedCar?.engine?this.ribbonLat:(this.latS!=null?this.latS:this.latD),laneMoved=Math.abs((lnow==null?0:lnow)-(this.drawLat==null?0:this.drawLat))>(this.latS!=null?0.35:0.5);
-  if(R.cum[bi]-R.cum[Math.max(0,this.drawn)]>100||bi<this.drawn||(this.api.net.ver+':'+(this.api.net.hVer||0))!==this.drawVer||laneMoved){this.draw(Math.max(0,bi-4));this.drawLat=lnow;}
+  const ribbonChanged=!!renderedCar?.engine&&(this.ribbonWay!==this.drawRibbonWay||(this.ribbonLat==null)!==(this.drawLat==null));
+  const nowDraw=Date.now(),laneDue=laneMoved&&(!renderedCar?.engine||nowDraw-(this.ribbonDrawAt||0)>=250);
+  if(R.cum[bi]-R.cum[Math.max(0,this.drawn)]>100||bi<this.drawn||(this.api.net.ver+':'+(this.api.net.hVer||0))!==this.drawVer||laneDue||ribbonChanged){this.draw(Math.max(0,bi-4));this.drawLat=lnow;this.drawRibbonWay=this.ribbonWay;this.ribbonDrawAt=nowDraw;}
   if(this.rerouting) return;
   /* a stop reached (passed its arrival point): dropped from the list, so a recalculation won't send you back */
   {const st=R.steps.find(q=>q.stop===1);if(st&&s>st.at+30&&this.stops.length){this.stops.shift();this.stopPins();for(const q of R.steps) if(q.stop) q.stop--;}}
