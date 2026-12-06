@@ -3,7 +3,7 @@
  if(!MK||!new URLSearchParams(location.search).has('hybrid'))return;
  const Legacy=TN.Track;
  const browser=typeof document!=='undefined';
- const adapterVersion=24;
+ const adapterVersion=25;
  function builder(){
   if(typeof Worker!=='function')return null;
   try{return new Worker('js/track-hybrid-worker.js?v='+adapterVersion+'&engine=10');}
@@ -508,6 +508,65 @@
   if(conflictingGrade(net,fix,paths,hx,hz,y))return null;
   return {start,distance:distance+step,motion:step>0?{x,z}:anchor,paths,y};
  }
+ // Offsets are in the rendered way's drawing direction. GPS constrains
+ // a corridor, so any state inside its uncertainty band is retained.
+ function lateralObservation(track,fix,way,ref,hit,old){
+  const prior=track.lateralObservation;
+  if(prior?.fix===fix)return prior;
+  if(!way||!hit)return track.lateralObservation={fix,way:null};
+  const same=prior?.way===way&&prior.dir===ref.dir;
+  const previous=track.traversedSurface||track.confirmedSurface;
+  const reversing=previous?.id===way.id&&previous.dir!==ref.dir;
+  const oldHit=!same&&previous&&old&&!reversing?roadSurface(track.net,way,old.x,old.z,fix.acc):null;
+  const base=same?prior.offset:oldHit?.lat??hit.lat;
+  // Keep the nominal uncertainty budget slightly inside its boundary
+  // when the sampled tangent differs from the projection tangent.
+  const radius=Math.max(0,fix.acc-.001);
+  const least=hit.lat-radius,most=hit.lat+radius;
+  const offset=Math.max(least,Math.min(most,base));
+  // Assign the remaining measurement uncertainty to longitudinal
+  // position after accounting for the cross-track residual.
+  const across=offset-hit.lat;
+  const alongRadius=Math.sqrt(Math.max(0,radius*radius-across*across));
+  return track.lateralObservation={fix,way,dir:ref.dir,station:hit.s,offset,alongRadius};
+ }
+ function atOffset(point,way,offset){
+  const sign=way.ow===-1?-1:1,clearance=Math.max(0,point.width/2-.95);
+  const right=Math.max(-clearance,Math.min(clearance,offset))*sign;
+  return {x:point.x-point.tz*right,z:point.z+point.tx*right};
+ }
+ function lateralTarget(track,state,raw,now,fix,predictedTarget){
+  const {net,mt}=track,way=state.way;
+  if(!way||net.ways.get(way.id)!==way)return null;
+  const k=mt.net.byG.get(way.id);
+  if(k===undefined)return null;
+  if(predictedTarget&&raw.road.g!==way.id&&Number.isFinite(raw.cx)){
+   const next=net.ways.get(raw.road.g);
+   const current=mt.net.at(k,state.dir>0?way.L:0),n=mt.net.at(raw.k,
+    mt.net.near(raw.cx,raw.cz,5,raw.k)[0]?.s??0);
+   const from=atOffset(current,way,state.offset);
+   const sign=next.ow===-1?-1:1,tx=raw.nx==null?n.tx:-raw.nz,tz=raw.nx==null?n.tz:raw.nx;
+   const port=mt.net.roads[k].ends[state.dir>0?1:0].find(([nextK])=>nextK===raw.k)?.[1];
+   if(port==null)return null;
+   const entry=mt.net.at(raw.k,port);
+   const offset=((from.x-entry.x)*-tz+(from.z-entry.z)*tx)*sign;
+   return atOffset(n,next,offset);
+  }
+  const age=Math.max(0,Math.min(.5,now-fix.t));
+  const observed=nativeStation(way,state.station)+(fix.v||0)*age*state.dir;
+  let station=observed;
+  if(fix.v>0&&raw.road?.g===way.id&&Number.isFinite(raw.cx)&&Number.isFinite(raw.nx)){
+   // A match proposes a station inside the continuously bounded GPS
+   // corridor. It cannot switch the cross-track destination.
+   const i=way.ow===-1?way.pts.length-2-raw.seg:raw.seg;
+   if(way.pts[i+1]){
+    const proposed=nativeStation(way,TN.seg(way,i,raw.cx,raw.cz).s);
+    const r=state.alongRadius;
+    station=Math.max(observed-r,Math.min(observed+r,proposed));
+   }
+  }
+  return atOffset(mt.net.at(k,station),way,state.offset);
+ }
  Hybrid.prototype.frame=function(now,dt){
   if(this.good&&(browser||this.revision!==this.net.ver||this.heightRevision!==this.net.hVer))this.sync(this.good.x,this.good.z);
   if(browser)this.stepSync();
@@ -557,7 +616,6 @@
    }
   }
   const travelSign=candidate?.dir*(way?.ow===-1?-1:1);
-  const compatible=!moving||evidence&&(evidence.tx*sin-evidence.tz*cos)*travelSign>.5;
   const anchor=old?.path&&old.path.id===oldRef?.id&&old?.path?.way===oldWay?
     {s:old.path.s,reach:reach+.15}:null;
   const incumbent=old&&roadSurface(this.net,oldWay,old.x,old.z,.15,anchor);
@@ -568,6 +626,12 @@
   const stationaryHold=old&&incumbent&&fix.v===0&&old.path?.way===oldWay&&
     Number.isFinite(fix.acc)&&Math.hypot(old.x-fix.x,old.z-fix.z)<=fix.acc;
   const oldOverlap=accurate&&incumbent&&observationHit(this,fix,oldWay,Math.max(.15,fix.acc));
+  // The accuracy envelope can support a cross-track continuation on
+  // the incumbent. An overlap beyond its end is a seam hypothesis.
+  const corridorOnly=!evidence&&oldRef?.id===candidate?.id&&oldOverlap&&
+    oldOverlap.ur>=0&&oldOverlap.ur<=1;
+  if(corridorOnly)evidence=oldOverlap;
+  const compatible=!moving||evidence&&(evidence.tx*sin-evidence.tz*cos)*travelSign>.5;
   const continuing=!!(oldOverlap&&oldRef.id===candidate?.id&&
     (!moving||(incumbent.tx*sin-incumbent.tz*cos)*
      oldRef.dir*(oldWay.ow===-1?-1:1)>.5));
@@ -589,12 +653,14 @@
    const d=v*Math.min(.5,Math.max(0,now/1000-fix.t));
    tx+=sin*d;tz-=cos*d;
   }
-  if((targetOnCandidate&&raw.road?.g===candidate.id||predictedTarget)&&
-      Math.hypot(raw.x-fix.x,raw.z-fix.z)<=observationReach){
-   tx=raw.x;tz=raw.z;
-  }
+  const intent=lateralObservation(this,fix,targetOnCandidate?way:null,candidate,evidence,old);
+  const target=fresh&&lateralTarget(this,intent,raw,now/1000,fix,predictedTarget);
+  if(target){tx=target.x;tz=target.z;}
+  const lateralSource=target?'corridor':'gps';
   let desired=old?.hd??raw.hd3;
-  if(targetOnCandidate&&raw.road?.g===candidate.id)desired=raw.hd3;
+  // Side overlap is continuation evidence, not a reason to replace a
+  // corroborated GPS heading as the vehicle starts leaving the road.
+  if(!corridorOnly&&targetOnCandidate&&raw.road?.g===candidate.id)desired=raw.hd3;
   else if(moving)desired=Math.atan2(sin,-cos);
   const delta=old?Math.atan2(Math.sin(desired-old.hd),Math.cos(desired-old.hd)):0;
   const heading=old?old.hd+Math.max(-motionDt,Math.min(motionDt,delta*(1-Math.exp(-motionDt/.2)))):desired;
@@ -711,6 +777,10 @@
   this.surfaceState.confirmed=this.confirmedSurface?.id??null;
   this.surfaceState.transition=transition;
   this.surfaceState.uncertain=!ref;
+  this.surfaceState.lateral=lateralSource;
+  this.surfaceState.lateralUncertaintyM=Number.isFinite(fix.acc)?fix.acc:null;
+  this.surfaceState.roadConfidence=ref?
+    (corridorOnly&&ref.id===candidate?.id?'uncertainty-overlap':'direct'):'unresolved';
   this.surfaceState.stationaryHold=!!stationaryHold;
   this.surfaceState.vertical=support?.w.id??null;
   this.surfaceState.verticalUncertain=!support;
