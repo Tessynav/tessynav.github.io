@@ -3,7 +3,13 @@
  if(!MK||!new URLSearchParams(location.search).has('hybrid'))return;
  const Legacy=TN.Track;
  const browser=typeof document!=='undefined';
- const adapterVersion=25;
+ const adapterVersion=27;
+ // Keep observation time separate from the browser's callback time.
+ // Several queued callbacks may arrive during the same event-loop turn.
+ TN.hybridFixTime=function(source,arrival,previous){
+  const t=Number.isFinite(source)&&source>0&&source<=arrival+1000?Math.min(source,arrival):arrival;
+  return t<=previous||arrival-t>2500?null:t;
+ };
  function builder(){
   if(typeof Worker!=='function')return null;
   try{return new Worker('js/track-hybrid-worker.js?v='+adapterVersion+'&engine=10');}
@@ -37,7 +43,7 @@
  function Hybrid(net){this.net=net;this.legacy=new Legacy(net);this.mn=new MK.Net({roads:[]});this.mt=new MK.Track(this.mn);const cache={quads:new WeakMap()};this.mt.surface=(pose,x,z)=>supports(net,cache,pose,x,z);// Replay-only: take the raw observation/prediction target without
   // running the old positional blend. The surface controller owns the pose.
   this.mt.blend=p=>{this.mt.raw=p;return p;};
-  this.last=null;this.car=null;this.cur=null;this.hd=null;this.ids=new Map();this.engine='v3';}
+  this.last=null;this.car=null;this.cur=null;this.hd=null;this.ids=new Map();this.engine='v3';this.isHybrid=true;}
  const equal=(a,b)=>a===b||a.length===b.length&&a.every((value,i)=>value===b[i]);
  function convert(w,old){
   const reversed=w.ow===-1,samePoints=old?.points===w.pts&&old.reversed===reversed;
@@ -108,6 +114,7 @@
   }
   this.ids=imported;
   this.revision=this.net.ver;this.heightRevision=this.net.hVer;
+  this.diagnose?.('matcher-installed',[this.revision,this.heightRevision??0,imported.size]);
  };
  Hybrid.prototype.sync=function(x,z){
   if(!browser){
@@ -158,6 +165,7 @@
    if(this.workerRequest!==id)return;
    this.workerRequest=null;
    if(data.error){this.workerFailed=true;this.engine=null;console.warn('Hybrid road worker',data.error);return;}
+   this.diagnose?.('matcher-completed',[id,job.ver,job.hVer??0,!!data.cancel]);
    if(data.cancel||!this.currentRevision(job))return;
    const next=Object.setPrototypeOf(data.net,MK.Net.prototype);
    this.install(imported,next);
@@ -165,6 +173,7 @@
    // Start the native matcher after the first network is available.
    if(this.fixPending){
     this.mt.fix(this.fixPending);
+    this.diagnose?.('matcher-accepted-pending-fix',Math.round(this.fixPending.t*1000));
     this.fixPending=null;
    }
   };
@@ -174,6 +183,7 @@
   },10000);
   worker.onmessage=({data})=>{if(data.id===id)finish(data);};
   worker.onerror=event=>{finish({error:event.message||'worker failed'});worker.terminate();worker=null;};
+  this.diagnose?.('matcher-requested',[id,job.ver,job.hVer??0,imported.size]);
   const entries=imported.values();
   send=()=>{
    try{
@@ -232,11 +242,13 @@
   const L=this.legacy.gps(t,lng,lat,acc,speed,heading);this.last=this.legacy.last;this.hd=this.legacy.hd;
   const [x,z]=TN.toLocal(lng,lat);if(!Number.isFinite(x)||!Number.isFinite(z))return L;
   if(acc>=80&&(!this.good||t-this.good.t>3000||Math.hypot(x-this.good.x,z-this.good.z)>(this.good.v||0)*(t-this.good.t)/1000+6))return L;
-  if(this.workerFailed)return L;
   const f={t:t/1000,x,z,acc,v:Number.isFinite(speed)?speed:(this.good?.v||0),hd:Number.isFinite(heading)?heading:null};
-  this.sync(x,z);
-  if(!browser||this.mn.roads.length)this.mt.fix(f);else this.fixPending=f;
-  this.good={...f,t};return L;
+  this.good={...f,t};
+  if(!this.workerFailed){
+   this.sync(x,z);
+   if(!browser||this.mn.roads.length)this.mt.fix(f);else this.fixPending=f;
+  }
+  return L;
  };
  const bearing=angle=>(Math.atan2(Math.sin(angle),-Math.cos(angle))*180/Math.PI+360)%360;
  function project(w,x,z){
@@ -416,6 +428,32 @@
  // A short observation outage can leave cross-track position ambiguous
  // while the directed road network still constrains the vertical grade.
  const GRADE_GAP_SECONDS=2, GRADE_GAP_METRES=50, GRADE_SPREAD=.12, DECK_SEAM=.034;
+ function expiredGround(track,fix,way,hit){
+  const net=track.net,height=TN.heightAt(way,hit.s);
+  if(way.br||way.tun||way.layer||Math.abs(height)>.15||!observationHit(track,fix,way)){
+   track.groundEvidence=null;
+   return false;
+  }
+  const prior=track.groundEvidence;
+  if(prior?.fix===fix&&prior.way===way&&prior.ver===net.ver&&prior.hVer===net.hVer)
+   return prior.count>=2;
+  // An old number is not an elevation measurement. Wait for distinct fixes
+  // on ground while ruling out a competing deck inside the same GPS error.
+  let stacked=false;
+  net.near(fix.x,fix.z,fix.acc,(other,i)=>{
+   if(other===way||other.tun)return;
+   const section=TN.seg(other,i,fix.x,fix.z);
+   if(Math.abs(TN.heightAt(other,section.s)-height)<=.35)return;
+   if(TN.quadClearance(net.pavementQuad(other,i),fix.x,fix.z,fix.acc,-Infinity,Infinity)){
+    stacked=true;return true;
+   }
+  });
+  const consecutive=prior?.way===way&&prior.ver===net.ver&&prior.hVer===net.hVer&&
+   fix.t>prior.fix.t&&fix.t-prior.fix.t<=1;
+  const count=stacked?0:consecutive?prior.count+1:1;
+  track.groundEvidence={fix,way,ver:net.ver,hVer:net.hVer,count};
+  return count>=2;
+ }
  function gradeStep(net,matcher,path,step,hx,hz,out,depth=0){
   const k=matcher.net.byG.get(path.w.id),road=matcher.net.roads[k];
   if(!road||net.ways.get(road.g)!==path.w||depth>3||out.length>4)return false;
@@ -570,10 +608,57 @@
  Hybrid.prototype.frame=function(now,dt){
   if(this.good&&(browser||this.revision!==this.net.ver||this.heightRevision!==this.net.hVer))this.sync(this.good.x,this.good.z);
   if(browser)this.stepSync();
+  const mt=this.mt,fix=mt.lastFix,raw=!this.workerFailed&&mt.pose(now/1000,dt);
+  if(this.workerFailed){
+   this.presentationState='worker-failed-legacy';
+   return this.car=this.legacy.frame(now,dt);
+  }
+  if(browser&&(!raw||!fix)){
+   const waiting=!this.outsideCoverage&&(this.revision!==this.net.ver||this.heightRevision!==this.net.hVer||
+     this.mn.roads.length||this.net.job||!this.net.packs?.size);
+   this.presentationState=waiting?'waiting-for-matcher':'gps-only';
+   if(this.world)return this.car;
+   const gps=this.good;
+   if(!gps||gps.acc>30||now-gps.t>2500)return this.car;
+   const prior=this.car?.engine==='v3-gps'?this.car:null;
+   const elapsed=Math.max(0,Math.min(.1,(now-(this.provisionalTime??now))/1000));
+   this.provisionalTime=now;
+   const hd=gps.v>1&&gps.hd!=null?gps.hd:prior?.hd??gps.hd??0;
+   let x=gps.x,z=gps.z;
+   if(prior){
+    const angle=hd*Math.PI/180,fx=Math.sin(angle),fz=-Math.cos(angle);
+    const age=Math.min(.3,(now-gps.t)/1000),advance=Math.max(0,gps.v)*age;
+    const dx=x+fx*advance-prior.x,dz=z+fz*advance-prior.z;
+    const forward=Math.max(0,Math.min((gps.v+2)*elapsed,dx*fx+dz*fz));
+    const sideways=Math.max(-2*elapsed,Math.min(2*elapsed,dx*fz-dz*fx));
+    x=prior.x+forward*fx+sideways*fz;
+    z=prior.z+forward*fz-sideways*fx;
+   }
+   return this.car={x,z,y:0,hd,v:gps.v,snapped:false,engine:'v3-gps',verticalStatus:'uncertain'};
+  }
   const fallback=this.legacy.frame(now,dt);
-  if(this.workerFailed)return fallback;
-  const mt=this.mt,raw=mt.pose(now/1000,dt),fix=mt.lastFix;
   if(!raw||!fix)return fallback;
+  this.presentationState='matcher';
+  if(this.replayInitial){
+   const {pose,expired,verticalRoad,verticalStation}=this.replayInitial;
+   this.replayInitial=null;
+   if([pose.x,pose.z,pose.y,pose.hd].every(Number.isFinite)&&Math.abs(pose.y)<100&&
+      Math.hypot(pose.x-fix.x,pose.z-fix.z)<=Math.max(15,Math.min(30,fix.acc))){
+    this.world={x:pose.x,z:pose.z,y:pose.y,hd:pose.hd,path:null};
+    this.verticalExpired=expired===true;
+    const way=this.net.ways.get(verticalRoad),hit=roadSurface(this.net,way,pose.x,pose.z,.15,
+      Number.isFinite(verticalStation)?{s:verticalStation,reach:2}:null);
+    if(!this.verticalExpired&&hit&&Math.abs(TN.heightAt(way,hit.s)-pose.y)<=.15){
+     const k=mt.net.byG.get(way.id),dir=(Math.sin(pose.hd)*hit.tx-Math.cos(pose.hd)*hit.tz)*(way.ow===-1?-1:1)>=0?1:-1;
+     if(k!==undefined&&!(way.ow&&dir<0)){
+      const ref={id:way.id,k,dir};
+      this.verticalSurface={w:way,hit,ref,rev:this.net.ver,hVer:this.net.hVer};
+      this.traversedSurface=ref;
+      this.world.path={id:way.id,way,s:hit.s};
+     }
+    }
+   }
+  }
   // Integrate physical movement once per monotonic frame timestamp.
   // The smoothing delta supplied by the camera can be shorter than a
   // real frame interval (for example after a long render or at 10 Hz).
@@ -609,7 +694,8 @@
     const poseHit=roadSurface(this.net,acquired.way,old.x,old.z);
     // After free motion no known ramp connects the surfaces. Refuse
     // a different height rather than replacing held height in one frame.
-    if(poseHit&&Math.abs(TN.heightAt(acquired.way,poseHit.s)-old.y)<=.034){
+    if(poseHit&&(Math.abs(TN.heightAt(acquired.way,poseHit.s)-old.y)<=.034||
+      this.verticalExpired&&expiredGround(this,fix,acquired.way,poseHit))){
      this.surfaceState.independent=acquired.ref.id;
      candidate=acquired.ref;way=acquired.way;evidence=acquired.evidence;
     }
@@ -751,12 +837,19 @@
    }
    if(hit&&(!support||support.w.id!==w.id)){ref=null;w=null;hit=null;transition=null;}
   }
+  let groundReset=false;
   if(this.verticalExpired&&support&&Math.abs(TN.heightAt(support.w,support.hit.s)-old.y)>DECK_SEAM){
-   support=null;ref=null;w=null;hit=null;transition=null;
+   groundReset=accurate&&expiredGround(this,fix,support.w,support.hit);
+   if(!groundReset){
+    this.surfaceState.rejection='expired-height-needs-ground-evidence';
+    support=null;ref=null;w=null;hit=null;transition=null;
+   }
   }
+  if(this.verticalExpired&&!accurate)this.groundEvidence=null;
   if(support){
    this.verticalSurface={...support,rev:this.net.ver,hVer:this.net.hVer};
    this.verticalExpired=false;
+   this.groundEvidence=null;
    this.verticalMissingAt=null;
   }else if(vertical){
    this.verticalMissingAt??=now;
@@ -784,7 +877,7 @@
   this.surfaceState.stationaryHold=!!stationaryHold;
   this.surfaceState.vertical=support?.w.id??null;
   this.surfaceState.verticalUncertain=!support;
-  this.surfaceState.verticalStatus=reacquired?'reacquired':support?
+  this.surfaceState.verticalStatus=groundReset?'ground-reacquired':reacquired?'reacquired':support?
    (ref&&ref.id===support.ref.id?'confirmed':support.ref.id===vertical?.ref.id?'ramp':'transition'):'uncertain';
   this.surfaceState.verticalEstimated=!!grade&&!support;
   // Numeric height for rendering can hold the last established height
@@ -798,7 +891,7 @@
     s:hit?.s??null,lat:hit?hit.lat*dir:null,snapped:!!ref,lane:ref&&raw.road?.g===ref.id?raw.lane:null,
     matchedHeading:ref&&raw.road?.g===ref.id?bearing(raw.hd3):null,
     cls:w?.cls??null,br:w?.br??false,v,verticalStatus:this.surfaceState.verticalStatus,
-    verticalEstimated:this.surfaceState.verticalEstimated,engine:ref?'v3-locked':'v3-free'};
+    verticalEstimated:this.surfaceState.verticalEstimated,groundReset,engine:ref?'v3-locked':'v3-free'};
   return this.car;
  };
  TN.Track=Hybrid;

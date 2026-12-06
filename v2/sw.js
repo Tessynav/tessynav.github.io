@@ -16,7 +16,12 @@ const SCOPE=self.registration.scope;   /* (…/v2/) */
 /* the app's own file list, read from the page itself (the same list the page loads) */
 const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>new URL(m[1],SCOPE).href);
 async function saveApp(html){
-  const c=await caches.open(APP),want=filesOf(html).concat(LIBS,[new URL('../model3.glb',SCOPE).href,new URL('js/roadworker.js?v=9&r='+((html.match(/js\/roads\.js\?v=(\d+)/)||[])[1]||'1')+'&b='+((html.match(/js\/buildings\.js\?v=(\d+)/)||[])[1]||'1')+'&s='+((html.match(/js\/shadows\.js\?v=(\d+)/)||[])[1]||'1'),SCOPE).href]);
+  const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
+  const assets=['../model3.glb',
+    'js/roadworker.js?v=10&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+    'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10',
+    'js/record-snapshot-worker.js?v=1'];
+  const c=await caches.open(APP),want=filesOf(html).concat(LIBS,assets.map(path=>new URL(path,SCOPE).href));
   for(const u of want){try{if(await c.match(u)) continue;const r=await fetch(u,{mode:/^https:\/\/cdn\./.test(u)?'no-cors':'cors'});if(r.ok||r.type==='opaque') await c.put(u,r);}catch(e){}}
 }
 self.addEventListener('install',e=>{e.waitUntil((async()=>{

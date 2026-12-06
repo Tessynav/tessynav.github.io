@@ -103,7 +103,7 @@ TN.Scene.prototype.surfaceForWay=function(wayId,x,z){
   let best=null;
   for(let i=cx-1;i<=cx+1;i++)for(let j=cy-1;j<=cy+1;j++){
     const cell=this.cells.get(i+','+j),surface=cell?.surface;
-    if(!surface||cell.old||surface.revision!==this.net.ver)continue;
+    if(!surface||cell.old||surface.revision!==this.net.ver||cell.heightRevision!==(this.net.hVer||0))continue;
     const hit=TN.sampleDrivable(surface,x,z,{wayId});
     if(!hit)continue;
     if(hit.ambiguous||best&&Math.abs(best.h-hit.h)>.05)return null;
@@ -111,10 +111,48 @@ TN.Scene.prototype.surfaceForWay=function(wayId,x,z){
   }
   return best;
 };
+TN.Scene.prototype.vehicleSurface=function(car,accuracy){
+  if(TN.MBXMODE||!this.three||!Number.isFinite(car.x)||!Number.isFinite(car.z))return null;
+  const {x,z}=car,way=car.w?.id??car.wid,net=this.net,y=car.y||0;
+  const last=this.vehicleSurfaceCheck;
+  if(last&&last.x===x&&last.z===z&&last.y===y&&last.way===way&&last.ver===net.ver&&
+     last.hVer===net.hVer&&last.cells===this.surfaceEpoch&&last.accuracy===accuracy)return last.result;
+  const save=result=>{
+    this.vehicleSurfaceCheck={x,z,y,way,ver:net.ver,hVer:net.hVer,cells:this.surfaceEpoch,accuracy,result};
+    return result;
+  };
+  if(car.snapped&&way!=null){
+    const exact=this.surfaceForWay(way,x,z);
+    if(exact&&Math.abs(exact.h-y)<=.35)return save({kind:'matched-triangle',hit:exact});
+  }
+  const [lng,lat]=TN.fromLocal(x,z),key=Math.floor(lng/TN.CELL)+','+Math.floor(lat/TN.CELL);
+  const cell=this.cells.get(key);
+  if(!cell||cell.old||cell.roadRevision!==net.ver||cell.heightRevision!==(net.hVer||0))
+    return save({kind:'surface-pending'});
+  let nearPavement=false,hit=null,point=null;
+  const pad=Number.isFinite(accuracy)?Math.min(5,Math.max(.2,accuracy)):.2;
+  net.near(x,z,pad,(w,i)=>{
+    if(w.tun)return;
+    const q=TN.seg(w,i,x,z);
+    if(Math.abs(TN.heightAt(w,q.s)-y)>.35||!TN.quadClearance(net.pavementQuad(w,i),x,z,pad,-Infinity,Infinity))return;
+    nearPavement=true;
+    hit=!car.snapped||w.id===way?this.surfaceForWay(w.id,x,z):null;
+    if(hit&&Math.abs(hit.h-y)<=.35)return true;
+    hit=null;
+    if(!car.snapped||w.id!==way||q.d<.01)return;
+    // Reconcile only the accepted strip's sub-decimetre edge tolerance.
+    // Do not project an unlocked fix onto either side of a median.
+    const f=Math.min(1,.18/q.d),px=x+(q.qx-x)*f,pz=z+(q.qz-z)*f;
+    const edge=this.surfaceForWay(w.id,px,pz);
+    if(edge&&Math.abs(edge.h-y)<=.35){hit=edge;point=[px,pz];return true;}
+  });
+  if(hit)return save({kind:point?'matched-edge':'on-pavement',hit,point});
+  return save({kind:nearPavement?'unsupported-near-road':'off-network'});
+};
 TN.Scene.prototype.freeCell=function(k){
   const e=this.cells.get(k);if(!e) return;
   if(e.grp){this.three.scene.remove(e.grp);e.grp.traverse(o=>{if(o.geometry) o.geometry.dispose();});}
-  this.cells.delete(k);
+  this.cells.delete(k);this.surfaceEpoch=(this.surfaceEpoch||0)+1;
 };
 TN.Scene.prototype.update=function(lng,lat){
   if(!this.three) return;
@@ -143,12 +181,19 @@ TN.Scene.prototype.update=function(lng,lat){
      if it doesn't come back (the background builder stopped), the area is built here as before */
   if(this.job&&this.job.wait){
     const J=this.job;
-    if(J.res){this.job=null;const L=J.res;this.fin={k:J.k,L:L,ver:J.ver,layers:['lot','curb','road','trk','mark','glow'].filter(q=>L[q]&&L[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};}
-    else if(J.fail||performance.now()-J.t>10000){if(!J.fail&&TN.RW){if(TN.RWfail) TN.RWfail();else{TN.RW.failed=true;net.mirror=false;}}this.job={k:J.k,g:net.buildCellJob(J.x,J.y),ver:net.ver,hVer:net.hVer};}
+    if(J.requestedRoadRevision!==net.ver||J.requestedHeightRevision!==(net.hVer||0)){
+      // Keep the last visible mesh. A superseded request must not block
+      // scheduling the current cell or install over the newer road data.
+      TN.RW?.pend.delete(J.id);
+      this.job=null;
+      return;
+    }
+    if(J.res){this.job=null;const L=J.res;this.fin={k:J.k,L:L,ver:J.ver,hVer:J.hVer,layers:['lot','curb','road','trk','mark','glow'].filter(q=>L[q]&&L[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};}
+    else if(J.fail||performance.now()-J.t>10000){if(!J.fail&&TN.RW){if(TN.RWfail) TN.RWfail();else{TN.RW.failed=true;net.mirror=false;}}this.job={k:J.k,g:net.buildCellJob(J.x,J.y),ver:net.ver,hVer:net.hVer||0};}
     return;
   }
   if(this.job){
-    if(this.job.ver!==net.ver||this.job.hVer!==net.hVer){
+    if(this.job.ver!==net.ver||this.job.hVer!==(net.hVer||0)){
       const current=this.cells.get(this.job.k);
       if(current) current.old=true;
       this.job=null;return;
@@ -170,7 +215,7 @@ TN.Scene.prototype.update=function(lng,lat){
     const F=this.fin,SL=40000;
     const [fx,fy]=F.k.split(',').map(Number);
     if(Math.abs(fx-cx)>3||Math.abs(fy-cy)>3||F.L.drivable?.revision!==F.ver||
-      F.local&&F.hVer!==net.hVer){
+      F.ver!==net.ver||F.hVer!==(net.hVer||0)){
       F.grp.traverse(o=>{if(o.geometry) o.geometry.dispose();});
       const current=this.cells.get(F.k);if(current) current.old=true;
       this.fin=null;return;
@@ -200,7 +245,7 @@ TN.Scene.prototype.update=function(lng,lat){
       this.fin=null;const grp=F.grp.children.length?F.grp:null;this.freeCell(F.k);
       if(grp) this.three.scene.add(grp);
       /* (built from an older map than the one now loaded: shown, and rebuilt again soon) */
-      this.cells.set(F.k,{grp:grp,surface:F.surface||null,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.glowKey=null;   /* (refresh which light pools are shown) */
+      this.cells.set(F.k,{grp:grp,surface:F.surface||null,roadRevision:F.ver,heightRevision:F.hVer,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.surfaceEpoch=(this.surfaceEpoch||0)+1;TN.rec?.event('surface-installed',[F.k,F.ver,F.hVer]);this.glowKey=null;   /* (refresh which light pools are shown) */
     }
     TN.prof('roads',performance.now()-t0);
     return;
@@ -209,14 +254,13 @@ TN.Scene.prototype.update=function(lng,lat){
   let best=null;
   for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){
     const k=(cx+dx)+','+(cy+dy),e=this.cells.get(k);
-    if(e&&!e.old) continue;
+    if(e&&!e.old&&e.roadRevision===net.ver&&e.heightRevision===(net.hVer||0)) continue;
     /* the areas ahead of the car come first (along the route or the road you're driving), the ones behind last */
     let d=dx*dx+dy*dy;const A=TN.aheadDir;if(A&&(dx||dy)){const dl=Math.sqrt(dx*dx+dy*dy),dot=(dx*A[0]+dy*A[1])/dl;d-=1.6*dot*dl;}
     if(!best||d<best.d) best={k:k,x:cx+dx,y:cy+dy,d:d};
   }
   if(!best||!net.ways.size) return;
-  const e=this.cells.get(best.k);if(e) e.old=false;   /* (an old area stays visible until its new version is ready) */
-  if(e) e.old=false;
+  // Keep old meshes visible while rebuilding, but exclude them from surface queries.
   /* built in the background when the background road builder is running and up to date with the network; it waits
      a moment while it catches up; built here as before when there's none (or it stopped) */
   const RW=TN.RW;
@@ -225,13 +269,14 @@ TN.Scene.prototype.update=function(lng,lat){
     /* (it no longer waits until the background builder has caught up with every new piece of map: while it was busy
        working out new heights, the areas around the car waited and the roads near the car stayed blank. An area built
        with a slightly older map is rebuilt by itself once the newer one is in.) */
-    else if(RW.ver<0) return;
-    else{const id=++RW.id,J={k:best.k,wait:true,t:performance.now(),x:best.x,y:best.y};this.job=J;
-      RW.pend.set(id,(L,err,ver)=>{if(err||!L) J.fail=true;else{J.res=L;J.ver=ver;}});
-      try{RW.w.postMessage({t:'cell',x:best.x,y:best.y,k:best.k,id:id});}catch(e){J.fail=true;}
+    else if(RW.ver!==net.ver||RW.hVer!==(net.hVer||0)) return;
+    else{const id=++RW.id,J={id,k:best.k,wait:true,t:performance.now(),x:best.x,y:best.y,
+      requestedRoadRevision:RW.ver,requestedHeightRevision:RW.hVer};this.job=J;
+      RW.pend.set(id,(L,err,ver,hVer)=>{if(err||!L) J.fail=true;else{J.res=L;J.ver=ver;J.hVer=hVer;}});
+      try{RW.w.postMessage({t:'cell',x:best.x,y:best.y,k:best.k,id:id});RW.note?.('cell-requested',[id,best.k,RW.ver,RW.hVer]);}catch(e){J.fail=true;}
       TN.prof('roads',performance.now()-t0);return;}
   }
-  this.job={k:best.k,g:net.buildCellJob(best.x,best.y),ver:net.ver,hVer:net.hVer};
+  this.job={k:best.k,g:net.buildCellJob(best.x,best.y),ver:net.ver,hVer:net.hVer||0};
   TN.prof('roads',performance.now()-t0);
 };
 TN.Scene.prototype.setNight=function(nt){
@@ -243,7 +288,7 @@ TN.Scene.prototype.setNight=function(nt){
 };
 /* ---------- the car (Tessy's real model, model3.glb in the site's main folder) ---------- */
 TN.Scene.prototype.loadCar=async function(){
-  const root=new THREE.Group();this.car3d=root;this.three.scene.add(root);
+  const root=new THREE.Group();this.car3d=root;
   /* simple stand-in until the model has loaded */
   const tmp=new THREE.Mesh(new THREE.BoxGeometry(1.85,1.4,4.7),new THREE.MeshStandardMaterial({color:0x3a3d42,roughness:0.4,metalness:0.5}));
   tmp.position.y=0.7;root.add(tmp);
@@ -463,6 +508,7 @@ TN.Scene.prototype.blinkTick=function(now){
 TN.Scene.prototype.placeCar=function(x,z,y,hd,v,dt){
   if(!this.car3d) return;
   this.car3d.position.set(x,y,z);this.car3d.rotation.y=-hd*TN.R;
+  if(!this.car3d.parent)this.three.scene.add(this.car3d);
   if(v!=null&&dt>0) try{this.carPhysics(hd,v,dt);}catch(e){}
 };
 /* (Nov 22) the car moves like a real car on its springs, from your real speed and turning:
@@ -959,16 +1005,20 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
  this.cityLandmarkCheck=now;
  const roots=this.cityLandmarks||(this.cityLandmarks=new Map());
  const sites=[
- ['Biosphere',-73.531389,45.514092,'sphere'],
+ ['Biosphere',-73.531389,45.514092,'sphere','biosphere'],
  ['Bell Centre',-73.56927,45.49605,'arena'],
- ['Le 1000',-73.566274,45.498243,'tower'],
- ['Olympic Stadium',-73.551640,45.557820,'stadium'],
- ['Place Ville Marie',-73.568400,45.501500,'crossTower']
+ ['Le 1000',-73.566274,45.498243,'tower','g1000'],
+ ['Olympic Stadium',-73.551640,45.557820,'stadium','olympic'],
+ ['Place Ville Marie',-73.568400,45.501500,'crossTower','pvm']
  ];
- for(const [name,x,y,type] of sites){
+ for(const [name,x,y,type,detailId] of sites){
   const d=Math.hypot((lng-x)*78000,(lat-y)*111000),old=roots.get(name);
-  if(old){if(d>2200){this.three.scene.remove(old);old.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});roots.delete(name);}continue;}
-  if(d>1800)continue;
+  const detail=this.detailLandmarks?.built.get(detailId),detailed=detail&&detail!=='none';
+  if(old){
+   if(d>2200||detailed){this.three.scene.remove(old);old.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});roots.delete(name);}
+   continue;
+  }
+  if(d>1800||detailed)continue;
   const p=maplibregl.MercatorCoordinate.fromLngLat([x,y],0);
   const g=new THREE.Group();g.name=name;g.position.set(p.x,p.y,p.z).applyMatrix4(this.three.model.clone().invert());
   const add=(geo,color,x,y,z)=>{const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:.85}));m.position.set(x,y,z);g.add(m);return m;};

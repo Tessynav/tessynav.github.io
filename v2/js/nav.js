@@ -865,8 +865,8 @@ TN.Nav.prototype.draw=function(from){
     const m=R.sm[i]||[0,0,0,0];let y=m[3]+0.22;let lo=m[0];
     if(this.ribbonLat!=null&&this.ribbonS!=null&&this.ribbonWay!=null&&String(R.fit[i]?.w)===this.ribbonWay)
       lo=ribbonOffset(R,i,this.ribbonLat,this.ribbonS,this.ribbonWay);
-    else if(this.latS!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<500){const t=Math.max(0,ah-400)/100,k=t*t*(3-2*t);lo=this.latS+(m[0]-this.latS)*k;}}
-    else if(this.latD!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<200){const t=Math.max(0,ah-60)/140,k=t*t*(3-2*t);lo=this.latD+(m[0]-this.latD)*k;}}
+    else if(!offsets&&this.latS!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<500){const t=Math.max(0,ah-400)/100,k=t*t*(3-2*t);lo=this.latS+(m[0]-this.latS)*k;}}
+    else if(!offsets&&this.latD!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<200){const t=Math.max(0,ah-60)/140,k=t*t*(3-2*t);lo=this.latD+(m[0]-this.latD)*k;}}
     if(offsets)offsets[i-a0]=lo;
     const cx=p[0]+m[1]-uz*lo,cz=p[1]+m[2]+ux*lo;
     /* never under the road it lies on: where the line is moved over to your lane it can land on the piece beside

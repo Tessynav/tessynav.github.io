@@ -22,6 +22,7 @@ const typed=G=>{const big=G.p.length/3>65535;return {n:G.n,p:new Float32Array(G.
 self.onmessage=e=>{const m=e.data;
   try{
     if(m.t==='sync'){
+      net.hVer=m.hVer??0;
       for(const k of m.drop||[]) net.dropPack(k,true);
       for(const [k,P] of m.add||[]){const g=net.addPackJob(k,P);while(!g.next().done);}
       if(m.remote){
@@ -34,9 +35,9 @@ self.onmessage=e=>{const m=e.data;
         if((m.add&&m.add.length)||(m.drop&&m.drop.length)) for(const w0 of net.ways.values()) w0._ws=null;
         const pg=net.packHeights();let q;do{q=pg.next();}while(!q.done);const H=q.value;
         net.ver=m.ver;net.remVer=m.remVer||0;net.changed=[];
-        self.postMessage({t:'heights',ver:m.ver,h:H},[H.ids.buffer,H.meta.buffer,H.hs.buffer]);
+        self.postMessage({t:'heights',ver:m.ver,hVer:net.hVer,h:H},[H.ids.buffer,H.meta.buffer,H.hs.buffer]);
       }else{indexOnly();net.applyHeights(m.h);net.ver=m.ver;net.remVer=m.remVer||0;net.changed=[];}
-      self.postMessage({t:'synced',ver:m.ver});
+      self.postMessage({t:'synced',ver:m.ver,hVer:net.hVer});
     }else if(m.t==='bld'){
       /* one area of buildings from our building tiles: decoded and built here, sent back as number arrays */
       const T2=self.TN,out=[],ox=m.o[0],oy=m.o[1];
@@ -59,7 +60,7 @@ self.onmessage=e=>{const m=e.data;
       const g=net.buildCellJob(m.x,m.y);let r;do{r=g.next();}while(!r.done);net._sg=null;
       const L=r.value,out={lamps:L.lamps||[],drivable:T.packDrivable(L)},tr=[out.drivable.spans.buffer];
       for(const q of ['lot','curb','road','mark','glow','trk']){const G=L[q];if(!G||!G.n) continue;const T=typed(G);out[q]=T;tr.push(T.p.buffer,T.c.buffer,T.i.buffer);}
-      self.postMessage({t:'cell',k:m.k,id:m.id,ver:net.ver,L:out},tr);
+      self.postMessage({t:'cell',k:m.k,id:m.id,ver:net.ver,hVer:net.hVer,L:out},tr);
     }
   }catch(err){self.postMessage({t:'error',k:m.k,id:m.id,msg:String(err&&err.message||err)+' @'+m.t+' '+String(err&&err.stack||'').split('\n').slice(1,3).join(' | ')});}
 };

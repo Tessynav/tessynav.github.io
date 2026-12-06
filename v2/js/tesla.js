@@ -12,9 +12,16 @@ TN.Tesla.prototype.load=function(){try{return JSON.parse(localStorage.getItem('t
 TN.Tesla.prototype.save=function(a){try{localStorage.setItem('tn2_tesla',JSON.stringify(a));}catch(e){}};
 TN.Tesla.prototype.connected=function(){const a=this.load();return !!(a&&a.refresh);};
 TN.Tesla.prototype.signIn=function(){
-  const st=Math.random().toString(36).slice(2)+Date.now().toString(36);
-  try{localStorage.setItem('tn2_tesla_state',st);}catch(e){}
-  location.href=TN.TESLA_SERVER+'/login?state='+st+'&locale='+(TN.LANG==='fr'?'fr-CA':'en-CA');
+  const state=Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');
+  const returnQuery=new URLSearchParams(location.search);
+  for(const key of ['code','state','error','error_description','r'])returnQuery.delete(key);
+  const callback=new URL('/v2/tesla.html',location.origin);
+  const query=new URLSearchParams({state,locale:TN.LANG==='fr'?'fr-CA':'en-CA',redirect_uri:callback.href});
+  try{
+    localStorage.setItem('tn2_tesla_state',state);
+    localStorage.setItem('tn2_tesla_return',JSON.stringify({state,query:returnQuery.toString(),created:Date.now()}));
+  }catch(e){return;}
+  location.href=TN.TESLA_SERVER+'/login?'+query;
 };
 TN.Tesla.prototype.signOut=function(){try{localStorage.removeItem('tn2_tesla');}catch(e){}};
 /* a valid access token, renewed through the server when it is about to expire */
