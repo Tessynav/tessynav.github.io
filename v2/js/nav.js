@@ -1807,7 +1807,7 @@ TN.Nav.prototype.place=function(base,L,now,dt){
      const n=Math.max(1,Math.round(2*f.hw/3.5)),lw=2*f.hw/n,center=k=>-f.hw+lw*(k+0.5);
      const cand=Math.max(0,Math.min(n-1,Math.round((this.latF+f.hw)/lw-0.5)));
      if(this.laneI==null||this.laneI>=n){this.laneI=cand;this.laneT=0;}
-     else if(cand!==this.laneI&&Math.abs(this.latF-center(cand))<lw*0.4){this.laneT=(this.laneT||0)+dt;if(this.laneT>1.5){this.laneI=cand;this.laneT=0;}}
+     else if(cand!==this.laneI&&Math.abs(this.latF-center(cand))<lw*0.3){this.laneT=(this.laneT||0)+dt;if(this.laneT>4){this.laneI=cand;this.laneT=0;}}
      else this.laneT=0;
      const tgt=center(this.laneI);
      if(this.latS==null) this.latS=tgt;else{const d=tgt-this.latS,st=1.2*dt;this.latS+=Math.abs(d)<st?d:Math.sign(d)*st;}}

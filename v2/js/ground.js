@@ -12,10 +12,17 @@ var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.SNOWU={snowAmt:{value:0},snowCol:{value:new THREE.Color(0.92,0.94,0.96)},carSnow:{value:0},carSnowCol:{value:new THREE.Color(0.95,0.96,0.97)}};
 TN.snowPatch=function(mat,K){
   const prev=mat.onBeforeCompile,pk=mat.customProgramCacheKey?mat.customProgramCacheKey.bind(mat):null;
+  /* (Dec 7: the snow looked like paper, one flat white. Now its brightness drifts softly from place to place, with fine
+     grain and a faint blue in the hollows, so it reads as snow lying on the ground; the amount of snow is unchanged) */
   mat.onBeforeCompile=(sh,r)=>{if(prev) prev(sh,r);Object.assign(sh.uniforms,TN.SNOWU);
-    sh.fragmentShader='uniform float snowAmt;uniform vec3 snowCol;\n'+sh.fragmentShader.replace('#include <color_fragment>',
-      '#include <color_fragment>\n  diffuseColor.rgb=mix(diffuseColor.rgb,snowCol,snowAmt*'+K.toFixed(2)+');');};
-  mat.customProgramCacheKey=()=>(pk?pk():'')+'|snow'+K;
+    sh.vertexShader='varying vec2 vSnowW;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n  vSnowW=(modelMatrix*vec4(transformed,1.0)).xz;');
+    sh.fragmentShader='uniform float snowAmt;uniform vec3 snowCol;varying vec2 vSnowW;\n'+
+      'float snH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}\n'+
+      'float snN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.0-2.0*f);return mix(mix(snH(i),snH(i+vec2(1.0,0.0)),f.x),mix(snH(i+vec2(0.0,1.0)),snH(i+vec2(1.0,1.0)),f.x),f.y);}\n'+
+      sh.fragmentShader.replace('#include <color_fragment>',
+      '#include <color_fragment>\n  {float sn=snN(vSnowW*0.22)*0.55+snN(vSnowW*0.9)*0.3+snN(vSnowW*4.3)*0.15;vec3 sc=snowCol*(0.82+0.22*sn)-vec3(0.05,0.022,0.0)*(1.0-sn);\n'+
+      '  diffuseColor.rgb=mix(diffuseColor.rgb,sc,clamp(snowAmt*'+K.toFixed(2)+'*(0.86+0.28*sn),0.0,1.0));}');};
+  mat.customProgramCacheKey=()=>(pk?pk():'')+'|snow2'+K;
 };
 
 TN.Ground=function(scene,net,trees,season){
