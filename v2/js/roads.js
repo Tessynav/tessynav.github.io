@@ -1728,7 +1728,7 @@ TN.Net.prototype.drawLights=function(L,w,runs){
   /* no made-up lamps on highways, their ramps, or raised decks: the map has no lamp positions, so they are placed by
      a rule, and on interchanges, medians and ramps that rule put lamps in the middle of roads (and on Turcot alone
      drew hundreds of extra poles and light pools). City streets keep theirs, where the rule works. */
-  if(w.hs&&Math.max(...w.hs)>6.5&&!w.br) return;   /* (high interchange decks: none) */
+  if(w.hs&&Math.max(...w.hs)>1.5&&!w.br) return;   /* (raised roads that are not bridges: none) */
   const sp=TN.LIGHT[w.cls];if(!sp) return;
   const P=w.pts,N=TN.normals(P),hw=TN.width(w)/2,H=j=>w.hs?w.hs[j]:(w.br?w.H:0);
   for(const [a,b] of runs){
@@ -1754,6 +1754,9 @@ TN.Net.prototype.drawLights=function(L,w,runs){
         if(w.br||y0>0.5) break;
       }
       if(!ok) continue;
+      /* lamps only at ground level, and not beside or under raised roads (a ramp, an overpass): there the foot of the lamp
+         ended up on the strip between two decks */
+      if(y0<0.5){let up=false;this.near(x,z,14,(ww,ii)=>{if(ww===w||ww.tun) return;const h=ww.hs?Math.max(ww.hs[ii],ww.hs[ii+1]):(ww.br?ww.H:0);if(h>1.5){up=true;return true;}});if(up) continue;}
       if(this.roadAtHeight(x,z,y0,0.6,true)) continue;   /* (foot of the lamp on or next to any road surface: left out) */
       const rx=-ox,rz=-oz,top=y0+(w.br?8.5:(TN.LAMPH[w.cls]||8));
       TN.box(L.road,x,z,ux,uz,0.18,0.18,y0,top,TN.C.post);
