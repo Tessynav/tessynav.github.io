@@ -1736,4 +1736,1126 @@ TN.Net.prototype.drawLights=function(L,w,runs){
       const k=Math.round(s/sp);let side=w.ow===-1?1:-1;if(!w.ow&&k%2&&w.cls!=='minor') side=-side;
       const nx=N[i][0]*side,nz=N[i][1]*side,nl=Math.hypot(nx,nz)||1,ox=nx/nl,oz=nz/nl;
       /* never on a road: checked for every lamp, raised roads included (any road surface at about the same height),
-         trying a little further out befo
+         trying a little further out before leaving the lamp out */
+      /* not at a junction: within 14 m of a point where other roads meet, the lamp could end up in the crossing street
+         (the junction area is drawn wider than each road's own width) */
+      {let nearJ=false;for(let q=Math.max(0,i-2);q<=Math.min(P.length-1,i+3)&&!nearJ;q++){const l=this.keys&&this.keys.get(w.keys[q]);
+         if(l&&l.length>1&&Math.hypot(P[q][0]-x0,P[q][1]-z0)<14) nearJ=true;}
+       if(nearJ) continue;}
+      let x=0,z=0,ok=false;
+      for(const extra of [0,1,2]){
+        const off=(w.br||y0>0.5?hw+0.25:hw+0.9)+extra;x=x0+ox*off;z=z0+oz*off;
+        if(!this.pavementConflict(x,z,.6,y0<6?-.25:y0-.4,y0+.4)){ok=true;break;}   /* (a low ramp's lamp: not over a street below either) */
+        if(w.br||y0>0.5) break;
+      }
+      if(!ok) continue;
+      const rx=-ox,rz=-oz,top=y0+(w.br?8.5:(TN.LAMPH[w.cls]||8));
+      TN.box(L.road,x,z,ux,uz,0.18,0.18,y0,top,TN.C.post);
+      TN.box(L.road,x+rx*1.1,z+rz*1.1,rx,rz,2.2,0.12,top-0.2,top-0.06,TN.C.post);
+      const hx=x+rx*2.2,hz=z+rz*2.2;
+      if(L.lamps) L.lamps.push(hx,top-0.3,hz);
+      TN.box(L.road,hx,hz,rx,rz,0.6,0.3,top-0.36,top-0.16,TN.C.lamp);
+      /* night: the lamp's lit underside and its pool of light (bright in the middle, fading out) */
+      const G=L.glow,gc=TN.C.glowc;
+      TN.quad(G,[hx-rx*0.28-ux*0.13,top-0.37,hz-rz*0.28-uz*0.13],[hx+rx*0.28-ux*0.13,top-0.37,hz+rz*0.28-uz*0.13],
+                [hx+rx*0.28+ux*0.13,top-0.37,hz+rz*0.28+uz*0.13],[hx-rx*0.28+ux*0.13,top-0.37,hz-rz*0.28+uz*0.13],[0.9,0.66,0.38]);
+      /* a wide pool of light (about 13 m) with a smooth fade, so neighbouring lamps blend into a lit street */
+      TN.glowDisc(G,x+rx*2.4,y0+0.22,z+rz*2.4,15,[0.26,0.2,0.11,0.04,0],[0,0.25,0.5,0.78,1],gc,'flat',ux,uz);
+      /* the lamp itself shines: a soft halo around the head, seen from any side */
+      TN.glowDisc(G,hx,top-0.3,hz,0.8,[0.72,0.36,0.08,0],[0,0.25,0.6,1],[1,0.72,0.4],'ball',ux,uz);
+    }
+  }
+};
+/* Samuel-De Champlain Bridge, pilot structural model.
+   Geographic anchor: OSM 8615751661. Published project dimensions are
+   distinguished from modeled members in audits/bridges/bridge-source-references.md. */
+TN.CHAMPLAIN={lng:-73.5057186,lat:45.4683481,height:170,
+  // FHECOR: crossbeam pitch 12.6 m seaway side, 8.4 m back span.
+  spans:[{direction:1,length:240,pitch:12.6},{direction:-1,length:124,pitch:8.4}],
+  // Connected north carriageway from the public OSM bridge-way inventory.
+  northDeck:new Set([646417301,646417311,881166614,1074359238,1074359239,1074359240,1074359241,1364137850]),
+  pathWidth:3.5,
+  // OSM viewpoints 8604392719–8604392722. Widening and taper dimensions
+  // are visual estimates, relative to the unchanged rendered road edge.
+  lookouts:[[-73.5240632,45.4702003],[-73.5138504,45.4694556],
+    [-73.5052261,45.4685754],[-73.5032894,45.4683740]].map(p=>TN.toLocal(...p))};
+
+TN.bridgeBeam=function(G,a,b,width,depth,color){
+  if(Math.hypot(b[0]-a[0],b[1]-a[1],b[2]-a[2])<.001)return;
+  const dx=b[0]-a[0],dz=b[2]-a[2],horizontal=Math.hypot(dx,dz);
+  const nx=horizontal>1e-6?-dz/horizontal:1,nz=horizontal>1e-6?dx/horizontal:0;
+  // Use a horizontal transverse face and a second axis normal to the
+  // beam. A solid prism remains visible from the side and along the deck.
+  const dy=b[1]-a[1],length=Math.hypot(dx,dy,dz);
+  const sx=(dy*nz)/length,sy=(dz*nx-dx*nz)/length,sz=(-dy*nx)/length;
+  const ring=p=>[[-1,-1],[1,-1],[1,1],[-1,1]].map(([n,s])=>
+    [p[0]+nx*n*width/2+sx*s*depth/2,p[1]+sy*s*depth/2,p[2]+nz*n*width/2+sz*s*depth/2]);
+  const A=ring(a),B=ring(b);
+  for(let i=0;i<4;i++){const j=(i+1)%4;TN.quad(G,A[i],A[j],B[j],B[i],color);}
+  TN.quad(G,A[0],A[3],A[2],A[1],color);
+  TN.quad(G,B[0],B[1],B[2],B[3],color);
+};
+
+TN.Net.prototype.champlainDecks=function(){
+  const p=this._champlainDecks;
+  if(p&&p.revision===this.ver&&p.heightRevision===this.hVer)return p;
+  const origin=TN.toLocal(TN.CHAMPLAIN.lng,TN.CHAMPLAIN.lat);
+  const out={origin,revision:this.ver,heightRevision:this.hVer,ways:[]};
+  let nearest;
+  for(const w of this.ways.values()){
+    if(!w.br||w.tun||w.cls!=='motorway'||!w.name.includes('Samuel-De Champlain'))continue;
+    out.ways.push(w);
+    for(let i=0;i<w.pts.length-1;i++){
+      const hit=TN.seg(w,i,...origin);
+      if(!nearest||hit.d<nearest.d)nearest=hit;
+    }
+  }
+  if(nearest&&nearest.d<40){
+    const sign=nearest.tx>=0?1:-1;
+    out.axis=[nearest.tx*sign,nearest.tz*sign];
+    out.normal=[-out.axis[1],out.axis[0]];
+  }
+  return (this._champlainDecks=out);
+};
+
+// The navigation channel span is cable-supported. Remove only the
+// periodic generic pier footprint for ways aligned with this corridor.
+TN.Net.prototype.champlainUnsupportedSpan=function(x,z,ux,uz,halfWidth){
+  const xy=TN.toLocal(TN.CHAMPLAIN.lng,TN.CHAMPLAIN.lat);
+  if(Math.abs(x-xy[0])>245||Math.abs(z-xy[1])>245)return false;
+  const {origin,axis,normal}=this.champlainDecks();
+  if(!axis||Math.abs(ux*axis[0]+uz*axis[1])<.94)return false;
+  const dx=x-origin[0],dz=z-origin[1],station=dx*axis[0]+dz*axis[1];
+  return station>2&&station<TN.CHAMPLAIN.spans[0].length-2&&Math.abs(dx*normal[0]+dz*normal[1])<halfWidth;
+};
+
+TN.Net.prototype.champlainPathSection=function(w,j,p,q){
+  const rail=(a,b)=>{
+    if(a[2]>b[2])[a,b]=[b,a];
+    const length=Math.hypot(a[0]-b[0],a[2]-b[2]);
+    return length>1?{point:a,x:(a[0]-b[0])/length,z:(a[2]-b[2])/length}:null;
+  };
+  const own=rail(p,q);
+  if(!own)return null;
+  let base=own.point,x=own.x,z=own.z;
+  // At a mapped continuation, both ways use the same outside end section.
+  // The infill from each unchanged asphalt edge spans only its curb area.
+  if(j===0||j===w.pts.length-1){
+    const other=(this.keys.get(w.keys[j])||[]).filter(([way,k])=>
+      way!==w&&way.br&&TN.CHAMPLAIN.northDeck.has(way.id)&&(k===0||k===way.pts.length-1));
+    if(other.length===1){
+      const [way,k]=other[0];
+      const [A,B,C,D]=this.pavementQuad(way,k===0?0:k-1);
+      const joined=k===0?rail(A,D):rail(B,C);
+      if(joined&&Math.abs(own.point[1]-joined.point[1])<.4){
+        const n=Math.hypot(x+joined.x,z+joined.z);
+        if(n>1){
+          x=(x+joined.x)/n;z=(z+joined.z)/n;
+          const outward=([px,,pz])=>px*x+pz*z;
+          const delta=outward(own.point)-outward(joined.point);
+          base=[...((Math.abs(delta)<1e-7?w.id<way.id:delta>0)?own.point:joined.point)];
+          base[1]=Math.max(own.point[1],joined.point[1]);
+        }
+      }
+    }
+  }
+  return {base,road:own.point,x,z};
+};
+
+TN.Net.prototype.drawChamplainPath=function(G,w,a,b){
+  for(let i=a;i<b;i++){
+    const [A,B,C,D]=this.pavementQuad(w,i);
+    if(Math.min(A[1],B[1])<3)continue;
+    // Geographic north side, attached to the pavement rail. This mesh
+    // never emits drivable spans.
+    const u=this.champlainPathSection(w,i,A,D),v=this.champlainPathSection(w,i+1,B,C);
+    if(!u||!v)continue;
+    const mix=(p,q,t)=>p.map((x,k)=>x+t*(q[k]-x));
+    const point=(t,out,y)=>{
+      if(out===0){const [x,h,z]=mix(u.road,v.road,t);return [x,h+y,z];}
+      const [x,h,z]=mix(u.base,v.base,t);
+      return [x+(u.x+(v.x-u.x)*t)*out,h+y,z+(u.z+(v.z-u.z)*t)*out];
+    };
+    const inside=.22,outer=inside+TN.CHAMPLAIN.pathWidth;
+    const surveyNear=TN.CHAMPLAIN.lookouts.filter(([x,z])=>
+      Math.hypot(x-(u.base[0]+v.base[0])/2,z-(u.base[2]+v.base[2])/2)<35);
+    // Project onto an eastward corridor axis. Both connected ways see
+    // the same lookout cross-section even when a bay spans a tile seam.
+    const station=(x,z)=>.99*x+.14*z;
+    const first=station(u.base[0],u.base[2]),last=station(v.base[0],v.base[2]);
+    const stations=surveyNear.map(([x,z])=>station(x,z));
+    const outside=t=>outer+stations.reduce((m,s)=>Math.max(m,
+      2.4*Math.min(1,Math.max(0,(10-Math.abs(first+(last-first)*t-s))/4))),0);
+    const cuts=new Set([0,1]);
+    if(Math.abs(last-first)>.01)for(const s of stations)for(const off of [-10,-6,6,10]){
+      const t=(s+off-first)/(last-first);if(t>0&&t<1)cuts.add(t);
+    }
+    const stops=[...cuts].sort((x,y)=>x-y);
+    for(let j=0;j<stops.length-1;j++){
+      const a=stops[j],b=stops[j+1],oa=outside(a),ob=outside(b);
+      const quad=(la,lb,ra,rb,y0,y1,color)=>TN.quad(G,
+        point(a,la,y0),point(b,lb,y0),point(b,rb,y1),point(a,ra,y1),color);
+      quad(0,0,inside,inside,.07,.07,TN.C.side);
+      quad(inside,inside,oa,ob,.07,.07,TN.C.walk);
+      quad(oa,ob,oa,ob,-.42,.20,TN.C.remside);
+      quad(0,0,oa,ob,-.42,-.42,TN.C.girder);
+      quad(oa,ob,oa,ob,1.06,1.15,TN.C.rail);
+    }
+    const from=w.cum[i],length=w.cum[i+1]-from;
+    for(let j=0,n=Math.ceil(length/4);j<n;j++){
+      const t=j/n,[x,y,z]=point(t,outside(t),0);
+      TN.box(G,x,z,1,0,.045,.045,y+.18,y+1.12,TN.C.rail);
+    }
+    // Mapped as lit. Nominal spacing and fixture shape are estimates.
+    for(let s=Math.ceil(from/48)*48;s<w.cum[i+1];s+=48){
+      if(s<5||s>w.L-5)continue;
+      const t=(s-from)/length,[x,y,z]=point(t,outside(t)-.12,0);
+      TN.box(G,x,z,1,0,.10,.10,y+.07,y+3.05,TN.C.rail);
+      TN.box(G,x,z,1,0,.26,.26,y+3.05,y+3.17,TN.C.lamp);
+    }
+  }
+};
+
+TN.Net.prototype.champlainCrossSection=function(data,station){
+  const {origin,axis,normal,ways}=data,sections=new Map();
+  const along=([x,z])=>(x-origin[0])*axis[0]+(z-origin[1])*axis[1];
+  const lateral=([x,,z])=>(x-origin[0])*normal[0]+(z-origin[1])*normal[1];
+  for(const w of ways){
+    for(let i=0;i<w.pts.length-1;i++){
+      const a=along(w.pts[i]),b=along(w.pts[i+1]);
+      if(station<Math.min(a,b)||station>Math.max(a,b)||Math.abs(b-a)<.1)continue;
+      const t=(station-a)/(b-a),[A,B,C,D]=this.pavementQuad(w,i);
+      const mix=(p,q)=>p.map((v,k)=>v+t*(q[k]-v));
+      const rails=[mix(A,B),mix(D,C)].sort((x,y)=>Math.abs(lateral(x))-Math.abs(lateral(y)));
+      const center=rails[0].map((v,k)=>(v+rails[1][k])/2);
+      const offset=lateral(center),side=Math.sign(offset);
+      if(Math.abs(offset)<6||Math.abs(offset)>40)continue;
+      const match=sections.get(side);
+      if(!match||Math.abs(offset)<Math.abs(match.offset))sections.set(side,{rails,center,offset,side});
+    }
+  }
+  return sections;
+};
+
+TN.Net.prototype.champlainTower=function(L){
+  const data=this.champlainDecks();
+  if(!data.axis)return null;
+  const section=this.champlainCrossSection(data,0);
+  if(section.size!==2)return null;
+  const {origin:[cx,cz],axis:[ax,az],normal:[nx,nz]}=data;
+  const G=L.road,deck=[...section.values()].reduce((sum,d)=>sum+d.center[1],0)/2;
+  const point=(s,o,y)=>[cx+s*ax+o*nx,y,cz+s*az+o*nz];
+  const tower=TN.C.tower,top=TN.CHAMPLAIN.height;
+  const bow=deck+20;
+  // The structure is documented; leg offsets and member sections remain
+  // visual estimates pending a dimensioned as-built transverse drawing.
+  for(const side of [-1,1]){
+    TN.bridgeBeam(G,point(0,side*18,0),point(0,side*9,deck-3),7,6,tower);
+    TN.bridgeBeam(G,point(0,side*9,deck-3),point(0,side*6,bow),6,5,tower);
+    TN.bridgeBeam(G,point(0,side*6,bow),point(0,side*6,top),4.5,4.5,tower);
+  }
+  TN.box(G,cx,cz,nx,nz,45,15,-4,0,TN.C.cap);
+  // The operator documents a 48 m transverse span, 8.7 m longitudinal
+  // depth and 4 m height. Its elevation here is relative to the V2 decks.
+  const lowerBeamTop=Math.min(...[...section.values()].map(d=>d.center[1]))-1.6;
+  TN.bridgeBeam(G,point(0,-24,lowerBeamTop-2),point(0,24,lowerBeamTop-2),8.7,4,TN.C.cap);
+  // The documented connecting bow tie is above the deck, not at the top
+  // of the tower. The two upper legs stay distinct.
+  TN.bridgeBeam(G,point(0,-6,bow),point(0,6,bow),5.9,6,tower);
+
+  let stays=0,beams=0;
+  for(const span of TN.CHAMPLAIN.spans)for(let i=0;i<15;i++){
+    const station=span.direction*(span.length-span.pitch*(15-i-.5));
+    const row=this.champlainCrossSection(data,station);
+    if(row.size!==2)continue;
+    // The count and pitch are sourced. The first anchorage station and
+    // upper leg attachments are estimates, tied to the installed decks.
+    const low=bow+19,high=top-8;
+    const attach=low+(high-low)*i/14;
+    for(const d of row.values()){
+      const anchor=d.rails[0].slice();
+      anchor[1]+=.16;
+      TN.bridgeBeam(G,point(0,d.side*6,attach),anchor,.23,.23,TN.C.cable);
+      stays++;
+    }
+    const a=row.get(-1).rails[1].slice(),b=row.get(1).rails[1].slice();
+    a[1]-=1.25;b[1]-=1.25;
+    TN.bridgeBeam(G,a,b,1.35,.82,TN.C.girder);
+    beams++;
+  }
+  return {stays,beams,lowerCrossbeam:true};
+};
+// Concorde's orthotropic deck is one steel box assembly. Only one
+// carriageway owns it. The municipal heritage study establishes its form;
+// its section dimensions are visual estimates from the rendered deck rails.
+TN.CONCORDE_BOX=[23027211,393737478];
+// Names scoped to mapped road records. MTMD 14301 and 15641, and
+// Pedelta's Île-des-Sœurs erection record, establish the structural families.
+TN.BRIDGE_SECTION=new Map([
+  [52549949,'box_girder'],[52549952,'box_girder'],
+  [37722255,'steel_beam'],[37722257,'steel_beam'],
+  [39179678,'steel_beam'],[1074344744,'steel_beam'],
+  [1165234135,'steel_beam'],[1363148468,'steel_beam']
+]);
+TN.Net.prototype.drawBoxSection=function(G,a,b,depth,color){
+  const lower=([l,r])=>[
+    [l[0]+(r[0]-l[0])*.18,l[1]-depth,l[2]+(r[2]-l[2])*.18],
+    [r[0]+(l[0]-r[0])*.18,r[1]-depth,r[2]+(l[2]-r[2])*.18],
+  ];
+  const A=lower(a),B=lower(b);
+  TN.quad(G,a[0],b[0],B[0],A[0],color);
+  TN.quad(G,A[0],B[0],B[1],A[1],color);
+  TN.quad(G,A[1],B[1],b[1],a[1],color);
+};
+
+TN.Net.prototype.drawConcordeBox=function(G,w,a,b,other){
+  const section=(j,rails)=>{
+    const [x,z]=w.pts[j],k=Math.min(other.pts.length-2,Math.floor(other.pts.length/2));
+    let best=TN.seg(other,k,x,z),index=k;
+    for(let i=0;i<other.pts.length-1;i++){
+      const hit=TN.seg(other,i,x,z);
+      if(hit.d<best.d){best=hit;index=i;}
+    }
+    if(best.d<2||best.d>32)return null;
+    const [A,B,C,D]=this.pavementQuad(other,index);
+    const mix=(u,v)=>u.map((f,i)=>f+(v[i]-f)*best.u);
+    const distance=p=>Math.hypot(p[0]-x,p[2]-z);
+    const outside=[mix(A,B),mix(D,C)].sort((l,r)=>distance(r)-distance(l))[0];
+    const own=rails.reduce((l,r)=>Math.hypot(r[0]-best.qx,r[2]-best.qz)>
+      Math.hypot(l[0]-best.qx,l[2]-best.qz)?r:l);
+    if(Math.abs(own[1]-outside[1])>1.4)return null;
+    return [own,outside].map(([px,y,pz])=>[px,y-1.20,pz]);
+  };
+  for(let i=a;i<b;i++){
+    const [A,B,C,D]=this.pavementQuad(w,i);
+    const u=section(i,[A,D]),v=section(i+1,[B,C]);
+    if(u&&v&&Math.min(u[0][1],v[0][1])>1.5)
+      this.drawBoxSection(G,u,v,1.35,[.27,.30,.31]);
+  }
+};
+
+/* the painted parking space nearest to (x,z), within 3.5 m of its middle: its middle and the heading of a car
+   parked in it (nose in or backed in, whichever is closer to the car's current heading) */
+TN.Net.prototype.stallNear=function(x,z,hd){
+  if(!this.parkings) return null;
+  const aisles=new Set();this.near(x,z,12,(w,i)=>{if(w.pa&&!w.dw&&!w.br&&!w.hs) aisles.add(w);});
+  if(!aisles.size) return null;
+  const step=2.7,depth=5;let best=null;
+  for(const w of aisles){
+    const P=w.pts,hw=TN.width(w)/2;
+    const lots=[];for(const pk of this.parkings.values()){if(pk.fuel) continue;const b=pk.bb;if(x<b[0]-15||x>b[1]+15||z<b[2]-15||z>b[3]+15) continue;lots.push(pk);}
+    for(let i=0;i<P.length-1;i++){
+      const A=P[i],B=P[i+1],len=Math.hypot(B[0]-A[0],B[1]-A[1]);if(len<step*2) continue;
+      const ux=(B[0]-A[0])/len,uz=(B[1]-A[1])/len,nx=uz,nz=-ux;
+      const along=(x-A[0])*ux+(z-A[1])*uz;if(along<-5||along>len+5) continue;
+      const kc=Math.floor((along-step)/step);
+      for(const kk of [kc-1,kc,kc+1]){
+        const s0=step+kk*step,sm=s0+step/2;if(s0<step-0.01||s0+step>len-step+0.01) continue;
+        for(const sd of [1,-1]){
+          const mx=A[0]+ux*sm+nx*sd*(hw+depth/2),mz=A[1]+uz*sm+nz*sd*(hw+depth/2),d=Math.hypot(mx-x,mz-z);
+          if(d>3.5||(best&&d>=best.d)) continue;
+          /* (only a space that points the way the car points: Nov 17 the nearest space belonged to the next aisle,
+             at right angles, so the car turned 90° and lay across the painted lines) */
+          let h1=(Math.atan2(nx*sd,-nz*sd)/TN.R+360)%360;const h2=(h1+180)%360;
+          const ad=(a,b)=>{const d2=Math.abs(((a-b)%360+540)%360-180);return d2;};
+          const hs=ad(h1,hd)<=ad(h2,hd)?h1:h2;if(ad(hs,hd)>35) continue;
+          if(!lots.some(pk=>TN.pip(mx,mz,pk.pts))||this.nearOther(w,mx,mz,0.5)) continue;
+          best={x:mx,z:mz,d:d,hd:hs};
+        }
+      }
+    }
+  }
+  return best;
+};
+/* the ground road a mapped point lies on: by its vertex when it is one of the road's points, otherwise nearest */
+TN.Net.prototype.roadAt=function(m){
+  const hits=(this.keys.get(m.key)||[]).filter(h=>!h[0].br&&!h[0].tun);
+  if(hits.length===1||(hits.length>1&&m.kind==='c')) return {w:hits[0][0],i:hits[0][1],exact:true};
+  if(hits.length>1){
+    /* a sign on a junction point: the smaller street is the one that stops */
+    const rank={motorway:6,trunk:5,primary:4,secondary:3,tertiary:2,minor:1,service:0};
+    hits.sort((p,q)=>(rank[p[0].cls]||0)-(rank[q[0].cls]||0));return {w:hits[0][0],i:hits[0][1],exact:true,atJ:true};
+  }
+  let best=null;
+  this.near(m.x,m.z,8,(w,i)=>{if(w.br||w.tun) return;const r=TN.seg(w,i,m.x,m.z);if(r.d<TN.width(w)/2+8&&(!best||r.d<best.d)) best={w:w,i:i,u:r.u,d:r.d};});
+  return best;
+};
+TN.Net.prototype.drawCrosswalk=function(L,m){
+  const r=this.roadAt(m);if(!r||r.w.ramp||TN.width(r.w)>30) return;
+  const w=r.w,P=w.pts,i=Math.min(r.i,P.length-2),A=P[Math.max(0,i===r.i?i:i)],B=P[i+1];
+  const len=Math.hypot(B[0]-A[0],B[1]-A[1])||1,ux=(B[0]-A[0])/len,uz=(B[1]-A[1])/len,nx=uz,nz=-ux;
+  const cx=r.exact?P[r.i][0]:m.x,cz=r.exact?P[r.i][1]:m.z,hw=TN.width(w)/2,y=0.07,along=1.5;
+  /* zebra stripes: 0.5 m wide, 0.5 m apart, running along the road, across its whole width */
+  for(let o=-hw+0.4;o<=hw-0.4;o+=1.0){
+    const ox=cx+nx*o,oz=cz+nz*o;
+    TN.quad(L.mark,[ox-ux*along,y,oz-uz*along],[ox+ux*along,y,oz+uz*along],[ox+ux*along+nx*0.5,y,oz+uz*along+nz*0.5],[ox-ux*along+nx*0.5,y,oz-uz*along+nz*0.5],TN.C.white);
+  }
+};
+/* where a stop or yield sign goes: at the corner of the junction it belongs to, on the right side of the road for
+   the traffic it is meant for, facing that traffic; returns null when no junction is close enough */
+TN.Net.prototype.signPlace=function(m){
+  const r=this.roadAt(m);if(!r||!r.w) return null;
+  const w=r.w,P=w.pts;
+  let i0=r.exact?r.i:(r.u>0.5?r.i+1:r.i);
+  const deg=j=>(this.keys.get(w.keys[j])||[]).filter(h=>!h[0].tun).length;
+  const findJ=dir=>{let d=0;for(let j=i0;j>=0&&j<P.length;j+=dir){
+      if(j!==i0) d+=Math.hypot(P[j][0]-P[j-dir][0],P[j][1]-P[j-dir][1]);
+      if(d>(m.kind==='y'?90:45)) return null;if(deg(j)>1&&(j!==i0||r.atJ)) return {j:j,d:d};}
+    return null;};
+  let dir=m.dir==='f'?1:m.dir==='b'?-1:0,J=null;
+  if(m.kind==='y'&&w.ramp){
+    const k=Math.max(0,Math.min(P.length-2,i0>=P.length-1?P.length-2:i0)),dd=dir||(w.ow===-1?-1:1);
+    let dx=(P[k+1][0]-P[k][0])*dd,dz=(P[k+1][1]-P[k][1])*dd;const l=Math.hypot(dx,dz)||1;dx/=l;dz/=l;
+    const rx=-dz,rz=dx,hw=TN.width(w)/2,bx=r.exact?P[i0][0]:m.x,bz=r.exact?P[i0][1]:m.z;
+    for(const [db,ds] of [[0,0],[3,0],[0,1.5],[6,0]]){const x=bx-dx*db+rx*(hw+1.5+ds),z=bz-dz*db+rz*(hw+1.5+ds);
+      if(this.nearOther(null,x,z,0.4)) continue;
+      return {x:x,z:z,dx:dx,dz:dz,rx:rx,rz:rz,lx:bx,lz:bz,hw:hw,ow:w.ow,way:w};}
+    return null;
+  }
+  if(dir) J=findJ(dir);
+  else{const f=findJ(1),b=findJ(-1);if(f&&(!b||f.d<=b.d)){J=f;dir=1;}else if(b){J=b;dir=-1;}}
+  if(!J) return null;
+  return this.approachPlace(w,J.j,dir);
+};
+/* the corner spot for traffic arriving at point j of road w, moving in direction dir along it: on the right side,
+   just before the junction, never in a road */
+TN.Net.prototype.approachPlace=function(w,j,dir){
+  const P=w.pts;
+  const jp=Math.max(0,Math.min(P.length-1,j-dir));
+  let dx=P[j][0]-P[jp][0],dz=P[j][1]-P[jp][1];const dl=Math.hypot(dx,dz)||1;dx/=dl;dz/=dl;
+  if(j===jp){return null;}
+  /* the widest other road at the junction decides how far back the corner is */
+  let ow=0;for(const h of this.keys.get(w.keys[j])||[]) if(h[0]!==w&&!h[0].tun) ow=Math.max(ow,TN.width(h[0])/2);
+  const back=ow+2.6,hw=TN.width(w)/2;
+  const rx=-dz,rz=dx;                              /* right of the driving direction */
+  const inRoad=(x,z)=>this.nearOther(null,x,z,0.4);
+  for(const [db,ds] of [[0,0],[2,0],[0,1],[4,0],[2,1],[6,0.5],[-1.5,0.8]]){
+    const bk=back+db,sd=hw+1.2+ds,x=P[j][0]-dx*bk+rx*sd,z=P[j][1]-dz*bk+rz*sd;
+    if(inRoad(x,z)) continue;
+    return {x:x,z:z,dx:dx,dz:dz,rx:rx,rz:rz,lx:P[j][0]-dx*(bk-0.8),lz:P[j][1]-dz*(bk-0.8),jx:P[j][0],jz:P[j][1],hw:hw,ow:w.ow,way:w};
+  }
+  return null;
+};
+/* where the stop line goes for an approach: just before the crosswalk at that corner if there is one,
+   otherwise at the corner itself */
+TN.Net.prototype.stopLineAt=function(S){
+  if(S.jx==null||!this.marks) return [S.lx,S.lz];
+  let best=null;
+  for(const m of this.marks.values()){
+    if(m.kind!=='c') continue;const vx=m.x-S.jx,vz=m.z-S.jz;if(Math.abs(vx)>40||Math.abs(vz)>40) continue;
+    const al=vx*S.dx+vz*S.dz,lat=vx*S.rx+vz*S.rz;
+    if(al<-30||al>-1||Math.abs(lat)>S.hw+3) continue;
+    if(!best||al>best) best=al;
+  }
+  if(best==null) return [S.lx,S.lz];
+  const a=best-2.6,x=S.jx+S.dx*a,z=S.jz+S.dz*a;
+  /* only if that spot is clear of other streets (otherwise keep the corner position) */
+  let bad=false;this.near(x,z,0,(w,i)=>{if(w===S.way||w.tun||w.br) return;const r=TN.seg(w,i,x,z);if(r.d<TN.width(w)/2-0.5){bad=true;return true;}});
+  return bad?[S.lx,S.lz]:[x,z];
+};
+/* traffic lights: at a mapped light on a junction point, one for every road arriving there; at a light mapped
+   before the junction, one for that approach. A pole on the right corner with an arm over the lanes, signal heads
+   facing the traffic, a smaller head on the pole, and a stop line. The lamps show their colours equally (none lit:
+   the app can't know the real light). */
+TN.Net.prototype.signalPlaces=function(m){
+  const hits=(this.keys.get(m.key)||[]).filter(h=>!h[0].br&&!h[0].tun&&h[0].cls!=='service');
+  const out=[];
+  if(hits.length>=2){
+    for(const [w,j] of hits){
+      if(j>0&&w.ow!==-1){const S=this.approachPlace(w,j,1);if(S) out.push(S);}
+      if(j<w.pts.length-1&&w.ow!==1){const S=this.approachPlace(w,j,-1);if(S) out.push(S);}
+    }
+    return out;
+  }
+  const S=this.signPlace(m);if(S) out.push(S);
+  return out;
+};
+TN.Net.prototype.drawSignal=function(L,m,done){
+  const G=L.road;
+  for(const S of this.signalPlaces(m)){
+    /* the same approach can be reached from two mapped lights: draw it once */
+    const key=Math.round(S.x/3)+','+Math.round(S.z/3);if(done.has(key)) continue;done.add(key);
+    const top=6.2,post=TN.C.post;
+    TN.box(G,S.x,S.z,S.dx,S.dz,0.22,0.22,0,top+0.2,post);
+    /* arm towards the middle of the lanes going into the junction */
+    const side=S.hw+1.2,mid=S.ow?0:S.hw/2,reach=Math.max(2,side-mid+1.2);
+    const ax=S.x-S.rx*reach/2,az=S.z-S.rz*reach/2;
+    TN.box(G,ax,az,-S.rx,-S.rz,reach,0.14,top,top+0.16,post);
+    const head=(hx,hz,y0,sz)=>{
+      /* housing, then the three lamps in front of it, facing the traffic (-d) */
+      TN.box(G,hx,hz,S.rx,S.rz,0.36*sz,0.26*sz,y0,y0+1.0*sz,TN.C.sigbox);
+      /* lamps clearly in front of the housing (no flicker); at night a matching glow keeps them bright,
+         equal for all three so no colour looks lit */
+      const fx=hx-S.dx*(0.2*sz),fz=hz-S.dz*(0.2*sz),r=0.11*sz,GL=L.glow;
+      [[TN.C.sigred,0.80],[TN.C.sigyel,0.50],[TN.C.siggrn,0.20]].forEach(([c,v])=>{
+        const cy=y0+v*sz,ring=[];for(let k=0;k<8;k++){const a=k/8*Math.PI*2;ring.push([Math.cos(a)*r,Math.sin(a)*r]);}
+        for(let k=0;k<8;k++){const p=ring[k],q=ring[(k+1)%8];
+          const C=[fx,cy,fz],A=[fx+S.rx*p[0],cy+p[1],fz+S.rz*p[0]],B=[fx+S.rx*q[0],cy+q[1],fz+S.rz*q[0]];
+          for(const tri of [[C,A,B],[C,B,A]]){const b=G.n;for(const v2 of tri){G.p.push(v2[0],v2[1],v2[2]);G.c.push(c[0],c[1],c[2]);}G.i.push(b,b+1,b+2);G.n+=3;}
+          if(GL){const C2=[fx-S.dx*0.01,cy,fz-S.dz*0.01],A2=[A[0]-S.dx*0.01,A[1],A[2]-S.dz*0.01],B2=[B[0]-S.dx*0.01,B[1],B[2]-S.dz*0.01];
+            for(const tri of [[C2,A2,B2],[C2,B2,A2]]){const b=GL.n;for(const v2 of tri){GL.p.push(v2[0],v2[1],v2[2]);GL.c.push(c[0]*1.7,c[1]*1.7,c[2]*1.7);}GL.i.push(b,b+1,b+2);GL.n+=3;}
+            /* at night: a soft halo around each lamp, so the lights stay clearly visible */
+            const A3=[fx-S.dx*0.02+S.rx*p[0]*2.4,cy+p[1]*2.4,fz-S.dz*0.02+S.rz*p[0]*2.4],B3=[fx-S.dx*0.02+S.rx*q[0]*2.4,cy+q[1]*2.4,fz-S.dz*0.02+S.rz*q[0]*2.4],C3=[fx-S.dx*0.02,cy,fz-S.dz*0.02];
+            for(const tri of [[C3,A3,B3],[C3,B3,A3]]){const b=GL.n;tri.forEach((v2,ii)=>{GL.p.push(v2[0],v2[1],v2[2]);const f=ii===0?0.55:0;GL.c.push(c[0]*f,c[1]*f,c[2]*f);});GL.i.push(b,b+1,b+2);GL.n+=3;}}}
+      });
+    };
+    const n=S.hw>5&&!S.ow?1:(S.hw>5?2:1);
+    for(let k=0;k<n;k++){const o=side-mid-(n===1?0:(k===0?-S.hw*0.35:S.hw*0.35));const hx=S.x-S.rx*o,hz=S.z-S.rz*o;head(hx,hz,top-1.05,1);}
+    head(S.x-S.dx*0.2,S.z-S.dz*0.2,2.6,0.8);
+    /* stop line across the lanes going into the junction (just before the crosswalk) */
+    const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
+    const p=(o,a)=>[SL[0]+S.rx*o+S.dx*a,y,SL[1]+S.rz*o+S.dz*a];
+    TN.quad(L.mark,p(o0,-0.2),p(o1,-0.2),p(o1,0.2),p(o0,0.2),TN.C.white);
+  }
+};
+/* (Nov 25 pm) the small corner signs are back (the driver preferred them): TN.FLOATSIGNS=true would turn them off again */
+TN.Net.prototype.drawSign=function(L,m){
+  const S=this.signPlace(m);if(!S) return;
+  /* (Nov 25) the sign itself now floats above the roadside (floatsigns.js); only the stop line is painted here */
+  if(TN.FLOATSIGNS===true){if(m.kind==='s'){const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
+      const p=(o,a)=>[SL[0]+S.rx*o+S.dx*a,y,SL[1]+S.rz*o+S.dz*a];TN.quad(L.mark,p(o0,-0.2),p(o1,-0.2),p(o1,0.2),p(o0,0.2),TN.C.white);}
+    return;}
+  const G=L.road,post=TN.C.post;
+  /* post */
+  TN.box(G,S.x,S.z,S.dx,S.dz,0.08,0.08,0,m.kind==='s'?1.62:1.5,post);
+  /* plate faces the traffic coming towards it (facing -d), both sides drawn */
+  const cx=S.x-S.dx*0.06,cz=S.z-S.dz*0.06,cy=2.05;
+  const plate=(pts,col)=>{const c=[cx,cy,cz];for(let k=0;k<pts.length;k++){const a=pts[k],b=pts[(k+1)%pts.length];
+      const A=[cx+S.rx*a[0],cy+a[1],cz+S.rz*a[0]],B=[cx+S.rx*b[0],cy+b[1],cz+S.rz*b[0]];
+      for(const tri of [[c,A,B],[c,B,A]]){const base=G.n;for(const v of tri){G.p.push(v[0],v[1],v[2]);G.c.push(col[0],col[1],col[2]);}G.i.push(base,base+1,base+2);G.n+=3;}}};
+  if(m.kind==='s'){
+    const oct=[];for(let k=0;k<8;k++){const a=Math.PI/8+k*Math.PI/4;oct.push([Math.cos(a)*0.4,Math.sin(a)*0.4]);}
+    /* white border ring, then the red face, then "ARRÊT" in smooth bold strokes */
+    /* white border: a ring around the red face (the two never overlap, so they can't flicker) */
+    for(let k=0;k<8;k++){const a0=Math.PI/8+k*Math.PI/4,a1=a0+Math.PI/4;
+      const o0=[Math.cos(a0)*0.43,Math.sin(a0)*0.43],o1=[Math.cos(a1)*0.43,Math.sin(a1)*0.43],i0=[Math.cos(a0)*0.39,Math.sin(a0)*0.39],i1=[Math.cos(a1)*0.39,Math.sin(a1)*0.39];
+      const P3=q=>[cx+S.rx*q[0],cy+q[1],cz+S.rz*q[0]];
+      TN.quad(G,P3(o0),P3(o1),P3(i1),P3(i0),TN.C.signw);TN.quad(G,P3(o0),P3(i0),P3(i1),P3(o1),TN.C.signw);}
+    {const c0=[cx,cz];const sv={x:cx,z:cz};
+     const face=[];for(let k=0;k<8;k++){const a=Math.PI/8+k*Math.PI/4;face.push([Math.cos(a)*0.39,Math.sin(a)*0.39]);}
+     const fx=cx,fz=cz;
+     for(let k=0;k<8;k++){const a=face[k],b=face[(k+1)%8];
+       const A=[fx+S.rx*a[0],cy+a[1],fz+S.rz*a[0]],B=[fx+S.rx*b[0],cy+b[1],fz+S.rz*b[0]],C=[fx,cy,fz],col=TN.C.stopred;
+       for(const tri of [[C,A,B],[C,B,A]]){const base=G.n;for(const v of tri){G.p.push(v[0],v[1],v[2]);G.c.push(col[0],col[1],col[2]);}G.i.push(base,base+1,base+2);G.n+=3;}}}
+    const LET={A:[[[0,0],[0.5,1.4],[1,0]],[[0.22,0.55],[0.78,0.55]]],
+      R:[[[0,0],[0,1.4],[0.68,1.4],[0.95,1.22],[0.95,0.93],[0.68,0.75],[0,0.75]],[[0.42,0.75],[1,0]]],
+      E:[[[1,1.4],[0,1.4],[0,0],[1,0]],[[0,0.72],[0.82,0.72]]],
+      T:[[[0,1.4],[1,1.4]],[[0.5,1.4],[0.5,0]]]};
+    const word='ARRET',lw=0.094,gap=0.034,lh=0.15,th=0.029,u0=-(word.length*lw+(word.length-1)*gap)/2,v0=-lh/2;
+    const tx=cx-S.dx*0.03,tz=cz-S.dz*0.03,wc=TN.C.signw;
+    const seg=(ua,va,ub,vb)=>{const du=ub-ua,dv=vb-va,l=Math.hypot(du,dv)||1,pu=-dv/l*th/2,pv=du/l*th/2,eu=du/l*th/2,ev=dv/l*th/2;
+      const P=(u,v)=>[tx+S.rx*u,cy+v,tz+S.rz*u];
+      const A=P(ua-eu+pu,va-ev+pv),B=P(ub+eu+pu,vb+ev+pv),C=P(ub+eu-pu,vb+ev-pv),D=P(ua-eu-pu,va-ev-pv);
+      TN.quad(G,A,B,C,D,wc);TN.quad(G,A,D,C,B,wc);};
+    for(let c=0;c<word.length;c++){
+      const ox=u0+c*(lw+gap);
+      for(const line of LET[word[c]]) for(let k=0;k<line.length-1;k++){const a=line[k],b=line[k+1];
+        seg(ox+a[0]*lw,v0+a[1]/1.4*lh,ox+b[0]*lw,v0+b[1]/1.4*lh);}
+      if(c===3){seg(ox+0.15*lw,v0+lh+0.025,ox+0.5*lw,v0+lh+0.05);seg(ox+0.5*lw,v0+lh+0.05,ox+0.85*lw,v0+lh+0.025);}
+    }
+    /* stop line across the lanes going into the junction */
+    const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
+    const p=(o,a)=>[SL[0]+S.rx*o+S.dx*a,y,SL[1]+S.rz*o+S.dz*a];
+    TN.quad(L.mark,p(o0,-0.2),p(o1,-0.2),p(o1,0.2),p(o0,0.2),TN.C.white);
+  }else{
+    plate([[-0.45,0.26],[0.45,0.26],[0,-0.52]],TN.C.stopred);
+    const c=[cx-S.dx*0.01,cz-S.dz*0.01];
+    const inner=[[-0.3,0.17],[0.3,0.17],[0,-0.35]];
+    const G2=G;const col=TN.C.signw;
+    for(const tri of [[0,1,2],[0,2,1]]){const base=G2.n;for(const k of tri){const a=inner[k];G2.p.push(c[0]+S.rx*a[0]-S.dx*0.03,cy+a[1],c[1]+S.rz*a[0]-S.dz*0.03);G2.c.push(col[0],col[1],col[2]);}G2.i.push(base,base+1,base+2);G2.n+=3;}
+  }
+};
+/* a point on a road piece: s metres from its start (along it), off metres to the side (+ = left of its direction) */
+TN.wayPt=function(w,s,off){const P=w.pts,c=w.cum;if(!c) return null;s=Math.max(0,Math.min(w.L,s));
+  let lo=0,hi=c.length-1;while(hi-lo>1){const m=(lo+hi)>>1;if(c[m]<=s) lo=m;else hi=m;}
+  const a=P[lo],b=P[lo+1]||P[lo],L=Math.hypot(b[0]-a[0],b[1]-a[1])||1,u=(s-c[lo])/L,ux=(b[0]-a[0])/L,uz=(b[1]-a[1])/L;
+  return [a[0]+(b[0]-a[0])*u-uz*off,a[1]+(b[1]-a[1])*u+ux*off];};
+TN.Net.prototype.drawGore=function(L,w,P,N,hw,H,runs){
+  for(const end of [0,1]){
+    if(runs&&!runs.some(([a,b])=>end?b===P.length-1:a===0)) continue;
+    const key=w.keys[end?w.keys.length-1:0],list=this.keys.get(key)||[];
+    let M=null,mi=-1;for(const [v,vi] of list){if(v!==w&&!v.ramp&&/^(motorway|trunk)$/.test(v.cls||'')&&!v.tun){M=v;mi=vi;break;}}
+    if(!M||!M.cum||!w.cum) continue;
+    /* along both roads, away from the split point (the ramp from its end, the highway in its own direction or backwards) */
+    const sR0=end?w.L:0,dR=end?-1:1,sM0=M.cum[mi];
+    /* the highway's direction that runs alongside the ramp (the one whose point 30 m on is closest to the ramp's) */
+    const r30=TN.wayPt(w,sR0+dR*30,0),mf=TN.wayPt(M,sM0+30,0),mb=TN.wayPt(M,sM0-30,0);if(!r30||!mf||!mb) continue;
+    const dM=Math.hypot(mf[0]-r30[0],mf[1]-r30[1])<Math.hypot(mb[0]-r30[0],mb[1]-r30[1])?1:-1;
+    if((dM>0&&sM0>M.L-20)||(dM<0&&sM0<20)) continue;
+    /* which side of the highway the ramp is on (+1: its left), and the edges that face each other */
+    const m0=TN.wayPt(M,sM0,0),mm=TN.wayPt(M,sM0+dM*30,0),side=Math.sign((mm[0]-m0[0])*(r30[1]-m0[1])-(mm[1]-m0[1])*(r30[0]-m0[0]))*dM||1;
+    const hwM=TN.width(M)/2,hwR=hw,hM=TN.heightAt(M,sM0);if(Math.abs(hM-H(end?P.length-1:0))>1.5) continue;
+    const ptsM=[],ptsR=[];
+    for(let d=0;d<=120;d+=4){
+      /* the two edges that face each other: of each road's two edges, the one nearer the other road's centre line */
+      const mc=TN.wayPt(M,sM0+dM*d,0),rc=TN.wayPt(w,sR0+dR*d,0);
+      const mA=TN.wayPt(M,sM0+dM*d,hwM),mB=TN.wayPt(M,sM0+dM*d,-hwM),pm=Math.hypot(mA[0]-rc[0],mA[1]-rc[1])<Math.hypot(mB[0]-rc[0],mB[1]-rc[1])?mA:mB;
+      const prA=TN.wayPt(w,sR0+dR*d,hwR),prB=TN.wayPt(w,sR0+dR*d,-hwR),pin=Math.hypot(prA[0]-mc[0],prA[1]-mc[1])<Math.hypot(prB[0]-mc[0],prB[1]-mc[1])?prA:prB;
+      /* (the wedge starts where the two roads' edges separate: before that they overlap) */
+      const cdist=Math.hypot(mc[0]-rc[0],mc[1]-rc[1]);if(cdist<hwM+hwR-0.5){continue;}
+      const gap=Math.hypot(pin[0]-pm[0],pin[1]-pm[1]);
+      if(ptsM.length>1&&gap>9) break;ptsM.push([pm[0],pm[1],gap]);ptsR.push([pin[0],pin[1]]);}
+    if(ptsM.length<3) continue;
+    const y=hM+0.02,yl=hM+0.06,col=TN.C.road||[0.33,0.34,0.36],wh=TN.C.white;
+    /* the paved wedge */
+    for(let i=0;i<ptsM.length-1;i++){const a=ptsM[i],b=ptsM[i+1],c=ptsR[i+1],d=ptsR[i];
+      if(a[2]<0.3&&b[2]<0.3) continue;TN.quad(L.road||L.lot,[a[0],y,a[1]],[b[0],y,b[1]],[c[0],y,c[1]],[d[0],y,d[1]],col);}
+    /* its two white edges and the diagonal stripes, every 8 m */
+    const seg=(p,q,wd)=>{const dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz)||1,nx=-dz/l*wd/2,nz=dx/l*wd/2;
+      TN.quad(L.mark,[p[0]+nx,yl,p[1]+nz],[q[0]+nx,yl,q[1]+nz],[q[0]-nx,yl,q[1]-nz],[p[0]-nx,yl,p[1]-nz],wh);};
+    for(let i=0;i<ptsM.length-1;i++){seg(ptsM[i],ptsM[i+1],0.25);seg(ptsR[i],ptsR[i+1],0.25);}
+    for(let i=2;i<ptsM.length-2;i+=2){const a=ptsM[i],b=ptsR[Math.min(ptsR.length-1,i+1)];if(a[2]<1.5) continue;seg(a,b,0.45);}
+  }
+};
+/* ---- dividers: where a highway's two directions run side by side with a narrow median (0-4.5 m between their
+   edges, like Turcot, the 15 or the 40), a low concrete barrier runs down the middle of the median. Drawn once, by
+   the piece with the smaller id. Wide grass medians get none. ?dividers=0 or Settings switch it off. ---- */
+TN.Net.prototype.oppAt=function(w,s,c,dx,dz,h,hw){
+  const net=this;let best=null;
+  for(const side of [1,-1]){
+    const pr=TN.wayPt(w,s,side*(hw+2.5));if(!pr) continue;
+    const look=(v,i)=>{
+      if(v===w||v.tun||v.ramp||!v.ow||!/^(motorway|trunk)$/.test(v.cls||'')) return;
+      const r=TN.seg(v,i,pr[0],pr[1]),hv=TN.width(v)/2;if(r.d>hv+3) return;
+      const a=v.pts[i],b=v.pts[i+1],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;
+      /* (driving directions: the piece's drawing direction times its one-way sign) */
+      const dot=((b[0]-a[0])*dx+(b[1]-a[1])*dz)/l*(v.ow||1)*(w.ow||1);if(dot>-0.75) return;
+      const vh=v.hs?v.hs[i]+((v.hs[i+1]||v.hs[i])-v.hs[i])*r.u:(v.br?v.H:0);if(Math.abs(vh-h)>1.2) return;
+      const gap=TN.seg(v,i,c[0],c[1]).d-hw-hv;if(gap<-1||gap>4.5) return;
+      if(!best||gap<best.gap) best={side:side,gap:gap,v:v};};
+    const G=net._sg;
+    if(G){const gx=Math.floor(pr[0]/10),gz=Math.floor(pr[1]/10);
+      for(let ax=-1;ax<=1;ax++) for(let az=-1;az<=1;az++){const l=G.get((gx+ax)*1e6+gz+az);if(l) for(const e of l) look(e[0],e[1]);}}
+    else net.near(pr[0],pr[1],3,(v,i)=>{look(v,i);});
+  }
+  return best;
+};
+TN.Net.prototype.drawDivider=function(L,w){
+  const hw=TN.width(w)/2,col=TN.C.side||[0.65,0.67,0.69],top=TN.C.barrier||col;   /* (darker sides, lighter top: reads as a raised barrier, not a painted strip) */
+  let run=[];
+  const flush=()=>{
+    if(run.length>=3) for(let i=0;i<run.length-1;i++){
+      const a=run[i],b=run[i+1],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz);if(l<0.1||l>8) continue;
+      const nx=-dz/l,nz=dx/l,bw=0.32,tw=0.12,hh=0.8;
+      const P=(p,o,y)=>[p[0]+nx*o,p[2]+y,p[1]+nz*o];
+      /* two sloped sides and a narrow top, like a jersey barrier */
+      TN.quad(L.road,P(a,bw,0.02),P(b,bw,0.02),P(b,tw,hh),P(a,tw,hh),col);
+      TN.quad(L.road,P(b,-bw,0.02),P(a,-bw,0.02),P(a,-tw,hh),P(b,-tw,hh),col);
+      TN.quad(L.road,P(a,tw,hh),P(b,tw,hh),P(b,-tw,hh),P(a,-tw,hh),top);
+    }
+    run=[];};
+  for(let s=0;s<=w.L;s+=4){
+    const c=TN.wayPt(w,s,0),c2=TN.wayPt(w,Math.min(w.L,s+2),0),c1=TN.wayPt(w,Math.max(0,s-2),0);
+    if(!c||!c2||!c1){flush();continue;}
+    const dl=Math.hypot(c2[0]-c1[0],c2[1]-c1[1])||1,dx=(c2[0]-c1[0])/dl,dz=(c2[1]-c1[1])/dl,h=TN.heightAt(w,s);
+    const o=this.oppAt(w,s,c,dx,dz,h,hw);
+    if(!o||String(w.id)>String(o.v.id)){flush();continue;}
+    const p=TN.wayPt(w,s,o.side*(hw+Math.max(-0.5,o.gap)/2));run.push([p[0],p[1],h]);
+  }
+  flush();
+};
+TN.DIVIDERS=!(typeof location!=='undefined'&&/[?&]dividers=0/.test(location.search));
+/* ---- the Victoria Bridge's steel truss: the two road decks run outside the old railway truss, so from the car you
+   see the steel frame right beside you. Each deck draws the side of the truss next to it (toward the other deck): a
+   bottom and top chord, verticals every 8 m, alternating diagonals, a heavier portal every 80 m (one span), and
+   cross beams on top reaching halfway to the other side. Flat steel strips, all in the same road shape. ---- */
+// A longitudinal module belongs to the cell owning its start station.
+TN.ownsBridgeStation=function(w,runs,station){
+  return runs.some(([a,b])=>station>=w.cum[a]&&
+    (station<w.cum[b]||(b===w.cum.length-1&&station===w.L)));
+};
+
+TN.Net.prototype.drawTruss=function(L,w,P,N,hw,H,runs){
+  const net=this,G=L.road,col=TN.C.steel||[0.27,0.29,0.30],dark=[col[0]*0.8,col[1]*0.8,col[2]*0.8];
+  const Lw=w.cum[w.cum.length-1];if(Lw<12) return;
+  /* which side the other deck is on, and how far (from the middle of this piece) */
+  const mi=Math.floor(P.length/2),mp=P[mi],mn=N[mi];let best=null;
+  net.near(mp[0],mp[1],40,(v,k)=>{if(v===w||!/^Pont Victoria$/.test(v.name||'')) return;const r=TN.seg(v,k,mp[0],mp[1]);if(r.d>4&&r.d<40&&(!best||r.d<best.d)) best={d:r.d,x:r.qx,z:r.qz};});
+  if(!best) return;
+  const sg=Math.sign((best.x-mp[0])*mn[0]+(best.z-mp[1])*mn[1])||1,gap=best.d;
+  const off=sg*(hw+0.7),TH=9.5,half=sg*Math.max(1,(gap-2*hw-1.4)/2);
+  /* a point on this deck's truss line at distance s along the way, h metres above the deck */
+  const at=(s,h,ex)=>{let i=0;while(i<w.cum.length-2&&w.cum[i+1]<s) i++;const s0=w.cum[i],s1=w.cum[i+1],u=s1>s0?Math.max(0,Math.min(1,(s-s0)/(s1-s0))):0;
+    const nx=N[i][0]+(N[i+1][0]-N[i][0])*u,nz=N[i][1]+(N[i+1][1]-N[i][1])*u,o=off+(ex||0);
+    return [P[i][0]+(P[i+1][0]-P[i][0])*u+nx*o,H(i)+(H(i+1)-H(i))*u+h,P[i][1]+(P[i+1][1]-P[i][1])*u+nz*o];};
+  /* a flat member from A to B, t wide, in the truss's own (vertical) plane */
+  const bar=(A,B,t,c)=>{const dx=B[0]-A[0],dy=B[1]-A[1],dz=B[2]-A[2],l=Math.hypot(dx,dy,dz)||1;
+    const hl=Math.hypot(dx,dz);
+    if(hl<.001){TN.box(G,A[0],A[2],1,0,t,t,Math.min(A[1],B[1]),Math.max(A[1],B[1]),c);return;}
+    const ux=dx/hl,uz=dz/hl;
+    const ex=-(dy/l)*ux*t/2,ey=(hl/l)*t/2,ez=-(dy/l)*uz*t/2;   /* (perpendicular to the member, inside the plane) */
+    TN.quad(G,[A[0]-ex,A[1]-ey,A[2]-ez],[B[0]-ex,B[1]-ey,B[2]-ez],[B[0]+ex,B[1]+ey,B[2]+ez],[A[0]+ex,A[1]+ey,A[2]+ez],c);};
+  const step=8,n=Math.max(1,Math.round(Lw/step)),ds=Lw/n;
+  for(let k=0;k<n;k++){const s0=k*ds,s1=(k+1)*ds;
+    if(!TN.ownsBridgeStation(w,runs,s0))continue;
+    bar(at(s0,0.3),at(s1,0.3),0.6,col);              /* bottom chord */
+    bar(at(s0,TH-0.35),at(s1,TH-0.35),0.7,col);      /* top chord */
+    const portal=Math.round(w.cum[0]+s0)%80<ds;      /* (about one heavy post per 80 m span) */
+    bar(at(s0,0),at(s0,TH),portal?0.9:0.4,portal?dark:col);
+    // Pratt diagonals slope down toward each panel group's centre.
+    if(k%10>=5)bar(at(s0,0.3),at(s1,TH-0.35),0.35,col);
+    else bar(at(s0,TH-0.35),at(s1,0.3),0.35,col);
+    /* a cross beam on top toward the middle of the truss (the other deck draws the other half) */
+    {const A=at(s0,TH-0.1),B=at(s0,TH-0.1,half);TN.quad(G,[A[0],A[1]-0.25,A[2]],[B[0],B[1]-0.25,B[2]],[B[0],B[1]+0.25,B[2]],[A[0],A[1]+0.25,A[2]],dark);}
+  }
+  if(TN.ownsBridgeStation(w,runs,Lw)){const e=at(Lw,0);bar(e,[e[0],e[1]+TH,e[2]],0.4,col);}
+};
+/* ---- the Jacques-Cartier Bridge's main span: the big green steel cantilever over the river's main channel, the
+   road running through it. The frame rises from about 12 m at its ends to its peaks (about 48 m) over the two main
+   piers, dips to about 24 m in the middle (the hanging span), with verticals and diagonals, beams across the top,
+   and the four small ornamental towers ("the Eiffel Towers", about 4.6 m) on the peaks. Only over the main channel (between the Montréal shore and
+   Île Sainte-Hélène); the rest of the bridge has its steel underneath. ---- */
+TN.JC={a:[-73.5470,45.5240],b:[-73.5376,45.5212],col:[0.085,0.19,0.13]};   /* (a deep steel green; the colours here are before the screen brightens them) */
+TN.Net.prototype.drawJC=function(L,w,P,N,hw,H,runs){
+  const G=L.road,col=TN.C.jcSteel||TN.JC.col,dark=[col[0]*0.78,col[1]*0.78,col[2]*0.78],Lw=w.cum[w.cum.length-1];
+  /* where the main span starts and ends along this road: the points nearest the two shores */
+  const near=ll=>{const q=TN.toLocal(ll[0],ll[1]);let bs=null,bd=1e9;for(let i=0;i<P.length-1;i++){const r=TN.seg(w,i,q[0],q[1]);if(r.d<bd){bd=r.d;bs=r.s;}}return bd<80?bs:null;};
+  /* (the cantilever section is 590 m long, from the pier on the Montréal wharf to the pier on the island shore) */
+  const sa=near(TN.JC.a),sb=near(TN.JC.b);
+  let s0=-1,s1=-1;if(sb!=null){if(sa==null||sa<sb){s0=sb-590;s1=sb;}else{s0=sb;s1=sb+590;}s0=Math.max(0,s0);s1=Math.min(Lw,s1);}
+  /* ---- the rest of the bridge (over Île Sainte-Hélène and the channel to Longueuil, over Route 132): its green
+     steel is underneath, seen when you drive below it - two deep girders under the deck edges, with X bracing
+     between them and a cross beam every 10 m. Only where the deck is at least 6 m up. (Nov 17: under it on the
+     Longueuil side it was plain grey.) ---- */
+  {const gd=3.2,go=hw+0.08,stp=10;
+    for(const [a,b] of runs)for(let i=a;i<b;i++){const a0=w.cum[i],a1=w.cum[i+1];
+      for(let x=Math.ceil(a0/stp)*stp;x<a1;x+=stp){const xa=x,xb=Math.min(a1,x+stp);if(xb-xa<1) continue;
+        if(s1>s0&&xb>s0&&xa<s1) continue;   /* (the main span has its own frame) */
+        const ha=H(i)+(H(i+1)-H(i))*((xa-a0)/(a1-a0||1));if(ha<6) continue;
+        const pt=(ss,h,off)=>{const u=(ss-a0)/(a1-a0||1),nx=N[i][0]+(N[i+1][0]-N[i][0])*u,nz=N[i][1]+(N[i+1][1]-N[i][1])*u;
+          return [P[i][0]+(P[i+1][0]-P[i][0])*u+nx*off,H(i)+(H(i+1)-H(i))*u+h,P[i][1]+(P[i+1][1]-P[i][1])*u+nz*off];};
+        for(const sg of [-1,1]){const o=sg*go;   /* girder faces (both sides of each, so they show from anywhere) */
+          TN.quad(G,pt(xa,-0.3,o),pt(xb,-0.3,o),pt(xb,-gd,o),pt(xa,-gd,o),col);
+          TN.quad(G,pt(xa,-gd,o),pt(xb,-gd,o),pt(xb,-0.3,o),pt(xa,-0.3,o),col);}
+        /* a cross beam and one diagonal of the X bracing (alternating), seen from below */
+        const A=pt(xa,-gd+0.4,-go),B=pt(xa,-gd+0.4,go);TN.quad(G,[A[0],A[1]-0.35,A[2]],[B[0],B[1]-0.35,B[2]],[B[0],B[1]+0.35,B[2]],[A[0],A[1]+0.35,A[2]],dark);
+        const sgn=Math.round(xa/stp)%2?1:-1,C=pt(xa,-gd+0.2,-go*sgn),D=pt(xb,-gd+0.2,go*sgn);
+        TN.quad(G,[C[0],C[1]-0.25,C[2]],[D[0],D[1]-0.25,D[2]],[D[0],D[1]+0.25,D[2]],[C[0],C[1]+0.25,C[2]],dark);
+        TN.quad(G,[C[0],C[1]+0.25,C[2]],[D[0],D[1]+0.25,D[2]],[D[0],D[1]-0.25,D[2]],[C[0],C[1]-0.25,C[2]],dark);}}}
+  if(s1<0) return;const len=s1-s0;if(len<150) return;
+  /* height of the top of the frame along the span (0 = the Montréal end, 1 = the island end) */
+  // The inspection report gives 128 m anchor spans, 108 m cantilever
+  // arms and a 115 m suspended span. Vertical dimensions remain estimates.
+  const peak=128/(2*(128+108)+115),suspended=(128+108)/(2*(128+108)+115);
+  const top=f=>{
+    const g=Math.min(f,1-f);
+    if(g<peak)return 12+36*g/peak;
+    if(g<suspended)return 48-24*(g-peak)/(suspended-peak);
+    return 24;
+  };
+  const at=(s,h,off)=>{let i=0;while(i<w.cum.length-2&&w.cum[i+1]<s) i++;const a0=w.cum[i],a1=w.cum[i+1],u=a1>a0?Math.max(0,Math.min(1,(s-a0)/(a1-a0))):0;
+    const nx=N[i][0]+(N[i+1][0]-N[i][0])*u,nz=N[i][1]+(N[i+1][1]-N[i][1])*u;
+    return [P[i][0]+(P[i+1][0]-P[i][0])*u+nx*off,H(i)+(H(i+1)-H(i))*u+h,P[i][1]+(P[i+1][1]-P[i][1])*u+nz*off];};
+  const bar=(A,B,t,c)=>{const dx=B[0]-A[0],dy=B[1]-A[1],dz=B[2]-A[2],l=Math.hypot(dx,dy,dz)||1,hl=Math.hypot(dx,dz);
+    if(hl<.001){TN.box(G,A[0],A[2],1,0,t,t,Math.min(A[1],B[1]),Math.max(A[1],B[1]),c);return;}
+    const ux=dx/hl,uz=dz/hl;
+    const ex=-(dy/l)*ux*t/2,ey=(hl/l)*t/2,ez=-(dy/l)*uz*t/2;
+    TN.quad(G,[A[0]-ex,A[1]-ey,A[2]-ez],[B[0]-ex,B[1]-ey,B[2]-ez],[B[0]+ex,B[1]+ey,B[2]+ez],[A[0]+ex,A[1]+ey,A[2]+ez],c);};
+  const flat=(A,B,C,D,c)=>TN.quad(G,A,B,C,D,c);
+  const n=Math.max(8,Math.round(len/14)),ds=len/n,side=hw+0.9;
+  for(const sg of [-1,1]){const o=sg*side;
+    for(let k=0;k<n;k++){const sa=s0+k*ds,sb=sa+ds,fa=k/n,fb=(k+1)/n,ha=top(fa),hb=top(fb);
+      if(!TN.ownsBridgeStation(w,runs,sa))continue;
+      bar(at(sa,0.6,o),at(sb,0.6,o),1.3,col);                 /* bottom chord, beside the road */
+      bar(at(sa,ha,o),at(sb,hb,o),1.8,col);                   /* top chord, following the profile */
+      bar(at(sa,0,o),at(sa,ha,o),k%4===0?2.0:1.0,k%4===0?dark:col);   /* verticals */
+      if(k%2) bar(at(sa,0.6,o),at(sb,hb,o),0.9,col);else bar(at(sa,ha,o),at(sb,0.6,o),0.9,col);   /* diagonals */
+    }
+    if(TN.ownsBridgeStation(w,runs,s1))bar(at(s1,0,o),at(s1,top(1),o),2.0,dark);}
+  /* beams across the top, every other panel, wherever the frame is high enough above the traffic */
+  for(let k=0;k<=n;k+=2){const s=Math.min(s1,s0+k*ds),h=top(k/n);if(h<9||!TN.ownsBridgeStation(w,runs,s)) continue;const A=at(s,h,-side),B=at(s,h,side);
+    flat([A[0],A[1]-0.6,A[2]],[B[0],B[1]-0.6,B[2]],[B[0],B[1]+0.6,B[2]],[A[0],A[1]+0.6,A[2]],dark);}
+  /* the four small towers on the peaks (one on each side of each peak) */
+  for(const f of [peak,1-peak]) for(const sg of [-1,1]){const s=s0+f*len;if(!TN.ownsBridgeStation(w,runs,s))continue;const h=top(f),c=at(s,h,sg*side),d=1.3;
+    const lo=c[1],hi=c[1]+3,pts=[[-d,-d],[d,-d],[d,d],[-d,d]],X=(p,y)=>{const q=at(s+p[0],0,sg*side+p[1]);return [q[0],y,q[2]];};
+    for(let i=0;i<4;i++){const p=pts[i],q=pts[(i+1)%4];flat(X(p,lo),X(q,lo),X(q,hi),X(p,hi),col);
+      TN.quad(G,X(p,hi),X(q,hi),[c[0],hi+1.8,c[2]],[c[0],hi+1.8,c[2]],dark);}}
+};
+/* (Nov 23) the arrows painted in each lane before a junction (left, straight, right, and the combined ones), from
+   OpenStreetMap's lane directions (turn:lanes). Two sets per approach, about 15 m and 45 m before the end of the road
+   (one set on short pieces), in the middle of each lane. Straight-only lanes get no arrow, as on most real streets
+   when every lane goes straight. White paint, part of the lane markings, so it shines in the headlights and the rain.
+   Each arrow: a stem, then one branch per direction with a pointed head. Lanes that only turn can also get "ONLY" (off: Quebec paints no words; TN.LANE_ONLY=true turns it on). */
+TN.LANE_TURN={L:-90,l:-40,T:0,r:40,R:90,U:-180};
+TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
+  const G=L.mark,col=TN.C.white,net=this;
+  const sets=[];   /* [lane codes, direction +1 along the drawing / -1 against, offset of each lane (left of the drawing = +)] */
+  const W=hwJ;
+  if(w.ow){const ls=w.tl.split('|'),n=ls.length,dir=w.ow===-1?-1:1;
+    /* lanes listed from the driver's left: for ow=1 that is the + side, for ow=-1 the - side */
+    sets.push([ls,dir,(j,k)=>dir*(W(j)-(k+0.5)*2*W(j)/n)]);}
+  else{const [f,bk]=w.tl.split('^');
+    if(f){const ls=f.split('|'),n=ls.length;sets.push([ls,1,(j,k)=>-(k+0.5)*W(j)/n]);}
+    if(bk){const ls=bk.split('|'),n=ls.length;sets.push([ls,-1,(j,k)=>(k+0.5)*W(j)/n]);}}
+  for(const [ls,dir,off] of sets){
+    if(!ls.some(c=>c&&c!=='T')) continue;   /* (every lane straight ahead: nothing painted) */
+    const lw=2*Math.min(...P.map((_,j)=>W(j)))/Math.max(ls.length,1)*(w.ow?1:0.5);if(lw<2.4) continue;   /* (lanes too narrow) */
+    const sc=Math.min(1,lw/3.3);
+    for(const back of (w.L>75?[15,45]:w.L>26?[15]:[])){
+      const sAt=dir>0?w.L-back:back;
+      let i=0;while(i<P.length-2&&w.cum[i+1]<sAt) i++;
+      if(i<a||i>=b) continue;   /* (drawn by the cell that has this part of the road) */
+      const seg=w.cum[i+1]-w.cum[i];if(seg<0.5) continue;const t=(sAt-w.cum[i])/seg;
+      const px=P[i][0]+(P[i+1][0]-P[i][0])*t,pz=P[i][1]+(P[i+1][1]-P[i][1])*t,py=H(i)+(H(i+1)-H(i))*t+0.07;
+      const nx=N[i][0]+(N[i+1][0]-N[i][0])*t,nz=N[i][1]+(N[i+1][1]-N[i][1])*t,nl=Math.hypot(nx,nz)||1;
+      let dx=(P[i+1][0]-P[i][0])/seg*dir,dz=(P[i+1][1]-P[i][1])/seg*dir;
+      const rx=-nx/nl*dir,rz=-nz/nl*dir;   /* (the driver's right) */
+      {const sx=P[i+1][0]-P[i][0],sz=P[i+1][1]-P[i][1];if(net.onCrossing(w,px,pz,py-0.07,sx/seg,sz/seg)) continue;}
+      for(let k=0;k<ls.length;k++){const code=ls[k];if(!code) continue;
+        const o=off(i,k),cx=px+nx/nl*o,cz=pz+nz/nl*o;
+        if(net.pavementConflict(cx,cz,.42,py-.5,py+.4)) continue;
+        /* a point of the arrow: u metres ahead, v metres to the right */
+        const at=(u,v)=>[cx+dx*u*sc+rx*v*sc,py,cz+dz*u*sc+rz*v*sc];
+        const bar=(u0,v0,u1,v1,hw)=>{const l=Math.hypot(u1-u0,v1-v0)||1,pu=-(v1-v0)/l*hw,pv=(u1-u0)/l*hw;
+          TN.quad(G,at(u0+pu,v0+pv),at(u1+pu,v1+pv),at(u1-pu,v1-pv),at(u0-pu,v0-pv),col);};
+        const head=(u,v,cu,cv,len,hw)=>{const bu=u,bv=v,tu=u+cu*len,tv=v+cv*len,pu=-cv*hw,pv=cu*hw;
+          TN.quad(G,at(bu+pu,bv+pv),at(tu,tv),at(tu,tv),at(bu-pu,bv-pv),col);};
+        const turns=[...new Set(code.split(''))].map(c=>TN.LANE_TURN[c]).filter(x=>x!=null);if(!turns.length) continue;
+        const hasT=turns.includes(0);
+        /* (Nov 23) "ONLY" behind the arrow in lanes that only turn (no straight ahead), like the real paint: block letters
+           2.4 m tall, read from the driver's seat */
+        if(!hasT&&TN.LANE_ONLY===true&&lw>=2.8){const word=TN.LANE_WORD||'ONLY',ch=2.2,cw=0.6,gap=0.22,tot=word.length*cw+(word.length-1)*gap,u0=-6.2;
+          const F={O:[[0,0,1,0],[1,0,1,1],[1,1,0,1],[0,1,0,0]],N:[[0,0,0,1],[0,1,1,0],[1,0,1,1]],L:[[0,1,0,0],[0,0,1,0]],Y:[[0,1,0.5,0.5],[1,1,0.5,0.5],[0.5,0.5,0.5,0]]};
+          for(let q=0;q<word.length;q++){const st=F[word[q]];if(!st) continue;const v0=-tot/2+q*(cw+gap);
+            for(const [x0,y0,x1,y1] of st) bar(u0+y0*ch,v0+x0*cw,u0+y1*ch,v0+x1*cw,0.065);}}
+        /* stem: 3 m long; a straight branch carries on to a head 1.5 m long */
+        bar(-2.6,0,hasT?0.9:0.2,0,0.15);
+        if(hasT) head(0.9,0,1,0,1.5,0.5);
+        for(const ang of turns){if(ang===0) continue;
+          const A=ang*Math.PI/180,cu=Math.cos(A),cv=Math.sin(A);
+          if(Math.abs(ang)===180){bar(0.2,0,0.2,-0.9,0.15);bar(0.2,-0.9,-1.2,-0.9,0.15);head(-1.2,-0.9,-1,0,1.1,0.45);continue;}
+          const len=Math.abs(ang)>=80?0.8:1.0,eu=-0.1+cu*len,ev=cv*len;
+          bar(-0.1,0,eu,ev,0.15);head(eu,ev,cu,cv,1.2,0.48);}
+      }
+    }
+  }
+};
+TN.Net.prototype.drawWay=function(L,w,runs){
+  const net=this,P=w.pts,N=TN.normals(P),W=TN.width(w),hw=W/2;
+  const H=j=>w.hs?w.hs[j]:(w.br?w.H:0);
+  /* where this road piece joins the next one and their widths differ (lanes added/dropped), both pieces meet
+     at the same width and taper over up to 60 m, so the edges and lane lines flow without a step */
+  const WJ=this.widthsAlong(w);
+  const hwJ=j=>WJ[j]/2;
+  const strip=(G,a,b,o1,o2,dy,col,drivable)=>{for(let i=a;i<b;i++){
+    const p=(j,o)=>[P[j][0]+N[j][0]*o,H(j)+dy,P[j][1]+N[j][1]*o];
+    if(drivable) L.drivable?.spans.push(w.id,w.ow,w.layer||0,Number(!!w.br),w.cum[i],w.cum[i+1],G.i.length);
+    TN.quad(G,p(i,o1(i)),p(i+1,o1(i+1)),p(i+1,o2(i+1)),p(i,o2(i)),col);}};
+  const wall=(G,a,b,o,top,bot,col)=>{for(let i=a;i<b;i++){
+    /* walls and barriers only where this part of the road is actually raised (not on its ground-level part) */
+    if(Math.max(H(i),H(i+1))<0.5) continue;
+    const t0=H(i)+top,t1=H(i+1)+top,b0=bot(i),b1=bot(i+1);if(t0-b0<0.05&&t1-b1<0.05) continue;
+    /* checked every ~4 m along the section (not just its middle): no wall where another road is right beside
+       this edge at about the same height (a ramp joining or leaving), nor where the edge runs across another
+       road (a street joining the ramp) - you can drive across there */
+    const len=Math.hypot(P[i+1][0]-P[i][0],P[i+1][1]-P[i][1]),n=Math.max(1,Math.ceil(len/4));
+    const at=(u,off)=>{const nx=N[i][0]+(N[i+1][0]-N[i][0])*u,nz=N[i][1]+(N[i+1][1]-N[i][1])*u;
+      return [P[i][0]+(P[i+1][0]-P[i][0])*u+nx*off,P[i][1]+(P[i+1][1]-P[i][1])*u+nz*off];};
+    const oi=o(i),oj=o(i+1);
+    for(let k=0;k<n;k++){
+      const u0=k/n,u1=(k+1)/n,um=(u0+u1)/2,of=oi+(oj-oi)*um,sg=Math.sign(of)||1,hm=H(i)+(H(i+1)-H(i))*um;
+      const q1=at(um,of+sg*1.5),q2=at(um,of);
+      if(net.onOther(w,q1[0],q1[1],hm,1.8)||net.onOther(w,q2[0],q2[1],hm,1.8)) continue;   /* (walls: up to 1.8 m apart counts as joining) */
+      const pt=(u,h)=>{const q=at(u,oi+(oj-oi)*u);return [q[0],h,q[1]];};
+      const T0=t0+(t1-t0)*u0,T1=t0+(t1-t0)*u1,B0=b0+(b1-b0)*u0,B1=b0+(b1-b0)*u1;
+      TN.quad(G,pt(u0,B0),pt(u1,B1),pt(u1,T1),pt(u0,T0),col);
+    }}};
+  /* the railing along one edge (o: offset from the centre line), same places as the barrier walls */
+  /* (Jacques-Cartier: its tall green safety fence, about 2.6 m, with close vertical bars - Nov 17) */
+  const jcF=/^Pont Jacques-Cartier$/.test(w.name||'');
+  const fence=(G,a,b,o)=>{const col=jcF?(TN.C.jcSteel||TN.JC.col):(TN.C.rail||[0.40,0.43,0.47]);
+    for(let i=a;i<b;i++){if(Math.max(H(i),H(i+1))<0.5) continue;
+      const len=Math.hypot(P[i+1][0]-P[i][0],P[i+1][1]-P[i][1]),n=Math.max(1,Math.ceil(len/4));if(len<0.05) continue;
+      const tx=(P[i+1][0]-P[i][0])/len,tz=(P[i+1][1]-P[i][1])/len;
+      const at=(u,off)=>{const nx=N[i][0]+(N[i+1][0]-N[i][0])*u,nz=N[i][1]+(N[i+1][1]-N[i][1])*u;
+        return [P[i][0]+(P[i+1][0]-P[i][0])*u+nx*off,P[i][1]+(P[i+1][1]-P[i][1])*u+nz*off];};
+      const oi=o(i),oj=o(i+1);
+      for(let k=0;k<n;k++){
+        const u0=k/n,u1=(k+1)/n,um=(u0+u1)/2,of=oi+(oj-oi)*um,sg=Math.sign(of)||1,hm=H(i)+(H(i+1)-H(i))*um;
+        const q1=at(um,of+sg*1.5),q2=at(um,of);
+        if(net.onOther(w,q1[0],q1[1],hm,1.8)||net.onOther(w,q2[0],q2[1],hm,1.8)) continue;
+        const hA=H(i)+(H(i+1)-H(i))*u0,hB=H(i)+(H(i+1)-H(i))*u1;
+        const pt=(u,h)=>{const q=at(u,oi+(oj-oi)*u);return [q[0],h,q[1]];};
+        /* two rails (thin bands), the top one at 2 m above the deck */
+        for(const [r0,r1] of (jcF?[[0.25,0.35],[1.2,1.28],[2.5,2.62]]:[[1.46,1.52],[1.93,2.0]])) TN.quad(G,pt(u0,hA+r0),pt(u1,hB+r0),pt(u1,hB+r1),pt(u0,hA+r1),col);
+        /* a post at the start of each piece: two crossed thin faces, seen from any side */
+        const c=at(u0,oi+(oj-oi)*u0),nl=Math.hypot(N[i][0],N[i][1])||1,nx=N[i][0]/nl,nz=N[i][1]/nl,r=0.045;
+        TN.quad(G,[c[0]-nx*r,hA+1.0,c[1]-nz*r],[c[0]+nx*r,hA+1.0,c[1]+nz*r],[c[0]+nx*r,hA+2.0,c[1]+nz*r],[c[0]-nx*r,hA+2.0,c[1]-nz*r],col);
+        TN.quad(G,[c[0]-tx*r,hA+1.0,c[1]-tz*r],[c[0]+tx*r,hA+1.0,c[1]+tz*r],[c[0]+tx*r,hA+2.0,c[1]+tz*r],[c[0]-tx*r,hA+2.0,c[1]-tz*r],col);
+        if(jcF){/* the close bars: three more in each 4 m piece, deck to top, and the posts taller */
+          TN.quad(G,[c[0]-nx*0.06,hA+0.25,c[1]-nz*0.06],[c[0]+nx*0.06,hA+0.25,c[1]+nz*0.06],[c[0]+nx*0.06,hA+2.62,c[1]+nz*0.06],[c[0]-nx*0.06,hA+2.62,c[1]-nz*0.06],col);
+          for(const f of [0.25,0.5,0.75]){const uu=u0+(u1-u0)*f,q=at(uu,oi+(oj-oi)*uu),hq=H(i)+(H(i+1)-H(i))*uu;
+            TN.quad(G,[q[0]-tx*0.03,hq+0.3,q[1]-tz*0.03],[q[0]+tx*0.03,hq+0.3,q[1]+tz*0.03],[q[0]+tx*0.03,hq+2.5,q[1]+tz*0.03],[q[0]-tx*0.03,hq+2.5,q[1]-tz*0.03],col);}}
+      }}};
+  /* ---- painted exits: where a ramp leaves (or joins) a highway, the narrow wedge between the two roads is paved and
+     painted, like the real ones (white edges and diagonal stripes): from the split point out to where the roads are
+     about 9 m apart, at most 120 m. Drawn with the ramp. ---- */
+  if((w.ramp||/_link$/.test(w.cls||''))&&!w.tun&&P.length>1&&!(TN.settings&&TN.settings.gores===false)) try{this.drawGore(L,w,P,N,hw,H,runs);}catch(e){}
+  if(/^Pont Victoria$/.test(w.name||'')&&P.length>1) try{this.drawTruss(L,w,P,N,hw,H,runs);}catch(e){}
+  if(/^Pont Jacques-Cartier$/.test(w.name||'')&&P.length>1) try{this.drawJC(L,w,P,N,hw,H,runs);}catch(e){}
+  if(w.ow&&!w.ramp&&!w.tun&&/^(motorway|trunk)$/.test(w.cls||'')&&TN.DIVIDERS!==false&&!(TN.settings&&TN.settings.dividers===false)) try{this.drawDivider(L,w);}catch(e){}
+  const paintNodes=L.paint?[0,P.length-1].filter(j=>(this.keys.get(w.keys[j])||[]).some(([v])=>v!==w)):[];
+  const hasContinuation=L.paint&&this.paintPredecessor(w);
+  const rank={motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[w.cls]||0;
+  const line=(G,a,b,of,dash,gap,col,half,edgeOut,ovl)=>{
+    const phase=dash===3&&gap===6&&L.paint?net.paintPhase(w,L.paint.phases):0;
+    for(let i=a;i<b;i++){
+      const s0=w.cum[i],s1=w.cum[i+1],len=s1-s0;if(len<0.05) continue;
+      const nx=N[i][0],nz=N[i][1],nl=Math.hypot(nx,nz)||1,ux=nx/nl,uz=nz/nl;
+      const oa=of(i),ob=of(i+1),oo=u=>oa+(ob-oa)*u;
+      let s=Math.floor((s0+phase)/(dash+gap))*(dash+gap)-phase;
+      for(;s<s1;s+=dash+gap){
+        const d0=Math.max(s,s0),d1=Math.min(s+dash,s1);if(d1-d0<0.1) continue;
+        const u0=(d0-s0)/len,u1=(d1-s0)/len;
+        const pt=u=>[P[i][0]+(P[i+1][0]-P[i][0])*u,P[i][1]+(P[i+1][1]-P[i][1])*u];
+        const hh=u=>H(i)+(H(i+1)-H(i))*u+0.06;
+        const A=pt(u0),B=pt(u1),um=(u0+u1)/2,o=oo(um),mx=(A[0]+B[0])/2+ux*o,mz=(A[1]+B[1])/2+uz*o;
+        {const sx=P[i+1][0]-P[i][0],sz=P[i+1][1]-P[i][1],sl=Math.hypot(sx,sz)||1;if(net.onCrossing(w,mx,mz,hh(um)-0.06,sx/sl,sz/sl)) continue;}
+        if(edgeOut&&net.onOther(w,mx+ux*edgeOut,mz+uz*edgeOut,hh(um)-0.06)) continue;
+        if(edgeOut&&net.onOther(w,mx+ux*edgeOut*2,mz+uz*edgeOut*2,hh(um)-0.06)) continue;
+        if(edgeOut&&nearJoin(s0+(d0+d1)/2-s0)) continue;
+        if(ovl){const o_=net.otherAt(w,mx,mz,hh(um)-0.06);   /* (a lane dash over another road's asphalt: the more important road paints it, never both) */
+          if(o_){const ro=({motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[o_.cls]||0)-(o_.ramp?0.5:0),rm=rank-(w.ramp?0.5:0);
+            if(ro>rm||(ro===rm&&(o_.id|0)<(w.id|0))) continue;}}
+        const o0=oo(u0),o1=oo(u1);
+        /* Interpolate the same mitered endpoint rails as the asphalt strip. */
+        const rail=(u,side)=>{const a=oa+side*half,b=ob+side*half;
+          return [P[i][0]+N[i][0]*a+(P[i+1][0]+N[i+1][0]*b-P[i][0]-N[i][0]*a)*u,hh(u),P[i][1]+N[i][1]*a+(P[i+1][1]+N[i+1][1]*b-P[i][1]-N[i][1]*a)*u];};
+        const quad=[rail(u0,1),rail(u1,1),rail(u1,-1),rail(u0,-1)];
+        const nodes=paintNodes.filter(j=>Math.abs((d0+d1)*.5-w.cum[j])<=24).map(j=>w.keys[j]);
+        if(nodes.length)L.paint.strokes.push({way:w,nodes,quad,offset:G.i.length,height:hh(um),
+          priority:(w.ramp?0:10)+rank+(edgeOut?2:0)+(hasContinuation?1:0)});
+        TN.quad(G,...quad,col);
+      }
+    }
+  };
+  /* (ramps too: motorway, trunk and primary links get their white and yellow edge lines, like the real ramps and like
+     Codriver; they had none) */
+  const major=['motorway','trunk','primary','secondary','motorway_link','trunk_link','primary_link'].indexOf(w.cls)>=0;
+  /* a ramp's own edge lines stop 35 m before the point where it joins (or leaves) another road, so no white line
+     runs across the place where it merges into the highway */
+  const joinsAt=j=>(this.keys.get(w.keys[j])||[]).length>1;
+  const nearJoin=w.ramp?(s0=>(joinsAt(0)&&s0<35)||(joinsAt(P.length-1)&&s0>w.L-35)):()=>false;
+  for(const [a,b] of runs){
+    /* curb strip: only at ground level, and not where it would lie across another road (merges and splits) */
+    if(!w.br){let i0=-1;const flush=e=>{if(i0>=0&&e>i0) strip(L.curb,i0,e,j=>hwJ(j)+0.3,j=>-hwJ(j)-0.3,0.02,TN.C.curb);i0=-1;};
+      for(let i=a;i<b;i++){const hh=w.hs?Math.max(w.hs[i],w.hs[i+1]):0;
+        const mx=(P[i][0]+P[i+1][0])/2,mz=(P[i][1]+P[i+1][1])/2,nx=(N[i][0]+N[i+1][0])/2,nz=(N[i][1]+N[i+1][1])/2,o=(hwJ(i)+hwJ(i+1))/2+0.15;
+        const ok=hh<0.3&&!net.onOther(w,mx+nx*o,mz+nz*o,0)&&!net.onOther(w,mx-nx*o,mz-nz*o,0);
+        if(ok){if(i0<0) i0=i;}else flush(i);}
+      flush(b);}
+    /* where two road surfaces overlap (joins, merges), the more important one is always drawn on top */
+    const rk={motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[w.cls]||0;
+    strip(L.road,a,b,j=>hwJ(j),j=>-hwJ(j),TN.asphaltLift(w),TN.C.road,true);
+    /* (Nov 22) tire tracks for snowy days: two tracks down the middle of each lane, where the wheels go. Drawn only when
+       there is snow on the ground (hidden otherwise). Not in tunnels, not on the narrowest lanes. */
+    if(L.trk&&!w.tun&&W>=4.5){const nL=w.lanes||Math.max(1,Math.round(W/3.4)),dyT=0.05+(w.ramp?rk*0.004-0.002:rk*0.004)+(Math.abs(w.id|0)%2)*0.001;
+      for(let k=0;k<nL;k++){const c=j=>-hwJ(j)+(k+0.5)*WJ[j]/nL;
+        for(const sd of [-0.78,0.78]) strip(L.trk,a,b,j=>c(j)+sd+0.21,j=>c(j)+sd-0.21,dyT,[1,1,1]);}}
+    if(w.ow){
+      const n=w.lanes||Math.max(1,Math.round(W/3.4));
+      /* drawing direction = driving direction for ow=1; ow=-1 roads are drawn the other way */
+      for(let k=1;k<n;k++) line(L.mark,a,b,j=>-hwJ(j)+k*WJ[j]/n,3,6,TN.C.white,0.16,0,true);
+      if(major){
+        const lft=w.ow===-1?-1:1;
+        /* (edge lines a little wider, 20 cm, so they read clearly from the higher camera) */
+        line(L.mark,a,b,j=>-lft*(hwJ(j)-0.35),1e6,0.001,TN.C.white,0.2,-lft*1.5);
+        line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5);
+      }
+    }else if(w.cls!=='service'){
+      line(L.mark,a,b,()=>0,1e6,0.001,TN.C.yellow,0.14);
+      const nh=w.lanes>=4?Math.floor(w.lanes/2):0;
+      for(let k=1;k<nh;k++){line(L.mark,a,b,j=>k*hwJ(j)/nh,3,6,TN.C.white,0.13);line(L.mark,a,b,j=>-k*hwJ(j)/nh,3,6,TN.C.white,0.13);}
+    }
+    if(w.tl&&!w.tun) try{this.laneArrows(L,w,a,b,P,N,H,hwJ);}catch(e){}
+    const raised=w.hs?w.hs.some((h,j)=>j>=a&&j<=b&&h>0.3):(w.br&&w.H>0);
+    if(raised){
+      /* low ramps: solid embankment wall to the ground; higher up: a 1.2 m deck with open space below (so roads
+         passing underneath stay visible) */
+      const bot=j=>w.br?Math.max(0,H(j)-1.2):Math.min(Math.max(0,H(j)-1.2),Math.max(0,(H(j)-3)*2));
+      wall(L.road,a,b,j=>hwJ(j),0.04,bot,TN.C.side);wall(L.road,a,b,j=>-hwJ(j),0.04,bot,TN.C.side);
+      wall(L.road,a,b,j=>hwJ(j),1.0,j=>H(j)+0.04,TN.C.barrier);wall(L.road,a,b,j=>-hwJ(j),1.0,j=>H(j)+0.04,TN.C.barrier);
+      /* real bridges (named "Pont ..." / "... Bridge", not every overpass): a metal railing on top of the barrier,
+         posts about every 4 m and two rails, like the Champlain and Jacques-Cartier bridges. Built into the same road
+         shape, so it costs no extra drawing */
+      if(w.br&&TN.RAILINGS!==false&&/(^|\s)pont\b|bridge/i.test(w.name||'')){fence(L.road,a,b,j=>hwJ(j));fence(L.road,a,b,j=>-hwJ(j));}
+    }
+    /* tunnels: concrete walls on both sides (about 5 m, a darker band at the bottom) with a row of warm lights that
+       glow at night; open wherever another road crosses at the surface (streets above the Ville-Marie tunnel); no
+       roof, so the camera behind the car still sees the road. Only for tunnel pieces of 40 m or more. */
+    if(w.tun&&w.cum[b]-w.cum[a]>=40){
+      const TH=5.0,lightEvery=12;
+      for(let i=a;i<b;i++){
+        const len=Math.hypot(P[i+1][0]-P[i][0],P[i+1][1]-P[i][1]),n=Math.max(1,Math.ceil(len/8));   /* (8 m wall pieces) */
+        for(const sd of [1,-1]){
+          for(let k=0;k<n;k++){
+            const u0=k/n,u1=(k+1)/n,um=(u0+u1)/2;
+            const at=(u,off)=>{const nx=N[i][0]+(N[i+1][0]-N[i][0])*u,nz=N[i][1]+(N[i+1][1]-N[i][1])*u;
+              return [P[i][0]+(P[i+1][0]-P[i][0])*u+nx*off,P[i][1]+(P[i+1][1]-P[i][1])*u+nz*off];};
+            const of=sd*(hwJ(i)+(hwJ(i+1)-hwJ(i))*um+0.5),q=at(um,of+sd*0.8);
+            if(net.onOther(w,q[0],q[1],0,2.6)) continue;   /* (a road crossing here: one check per 8 m piece) */
+            const pa=at(u0,of),pb=at(u1,of),h0=H(i)+(H(i+1)-H(i))*u0,h1=H(i)+(H(i+1)-H(i))*u1;
+            TN.quad(L.road,[pa[0],h0+0.04,pa[1]],[pb[0],h1+0.04,pb[1]],[pb[0],h1+1.1,pb[1]],[pa[0],h0+1.1,pa[1]],TN.C.tunlow);
+            TN.quad(L.road,[pa[0],h0+1.1,pa[1]],[pb[0],h1+1.1,pb[1]],[pb[0],h1+TH,pb[1]],[pa[0],h0+TH,pa[1]],TN.C.tunwall);
+          }
+        }
+      }
+      /* the lights: small warm boxes high on both walls, each with a soft glow at night */
+      for(let s0=Math.ceil(w.cum[a]/lightEvery)*lightEvery+3;s0<w.cum[b];s0+=lightEvery){
+        let i=a;while(i<b-1&&w.cum[i+1]<s0) i++;
+        const sg=w.cum[i+1]-w.cum[i]||1,t=Math.max(0,Math.min(1,(s0-w.cum[i])/sg));
+        const x0=P[i][0]+(P[i+1][0]-P[i][0])*t,z0=P[i][1]+(P[i+1][1]-P[i][1])*t,y0=H(i)+(H(i+1)-H(i))*t;
+        const ux=(P[i+1][0]-P[i][0])/sg,uz=(P[i+1][1]-P[i][1])/sg,nl=Math.hypot(N[i][0],N[i][1])||1,nx=N[i][0]/nl,nz=N[i][1]/nl;
+        for(const sd of [1,-1]){const o=sd*(hwJ(i)+0.4),x=x0+nx*o,z=z0+nz*o;
+          if(net.onOther(w,x,z,0,2.2)) continue;
+          TN.box(L.road,x,z,ux,uz,1.2,0.16,y0+TH-0.75,y0+TH-0.55,TN.C.tunlight);
+          if(L.glow&&TN.glowDisc&&Math.round(s0/lightEvery)%3===0) TN.glowDisc(L.glow,x-nx*sd*0.3,y0+TH-0.65,z-nz*sd*0.3,1.1,[0.7,0.34,0.08,0],[0,0.25,0.6,1],[1,0.8,0.5],'ball',ux,uz);}
+      }
+    }
+    if(w.br&&TN.CHAMPLAIN.northDeck.has(w.id))this.drawChamplainPath(L.road,w,a,b);
+    if(!w.br&&w.hs) this.rampPiers(L,w,a,b);
+    const boxIndex=TN.CONCORDE_BOX.indexOf(w.id);
+    const pair=boxIndex>=0&&this.ways.get(TN.CONCORDE_BOX[1-boxIndex]);
+    if(w.br&&pair?.br&&boxIndex===0)this.drawConcordeBox(L.road,w,a,b,pair);
+    /* girders: classified sections and the existing beam fallback */
+    const section=TN.BRIDGE_SECTION.get(w.id)||w.structure;
+    if(w.br&&!pair?.br) for(let i=a;i<b;i++){
+      if(Math.min(H(i),H(i+1))<3) continue;
+      if(section==='box_girder'||section==='slab'){
+        const [A,B,C,D]=this.pavementQuad(w,i);
+        const soffit=([x,y,z])=>[x,y-1.20,z];
+        this.drawBoxSection(L.road,[soffit(A),soffit(D)],[soffit(B),soffit(C)],
+          section==='slab'?.35:.85,TN.C.girder);
+        continue;
+      }
+      if(section==='steel_beam'){
+        const [A,B,C,D]=this.pavementQuad(w,i);
+        const rail=(l,r,t,drop)=>l.map((f,k)=>f+(r[k]-f)*t-(k===1?drop:0));
+        const steel=[.36,.39,.40];
+        for(const t of [.22,.5,.78]){
+          TN.quad(L.road,rail(A,D,t,1.0),rail(B,C,t,1.0),
+            rail(B,C,t,2.35),rail(A,D,t,2.35),steel);
+          TN.quad(L.road,rail(A,D,t-.037,2.35),rail(B,C,t-.037,2.35),
+            rail(B,C,t+.037,2.35),rail(A,D,t+.037,2.35),steel);
+        }
+        continue;
+      }
+      for(const o of [hw*0.55,-hw*0.55]) for(const e of [0.45,-0.45]){
+        const p=(j,y)=>[P[j][0]+N[j][0]*(o+e),y,P[j][1]+N[j][1]*(o+e)];
+        TN.quad(L.road,p(i,H(i)-1.2),p(i+1,H(i+1)-1.2),p(i+1,H(i+1)-2.0),p(i,H(i)-2.0),TN.C.girder);
+      }
+      const q=(j,o,y)=>[P[j][0]+N[j][0]*o,y,P[j][1]+N[j][1]*o];
+      for(const o of [hw*0.55,-hw*0.55]) TN.quad(L.road,q(i,o-0.45,H(i)-2.0),q(i+1,o-0.45,H(i+1)-2.0),q(i+1,o+0.45,H(i+1)-2.0),q(i,o+0.45,H(i)-2.0),TN.C.girder);
+    }
+
+    if(w.br&&(w.hs?Math.max(...w.hs):w.H)>=3){
+      const icePier=w.id===164714349&&w.name==='Rue Estacade-du-Pont-Champlain';
+      const step=icePier?2280/72:W>=9?36:28;
+      for(let s=Math.ceil(w.cum[a]/step)*step+step/2;s<w.cum[b];s+=step){
+        let i=0;while(i<P.length-2&&w.cum[i+1]<s) i++;
+        const sg=w.cum[i+1]-w.cum[i]||1,t=(s-w.cum[i])/sg;
+        const dh=TN.heightAt(w,s);if(dh<3) continue;
+        const x=P[i][0]+(P[i+1][0]-P[i][0])*t,z=P[i][1]+(P[i+1][1]-P[i][1])*t;
+        const ux=(P[i+1][0]-P[i][0])/sg,uz=(P[i+1][1]-P[i][1])/sg,nx=-uz,nz=ux;
+        if(w.name==='Pont Samuel-De Champlain'&&this.champlainUnsupportedSpan(x,z,ux,uz,36))continue;
+        if(icePier){
+          // Transverse 16 m low ice-control pier. Use a coarse footprint
+          // guard to avoid covering a road under the estimated assembly.
+          if(![-6,0,6].some(o=>this.pavementConflict(x+nx*o,z+nz*o,2.1,-.25,dh-1.2,w)))
+            TN.box(L.road,x,z,ux,uz,3.7,16,0,dh-1.2,TN.C.pier);
+          continue;
+        }
+        const cols=W>=9?[-W*0.3,W*0.3]:[0];
+        let onRoad=false;
+        for(const o of cols) if(this.pavementConflict(x+nx*o,z+nz*o,.9,-.25,dh-1.2,w))onRoad=true;
+        if(onRoad) continue;
+        /* T-shaped piers: column(s) with a cap beam under the deck */
+        for(const o of cols) TN.box(L.road,x+nx*o,z+nz*o,ux,uz,1.2,1.2,0,dh-2.1,TN.C.pier);
+        TN.box(L.road,x,z,nx,nz,Math.max(3,W*0.82),1.6,dh-2.1,dh-1.2,TN.C.cap);
+      }
+    }
+  }
+};
+/* width at every point of a road piece: equal to its neighbour's at a join, tapering over up to 60 m */
+TN.Net.prototype.widthsAlong=function(w){
+  const W=TN.width(w),P=w.pts,n=P.length,out=new Array(n).fill(W);
+  const tan=(v,i,dir)=>{const a=v.pts[i],b=v.pts[Math.max(0,Math.min(v.pts.length-1,i+dir))];const l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [(b[0]-a[0])/l,(b[1]-a[1])/l];};
+  const joinW=(j,dir)=>{
+    /* dir: +1 = the piece leaves this point forward (start), -1 = it arrives (end) */
+    const l=this.keys.get(w.keys[j]);if(!l||l.length<2) return W;
+    const t=tan(w,j,dir);let best=null,bd=0.85;
+    for(const [v,vi] of l){
+      if(v===w||v.tun) continue;
+      /* the continuation: a piece that ends where this one starts (or the other way), pointing the same way */
+      const vd=vi===0?1:(vi===v.pts.length-1?-1:0);if(!vd) continue;
+      const tv=tan(v,vi,vd),dot=-(t[0]*tv[0]+t[1]*tv[1]);
+      if(dot>bd){bd=dot;best=v;}
+    }
+    if(!best) return W;
+    /* use the width the other piece itself will have at this joint, so both sides meet exactly */
+    const bi=best.keys.indexOf(w.keys[j]);if(bi<0) return (W+TN.width(best))/2;
+    const bdir=bi===0?1:-1,bt=tan(best,bi,bdir);let bb=null,bbd=0.85;
+    for(const [v,vi] of l){if(v===best||v.tun) continue;const vd=vi===0?1:(vi===v.pts.length-1?-1:0);if(!vd) continue;
+      const tv=tan(v,vi,vd),d2=-(bt[0]*tv[0]+bt[1]*tv[1]);if(d2>bbd){bbd=d2;bb=v;}}
+    return bb?(TN.width(best)+TN.width(bb))/2:TN.width(best);
+  };
+  const w0=joinW(0,1),w1=joinW(n-1,-1),T=Math.min(60,w.L/2);
+  for(let j=0;j<n;j++){
+    const s=w.cum[j],e=w.L-s;
+    let v=W;
+    if(s<T) v+=(w0-W)*(1-s/T);
+    if(e<T) v+=(w1-W)*(1-e/T);
+    out[j]=v;
+  }
+  return out;
+};
+/* piers under the high part of ramps */
+TN.Net.prototype.rampPiers=function(L,w,a,b){
+  const P=w.pts,W=w.w,step=32;
+  for(let s=Math.ceil(w.cum[a]/step)*step+step/2;s<w.cum[b];s+=step){
+    let i=0;while(i<P.length-2&&w.cum[i+1]<s) i++;
+    const sg=w.cum[i+1]-w.cum[i]||1,t=(s-w.cum[i])/sg,h=w.hs[i]+(w.hs[i+1]-w.hs[i])*t;
+    if(h<4.5) continue;
+    const x=P[i][0]+(P[i+1][0]-P[i][0])*t,z=P[i][1]+(P[i+1][1]-P[i][1])*t,ux=(P[i+1][0]-P[i][0])/sg,uz=(P[i+1][1]-P[i][1])/sg;
+    let onRoad=false;
+    this.near(x,z,0,(v,k)=>{if(v===w||v.tun) return;const r=TN.seg(v,k,x,z),vh=v.hs?v.hs[k]:(v.br?v.H:0);if(r.d<TN.width(v)/2+1.2&&vh<h-2){onRoad=true;return true;}});
+    if(!onRoad) TN.box(L.road,x,z,ux,uz,1.3,Math.min(W*0.5,6),0,h-1.2,TN.C.pier);
+  }
+};
+/* triangles of a simple polygon (ear clipping); returns index triples */
+TN.earcut=function(P){
+  const n=P.length;if(n<3) return [];
+  /* OSM closed rings repeat their first vertex. Remove duplicate and straight-through vertices while retaining original indices. */
+  const clean=[];
+  for(let i=0;i<n;i++){const q=clean.length?P[clean[clean.length-1]]:null;if(!q||Math.hypot(P[i][0]-q[0],P[i][1]-q[1])>1e-6) clean.push(i);}
+  if(clean.length>1&&Math.hypot(P[clean[0]][0]-P[clean[clean.length-1]][0],P[clean[0]][1]-P[clean[clean.length-1]][1])<=1e-6) clean.pop();
+  if(clean.length<3)return [];
+  if(clean.length!==n)return TN.earcut(clean.map(i=>P[i])).map(t=>t.map(i=>clean[i]));
+  let a=0;for(let i=0;i<n;i++){const p=P[i],q=P[(i+1)%n];a+=p[0]*q[1]-q[0]*p[1];}
+  const idx=[];for(let i=0;i<n;i++) idx.push(a>0?i:n-1-i);
+  const out=[],cross=(o,p,q)=>(p[0]-o[0])*(q[1]-o[1])-(p[1]-o[1])*(q[0]-o[0]);
+  const inside=(p,a2,b2,c2)=>cross(a2,b2,p)>=0&&cross(b2,c2,p)>=0&&cross(c2,a2,p)>=0;
+  let guard=0;
+  while(idx.length>3&&guard++<n*n){
+    let cut=false;
+    for(let i=0;i<idx.length;i++){
+      const i0=idx[(i+idx.length-1)%idx.length],i1=idx[i],i2=idx[(i+1)%idx.length],A=P[i0],B=P[i1],C=P[i2];
+      if(cross(A,B,C)<=0) continue;
+      let ok=true;for(const j of idx){if(j===i0||j===i1||j===i2) continue;if(inside(P[j],A,B,C)){ok=false;break;}}
+      if(!ok) continue;
+      out.push([i0,i1,i2]);idx.splice(i,1);cut=true;break;
+    }
+    if(!cut) break;
+  }
+  if(idx.length===3) out.push([idx[0],idx[1],idx[2]]);
+  return out;
+};
+TN.box=function(G,x,z,ux,uz,a,c,y0,y1,col){
+  const vx=-uz,vz=ux,A=a/2,B=c/2,P=(sa,sb,y)=>[x+ux*A*sa+vx*B*sb,y,z+uz*A*sa+vz*B*sb];
+  const dk=[col[0]*0.85,col[1]*0.85,col[2]*0.85];
+  TN.quad(G,P(1,1,y0),P(1,-1,y0),P(1,-1,y1),P(1,1,y1),col);
+  TN.quad(G,P(-1,-1,y0),P(-1,1,y0),P(-1,1,y1),P(-1,-1,y1),col);
+  TN.quad(G,P(-1,1,y0),P(1,1,y0),P(1,1,y1),P(-1,1,y1),dk);
+  TN.quad(G,P(1,-1,y0),P(-1,-1,y0),P(-1,-1,y1),P(1,-1,y1),dk);
+};
+if(typeof module!=='undefined') module.exports=TN;
