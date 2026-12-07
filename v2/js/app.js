@@ -232,7 +232,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
           gpsLastAcc=p.coords.accuracy;if(gpsLastAcc<100)gpsGoodT=Date.now();onPos(p);},
         ()=>{if(generation===gpsGeneration)$('status').textContent='Location not available';},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}
   }
-  function restartGps(){++gpsGeneration;try{if(watchId!==null)navigator.geolocation.clearWatch(watchId);}catch(e){}watchId=null;startFollow();}
+  function restartGps(){++gpsGeneration;try{if(watchId!==null)navigator.geolocation.clearWatch(watchId);}catch(e){}watchId=null;lastObservation=-Infinity;startFollow();}
   // Recover a silent watch or a watch that never delivers a usable startup fix.
   setInterval(()=>{
     if(watchId===null||TN.replay)return;const now=Date.now();
