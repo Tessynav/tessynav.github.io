@@ -1,0 +1,164 @@
+/* MapKoon v2 — names.js (v1, Dec 7)
+   Shop, restaurant and gas station names, as small signs floating over their building, only near the car.
+   - data: the map's own place layer (OpenStreetMap names, already loaded for the map: nothing extra to download)
+   - which: places ahead of you (or close by when you're stopped), at most 7 at a time, at least 16 m apart, gas stations
+     and grocery stores first; no bus stops, parking, recycling, charging stations (they have their own marks)
+   - how: the name is put on the wall of its building that faces the street (a flat sign just under the roofline, in the
+     brand's colours for the common ones); where the place has no building of its own (a lone pump, a stand) a small
+     sign on a pole instead, facing the screen. Signs are drawn once per name; they fade in and out
+   Settings: TN.settings.names === false or ?names=0 turns them off. */
+var TN=globalThis.TN||{};globalThis.TN=TN;
+
+TN.Names=function(o){
+  this.scene=o.scene;this.track=o.track;this.items=new Map();this.tex=new Map();this.t=0;this.on=true;
+  try{const s=JSON.parse(localStorage.getItem('tn2_settings')||'{}')||{};if(s.names===false) this.on=false;}catch(e){}
+  if(typeof location!=='undefined'&&/[?&]names=0/.test(location.search)) this.on=false;
+};
+/* what to show: [priority (higher first), colour] by the place class of the map */
+TN.Names.KIND={
+  fuel:[9,'#d64545'],grocery:[8,'#2f7d4f'],supermarket:[8,'#2f7d4f'],pharmacy:[7,'#1f9d8a'],bank:[6,'#2f6fe4'],
+  fast_food:[6,'#e08a1e'],restaurant:[6,'#e08a1e'],cafe:[6,'#8a5a3c'],bar:[5,'#6b4fc9'],
+  shop:[5,'#6b4fc9'],clothing_store:[5,'#6b4fc9'],hospital:[7,'#d64545'],library:[4,'#2f6fe4'],post:[4,'#2f6fe4'],
+  cinema:[5,'#6b4fc9'],hairdresser:[3,'#6b4fc9'],laundry:[3,'#6b4fc9'],dentist:[3,'#1f9d8a'],car:[4,'#6b7280']
+};
+
+/* the brands everyone knows, in their own colours: [name test, background, text] */
+TN.Names.BRAND=[
+  [/tim ?hortons?/i,'#c8102e','#ffffff'],[/couche-?tard/i,'#e31837','#ffffff'],[/^esso/i,'#00338d','#ffffff'],
+  [/^shell/i,'#ffd500','#dd1d21'],[/petro-?canada/i,'#e4002b','#ffffff'],[/mcdonald/i,'#da291c','#ffc72c'],
+  [/^subway/i,'#008c15','#ffc600'],[/starbucks/i,'#00704a','#ffffff']];
+/* the building a place belongs to (the one it stands in, or the nearest within 14 m) and the wall facing the street */
+TN.Names.prototype.facade=function(c){
+  const S=this.scene,map=S&&S.map,net=this.track&&this.track.net;if(!map||!net) return null;
+  let fs;try{fs=TN.srcFeat(map,'building');}catch(e){return null;}
+  if(!fs||!fs.length) return null;
+  let bb=this.bbc;if(!bb||bb.fs!==fs){bb={fs:fs,box:new Array(fs.length)};this.bbc=bb;}
+  const ll=TN.fromLocal(c.x,c.z),pad=c.cls==='fuel'?0.0004:0.0002;let best=null;
+  for(let i=0;i<fs.length;i++){
+    let B=bb.box[i];
+    if(B===undefined){B=null;const g=fs[i].geometry;
+      if(g&&(g.type==='Polygon'||g.type==='MultiPolygon')){const list=g.type==='Polygon'?[g.coordinates]:g.coordinates;let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;
+        for(const rg of list){const r=rg[0];if(!r) continue;for(const p of r){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<y0)y0=p[1];if(p[1]>y1)y1=p[1];}}
+        if(x0<1e8) B=[x0,x1,y0,y1];}
+      bb.box[i]=B;}
+    if(!B||ll[0]<B[0]-pad||ll[0]>B[1]+pad||ll[1]<B[2]-pad||ll[1]>B[3]+pad) continue;
+    const g=fs[i].geometry,list=g.type==='Polygon'?[g.coordinates]:g.coordinates;
+    for(const rg of list){const r=rg[0];if(!r||r.length<4) continue;
+      const ring=r.slice(0,-1).map(p=>TN.toLocal(p[0],p[1]));
+      const inside=TN.pip(c.x,c.z,ring);let d=0;
+      if(!inside){d=1e9;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
+        const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz,u=L?Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/L)):0;
+        d=Math.min(d,Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz));}
+        if(d>(c.cls==='fuel'?30:16)) continue;}
+      let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
+      if(Math.abs(A)/2<25) continue;                                  /* (sheds and tiny pieces) */
+      const sc=(inside?0:d)+(inside?0:3);if(!best||sc<best.sc) best={sc:sc,ring:ring,A:A,H:+(fs[i].properties||{}).render_height||6};}}
+  if(!best) return null;
+  /* the wall that faces the street: for each wall, how near the nearest road is just outside it */
+  const ring=best.ring,sgn=best.A>0?1:-1;let pick=null;
+  for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
+    const dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz);if(L<4) continue;
+    const nx=sgn*dz/L,nz=-sgn*dx/L,mx=(a[0]+b[0])/2+nx*5,mz=(a[1]+b[1])/2+nz*5;
+    let dr=60;try{net.near(mx,mz,60,(v,kk)=>{const r=TN.seg(v,kk,mx,mz);const e=r.d-TN.width(v)/2;if(e<dr) dr=e;});}catch(e){}
+    const sc=dr-Math.min(L,20)*0.2;if(!pick||sc<pick.sc) pick={sc:sc,a:a,b:b,L:L,nx:nx,nz:nz,dr:dr};}
+  if(!pick||pick.dr>45) return null;
+  /* where along that wall: the closest point to the place, kept inside its middle part */
+  const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];
+  let u=((c.x-pick.a[0])*dx+(c.z-pick.a[1])*dz)/(pick.L*pick.L);u=Math.max(0.3,Math.min(0.7,u));
+  return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H};
+};
+TN.Names.prototype.pick=function(car,v){
+  const S=this.scene,map=S&&S.map;if(!map||!car||car.x==null) return [];
+  const f=TN.srcFeat?TN.srcFeat(map,'poi'):[];const out=[],seen=new Set();
+  const hd=(car.hd!=null?car.hd:0)*Math.PI/180,fx=Math.sin(hd),fz=-Math.cos(hd),moving=v>2.5;
+  for(const ft of f){
+    const p=ft.properties||{},nm=p.name;if(!nm||nm.length>40) continue;
+    const K=TN.Names.KIND[p.class];if(!K) continue;
+    if(p.class==='fuel'&&p.subclass&&p.subclass!=='fuel') continue;      /* (charging stations are not gas stations) */
+    const g=ft.geometry;if(!g||g.type!=='Point') continue;
+    const q=TN.toLocal(g.coordinates[0],g.coordinates[1]);
+    const dx=q[0]-car.x,dz=q[1]-car.z,d=Math.hypot(dx,dz);
+    if(d<14||d>(moving?110:90)) continue;
+    if(moving&&(dx*fx+dz*fz)/d<0.25) continue;                           /* (ahead of you, within about 75 degrees) */
+    const key=nm+'|'+Math.round(q[0]/40)+'|'+Math.round(q[1]/40);
+    if(seen.has(key)) continue;seen.add(key);
+    out.push({id:p.class+':'+nm+':'+Math.round(q[0])+':'+Math.round(q[1]),name:nm,cls:p.class,x:q[0],z:q[1],d:d,sc:K[0]*30-d,col:K[1]});
+  }
+  out.sort((a,b)=>b.sc-a.sc);
+  const keep=[];
+  for(const c of out){if(keep.length>=5) break;
+    if(keep.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<16*16)) continue;keep.push(c);}
+  return keep;
+};
+TN.Names.prototype.update=function(){
+  const S=this.scene;if(!S||!S.three||!this.track) return;
+  const now=performance.now();if(now-this.t<1500) return;this.t=now;
+  const car=this.track.car,lv=this.track.last;const want=new Map();
+  if(this.on&&!(TN.settings&&TN.settings.names===false)&&car&&car.x!=null){
+    for(const c of this.pick(car,lv?lv.v||0:0)) want.set(c.id,c);}
+  const y0=car&&car.y!=null?car.y:0;
+  for(const [id,c] of want){let it=this.items.get(id);
+    /* (a pole sign chosen while the map's buildings were still arriving: look again for its wall every few seconds) */
+    if(it&&it.pole&&now-(it.ft||it.t0||0)>3000){it.ft=now;let F=null;try{F=this.facade(c);}catch(e){}
+      if(F){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);this.fc.set(id,F);it=null;}}
+    if(!it){it=this.make(c,y0);if(!it) continue;it.t0=now;this.items.set(id,it);}
+    it.gone=0;it.target=1;it.s=Math.max(0.6,Math.min(1.8,Math.hypot(c.x-car.x,c.z-car.z)/42));}
+  for(const [id,it] of this.items){
+    if(!want.has(id)){it.gone=(it.gone||0)+1;it.target=0;}
+    if(it.gone>3){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);}}
+};
+/* gentle fade, and the signs turn to face the screen (called every frame) */
+TN.Names.prototype.frame=function(){
+  if(!this.items.size) return;
+  let b=0;try{b=(this.scene.map.getBearing()||0)*Math.PI/180;}catch(e){}
+  for(const it of this.items.values()){const t=it.target==null?1:it.target;it.a+=(t-it.a)*0.12;
+    for(const m of it.mats) m.opacity=it.a*(m.userData.o||1);it.g.visible=it.a>0.02;if(it.pole) it.g.rotation.y=-b;if(it.pole&&it.s){const k=it.g.scale.x+(it.s-it.g.scale.x)*0.1;it.g.scale.setScalar(k);}}
+};
+TN.Names.prototype.make=function(c,y0){
+  const T=globalThis.THREE;if(!T) return null;
+  if(!this.fc) this.fc=new Map();
+  /* (no building drawn yet around here: wait for the map's buildings before choosing a wall or a pole) */
+  try{const bf=TN.srcFeat(this.scene.map,'building');if(!bf||!bf.length) return null;}catch(e){return null;}
+  let F=this.fc.get(c.id);if(F===undefined){try{F=this.facade(c);}catch(e){F=null;}this.fc.set(c.id,F);if(this.fc.size>400) this.fc.delete(this.fc.keys().next().value);}
+  let br=null;for(const B of TN.Names.BRAND) if(B[0].test(c.name)){br=B;break;}
+  const tx=this.face(c.name,c.col,br);if(!tx) return null;
+  const ar=tx.userData.ar,g=new T.Group();
+  const m=new T.MeshBasicMaterial({map:tx,transparent:true,opacity:0,depthWrite:false,side:F?T.FrontSide:T.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+  const mats=[m];let it;
+  if(F){
+    /* on the wall facing the street, just under the roofline */
+    let H=1.8,W=H*ar;const mw=Math.min(F.L*0.85,8);if(W>mw){W=mw;H=W/ar;}
+    const yc=Math.max(2.3,Math.min(F.H-0.9,4));
+    const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,yc,0);pl.renderOrder=9;g.add(pl);
+    g.position.set(F.x+F.nx*0.2,y0,F.z+F.nz*0.2);g.rotation.y=Math.atan2(F.nx,F.nz);
+    it={g:g,mats:mats,a:0,target:1,pole:false};
+  }else{
+    /* no building of its own: a small sign on a pole, facing the screen */
+    const H=1.3,W=Math.min(9,H*ar);const y=(c.cls==='fuel'?5:2.6)+H/2;
+    const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,y,0);pl.renderOrder=9;g.add(pl);
+    const sm=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false});sm.userData.o=0.5;mats.push(sm);
+    const st=new T.Mesh(new T.CylinderGeometry(0.04,0.04,y-H/2,6),sm);st.position.set(0,(y-H/2)/2,0);g.add(st);
+    g.position.set(c.x,y0,c.z);
+    it={g:g,mats:mats,a:0,target:1,pole:true};
+  }
+  g.traverse(o=>{o.frustumCulled=false;});g.renderOrder=9;this.scene.three.scene.add(g);
+  return it;
+};
+/* the sign picture, drawn once for each name */
+TN.Names.prototype.face=function(name,col,br){
+  const key=name+'|'+col+(br?'|'+br[1]:'');if(this.tex.has(key)) return this.tex.get(key);
+  const T=globalThis.THREE;if(!T||typeof document==='undefined') return null;
+  if(this.tex.size>90){const k=this.tex.keys().next().value;const o=this.tex.get(k);if(o&&o.dispose) o.dispose();this.tex.delete(k);}
+  const H=120,fs=64,c0=document.createElement('canvas').getContext('2d');c0.font='bold '+fs+'px system-ui,sans-serif';
+  const tw=Math.min(900,Math.ceil(c0.measureText(name).width));const W=tw+86;
+  const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
+  const rr=(x,y,w,h,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();};
+  g.textBaseline='middle';
+  if(br){g.fillStyle=br[1];rr(2,2,W-4,H-4,16);g.fill();g.strokeStyle='rgba(255,255,255,.55)';g.lineWidth=5;rr(9,9,W-18,H-18,11);g.stroke();
+    g.fillStyle=br[2];g.font='italic bold '+fs+'px system-ui,sans-serif';g.textAlign='center';g.fillText(name,W/2,H/2+3,W-60);}
+  else{g.fillStyle='rgba(20,24,30,.9)';rr(2,2,W-4,H-4,18);g.fill();
+    g.fillStyle=col;rr(2,2,34,H-4,18);g.fill();g.fillRect(20,2,16,H-4);
+    g.fillStyle='#fff';g.font='bold '+fs+'px system-ui,sans-serif';g.textAlign='left';g.fillText(name,56,H/2+3,tw);}
+  const t=new T.CanvasTexture(c);if(T.SRGBColorSpace) t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;t.userData.ar=W/H;
+  this.tex.set(key,t);return t;
+};

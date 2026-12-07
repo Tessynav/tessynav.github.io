@@ -82,7 +82,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   const incidents=TN.Incidents?new TN.Incidents({map:map,scene:scene,nav:nav,net:net,getCar:()=>track.car,following:()=>follow,roadsBase:'https://app.mapkoon.com/tessynav-roads/',note:(k,d)=>{if(rec&&rec.rec) rec.note(k,d);}}):null;
   /* Superchargers on the map (and other fast chargers, if chosen) */
   /* green highway exit signs along the highway ahead (with or without a route) */
-  const signs=TN.Signs?new TN.Signs({net:net,scene:scene,track:track,nav:nav}):null;TN.signs=signs;const fsigns=TN.FloatSigns?new TN.FloatSigns({net:net,scene:scene,track:track}):null;TN.fsigns=fsigns;
+  const signs=TN.Signs?new TN.Signs({net:net,scene:scene,track:track,nav:nav}):null;TN.signs=signs;const fsigns=TN.FloatSigns?new TN.FloatSigns({net:net,scene:scene,track:track}):null;TN.fsigns=fsigns;const names=TN.Names?new TN.Names({scene:scene,track:track}):null;TN.names=names;
   const chargers=TN.Chargers?new TN.Chargers({map:map,nav:nav,getCar:()=>track.car,following:()=>follow}):null;TN.chargers=chargers;
   TN.incidentsObj=incidents;
   TN.fb=TN.Feedback?new TN.Feedback({map:map,nav:nav,getCar:()=>track.car,gps:()=>track.last}):null;   /* (Send feedback, on the main screen) */
@@ -1076,6 +1076,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       if(chargers) try{chargers.update();}catch(e){}
       if(signs) try{signs.update();}catch(e){}
       if(fsigns) try{fsigns.update();fsigns.frame();}catch(e){}
+      if(names) try{names.update();names.frame();}catch(e){}
       try{autoRecenter();}catch(e){}
       {const cc=track.car,lv=track.last;TN.carSlow=!lv||(lv.v||0)<3;TN.carOffRoad=!!(cc&&cc.x!=null&&!cc.snapped&&(!lv||(lv.v||0)<2.5));}   /* (not on a road, and slow: the x-ray bubble) */   /* (tunnel mode: the tunnel you're in, and the view dims) */
       if(incidents&&pnow-(incT||0)>250){incT=pnow;try{const il=TN.fromLocal(car.x,car.z);incidents.update(car,il[0],il[1]);}catch(e){}}
