@@ -851,21 +851,21 @@ TN.sunAlt=function(date,lat,lng){
    up where it reaches, like reflective paint. Night only. */
 TN.BEAMN=16;TN.BEAMSTEP=3;
 TN.beamLit=function(z,x){
-  const xc=z*0.04,spread=1.6+z*0.11+(x>xc?z*0.03:0),lat=Math.max(0,1-Math.abs(x-xc)/spread);
+  let xc=z*0.04,spread=1.6+z*0.11+(x>xc?z*0.03:0),lat=Math.max(0,1-Math.abs(x-xc)/spread);lat=lat*lat*(3-2*lat);
   const along=z<40?Math.max(0,1-z/48):Math.max(0,1-(z-40)/4)*0.2;return lat*along;
 };
 TN.BEAMU={beamP:{value:[]},beamR:{value:[]},beamOn:{value:0}};
 for(let k=0;k<16;k++){TN.BEAMU.beamP.value.push(new THREE.Vector3(0,-1e6,0));TN.BEAMU.beamR.value.push(new THREE.Vector3(1,0,0));}
 TN.BEAMGLSL=[
   'uniform vec3 beamP[16];uniform vec3 beamR[16];uniform float beamOn;varying vec3 vBeamW;',
-  'float beamLit(float z,float x){float xc=z*0.04;float sp=1.6+z*0.11+(x>xc?z*0.03:0.0);float la=max(0.0,1.0-abs(x-xc)/sp);',
+  'float beamLit(float z,float x){float xc=z*0.04;float sp=1.6+z*0.11+(x>xc?z*0.03:0.0);float la=max(0.0,1.0-abs(x-xc)/sp);la=la*la*(3.0-2.0*la);',
   '  float al=z<40.0?max(0.0,1.0-z/48.0):max(0.0,1.0-(z-40.0)/4.0)*0.2;return la*al;}',
   'float beamAt(){',
   '  if(beamOn<=0.0) return 0.0;float best=0.0;',
   '  for(int k=0;k<15;k++){vec2 a=beamP[k].xz,b=beamP[k+1].xz,d=b-a;float L2=dot(d,d);if(L2<0.01) continue;',
-  '    float t=dot(vBeamW.xz-a,d)/L2;if(t<0.0||t>1.0) continue;',
+  '    float t=dot(vBeamW.xz-a,d)/L2;if(t<-0.35||t>1.35) continue;float tc=clamp(t,0.0,1.0);float ov=t<0.0?-t:(t>1.0?t-1.0:0.0);',
   '    float x=dot(vBeamW.xz-a,beamR[k].xz);if(abs(x)>9.0) continue;',
-  '    float z=1.5+(float(k)+t)*3.0;best=max(best,beamLit(z,x));}',
+  '    float z=1.5+(float(k)+tc)*3.0;best=max(best,beamLit(z,x)*(1.0-ov/0.35));}',
   '  return best*beamOn;}'].join('\n');
 TN.Scene.prototype.beamPatch=function(mat){
   mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,TN.BEAMU);
