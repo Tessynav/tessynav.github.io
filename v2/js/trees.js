@@ -156,17 +156,9 @@ TN.Trees.prototype.build=function(ck){
   const street=this.buckets.get(ck)||[],b=street.concat(green,side);if(!b.length) return null;
   const net=this.net,keep=[];
   for(let i=0;i<b.length&&keep.length<2200*4;i+=4){
-    const x=b[i],z=b[i+1],scale=b[i+2],seed=b[i+3];
-    const mapped=i<street.length,conifer=seed%4===0;
-    const clearance=(conifer?1.6:2.2)*scale+.35;
-    const top=(conifer?4.2:5.6)*scale;   /* (Dec 7) the leafy crown reaches 5.6 x scale (bare winter ones 5.0), not 4.4: crowns poked through a ramp rising past 4.4 m */
-    const conflict=net.pavementConflict(x,z,clearance,-.35,top);
-    if(conflict&&mapped){
-      this.mappedPavementConflicts=(this.mappedPavementConflicts||0)+1;
-      // Keep non-conflicting mapped vegetation in its source position.
-      // Occupied pavement is omitted visually; source data is kept intact.
-    }
-    if(!conflict) keep.push(x,z,scale,seed);
+    const x=b[i],z=b[i+1];let onRoad=false;
+    net.near(x,z,0,(v,k)=>{if(v.tun) return;const r=TN.seg(v,k,x,z);if(r.d<TN.width(v)/2+0.6){onRoad=true;return true;}});
+    if(!onRoad) keep.push(x,z,b[i+2],b[i+3]);
   }
   const n=keep.length/4;if(!n) return null;
   /* about one tree in four is a conifer; in winter leafy trees are bare (trunk and a thin brown crown) */
