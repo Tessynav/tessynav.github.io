@@ -78,7 +78,7 @@ TN.Names.prototype.pick=function(car,v){
     const g=ft.geometry;if(!g||g.type!=='Point') continue;
     const q=TN.toLocal(g.coordinates[0],g.coordinates[1]);
     const dx=q[0]-car.x,dz=q[1]-car.z,d=Math.hypot(dx,dz);
-    if(d<14||d>(moving?110:90)) continue;
+    if(d<(p.class==='fuel'?5:14)||d>(moving?110:90)) continue;
     if(moving&&(dx*fx+dz*fz)/d<0.25) continue;                           /* (ahead of you, within about 75 degrees) */
     const key=nm+'|'+Math.round(q[0]/40)+'|'+Math.round(q[1]/40);
     if(seen.has(key)) continue;seen.add(key);
@@ -93,7 +93,9 @@ TN.Names.prototype.pick=function(car,v){
 TN.Names.prototype.update=function(){
   const S=this.scene;if(!S||!S.three||!this.track) return;
   const now=performance.now();if(now-this.t<1500) return;this.t=now;
-  const car=this.track.car,lv=this.track.last;const want=new Map();
+  let car=this.track.car;const lv=this.track.last;const want=new Map();
+  /* (no car on a road yet, "Finding the road...": use where the GPS puts you) */
+  if((!car||car.x==null)&&lv&&lv.x!=null) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:this.track.hd,y:0};
   if(this.on&&!(TN.settings&&TN.settings.names===false)&&car&&car.x!=null){
     for(const c of this.pick(car,lv?lv.v||0:0)) want.set(c.id,c);}
   const y0=car&&car.y!=null?car.y:0;
