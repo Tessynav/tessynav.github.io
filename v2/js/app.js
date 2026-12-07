@@ -191,6 +191,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     const stamp=observation===null?null:now;
     if(stamp!==null){
       lastObservation=observation;
+      if(c.accuracy<=30) gpsAcceptedT=now;
       track.gps(stamp,c.longitude,c.latitude,c.accuracy,c.speed==null?null:c.speed*(TN.replay?TN.replay.k:1),c.heading);
     }
     if(rec.rec)rec.gpsDiagnostic(TN.replay?'replay':'browser-geolocation',p.timestamp??null,now,
@@ -216,7 +217,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     }
     if(follow) wantPacks(c.longitude,c.latitude);
   }
-  let gpsStartT=0,gpsGoodT=0,gpsLastAcc=1e9,gpsRestarts=0;
+  let gpsStartT=0,gpsGoodT=0,gpsLastAcc=1e9,gpsRestarts=0,gpsAcceptedT=0,gpsGeneration=0;
   function startFollow(){
     follow=true;userZoom=0;$('btn').classList.remove('free');
     /* the car isn't placed yet (GPS still rough): bring the camera back to its last known spot, driving view */
@@ -225,18 +226,20 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
       try{map.easeTo({center:c||map.getCenter(),zoom:18.5,pitch:60,duration:900});}catch(e){}
     }
     if(watchId===null){gpsStartT=Date.now();
-      watchId=navigator.geolocation.watchPosition(p=>{if(TN.replay) return;try{localStorage.setItem('tn2_gpsok','1');}catch(e){}
-          gpsLastAcc=p.coords.accuracy;if(gpsLastAcc<100) gpsGoodT=Date.now();onPos(p);},
-        ()=>{$('status').textContent='Location not available';},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}
+      const generation=++gpsGeneration;
+      watchId=navigator.geolocation.watchPosition(p=>{if(TN.replay||generation!==gpsGeneration)return;
+          try{localStorage.setItem('tn2_gpsok','1');}catch(e){}
+          gpsLastAcc=p.coords.accuracy;if(gpsLastAcc<100)gpsGoodT=Date.now();onPos(p);},
+        ()=>{if(generation===gpsGeneration)$('status').textContent='Location not available';},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}
   }
-  function restartGps(){try{if(watchId!==null) navigator.geolocation.clearWatch(watchId);}catch(e){}watchId=null;startFollow();}
-  /* GPS watchdog: if the position stays rough (a network guess over 1 km) for more than 8 s, ask again;
-     that makes the browser switch to the car's precise GPS */
+  function restartGps(){++gpsGeneration;try{if(watchId!==null)navigator.geolocation.clearWatch(watchId);}catch(e){}watchId=null;startFollow();}
+  // Recover a silent watch or a watch that never delivers a usable startup fix.
   setInterval(()=>{
-    if(watchId===null||TN.replay) return;const now=Date.now();
-    if(now-gpsStartT>8000&&now-gpsGoodT>10000&&gpsLastAcc>1000&&gpsRestarts<5){gpsRestarts++;restartGps();}
+    if(watchId===null||TN.replay)return;const now=Date.now();
+    if(gpsAcceptedT&&now-gpsAcceptedT<10000){gpsRestarts=0;return;}
+    if(now-gpsStartT>15000&&now-gpsAcceptedT>15000&&gpsRestarts<5){gpsRestarts++;restartGps();}
   },4000);
-  $('btn').onclick=()=>{if(watchId!==null&&gpsLastAcc>1000) restartGps();else startFollow();};
+  $('btn').onclick=()=>{if(watchId!==null&&Date.now()-gpsAcceptedT>15000){gpsRestarts=0;restartGps();}else startFollow();};
   /* start following Tessy by itself when location is already allowed (no Start tap needed);
      the first time on a new device, the Start button asks for permission as before */
   /* ---- filming mode (?orbit=olympic): for the TikTok / Reels videos. The camera circles one landmark slowly, like a
