@@ -1,6 +1,6 @@
-/* V47 hybrid lane lock: on by default (?hybrid=0 = old tracker). */
+/* Opt-in V47 hybrid. V46 remains default. */
 (function(TN,MK){
- if(!MK||new URLSearchParams(location.search).get('hybrid')==='0')return;   /* on by default; ?hybrid=0 turns it off */
+ if(!MK||!new URLSearchParams(location.search).has('hybrid'))return;   /* opt-in (?hybrid=1) until the parked-car GPS fix is solved */
  const Legacy=TN.Track;
  const browser=typeof document!=='undefined';
  const adapterVersion=30;
