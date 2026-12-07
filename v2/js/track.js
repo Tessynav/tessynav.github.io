@@ -327,7 +327,7 @@ TN.Track.prototype.frame=function(now,dt){
   const L=this.last;if(!L) return null;
   /* (a quiet GPS, e.g. in a tunnel, keeps the car moving along its road at the last speed, as before) */
   /* parked in a parking space: after 2 s stopped, the car settles between the painted lines of the nearest space */
-  if(L.v<0.5){if(!this.stopT) this.stopT=now;}else{this.stopT=0;this.stall=null;}
+  if(L.v<0.5){if(!this.stopT) this.stopT=now;}else{this.stopT=0;this.stall=null;this.freeSpot=null;}
   if(this.stopT&&now-this.stopT>2000&&this.net.stallNear){
     if(!this.stall||now-(this.stallT||0)>3000){/* (Nov 21: the car's real direction (the Tesla's compass), not the direction of the road it was drawn on: parked
        nose-in, the car points across the aisle, so every space was refused as "turned the wrong way" and the car stayed
@@ -339,6 +339,18 @@ TN.Track.prototype.frame=function(now,dt){
       const k=1-Math.exp(-dt*2.5);c.x+=(S.x-c.x)*k;c.z+=(S.z-c.z)*k;
       c.hd=(c.hd+TN.angDiff2(S.hd,c.hd)*Math.min(1,dt*2.5)+360)%360;c.v=0;c.w=null;c.snapped=true;
       return c;
+    }
+    /* (Dec 7: parked in a lot where no painted space fits (the map's spaces are only a guess), the car stayed on the aisle,
+       up to 5 m from you and pointing along it, even backwards. Stopped for 2 s inside a mapped lot and on its aisle, it now
+       settles where the GPS puts you, facing the way you face) */
+    if(!S&&c&&c.x!=null&&this.cur&&this.cur.w&&this.cur.w.cls==='service'&&this.net.parkings){
+      if(!this.freeSpot){
+        let inLot=false;for(const pk of this.net.parkings.values()){if(pk.fuel) continue;const b=pk.bb;if(L.x<b[0]||L.x>b[1]||L.z<b[2]||L.z>b[3]) continue;if(TN.pip(L.x,L.z,pk.pts)){inLot=true;break;}}
+        const rh2=L.hd!=null?L.hd:this.hd!=null?this.hd:c.hd;
+        this.freeSpot=inLot?{x:L.x,z:L.z,hd:rh2}:false;}
+      const F=this.freeSpot;
+      if(F){const k=1-Math.exp(-dt*2.5);c.x+=(F.x-c.x)*k;c.z+=(F.z-c.z)*k;
+        c.hd=(c.hd+TN.angDiff2(F.hd,c.hd)*Math.min(1,dt*2.5)+360)%360;c.v=0;c.w=null;c.snapped=true;return c;}
     }
   }
   const h=this.cur;
