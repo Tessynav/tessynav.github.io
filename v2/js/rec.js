@@ -85,8 +85,9 @@ TN.Rec.prototype.shoot=function(canvas,map){
   const begin=performance.now();this.videoFrame(canvas);TN.prof?.('record-video',performance.now()-begin);
   const now=Date.now();R.shots=R.shots||[];
   const since=now-(this.shotT||0),why=this.shotWhy;
-  const due=since>10000,ev=why&&since>2500;
-  if(!(due||ev)||R.shots.length>=300||this.shotPending)return;
+  /* (Dec 7: a picture every 1.5 s, like a slow video I can read straight from the trip file (the private video goes to a store I cannot open); slower after 600 pictures so a long drive never fills up) */
+  const due=since>(R.shots.length>600?4000:1500),ev=why&&since>1000;
+  if(!(due||ev)||R.shots.length>=1100||this.shotPending)return;
   const w=320,h=Math.max(1,Math.round(320*canvas.height/canvas.width)),stamp=this.t();
   const save=source=>{
     if(this.rec!==R)return;
