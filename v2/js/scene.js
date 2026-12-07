@@ -6,7 +6,7 @@ var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.Scene=function(map,net){
   this.map=map;this.net=net;
-  this.cells=new Map();this.netVer=-1;this.lastBuild=0;
+  this.cells=new Map();this.pavementCells=new Map();this.requireRibbonSurface=!TN.MBXMODE;this.netVer=-1;this.lastBuild=0;
   this.three=null;this.car3d=null;this.wheels=[];this.mats={};
   this.night=0;
 };
@@ -96,13 +96,134 @@ TN.Scene.prototype.meshOf=function(L){
   }
   return any?grp:null;
 };
+TN.Scene.prototype.surfaceForWay=function(wayId,x,z){
+  if(wayId==null)return null;
+  const [lng,lat]=TN.fromLocal(x,z);
+  const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL);
+  let best=null;
+  for(let i=cx-1;i<=cx+1;i++)for(let j=cy-1;j<=cy+1;j++){
+    const key=i+','+j;
+    const full=this.cells.get(key),cell=full?.surface?full:this.pavementCells?.get(key),surface=cell?.surface;
+    if(!surface||cell.old||surface.revision!==this.net.ver||cell.heightRevision!==(this.net.hVer||0))continue;
+    const hit=TN.sampleDrivable(surface,x,z,{wayId});
+    if(!hit)continue;
+    if(hit.ambiguous||best&&Math.abs(best.h-hit.h)>.05)return null;
+    best=hit;
+  }
+  return best;
+};
+TN.Scene.prototype.vehicleSurface=function(car,accuracy){
+  if(TN.MBXMODE||!this.three||!Number.isFinite(car.x)||!Number.isFinite(car.z))return null;
+  const {x,z}=car,way=car.w?.id??car.wid,net=this.net,y=car.y||0;
+  const last=this.vehicleSurfaceCheck;
+  if(last&&last.x===x&&last.z===z&&last.y===y&&last.way===way&&last.snapped===!!car.snapped&&last.ver===net.ver&&
+     last.hVer===net.hVer&&last.cells===this.surfaceEpoch&&last.accuracy===accuracy)return last.result;
+  const save=result=>{
+    this.vehicleSurfaceCheck={x,z,y,way,snapped:!!car.snapped,ver:net.ver,hVer:net.hVer,cells:this.surfaceEpoch,accuracy,result};
+    return result;
+  };
+  if(car.snapped&&way!=null){
+    const exact=this.surfaceForWay(way,x,z);
+    if(exact&&Math.abs(exact.h-y)<=.35)return save({kind:'matched-triangle',hit:exact});
+  }
+  const [lng,lat]=TN.fromLocal(x,z),key=Math.floor(lng/TN.CELL)+','+Math.floor(lat/TN.CELL);
+  const installed=this.cells.get(key),early=this.pavementCells?.get(key);
+  const cell=installed?.surface&&!installed.old?installed:early?.surface?early:installed;
+  if(!cell||cell.old||cell.roadRevision!==net.ver||cell.heightRevision!==(net.hVer||0))
+    return save({kind:'surface-pending'});
+  let nearPavement=false,hit=null,point=null;
+  const pad=Number.isFinite(accuracy)?Math.min(5,Math.max(.2,accuracy)):.2;
+  net.near(x,z,pad,(w,i)=>{
+    if(w.tun)return;
+    const q=TN.seg(w,i,x,z);
+    if(Math.abs(TN.heightAt(w,q.s)-y)>.35||!TN.quadClearance(net.pavementQuad(w,i),x,z,pad,-Infinity,Infinity))return;
+    nearPavement=true;
+    hit=!car.snapped||w.id===way?this.surfaceForWay(w.id,x,z):null;
+    if(hit&&Math.abs(hit.h-y)<=.35)return true;
+    hit=null;
+    if(!car.snapped||w.id!==way||q.d<.01)return;
+    // Reconcile only the accepted strip's sub-decimetre edge tolerance.
+    // Do not project an unlocked fix onto either side of a median.
+    const f=Math.min(1,.18/q.d),px=x+(q.qx-x)*f,pz=z+(q.qz-z)*f;
+    const edge=this.surfaceForWay(w.id,px,pz);
+    if(edge&&Math.abs(edge.h-y)<=.35){hit=edge;point=[px,pz];return true;}
+  });
+  if(hit)return save({kind:point?'matched-edge':'on-pavement',hit,point});
+  return save({kind:nearPavement?'unsupported-near-road':'off-network'});
+};
+TN.Scene.prototype.freePavementCell=function(key){
+  const cell=this.pavementCells.get(key);
+  if(!cell)return;
+  if(cell.mesh){this.three.scene.remove(cell.mesh);cell.mesh.geometry.dispose();}
+  this.pavementCells.delete(key);
+  this.surfaceEpoch=(this.surfaceEpoch||0)+1;
+};
+TN.Scene.prototype.updatePavement=function(cx,cy,x,z,ahead){
+  const net=this.net,rev=net.ver,hVer=net.hVer||0;
+  if(!this.pavementCells||!net.pavementCellJob)return;
+  for(const key of this.pavementCells.keys()){
+    const [i,j]=key.split(',').map(Number);
+    if(Math.abs(i-cx)>2||Math.abs(j-cy)>2)this.freePavementCell(key);
+  }
+  // In worker mode, a pending rebuild leaves the previous index and its
+  // deck heights usable until the next revision is published.
+  if(!net.ways.size||(net.remoteHeights?net.heightsRoadRevision!==rev:net.job))return;
+  const targets=[];
+  const addTarget=(px,pz)=>{
+    const cellAt=(x,z)=>{
+      const [lng,lat]=TN.fromLocal(x,z);
+      targets.push([Math.floor(lng/TN.CELL),Math.floor(lat/TN.CELL)]);
+    };
+    // Long road segments belong to the cell containing their midpoint.
+    // Request that cell before the geographic cell of the vehicle.
+    net.near(px,pz,0,(way,k)=>{
+      if(way.tun||!TN.quadClearance(net.pavementQuad(way,k),px,pz,.15,-Infinity,Infinity))return;
+      const a=way.pts[k],b=way.pts[k+1];
+      cellAt((a[0]+b[0])*.5,(a[1]+b[1])*.5);
+      return true;
+    });
+    cellAt(px,pz);
+  };
+  addTarget(x,z);
+  if(ahead)for(const d of [160,360])addTarget(x+ahead[0]*d,z-ahead[1]*d);
+  for(const [i,j] of targets){
+    const key=i+','+j,full=this.cells.get(key),prior=this.pavementCells.get(key);
+    if(full?.surface||full?.roadRevision===rev&&full?.heightRevision===hVer&&!full.old||
+       prior?.roadRevision===rev&&prior?.heightRevision===hVer)continue;
+    let job=this.pavementJob;
+    if(!job||job.key!==key||job.rev!==rev||job.hVer!==hVer)
+      this.pavementJob=job={key,rev,hVer,build:net.pavementCellJob(i,j)};
+    const end=performance.now()+1.5;
+    let step;
+    do{step=job.build.next();}while(!step.done&&performance.now()<end);
+    if(!step.done)return;
+    this.pavementJob=null;
+    this.freePavementCell(key);
+    const data=step.value,road=data.road;
+    let mesh=null,surface=null;
+    if(road.n){
+      const g=new THREE.BufferGeometry(),positions=new Float32Array(road.p);
+      const indices=road.n>65535?new Uint32Array(road.i):new Uint16Array(road.i);
+      g.setAttribute('position',new THREE.BufferAttribute(positions,3));
+      g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(road.c),3));
+      g.setIndex(new THREE.BufferAttribute(indices,1));
+      mesh=new THREE.Mesh(g,this.mat('road'));mesh.renderOrder=2;
+      surface={...TN.packDrivable(data),positions,indices};
+      this.three.scene.add(mesh);
+    }
+    this.pavementCells.set(key,{mesh,surface,roadRevision:rev,heightRevision:hVer});
+    this.surfaceEpoch=(this.surfaceEpoch||0)+1;
+    return;
+  }
+};
 TN.Scene.prototype.freeCell=function(k){
   const e=this.cells.get(k);if(!e) return;
   if(e.grp){this.three.scene.remove(e.grp);e.grp.traverse(o=>{if(o.geometry) o.geometry.dispose();});}
-  this.cells.delete(k);
+  this.cells.delete(k);this.surfaceEpoch=(this.surfaceEpoch||0)+1;
 };
 TN.Scene.prototype.update=function(lng,lat){
   if(!this.three) return;
+  try{const c=this.map.getCenter();this.updateLandmarks(c.lng,c.lat);this.updateCityLandmarks(c.lng,c.lat);}catch(e){if(!this.landmarkError){this.landmarkError=true;console.warn('Landmark preview',e);}}
   const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL),net=this.net;
   /* new road data: only the areas around the packs that changed are rebuilt (not every area around you) */
   if(net.ver!==this.netVer){
@@ -121,17 +242,33 @@ TN.Scene.prototype.update=function(lng,lat){
    if(key!==this.glowKey||this.cells.size!==this.glowN){this.glowKey=key;this.glowN=this.cells.size;
      for(const [k,e] of this.cells){if(!e.grp) continue;const [x,y]=k.split(',').map(Number),near=Math.abs(x-cx)<=1&&Math.abs(y-cy)<=1;
        for(const m of e.grp.children) if(m.tnGlow) m.visible=lit&&near;}}}
+  if(!TN.MBXMODE){
+    const [x,z]=TN.toLocal(lng,lat);
+    this.updatePavement(cx,cy,x,z,TN.aheadDir);
+  }
   const t0=performance.now();
   /* keep building the current area, a few milliseconds per frame (no stutter) */
   /* an area being built by the background road builder: when it's back, it becomes 3D shapes (a slice per frame);
      if it doesn't come back (the background builder stopped), the area is built here as before */
   if(this.job&&this.job.wait){
     const J=this.job;
-    if(J.res){this.job=null;const L=J.res;this.fin={k:J.k,L:L,ver:J.ver,layers:['lot','curb','road','trk','mark','glow'].filter(q=>L[q]&&L[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};}
-    else if(J.fail||performance.now()-J.t>10000){if(!J.fail&&TN.RW){if(TN.RWfail) TN.RWfail();else{TN.RW.failed=true;net.mirror=false;}}this.job={k:J.k,g:net.buildCellJob(J.x,J.y)};}
+    if(J.requestedRoadRevision!==net.ver||J.requestedHeightRevision!==(net.hVer||0)){
+      // Keep the last visible mesh. A superseded request must not block
+      // scheduling the current cell or install over the newer road data.
+      TN.RW?.pend.delete(J.id);
+      this.job=null;
+      return;
+    }
+    if(J.res){this.job=null;const L=J.res;this.fin={k:J.k,L:L,ver:J.ver,hVer:J.hVer,layers:['lot','curb','road','trk','mark','glow'].filter(q=>L[q]&&L[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};}
+    else if(J.fail||performance.now()-J.t>10000){if(!J.fail&&TN.RW){if(TN.RWfail) TN.RWfail();else{TN.RW.failed=true;net.mirror=false;}}this.job={k:J.k,g:net.buildCellJob(J.x,J.y),ver:net.ver,hVer:net.hVer||0};}
     return;
   }
   if(this.job){
+    if(this.job.ver!==net.ver||this.job.hVer!==(net.hVer||0)){
+      const current=this.cells.get(this.job.k);
+      if(current) current.old=true;
+      this.job=null;return;
+    }
     const bud=Math.min(5,TN.workLeft?TN.workLeft():5);if(bud<0.5) return;   /* this frame's budget is used up */
     let r;net._sg=this.job.sg||null;
     do{r=this.job.g.next();}while(!r.done&&performance.now()-t0<bud);
@@ -139,7 +276,7 @@ TN.Scene.prototype.update=function(lng,lat){
     if(r.done){
       /* turning the finished area into 3D shapes is done a slice per frame too (it was done all at once: a quarter
          of a second for a big area, a visible stutter) */
-      const J=this.job;this.job=null;this.fin={k:J.k,L:r.value,layers:['lot','curb','road','trk','mark','glow'].filter(q=>r.value[q]&&r.value[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};
+      const J=this.job;this.job=null;this.fin={k:J.k,L:r.value,ver:J.ver,hVer:J.hVer,local:true,layers:['lot','curb','road','trk','mark','glow'].filter(q=>r.value[q]&&r.value[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};
     }
     TN.prof('roads',performance.now()-t0);
     return;
@@ -147,6 +284,13 @@ TN.Scene.prototype.update=function(lng,lat){
   if(this.fin){
     const bud=Math.min(5,TN.workLeft?TN.workLeft():5);if(bud<0.5) return;
     const F=this.fin,SL=40000;
+    const [fx,fy]=F.k.split(',').map(Number);
+    if(Math.abs(fx-cx)>3||Math.abs(fy-cy)>3||F.L.drivable?.revision!==F.ver||
+      F.ver!==net.ver||F.hVer!==(net.hVer||0)){
+      F.grp.traverse(o=>{if(o.geometry) o.geometry.dispose();});
+      const current=this.cells.get(F.k);if(current) current.old=true;
+      this.fin=null;return;
+    }
     while(F.li<F.layers.length&&performance.now()-t0<bud){
       const k=F.layers[F.li],G=F.L[k];
       if(F.st===0&&G.p instanceof Float32Array){F.typed={0:G.p,1:G.c,2:G.i};F.st=3;}   /* (from the background builder: already number arrays) */
@@ -161,14 +305,19 @@ TN.Scene.prototype.update=function(lng,lat){
       g.setAttribute('position',new THREE.BufferAttribute(F.typed[0],3));g.setAttribute('color',new THREE.BufferAttribute(F.typed[1],3));
       g.setIndex(new THREE.BufferAttribute(F.typed[2],1));
       const mesh=new THREE.Mesh(g,this.mat(k));mesh.frustumCulled=false;if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,curb:1,road:2,trk:2,mark:3,glow:4}[k];
+      if(k==='road'){
+        const surface=F.L.drivable.spans instanceof Float64Array?F.L.drivable:TN.packDrivable(F.L);
+        F.surface={...surface,positions:F.typed[0],indices:F.typed[2]};
+      }
       if(k==='glow'){mesh.tnGlow=true;mesh.visible=(this.glowOp||0)>0.01;}
       F.grp.add(mesh);F.li++;F.st=0;F.typed=null;
     }
     if(F.li>=F.layers.length){
       this.fin=null;const grp=F.grp.children.length?F.grp:null;this.freeCell(F.k);
+      if(this.pavementCells)this.freePavementCell(F.k);
       if(grp) this.three.scene.add(grp);
       /* (built from an older map than the one now loaded: shown, and rebuilt again soon) */
-      this.cells.set(F.k,{grp:grp,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.glowKey=null;   /* (refresh which light pools are shown) */
+      this.cells.set(F.k,{grp:grp,surface:F.surface||null,roadRevision:F.ver,heightRevision:F.hVer,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.surfaceEpoch=(this.surfaceEpoch||0)+1;TN.rec?.event('surface-installed',[F.k,F.ver,F.hVer]);this.glowKey=null;   /* (refresh which light pools are shown) */
     }
     TN.prof('roads',performance.now()-t0);
     return;
@@ -177,14 +326,14 @@ TN.Scene.prototype.update=function(lng,lat){
   let best=null;
   for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){
     const k=(cx+dx)+','+(cy+dy),e=this.cells.get(k);
-    if(e&&!e.old) continue;
+    if(e&&!e.old&&e.roadRevision===net.ver&&e.heightRevision===(net.hVer||0)) continue;
     /* the areas ahead of the car come first (along the route or the road you're driving), the ones behind last */
     let d=dx*dx+dy*dy;const A=TN.aheadDir;if(A&&(dx||dy)){const dl=Math.sqrt(dx*dx+dy*dy),dot=(dx*A[0]+dy*A[1])/dl;d-=1.6*dot*dl;}
+    if(dx===0&&dy===0&&!e?.surface)d=-10;
     if(!best||d<best.d) best={k:k,x:cx+dx,y:cy+dy,d:d};
   }
   if(!best||!net.ways.size) return;
-  const e=this.cells.get(best.k);if(e) e.old=false;   /* (an old area stays visible until its new version is ready) */
-  if(e) e.old=false;
+  // Keep old meshes visible while rebuilding, but exclude them from surface queries.
   /* built in the background when the background road builder is running and up to date with the network; it waits
      a moment while it catches up; built here as before when there's none (or it stopped) */
   const RW=TN.RW;
@@ -193,13 +342,14 @@ TN.Scene.prototype.update=function(lng,lat){
     /* (it no longer waits until the background builder has caught up with every new piece of map: while it was busy
        working out new heights, the areas around the car waited and the roads near the car stayed blank. An area built
        with a slightly older map is rebuilt by itself once the newer one is in.) */
-    else if(RW.ver<0) return;
-    else{const id=++RW.id,J={k:best.k,wait:true,t:performance.now(),x:best.x,y:best.y};this.job=J;
-      RW.pend.set(id,(L,err,ver)=>{if(err||!L) J.fail=true;else{J.res=L;J.ver=ver;}});
-      try{RW.w.postMessage({t:'cell',x:best.x,y:best.y,k:best.k,id:id});}catch(e){J.fail=true;}
+    else if(RW.ver!==net.ver||RW.hVer!==(net.hVer||0)) return;
+    else{const id=++RW.id,J={id,k:best.k,wait:true,t:performance.now(),x:best.x,y:best.y,
+      requestedRoadRevision:RW.ver,requestedHeightRevision:RW.hVer};this.job=J;
+      RW.pend.set(id,(L,err,ver,hVer)=>{if(err||!L) J.fail=true;else{J.res=L;J.ver=ver;J.hVer=hVer;}});
+      try{RW.w.postMessage({t:'cell',x:best.x,y:best.y,k:best.k,id:id});RW.note?.('cell-requested',[id,best.k,RW.ver,RW.hVer]);}catch(e){J.fail=true;}
       TN.prof('roads',performance.now()-t0);return;}
   }
-  this.job={k:best.k,g:net.buildCellJob(best.x,best.y)};
+  this.job={k:best.k,g:net.buildCellJob(best.x,best.y),ver:net.ver,hVer:net.hVer||0};
   TN.prof('roads',performance.now()-t0);
 };
 TN.Scene.prototype.setNight=function(nt){
@@ -211,7 +361,7 @@ TN.Scene.prototype.setNight=function(nt){
 };
 /* ---------- the car (Tessy's real model, model3.glb in the site's main folder) ---------- */
 TN.Scene.prototype.loadCar=async function(){
-  const root=new THREE.Group();this.car3d=root;this.three.scene.add(root);
+  const root=new THREE.Group();this.car3d=root;
   /* simple stand-in until the model has loaded */
   const tmp=new THREE.Mesh(new THREE.BoxGeometry(1.85,1.4,4.7),new THREE.MeshStandardMaterial({color:0x3a3d42,roughness:0.4,metalness:0.5}));
   tmp.position.y=0.7;root.add(tmp);
@@ -431,6 +581,7 @@ TN.Scene.prototype.blinkTick=function(now){
 TN.Scene.prototype.placeCar=function(x,z,y,hd,v,dt){
   if(!this.car3d) return;
   this.car3d.position.set(x,y,z);this.car3d.rotation.y=-hd*TN.R;
+  if(!this.car3d.parent)this.three.scene.add(this.car3d);
   if(v!=null&&dt>0) try{this.carPhysics(hd,v,dt);}catch(e){}
 };
 /* (Nov 22) the car moves like a real car on its springs, from your real speed and turning:
@@ -526,9 +677,10 @@ TN.Scene.prototype.styleMap=function(){
     this.sat=true;}}catch(e){}
   this.lastNt=null;if(this.wxNt!=null) this.applyGround(this.wxNt);
   if(!map.getLayer('tn-buildings')){
+    const hidden=['any',['boolean',['feature-state','hide'],false],['boolean',['feature-state','landmarkHide'],false]];
     map.addLayer({id:'tn-buildings',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,
-      paint:{'fill-extrusion-color':TN.farBuildingColor(0),'fill-extrusion-height':['case',['boolean',['feature-state','hide'],false],0,['max',['coalesce',['get','render_height'],8],['+',['coalesce',['feature-state','lift'],0],2]]],
-        'fill-extrusion-base':['case',['boolean',['feature-state','hide'],false],0,['max',['coalesce',['get','render_min_height'],0],['coalesce',['feature-state','lift'],0]]],'fill-extrusion-opacity':1}});
+      paint:{'fill-extrusion-color':TN.farBuildingColor(0),'fill-extrusion-height':['case',hidden,0,['max',['coalesce',['get','render_height'],8],['+',['coalesce',['feature-state','lift'],0],2]]],
+        'fill-extrusion-base':['case',hidden,0,['max',['coalesce',['get','render_min_height'],0],['coalesce',['feature-state','lift'],0]]],'fill-extrusion-opacity':1}});
   }
   for(const l of map.getStyle().layers) if(l.type==='fill-extrusion'&&l.id!=='tn-buildings') map.setLayoutProperty(l.id,'visibility','none');
   /* (Nov 22) the far buildings (past the detailed ones, about 1 km) get rows of windows instead of plain walls: a small
@@ -724,13 +876,18 @@ TN.Scene.prototype.beamPatch=function(mat){
 TN.Scene.prototype.beamPath=function(car){
   /* points every 3 m along the road ahead of the car, shifted by the car's own place in its lane */
   const pts=[],N=TN.BEAMN,st=TN.BEAMSTEP,net=this.net;
-  const straight=()=>{const h=(car.hd||0)*TN.R,ux=Math.sin(h),uz=-Math.cos(h);
-    for(let k=0;k<N;k++){const d=1.5+k*st;pts.push([car.x+ux*d,(car.y||0),car.z+uz*d,uz*-1,ux]);}return pts;};
+  const h=(car.hd||0)*TN.R,ux0=Math.sin(h),uz0=-Math.cos(h);
+  const hybrid=car.engine==='v3-locked'||car.engine==='v3-free';
+  const fromCar=(d,y)=>[car.x+ux0*d,y,car.z+uz0*d,-uz0,ux0];
+  const straight=()=>{pts.length=0;
+    for(let k=0;k<N;k++)pts.push(fromCar(1.5+k*st,car.y||0));return pts;};
   if(!car.w||car.s==null) return straight();
   let w=car.w,dir=car.dir||1,s=car.s;
   const at=(w,s)=>{const P=w.pts;let i=0;while(i<P.length-2&&w.cum[i+1]<s) i++;const sg=w.cum[i+1]-w.cum[i]||1,t=Math.max(0,Math.min(1,(s-w.cum[i])/sg));
     return [P[i][0]+(P[i+1][0]-P[i][0])*t,P[i][1]+(P[i+1][1]-P[i][1])*t,(P[i+1][0]-P[i][0])/sg,(P[i+1][1]-P[i][1])/sg,TN.heightAt(w,s)];};
-  const q0=at(w,s),rx0=-q0[3]*dir,rz0=q0[2]*dir,off=(car.x-q0[0])*rx0+(car.z-q0[1])*rz0;
+  const q0=at(w,s);
+  if(hybrid&&(q0[2]*ux0+q0[3]*uz0)*dir<.65)return straight();
+  const rx0=-q0[3]*dir,rz0=q0[2]*dir,off=(car.x-q0[0])*rx0+(car.z-q0[1])*rz0;
   let d=1.5,guard=0;
   for(let k=0;k<N;k++){
     let target=s+dir*(k===0?1.5:st);
@@ -740,13 +897,21 @@ TN.Scene.prototype.beamPath=function(car){
       const over=target<0?-target:target-w.L;let best=null,bs=-1e9;
       const ex=at(w,dir>0?w.L:0),ux=ex[2]*dir,uz=ex[3]*dir;
       for(const [v,j] of links){if(j!==0&&j!==v.pts.length-1) continue;const vd=j===0?1:-1,q=at(v,j===0?0:v.L);
+        if(hybrid&&((v.ow&&v.ow!==vd)||Math.abs(q[4]-ex[4])>1.5))continue;
         const sc=(q[2]*vd*ux+q[3]*vd*uz)+(v.name&&v.name===w.name?0.5:0);if(sc>bs){bs=sc;best={v:v,vd:vd};}}
       if(!best||bs<0.3) break;
       w=best.v;dir=best.vd;target=dir>0?over:w.L-over;
     }
     target=Math.max(0,Math.min(w.L,target));s=target;
     const q=at(w,s),rx=-q[3]*dir,rz=q[2]*dir;
-    pts.push([q[0]+rx*off,q[4],q[1]+rz*off,rx,rz]);d+=st;
+    const surface=[q[0]+rx*off,q[4],q[1]+rz*off,rx,rz];
+    if(hybrid&&k<4){
+      const nose=fromCar(d,q[4]),blend=k/4;
+      const point=nose.map((value,j)=>value+(surface[j]-value)*blend);
+      if((point[0]-car.x)*ux0+(point[2]-car.z)*uz0<.5)return straight();
+      pts.push(point);
+    }else pts.push(surface);
+    d+=st;
   }
   return pts;
 };
@@ -771,6 +936,7 @@ TN.Scene.prototype.updateBeam=function(car){
     TN.BEAMU.beamP.value[k].set(p[0],p[1],p[2]);TN.BEAMU.beamR.value[k].set(p[3],0,p[4]);
     for(let c=0;c<xs.length;c++){const o=(k*xs.length+c)*3;pa.array[o]=p[0]+p[3]*xs[c];pa.array[o+1]=p[1]+0.22;pa.array[o+2]=p[2]+p[4]*xs[c];}}
   pa.needsUpdate=true;
+  return (Math.atan2(pts[0][4],pts[0][3])/TN.R+360)%360;
 };
 /* the moon: position and phase (low-precision, good to about a degree) */
 TN.moonInfo=function(date,lat,lng){
@@ -868,4 +1034,88 @@ TN.srcFeat=function(map,layer){
   if(e&&e.v===S.v&&now-e.t<20000) return e.f;
   const t0=performance.now();let f=[];try{f=map.querySourceFeatures('openmaptiles',{sourceLayer:layer});}catch(x){f=[];}
   S.c[layer]={v:S.v,t:now,f:f};TN.prof('mapshapes',performance.now()-t0);return f;
+};
+
+/* Experimental landmark layer: independent of road meshes and tracking.
+   Original procedural approximation, not a surveyed architectural model. */
+TN.Scene.prototype.updateLandmarks=function(lng,lat){
+  if(!this.three||!Number.isFinite(lng)||!Number.isFinite(lat))return;
+  const now=performance.now();if(now-(this.landmarkCheck||-1000)<1000)return;
+  this.landmarkCheck=now;
+  // OSM way 1097403710; height and 42 cabins: Tourisme Montréal.
+  const site={lng:-73.54867,lat:45.50848};
+  const distance=Math.hypot((lng-site.lng)*78000,(lat-site.lat)*111000);
+  if(this.landmarkRoot){
+    if(distance<2200)return;
+    this.three.scene.remove(this.landmarkRoot);
+    this.landmarkRoot.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});
+    this.landmarkRoot=null;return;
+  }
+  if(distance>1800)return;
+  const p=maplibregl.MercatorCoordinate.fromLngLat([site.lng,site.lat],0);
+  const pos=new THREE.Vector3(p.x,p.y,p.z).applyMatrix4(this.three.model.clone().invert());
+  const root=new THREE.Group();root.position.copy(pos);
+  root.name='La Grande Roue — experimental';
+  const mat=new THREE.MeshStandardMaterial({color:0xe5e5e5,roughness:.8});
+  const mesh=(g,x,y,z)=>{const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);root.add(m);return m;};
+  const radius=27,center=32;
+  mesh(new THREE.TorusGeometry(radius,.45,5,48),0,center,0);
+  for(let i=0;i<12;i++){
+    const a=i*Math.PI/6;
+    const spoke=mesh(new THREE.BoxGeometry(.25,radius,.25),Math.sin(a)*radius/2,center+Math.cos(a)*radius/2,0);spoke.rotation.z=-a;
+    
+  }
+  for(let i=0;i<42;i++){const a=i*Math.PI*2/42;mesh(new THREE.BoxGeometry(2.6,2.4,2.4),Math.sin(a)*radius,center+Math.cos(a)*radius,0);}
+  for(const sign of [-1,1]){
+    const leg=mesh(new THREE.BoxGeometry(1.5,34,1.5),sign*7,16,0);leg.rotation.z=sign*.42;
+  }
+  this.landmarkRoot=root;this.three.scene.add(root);
+};
+
+/* Original low-poly preview models; coordinates from mapped building centers.
+   Footprints and orientation remain approximate. */
+TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
+ const now=performance.now();if(now-(this.cityLandmarkCheck||-1000)<1000)return;
+ this.cityLandmarkCheck=now;
+ const roots=this.cityLandmarks||(this.cityLandmarks=new Map());
+ const sites=[
+ ['Biosphere',-73.531389,45.514092,'sphere','biosphere'],
+ ['Bell Centre',-73.56927,45.49605,'arena'],
+ ['Le 1000',-73.566274,45.498243,'tower','g1000'],
+ ['Olympic Stadium',-73.551640,45.557820,'stadium','olympic'],
+ ['Place Ville Marie',-73.568400,45.501500,'crossTower','pvm']
+ ];
+ for(const [name,x,y,type,detailId] of sites){
+  const d=Math.hypot((lng-x)*78000,(lat-y)*111000),old=roots.get(name);
+  const detail=this.detailLandmarks?.built.get(detailId),detailed=detail&&detail!=='none';
+  if(old){
+   if(d>2200||detailed){this.three.scene.remove(old);old.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material)o.material.dispose();});roots.delete(name);}
+   continue;
+  }
+  if(d>1800||detailed)continue;
+  const p=maplibregl.MercatorCoordinate.fromLngLat([x,y],0);
+  const g=new THREE.Group();g.name=name;g.position.set(p.x,p.y,p.z).applyMatrix4(this.three.model.clone().invert());
+  const add=(geo,color,x,y,z)=>{const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color,roughness:.85}));m.position.set(x,y,z);g.add(m);return m;};
+  if(type==='sphere'){
+   const geo=new THREE.IcosahedronGeometry(38,3);const edges=new THREE.WireframeGeometry(geo);geo.dispose();
+   const wire=new THREE.LineSegments(edges,new THREE.LineBasicMaterial({color:0xc8cbd0}));wire.position.y=24;g.add(wire);
+  }else if(type==='stadium'){
+   const bowl=add(new THREE.CylinderGeometry(142,112,32,48),0xc4c3bd,0,16,0);bowl.scale.z=.86;
+   const roof=add(new THREE.TorusGeometry(112,15,8,48),0xe1e0da,0,35,0);roof.rotation.x=Math.PI/2;roof.scale.y=.86;
+   const mast=add(new THREE.BoxGeometry(20,175,23),0xd8d7d1,85,83,0);mast.rotation.z=-.30;
+   add(new THREE.BoxGeometry(28,12,26),0x81949c,110,162,0);
+  }else if(type==='crossTower'){
+   add(new THREE.BoxGeometry(24,188,62),0x84939c,0,94,0);
+   add(new THREE.BoxGeometry(62,188,24),0x84939c,0,94,0);
+   add(new THREE.BoxGeometry(70,5,70),0xb9b9b3,0,2.5,0);
+  }else if(type==='arena'){
+   add(new THREE.BoxGeometry(100,24,80),0xa7a39c,0,12,0);
+   add(new THREE.BoxGeometry(102,3,82),0x626b74,0,25,0);
+  }else{
+   add(new THREE.BoxGeometry(39,170,39),0x697d8a,0,85,0);
+   add(new THREE.BoxGeometry(30,18,30),0x83918c,0,179,0);
+   add(new THREE.ConeGeometry(21,17,4),0x547c72,0,196.5,0).rotation.y=Math.PI/4;
+  }
+  roots.set(name,g);this.three.scene.add(g);
+ }
 };

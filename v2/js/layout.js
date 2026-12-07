@@ -40,7 +40,7 @@ TN.Layout=function(){
   '#tn-wxc .ar{display:flex;align-items:center;gap:14px;padding:6px 4px}#tn-wxc .ar .t{font-size:40px;font-weight:700}#tn-wxc .ar b{display:block;font-size:17px}#tn-wxc .ar small{color:var(--tn-joke)}#tn-wxc .ar3{display:flex;gap:6px;margin-top:10px}#tn-wxc .ar3 div{flex:1;text-align:center;padding:8px 0;border-radius:12px;background:rgba(127,140,160,.1)}#tn-wxc .ar3 i{display:flex;justify-content:center;margin:4px 0}#tn-wxc .ar3 small{display:block;font-size:12px;color:#3b82f6;min-height:15px}'+
   '.maplibregl-ctrl-bottom-right{z-index:4}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib{background:rgb(var(--tn-panel-rgb) / .6)!important;border-radius:8px 0 0 0;font-size:11px;color:var(--tn-text)}.maplibregl-ctrl-attrib a{color:inherit}'+
   /* (Nov 25) for drivers: no Record / Trips buttons and no GPS accuracy (Developer mode shows them: 7 taps on the version in Settings) */
-  'body:not(.tn-dev) #rec,body:not(.tn-dev) #trips{display:none!important}body:not(.tn-dev) #status .g{display:none}'+
+  'body:not(.tn-dev) #status .g{display:none}'+
   /* a lighter button column: quieter labels */
   '.tn-incol[data-lbl]::after{opacity:.75}'+
   '#tn-wxc{position:absolute;right:18px;bottom:100px;width:min(460px,calc(100vw - 120px));z-index:30;background:'+P+';color:var(--tn-text);border-radius:20px;box-shadow:0 10px 34px rgba(0,0,0,.3);font:14px system-ui,sans-serif;padding:16px 18px 18px;display:none}'+

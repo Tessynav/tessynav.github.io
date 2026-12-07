@@ -9,15 +9,19 @@
    - the lists of road and building packs: the newest one is kept, so the packs already saved on the car (by
      store.js) can be found offline
    Not kept (they need internet anyway): searching places, routes, traffic, roadwork, weather, Spotify, uploads. */
-const V='tn-sw-1',APP='tn-app',MAP='tn-map',IDX='tn-idx',MAPMAX=1500,APPMAX=250;
-const LIBS=['https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.js','https://cdn.jsdelivr.net/npm/maplibre-gl@4.7.1/dist/maplibre-gl.css',
-  'https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js'];
+const V='tn-v2-first-dev-2',APP=V+'-app',MAP=V+'-map',IDX=V+'-idx',MAPMAX=1500,APPMAX=250;
+const LIBS=['maplibre-gl.js','maplibre-gl.css','three.min.js'].map(f=>new URL('../vendor/'+f,self.registration.scope).href);
 const SCOPE=self.registration.scope;   /* (…/v2/) */
 
 /* the app's own file list, read from the page itself (the same list the page loads) */
 const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>new URL(m[1],SCOPE).href);
 async function saveApp(html){
-  const c=await caches.open(APP),want=filesOf(html).concat(LIBS,[new URL('../model3.glb',SCOPE).href]);
+  const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
+  const assets=['../model3.glb',
+    'js/roadworker.js?v=10&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+    'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10',
+    'js/record-snapshot-worker.js?v=1'];
+  const c=await caches.open(APP),want=filesOf(html).concat(LIBS,assets.map(path=>new URL(path,SCOPE).href));
   for(const u of want){try{if(await c.match(u)) continue;const r=await fetch(u,{mode:/^https:\/\/cdn\./.test(u)?'no-cors':'cors'});if(r.ok||r.type==='opaque') await c.put(u,r);}catch(e){}}
 }
 self.addEventListener('install',e=>{e.waitUntil((async()=>{
@@ -37,6 +41,7 @@ const timeout=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new 
 self.addEventListener('fetch',e=>{
   const req=e.request;if(req.method!=='GET') return;
   const u=new URL(req.url);
+  if(u.origin===location.origin&&u.href.startsWith(SCOPE)&&u.searchParams.has('check'))return;
   /* the page: internet first (4 s), the saved copy otherwise */
   if(req.mode==='navigate'&&u.href.startsWith(SCOPE)&&/\/v2\/(index\.html)?$/.test(u.pathname)){
     e.respondWith((async()=>{
@@ -51,12 +56,12 @@ self.addEventListener('fetch',e=>{
   /* the packs themselves: store.js keeps them (not doubled here) */
   if(/^\/tessynav-(roads|buildings)\//.test(u.pathname)) return;
   /* the app's own files and the 3D car (same site), the map and 3D libraries: the saved copy first */
-  const own=u.origin===location.origin&&(u.href.startsWith(SCOPE)||/\/(model3\.glb|trees\/)/.test(u.pathname));
+  const own=u.origin===location.origin&&(u.href.startsWith(SCOPE)||/\/(model3\.glb|trees\/|vendor\/)/.test(u.pathname));
   const lib=/^https:\/\/(cdn\.jsdelivr\.net\/npm|unpkg\.com)\//.test(u.href);
   if(own||lib){
     e.respondWith((async()=>{const c=await caches.open(APP),k=keyOf(req.url);
-      const hit=await c.match(k);if(hit) return hit;
-      try{const r=await fetch(req);if(r.ok||r.type==='opaque'){e.waitUntil(c.put(k,r.clone()).then(()=>{if(++puts%25===0) return trim(APP,APPMAX);}));}return r;}
+      const hit=await c.match(k);if(hit&&!u.searchParams.has('b')&&!u.searchParams.has('bust')) return hit;
+      try{const r=await fetch(req,{cache:u.searchParams.has('b')||u.searchParams.has('bust')?'no-store':'default'});if(r.ok||r.type==='opaque'){e.waitUntil(c.put(k,r.clone()).then(()=>{if(++puts%25===0) return trim(APP,APPMAX);}));}return r;}
       catch(x){return (await c.match(k,{ignoreSearch:true}))||Response.error();}})());
     return;}
   /* the base map (style, tiles, fonts, icons): the saved copy at once, refreshed in the background */

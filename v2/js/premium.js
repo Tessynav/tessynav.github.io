@@ -17,8 +17,10 @@ TN.PRO_TRIAL_DAYS=14;
   TN.proTrialEnd=t0+TN.PRO_TRIAL_DAYS*864e5;
   TN.proAccount=function(){try{return JSON.parse(get('tn2_premium')||'null');}catch(e){return null;}};
   /* Premium right now: the free days, or the account's plan (its paid or free period, with 3 days of grace) */
+  const devPremium=location.hostname==='mapkoon-v2-dev.pages.dev'||location.hostname==='v2-test.mapkoon.com';
   TN.isPro=function(){
     if(/[?&]free=1/.test(location.search)) return false;   /* (to test the free version: ?free=1) */
+    if(devPremium) return true; // Local development UI only; no server entitlement changes.
     if(Date.now()<TN.proTrialEnd) return true;
     const P=TN.proAccount();if(!P||!P.premium) return false;
     const end=Math.max(P.trialEnd||0,P.renews||0,P.cancelAt||0)*1000;
@@ -30,6 +32,7 @@ TN.PRO_TRIAL_DAYS=14;
   TN.proTrialDaysLeft=function(){return Math.max(0,Math.ceil((TN.proTrialEnd-Date.now())/864e5));};
   /* the line in Settings: what this car has now */
   TN.proLabel=function(){const P=TN.proAccount(),fr=TN.LANG==='fr';
+    if(devPremium&&TN.isPro()) return 'Premium · Development';
     if(P&&P.premium&&TN.isPro()) return P.founder?(fr?'Premium \u00b7 Fondateur \ud83c\udfc5':'Premium \u00b7 Founder \ud83c\udfc5'):P.status==='beta'?(fr?'Premium \u00b7 testeur bêta':'Premium \u00b7 beta tester'):'Premium';
     const d=TN.proTrialDaysLeft();if(d>0) return fr?'Premium gratuit \u00b7 encore '+d+' jour'+(d>1?'s':''):'Premium free \u00b7 '+d+' day'+(d>1?'s':'')+' left';
     return fr?'Compte gratuit':'Free account';};

@@ -25,7 +25,7 @@ TN.LANDMARKS=[
 ];
 TN.landmarkHide=[];   /* [{x,z,r}]: areas where the map's own buildings are left out */
 TN.Landmarks=function(scene){
-  this.scene=scene;this.built=new Map();
+  this.scene=scene;this.built=new Map();this.hiddenMapBuildings=new Map();
   this.on=!(typeof location!=='undefined'&&/[?&]landmarks=0/.test(location.search));
   this.mat=null;
 };
@@ -41,7 +41,7 @@ TN.Landmarks.prototype.update=function(lng,lat){
   if(!this.on||!this.scene||!this.scene.three) return;
   /* (Premium: without it the landmark models are removed and the map's plain buildings come back) */
   if(TN.isPro&&!TN.isPro()){if(this.built.size){for(const g of this.built.values()) if(g&&g!=='none'){this.scene.three.scene.remove(g);g.traverse(o=>{if(o.geometry) o.geometry.dispose();});}
-    this.built.clear();TN.landmarkHide=[];}return;}
+    this.built.clear();TN.landmarkHide=[];this.restoreMapBuildings();}return;}
   /* the map's own building boxes where a model stands are hidden directly too (also the far, plain ones, which the
      building code only reaches up close: the Olympic tower showed as a big grey box next to the model), again every
      5 s for map tiles that arrive later */
@@ -50,9 +50,20 @@ TN.Landmarks.prototype.update=function(lng,lat){
     const d=TN.distLL([lng,lat],[L.lng,L.lat]),have=this.built.get(L.id);
     const near=L.far||2500;
     if(d<near&&!have){let grp=null;try{grp=this.build(L);}catch(e){grp=null;}
-      this.built.set(L.id,grp||'none');if(grp){this.scene.three.scene.add(grp);try{this.hideMap();}catch(e){}}}
+      this.built.set(L.id,grp||'none');
+      if(grp){this.scene.three.scene.add(grp);try{this.hideMap();}catch(e){}}
+      else TN.landmarkHide=TN.landmarkHide.filter(h=>h.id!==L.id);}
     else if(d>near+1000&&have){if(have!=='none'){this.scene.three.scene.remove(have);have.traverse(o=>{if(o.geometry) o.geometry.dispose();});}
-      this.built.delete(L.id);TN.landmarkHide=TN.landmarkHide.filter(h=>h.id!==L.id);}
+      this.built.delete(L.id);TN.landmarkHide=TN.landmarkHide.filter(h=>h.id!==L.id);this.restoreMapBuildings();}
+  }
+};
+// Landmark and road-building meshes own separate feature-state flags.
+TN.Landmarks.prototype.restoreMapBuildings=function(){
+  const map=this.scene.map;if(!map)return;
+  for(const [id,[x,z]] of this.hiddenMapBuildings){
+    if(TN.landmarkHide.some(h=>Math.hypot(x-h.x,z-h.z)<h.r))continue;
+    try{map.removeFeatureState({source:'openmaptiles',sourceLayer:'building',id},'landmarkHide');
+      this.hiddenMapBuildings.delete(id);}catch(e){}
   }
 };
 TN.Landmarks.prototype.hideMap=function(){
@@ -60,7 +71,11 @@ TN.Landmarks.prototype.hideMap=function(){
   for(const f of TN.srcFeat(map,'building')){if(f.id==null) continue;const g=f.geometry;if(!g) continue;
     const r=g.type==='Polygon'?g.coordinates[0]:g.type==='MultiPolygon'?g.coordinates[0][0]:null;if(!r||!r.length) continue;
     let x=0,y=0;for(const q of r){x+=q[0];y+=q[1];}const c=TN.toLocal(x/r.length,y/r.length);
-    if(H.some(h=>Math.hypot(c[0]-h.x,c[1]-h.z)<h.r)) try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:f.id},{hide:true});}catch(e){}}
+    if(H.some(h=>Math.hypot(c[0]-h.x,c[1]-h.z)<h.r)){
+      try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:f.id},{landmarkHide:true});
+        this.hiddenMapBuildings.set(f.id,c);}catch(e){}
+    }
+  }
 };
 /* the real centre and direction of the pitch, from the map (its largest pitch near the landmark), when the map has it */
 TN.Landmarks.prototype.fit=function(L){

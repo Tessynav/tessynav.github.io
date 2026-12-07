@@ -63,9 +63,89 @@ TN.Tunnel.prototype.dim=function(k){
     document.body.appendChild(v);this.veil=v;}
   this.veil.style.opacity=k.toFixed(3);this.veil.style.display=k<0.01?'none':'block';
 };
-TN.Tunnel.prototype.update=function(dt){
+// Hybrid can carry a good position without claiming a surface-road lock.
+// Recognize a tunnel from independent, advancing fixes on its directed
+// pavement. Surface streets and competing tubes retain the ambiguity.
+TN.Tunnel.prototype.rememberFix=function(fix){
+  if(!fix)return;
+  const fixes=this.fixes||(this.fixes=[]),last=fixes.at(-1);
+  if(last&&fix.t<=last.t)return;
+  fixes.push(fix);
+  while(fixes.length>48||fix.t-fixes[0].t>4000)fixes.shift();
+};
+TN.Tunnel.prototype.tunnelEvidence=function(fix){
+  const net=this.net,prior=this.observation;
+  if(prior?.fix.t>=fix.t)return;
+  const heading=fix.hd*TN.R,dx=Math.sin(heading),dz=-Math.cos(heading);
+  const incumbent=prior?.confirmed&&prior.way&&net.ways.get(prior.way.id)===prior.way&&
+    this.onWay(prior.way,fix.x,fix.z)?prior.way:null;
+  let way=null,competing=false;
+  net.near(fix.x,fix.z,fix.acc,(w,k)=>{
+    const q=TN.seg(w,k,fix.x,fix.z),dot=(dx*q.tx+dz*q.tz)*(w.ow===-1?-1:1);
+    if((w.ow?dot:Math.abs(dot))<.8)return;
+    if(!TN.quadClearance(net.pavementQuad(w,k),fix.x,fix.z,w.tun ? .15 : fix.acc,-Infinity,Infinity))return;
+    if(!w.tun||way&&way!==w){
+      // GPS error may reach a parallel surface street during an already
+      // established traversal. Exact support on both decks is ambiguous.
+      if(incumbent&&!TN.quadClearance(net.pavementQuad(w,k),fix.x,fix.z,.15,-Infinity,Infinity))return;
+      competing=true;return true;
+    }
+    way=w;
+  });
+  if(competing)way=null;
+  let count=way?1:0,distance=0;
+  if(way&&prior?.way===way&&fix.t-prior.fix.t<=1000){
+    const travel=(fix.x-prior.fix.x)*dx+(fix.z-prior.fix.z)*dz;
+    if(travel>=.3)count=Math.min(4,prior.count+1);
+    else if(travel>=0)count=prior.count;
+    distance=travel>=0?prior.distance+travel:0;
+  }
+  const confirmed=!!way&&(way===incumbent||
+    (fix.acc<=5?count>=2:count>=4&&distance>=Math.max(12,fix.acc*1.5)));
+  this.observation={fix,way,count,distance,confirmed,rev:net.ver,hVer:net.hVer};
+};
+TN.Tunnel.prototype.observe=function(car,fix,now){
+  const net=this.net,prior=this.observation;
+  if(!car||car.snapped||!fix||!Number.isFinite(fix.acc)||fix.acc>12||now-fix.t>2000){
+    this.observation=null;return null;
+  }
+  const courseReliable=Number.isFinite(fix.hd)&&fix.v>=2&&now-fix.t<=1000;
+  if(!courseReliable){
+    const way=prior?.confirmed&&prior.way;
+    if(way&&net.ways.get(way.id)===way&&this.onWay(way,fix.x,fix.z)&&this.onWay(way,car.x,car.z))return way;
+    this.observation=null;return null;
+  }
+  if(prior&&(prior.rev!==net.ver||prior.hVer!==net.hVer)&&
+     (!prior.confirmed||net.ways.get(prior.way.id)!==prior.way))this.observation=null;
+  for(const earlier of this.fixes||[]){
+    if(earlier.t>=fix.t||fix.t-earlier.t>4000||earlier.v<2||
+       !Number.isFinite(earlier.hd)||!Number.isFinite(earlier.acc)||earlier.acc>12)continue;
+    this.tunnelEvidence(earlier);
+  }
+  this.tunnelEvidence(fix);
+  const evidence=this.observation;
+  if(!evidence.confirmed)return null;
+  return this.onWay(evidence.way,car.x,car.z)?evidence.way:null;
+};
+TN.Tunnel.prototype.onWay=function(way,x,z){
+  let on=false;
+  this.net.near(x,z,0,(w,k)=>{
+    if(w!==way||!TN.quadClearance(this.net.pavementQuad(w,k),x,z,.15,-Infinity,Infinity))return;
+    on=true;return true;
+  });
+  return on;
+};
+TN.Tunnel.prototype.hasSurface=function(id){
+  return !!this.grp&&this.ids.has(id);
+};
+TN.Tunnel.prototype.vehicleHeight=function(){
+  const w=this.observedWay;
+  if(w&&this.hasSurface(w.id))return .03+TN.asphaltLift(w);
+};
+TN.Tunnel.prototype.update=function(dt,car,fix){
   if(!this.scene||!this.scene.three||!this.net) return;
-  const w=this.getWay&&this.getWay(),inT=!!(w&&w.tun);
+  this.observedWay=this.observe(car,fix,Date.now());
+  const w=this.observedWay||(this.getWay&&this.getWay()),inT=!!(w&&w.tun);
   const busy=id=>this.ids.has(id)||(this.job&&this.job.ids.has(id));
   if(inT){this.outT=0;if(!busy(w.id)) this.start(w);}
   else{

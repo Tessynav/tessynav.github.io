@@ -2,14 +2,14 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=133;
+TN.APPBUILD=140;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
 (function(){
   const $=id=>document.getElementById(id);
   /* (declared first: the navigation and alert modules can ask about it while the app is still starting) */
-  let follow=false;
+  let follow=false,userZoom=0;
   const start=(()=>{try{return JSON.parse(localStorage.getItem('lastPos'))||TN.ORIGIN;}catch(e){return TN.ORIGIN;}})();
   /* (Nov 24, test mode ?mbx=1: Mapbox's own 3D map, "Mapbox Standard", draws the city; see index.html) */
   TN.MBXMODE=!!(window.TN_MBXMODE&&window.mapboxgl);
@@ -20,24 +20,36 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     attributionControl:{customAttribution:'Roads: © OpenStreetMap contributors | Signs: Ville de Montréal'}});
   document.body.classList.add('tn-app');   /* (the buttons can show now) */
   const net=new TN.Net(),track=new TN.Track(net),scene=new TN.Scene(map,net),rec=new TN.Rec();
+  // A model attaches when the owner supplies its first display pose.
+  const boot=Date.now();
+  const wireDiagnostic=()=>{track.diagnose=(kind,data)=>rec.event(kind,data);};
+  wireDiagnostic();
+  rec.initialState=()=>({sessionAgeMs:Date.now()-boot,
+    navigationType:performance.getEntriesByType('navigation')[0]?.type??null,
+    update:new URLSearchParams(location.search).has('r'),lastKnown:start,engine:track.engine||'V46',
+    owner:track.presentationState??null,pose:track.world?{x:track.world.x,z:track.world.z,y:track.world.y,hd:track.world.hd}:null,
+    expired:!!track.verticalExpired,verticalRoad:track.verticalSurface?.ref?.id??null,
+    verticalStation:track.verticalSurface?.hit?.s??null,roadRevision:net.ver,heightRevision:net.hVer??0});
+
   /* the background road builder: builds the 3D road areas on its own thread (the screen never waits for it); it gets
      the same road packs and the heights worked out here. Off with ?rw=0, and it switches itself off if it fails. */
   TN.RW=null;
   if(typeof Worker!=='undefined'&&!/[?&]rw=0/.test(location.search)){try{
     const sv=n=>{const e=document.querySelector('script[src*="'+n+'.js"]');return e&&(e.getAttribute('src').match(/v=(\d+)/)||[])[1]||'1';},rv=sv('roads');
-    const W=new Worker('js/roadworker.js?v=8&r='+rv+'&b='+sv('buildings')+'&s='+sv('shadows')),RW={w:W,ready:false,ver:-1,syncVer:-1,sj:null,pend:new Map(),id:0,failed:false,t0:performance.now()};
+    const W=new Worker('js/roadworker.js?v=10&r='+rv+'&b='+sv('buildings')+'&s='+sv('shadows')),RW={w:W,ready:false,ver:-1,syncVer:-1,sj:null,pend:new Map(),id:0,failed:false,t0:performance.now()};
     /* if it stops: everything is done here again as before, heights included (a full rebuild) */
     const failAll=()=>{if(RW.failed&&!net.remoteHeights) return;RW.failed=true;net.mirror=false;
       if(net.remoteHeights){net.remoteHeights=false;if(!net.job) net.startRebuild();else net._dirty=true;}
       for(const cb of RW.pend.values()){try{cb(null,'stopped');}catch(e){}}RW.pend.clear();};
     TN.RWfail=failAll;
     /* (for the trip recording: what the background builder did) */
-    const rwNote=(k,d)=>{try{if(rec&&rec.rec) rec.note('road builder',Object.assign({ev:k},d||{}));}catch(e){}};RW.note=rwNote;
+    const rwNote=(k,d)=>{rec.event('road-worker-'+k,d);};RW.note=rwNote;
     W.onmessage=e=>{const m=e.data;
       if(m.t==='ready'){RW.ready=true;rwNote('ready');}
-      else if(m.t==='heights'){const t0=performance.now();net.applyHeights(m.h);net.hVer=(net.hVer||0)+1;TN.prof('network',performance.now()-t0);}
-      else if(m.t==='synced'){RW.ver=m.ver;RW.syncedT=performance.now();}
-      else if(m.t==='cell'||m.t==='bld'||m.t==='error'){const cb=RW.pend.get(m.id);RW.pend.delete(m.id);if(cb) cb(m.t==='cell'?m.L:m.t==='bld'?m.R:null,m.t==='error'?m.msg:null,m.ver);
+      else if(m.t==='heights'&&m.ver===net.ver){rwNote('heights-installed',[m.ver,m.hVer]);const t0=performance.now();net.applyHeights(m.h);net.hVer=m.hVer;net.heightsRoadRevision=m.ver;TN.prof('network',performance.now()-t0);}
+      else if(m.t==='synced'){rwNote('completed',[m.ver,m.hVer]);RW.ver=m.ver;RW.hVer=m.hVer;RW.syncedT=performance.now();}
+      else if(m.t==='cell'||m.t==='bld'||m.t==='error'){const cb=RW.pend.get(m.id);RW.pend.delete(m.id);if(cb) cb(m.t==='cell'?m.L:m.t==='bld'?m.R:null,m.t==='error'?m.msg:null,m.ver,m.hVer);
+        if(m.t==='cell')rwNote('cell-completed',[m.id,m.k,m.ver,m.hVer]);
         if(m.t==='error'){rwNote('error',{msg:String(m.msg).slice(0,200)});
           /* an error while catching up with the network (not one area): the background builder is out of step, so
              everything goes back to being done here */
@@ -49,6 +61,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   const rem=TN.Rem?new TN.Rem(scene,net):null;
   const buses=TN.Buses?new TN.Buses(scene,net):null;TN.rec=rec;TN.buses=buses;const fuel=TN.Fuel?new TN.Fuel(scene,net):null;TN.fuel=fuel;const chg3d=TN.Chg3D?new TN.Chg3D(scene,net):null;TN.chg3d=chg3d;   /* (gas station canopies, Settings → 3D details) */   /* (STM live buses, Settings → The city) */
   const landmarks=TN.Landmarks&&!TN.MBXMODE?new TN.Landmarks(scene):null;
+  scene.detailLandmarks=landmarks;
   const garage=TN.Garage?new TN.Garage({scene:scene,note:(k,d)=>{try{if(rec&&rec.rec) rec.note(k,d);}catch(e){}}}):null;
   /* Can I park here? (City of Montréal parking signs, read when you stop) */
   const parking=TN.Parking?new TN.Parking({getCar:()=>track.car,getSpeed:()=>track.last?track.last.v:0,note:(k,d)=>{try{if(rec&&rec.rec) rec.note(k,d);}catch(e){}}}):null;TN.parking=parking;
@@ -94,7 +107,9 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
    cv.addEventListener('mousedown',down);cv.addEventListener('mousemove',move);cv.addEventListener('mouseup',up);}catch(e){}
   TN.app={map:map,net:net,track:track,scene:scene,rec:rec};
   const brk={t:0,v:0,d:0,k:0,moved:0};let lastFollowT=null,incT=0,dispHd=null,dispX=null,dispZ=null,mvX=null,mvZ=null,mvHd=null,dX=null,dZ=null,dH=null,dV=0;
-  let watchId=null,ready=false,camHd=null,gZoom=20.5,gPitch=55,camY=0,sKmh=0,autoZoom=20.5,zMaxNow=24;
+  let watchId=null,ready=false,camHd=null,lastFollowView=null,gZoom=20.5,gPitch=55,camY=0,sKmh=0,autoZoom=20.5,zMaxNow=24;
+
+  map.on('move',()=>{lastFollowView=null;});
 
   /* ---------- panel ---------- */
   function panel(html,buttons){
@@ -108,7 +123,9 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
 
   /* ---------- road tiles: the packs around the car (about 5 x 7 km), loaded in the background ---------- */
   const ROADS='https://app.mapkoon.com/tessynav-roads/';
+  const PREVIEW='https://raw.githubusercontent.com/Tessynav/tessynav-roads/preview-parking-data/';
   let idx=null,loading=new Set(),pending=[],covered=true;
+  function packURL(k){const [x,y]=k.split('_').map(Number),d=idx.r3t*idx.pack;return Math.abs(d-0.02)<1e-8&&x*d>=-74&& (x+1)*d<=-73.35&&y*d>=45.35&&(y+1)*d<=45.75?PREVIEW+'p/'+k+'.json':ROADS+'p/'+k+'.json';}
   fetch(ROADS+'index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>{idx=j;if(j&&TN.Store) TN.Store.use('roads',j.built||j.v);}).catch(()=>{});
   /* the packs along a planned route, saved in advance (roads and buildings), so nothing waits for data on the way */
   TN.prefetchRoute=function(coords){
@@ -118,7 +135,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
       const px=Math.floor(Math.floor(lng/idx.r3t)/idx.pack),py=Math.floor(Math.floor(lat/idx.r3t)/idx.pack);
       for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++) rk.add((px+dx)+'_'+(py+dy));
       const cx=Math.floor(lng/C),cy=Math.floor(lat/C);for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++) bk.add(Math.floor((cx+dx*4)/4)+'_'+Math.floor((cy+dy*4)/4));}
-    TN.Store.prefetch('roads',[...rk].map(k=>ROADS+'p/'+k+'.json'));
+    TN.Store.prefetch('roads',[...rk].map(packURL));
     if(TN.BTILES) TN.Store.prefetch('bld',[...bk].map(k=>TN.BTILES+'b/'+k+'.json'));
     if(TN.fb) TN.fb.note('prefetch',{roads:rk.size,buildings:bk.size});
   };
@@ -126,19 +143,21 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     if(!idx) return;
     const tx=Math.floor(lng/idx.r3t),ty=Math.floor(lat/idx.r3t),px=Math.floor(tx/idx.pack),py=Math.floor(ty/idx.pack);
     covered=idx.regions.some(r=>lng>=r.bbox[0]&&lng<=r.bbox[2]&&lat>=r.bbox[1]&&lat<=r.bbox[3]);
+    track.outsideCoverage=!covered;
     for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
       const k=(px+dx)+'_'+(py+dy);
       /* (not again if it's already here, on its way, waiting to be added, or being added right now) */
       if(net.packs.has(k)||loading.has(k)||pending.some(q=>q[0]===k)||(net.inAdd&&net.inAdd.has(k))) continue;
       loading.add(k);
       /* (from Tessy's storage when already saved; downloaded and saved otherwise) */
-      (TN.Store?TN.Store.json('roads',ROADS+'p/'+k+'.json'):fetch(ROADS+'p/'+k+'.json').then(r=>r.status===404?{missing:true}:(r.ok?r.json():null))).then(P=>{
+      (async()=>{const url=packURL(k);const get=u=>TN.Store?TN.Store.json('roads',u):fetch(u).then(r=>r.status===404?{missing:true}:(r.ok?r.json():null));if(url.startsWith(PREVIEW)){try{const p=await get(url);if(p&&!p.missing&&Array.isArray(p.w)&&p.w.length)return p;}catch(e){}}return get(ROADS+'p/'+k+'.json');})().then(P=>{
         if(P&&P.missing) P={w:[],b:[]};
         loading.delete(k);if(P) pending.push([k,P]);
       }).catch(()=>loading.delete(k));
     }
     /* forget packs far behind */
-    if(!net.job) for(const k of [...net.packs.keys()]){const [x,y]=k.split('_').map(Number);if(Math.abs(x-px)>2||Math.abs(y-py)>2){net.dropPack(k,true);if(!net._dirty) net.dirtyT=Date.now();net._dirty=true;}}
+    const neighborhoodReady=[-1,0,1].every(dx=>[-1,0,1].every(dy=>net.packs.has((px+dx)+'_'+(py+dy))));
+    if(!net.job&&neighborhoodReady) for(const k of [...net.packs.keys()]){const [x,y]=k.split('_').map(Number);if(Math.abs(x-px)>2||Math.abs(y-py)>2){net.dropPack(k,true);if(!net._dirty) net.dirtyT=Date.now();net._dirty=true;}}
   }
   setInterval(()=>{
     /* add the packs that arrived, then rebuild the network in small steps (see the main loop) */
@@ -154,10 +173,40 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   },600);
 
   /* ---------- GPS ---------- */
+  let lastObservation=-Infinity,lastLocationWrite=0,pendingLocation=null,savedLocation=null;
+  function persistLiveLocation(now,force=false){
+    if(!pendingLocation||!force&&now-lastLocationWrite<1000)return;
+    lastLocationWrite=now;
+    const value=JSON.stringify(pendingLocation);
+    if(value!==savedLocation){
+      try{localStorage.setItem('lastPos',value);savedLocation=value;}catch(e){}
+    }
+  }
+  addEventListener('pagehide',()=>persistLiveLocation(Date.now(),true));
   function onPos(p){
     const c=p.coords,now=Date.now();
+    if(!c||!Number.isFinite(c.latitude)||Math.abs(c.latitude)>90||
+       !Number.isFinite(c.longitude)||Math.abs(c.longitude)>180||
+       !Number.isFinite(c.accuracy)||c.accuracy<0)return false;
     rec.gps(c);
-    track.gps(now,c.longitude,c.latitude,c.accuracy,c.speed==null?null:c.speed*(TN.replay?TN.replay.k:1),c.heading);
+    const observation=track.isHybrid?TN.hybridFixTime(TN.replay?p.replayTime:p.timestamp,now,lastObservation):now;
+    // Match the time the vehicle was observed. Batched callbacks must not
+    // turn a sequence of fixes into several positions at the same instant.
+    const stamp=observation;
+    if(stamp!==null){
+      lastObservation=observation;
+      track.gps(stamp,c.longitude,c.latitude,c.accuracy,c.speed==null?null:c.speed*(TN.replay?TN.replay.k:1),c.heading,now);
+      if(track.isHybrid)TN.tunnel?.rememberFix(track.good);
+      const accepted=track.isHybrid?track.good?.t===stamp:track.last?.t===now;
+      if(!TN.replay&&accepted&&c.accuracy<=30){
+        gpsAcceptedT=now;gpsRestarts=0;
+        try{localStorage.setItem('tn2_gpsok','1');}catch(e){}
+      }
+    }
+    if(rec.rec)rec.gpsDiagnostic(TN.replay?'replay':'browser-geolocation',p.timestamp??null,now,
+      stamp!==null&&track.last?.t===now?now:null,
+      stamp!==null&&track.good?.t===stamp?(track.fixPending?'pending-worker':stamp):null);
+    if(stamp===null)return;
     if(garage){try{garage.fix(c.accuracy,c.speed);}catch(e){}}
     if(TN.habits){try{TN.habits.pos(c.longitude,c.latitude,c.speed,c.accuracy);}catch(e){}}   /* (a replay at 2x or 4x: the car moves that much faster) */
     $('speed').innerHTML=Math.round((c.speed||0)*3.6)+' <small>km/h</small>';
@@ -171,30 +220,62 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     else if(c.accuracy>=9999&&road){}
     else if(c.accuracy>60) $('status').innerHTML='Finding your car… <span class="g">GPS '+(c.accuracy>=9999?'searching':Math.round(c.accuracy)+' m')+'</span>';
     else $('status').innerHTML=(road||'Finding the road…')+' <span class="g">· GPS '+Math.round(c.accuracy)+' m'+(covered?'':' · outside the map')+'</span>';
-    if(c.accuracy<100){try{localStorage.setItem('lastPos',JSON.stringify([+c.longitude.toFixed(5),+c.latitude.toFixed(5)]));}catch(e){}}
-    wantPacks(c.longitude,c.latitude);
+    if(!TN.replay&&c.accuracy<100){
+      pendingLocation=[+c.longitude.toFixed(5),+c.latitude.toFixed(5)];
+      persistLiveLocation(now);
+    }
+    if(follow) wantPacks(c.longitude,c.latitude);
   }
-  let gpsStartT=0,gpsGoodT=0,gpsLastAcc=1e9,gpsRestarts=0;
+  let gpsStartT=0,gpsRestarts=0,gpsAcceptedT=0,gpsGeneration=0,gpsDenied=false;
+  function stopGpsWatch(){
+    ++gpsGeneration;
+    try{if(watchId!==null&&watchId>=0)navigator.geolocation.clearWatch(watchId);}catch(e){}
+    watchId=null;
+  }
+  function startGpsWatch(){
+    if(watchId!==null||TN.replay||gpsDenied)return;
+    if(!navigator.geolocation){$('status').textContent='Location unavailable in this browser';return;}
+    gpsStartT=Date.now();
+    const generation=++gpsGeneration;
+    try{
+      watchId=navigator.geolocation.watchPosition(p=>{
+        if(!TN.replay&&generation===gpsGeneration)onPos(p);
+      },error=>{
+        if(TN.replay||generation!==gpsGeneration)return;
+        if(error?.code===1){
+          stopGpsWatch();gpsDenied=true;
+          $('status').textContent='Location permission denied · tap Recenter to retry';
+        }else if(!track.car){
+          $('status').textContent='Waiting for GPS · retrying';
+        }
+      },{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+    }catch(e){$('status').textContent='Location unavailable · tap Recenter to retry';}
+  }
   function startFollow(){
     follow=true;userZoom=0;$('btn').classList.remove('free');
-    /* the car isn't placed yet (GPS still rough): bring the camera back to its last known spot, driving view */
-    if(!track.car||track.car.x==null){
+    if(ready&&(!track.car||track.car.x==null)){
       let c=null;try{c=JSON.parse(localStorage.getItem('lastPos')||'null');}catch(e){}
       try{map.easeTo({center:c||map.getCenter(),zoom:18.5,pitch:60,duration:900});}catch(e){}
     }
-    if(watchId===null){gpsStartT=Date.now();
-      watchId=navigator.geolocation.watchPosition(p=>{if(TN.replay) return;try{localStorage.setItem('tn2_gpsok','1');}catch(e){}
-          gpsLastAcc=p.coords.accuracy;if(gpsLastAcc<100) gpsGoodT=Date.now();onPos(p);},
-        ()=>{$('status').textContent='Location not available';},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}
+    startGpsWatch();
   }
-  function restartGps(){try{if(watchId!==null) navigator.geolocation.clearWatch(watchId);}catch(e){}watchId=null;startFollow();}
-  /* GPS watchdog: if the position stays rough (a network guess over 1 km) for more than 8 s, ask again;
-     that makes the browser switch to the car's precise GPS */
+  function restartGps(){
+    stopGpsWatch();lastObservation=-Infinity;startGpsWatch();
+  }
+  // Recover watches with callbacks that are silent, stale or too rough
+  // to place the car. Background retries preserve the user's camera.
   setInterval(()=>{
-    if(watchId===null||TN.replay) return;const now=Date.now();
-    if(now-gpsStartT>8000&&now-gpsGoodT>10000&&gpsLastAcc>1000&&gpsRestarts<5){gpsRestarts++;restartGps();}
+    if(watchId===null||TN.replay||gpsDenied)return;
+    const now=Date.now();
+    if(now-gpsStartT<=15000||now-gpsAcceptedT<=15000)return;
+    if(gpsRestarts<5){gpsRestarts++;restartGps();}
+    else if(!track.car)$('status').textContent='GPS unavailable · tap Recenter to retry';
   },4000);
-  $('btn').onclick=()=>{if(watchId!==null&&gpsLastAcc>1000) restartGps();else startFollow();};
+  $('btn').onclick=()=>{
+    gpsDenied=false;
+    if(watchId!==null&&!TN.replay&&Date.now()-Math.max(gpsStartT,gpsAcceptedT)>15000){gpsRestarts=0;restartGps();}
+    startFollow();
+  };
   /* start following Tessy by itself when location is already allowed (no Start tap needed);
      the first time on a new device, the Start button asks for permission as before */
   /* ---- filming mode (?orbit=olympic): for the TikTok / Reels videos. The camera circles one landmark slowly, like a
@@ -243,9 +324,8 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   (function autoStart(){
     if(TN.ORBIT) return;   /* (filming mode: no GPS, the camera circles a landmark instead) */
     let ok=false;try{ok=localStorage.getItem('tn2_gpsok')==='1';}catch(e){}
-    /* start once the map has loaded, plus a moment (like a natural tap on Start), so the GPS answers precisely */
-    const go=()=>{$('status').textContent='Finding your car…';const st=()=>setTimeout(()=>{if(watchId===null) startFollow();},1500);
-      if(ready) st();else map.once('load',st);};
+    // Map and model downloads must not block the GPS watch.
+    const go=()=>{if(watchId===null){$('status').textContent='Finding your car…';startFollow();}};
     if(navigator.permissions&&navigator.permissions.query){
       navigator.permissions.query({name:'geolocation'}).then(r=>{if(r.state==='granted'||(ok&&r.state!=='denied')) go();}).catch(()=>{if(ok) go();});
     }else if(ok) go();
@@ -253,7 +333,6 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   /* using the screen while following:
      - pinch / zoom buttons / scroll: your zoom is kept as an offset, and the map keeps following the car
      - dragging, rotating or tilting by hand: following pauses so you can look around; Recenter brings it back */
-  let userZoom=0;
   map.on('zoom',e=>{if(follow&&e.originalEvent) userZoom=Math.max(-4,Math.min(3,map.getZoom()-autoZoom));});
   /* zoom buttons (like Codriver's): they always work, even where the screen's pinch gesture doesn't reach the map */
   $('zin').onclick=()=>{userZoom=Math.min(3,userZoom+0.5);if(!follow) map.easeTo({zoom:map.getZoom()+0.5,duration:300});};
@@ -314,6 +393,12 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   /* while recording, the button shows the time since the recording started (minutes:seconds), so a moment can be
      pointed out ("at 12:30 I turned on ..."); the same time is what the recording uses */
   let recTick=null;
+  TN.configurePrivateVideo=()=>{
+    panel('<b>Private video</b><br><small>Enter the existing video upload password. Leave blank to disable video on this browser. The trip password encrypts the recording.</small>'+
+      '<br><input id="tn-video-pass" type="password" autocomplete="off" aria-label="Video upload password">',
+      [['Save',()=>{const input=$('tn-video-pass');try{TN.videoQueue.configure(input.value);hide();}
+         catch{panel('Video configuration could not be saved in this browser.',[['Close',hide]]);}}],['Cancel',hide]]);
+  };
   const recTime=()=>{const s=Math.max(0,Math.floor((Date.now()-rec.t0)/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
   $('rec').onclick=async(ev,force)=>{
     /* (a drive not uploaded yet: offered first, so a new recording doesn't replace it) */
@@ -327,65 +412,120 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   };
   async function uploadTrip(trip){
     panel('Encrypting and uploading…',[]);
-    try{const name=await TN.up.upload(trip);
+    try{if(trip.info?.video)await rec.videoDone;const name=await TN.up.upload(trip);
       /* remember it in this car's list of recordings (Trips button) */
       try{localStorage.removeItem('tn2_rec');}catch(e){}
   try{const L=JSON.parse(localStorage.getItem('tn2_trips')||'[]');L.unshift({n:name,t:Date.now(),d:Math.round((trip.dur||0)/60000)});localStorage.setItem('tn2_trips',JSON.stringify(L.slice(0,40)));}catch(e){}
-panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>Send this name to Claude.</small>',[['Close',hide]]);}
-    catch(e){panel('Upload failed:<br><small>'+String(e.message||e)+'</small><br><small>Your drive is kept in this car, it will be offered again next time.</small>',[['Try again',()=>uploadTrip(trip)],['Set up',()=>upCode(trip)],['Close',hide]]);}
+panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>Send this name to Claude.</small>',[['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);}
+    catch(e){panel('Upload failed:<br><small>'+String(e.message||e)+'</small><br><small>Your drive is kept in this car, it will be offered again next time.</small>',[['Try again',()=>uploadTrip(trip)],['Set up',()=>upCode(trip)],['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);}
   }
   /* (Nov 21: upload setup in the car with the short code from the phone) */
   function upCode(trip){
     const st='display:block;width:260px;max-width:80vw;margin:8px auto;padding:9px;font-size:16px;border-radius:8px;border:0';
-    panel('<b>Set up upload</b><br><small>On your phone: app.mapkoon.com/v1.html → Trips → Setup → Share to car.<br>Then type that code and your trip password here.</small>'+
-      '<input id="up-code" placeholder="6-character code" autocapitalize="off" autocomplete="off" style="'+st+'">'+
-      '<input id="up-cpass" type="password" placeholder="Trip password" style="'+st+'">',
-      [['Connect',async()=>{const c=$('up-code').value.trim().toLowerCase(),p=$('up-cpass').value;if(!c||!p) return;
+    panel('<b>Connect Trips</b><br><small>Generate a pairing code on your phone using this same development app.</small>'+
+      '<input id="up-code" placeholder="12-character code" autocomplete="off" autocapitalize="off" style="'+st+'">'+
+      '<input id="up-cpass" type="password" placeholder="Trip password" autocomplete="off" style="'+st+'">',
+      [['Connect',async()=>{const code=$('up-code').value.trim().toLowerCase(),pass=$('up-cpass').value;if(!code||!pass)return;
         panel('Connecting…',[]);
-        try{await TN.up.useCode(c,p);if(trip) uploadTrip(trip);else panel('Connected! This car can now upload trips.',[['Close',hide]]);}
-        catch(e){panel('Could not connect: '+String(e.message||e),[['Try again',()=>upCode(trip)],['Close',hide]]);}}],['Close',hide]]);
+        try{await TN.up.useCode(code,pass);if(trip)uploadTrip(trip);else showTrips();}
+        catch(e){panel('Could not connect: '+String(e.message||e).replace(/[<>&]/g,''),[['Try again',()=>upCode(trip)],['Close',hide]]);}
+      }],['Share from phone',shareTripCode],['Close',hide]]);
+  }
+  function shareTripCode(){
+    const st='display:block;width:260px;max-width:80vw;margin:8px auto;padding:9px;font-size:16px;border-radius:8px;border:0';
+    panel('<b>Share to car (phone only)</b><br><small>Use your existing credentials. They are never embedded in the application.</small>'+
+      '<input id="pair-token" type="password" placeholder="GitHub token" autocomplete="off" style="'+st+'">'+
+      '<input id="pair-pass" type="password" placeholder="Trip password" autocomplete="off" style="'+st+'">'+
+      '<input id="pair-admin" type="password" placeholder="Pairing admin secret" autocomplete="off" style="'+st+'">',
+      [['Generate code',async()=>{const token=$('pair-token').value.trim()||TN.up.get('token'),pass=$('pair-pass').value||TN.up.get('pass'),admin=$('pair-admin').value;if(!token||!pass||!admin)return;
+        panel('Creating encrypted code…',[]);
+        try{const code=await TN.up.shareCode(token,pass,admin);panel('<b style="font-size:26px;user-select:all">'+code+'</b><br><small>Enter on your Tesla within five minutes.</small>',[['Close',hide]]);}
+        catch(e){panel('Could not create code: '+String(e.message||e).replace(/[<>&]/g,''),[['Try again',shareTripCode],['Close',hide]]);}
+      }],['Close',hide]]);
   }
   /* ---------- Trips: the list of recordings ---------- */
   function tripLabel(n){const m=n.match(/trip-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})/);if(!m) return '';
     const d=new Date(+m[1],+m[2]-1,+m[3],+m[4],+m[5]);return d.toLocaleDateString('en-CA',{month:'short',day:'numeric'})+' \u00b7 '+m[4]+':'+m[5];}
   function showTrip(n){
     panel('Trip name:<br><b style="font-size:22px;user-select:all">'+n+'</b><br><small>Send this name to Claude.</small>',
-      [['\u25b6 Replay',()=>replay(n)],['Copy',()=>{try{navigator.clipboard.writeText(n).then(()=>panel('Copied:<br><b>'+n+'</b>',[['Close',hide]]),()=>{});}catch(e){}}],['Back',showTrips],['Close',hide]]);
+      [['\u25b6 Replay',()=>replay(n)],['Export diagnostics',()=>replay(n,undefined,true)],['Copy',()=>{try{navigator.clipboard.writeText(n).then(()=>panel('Copied:<br><b>'+n+'</b>',[['Close',hide]]),()=>{});}catch(e){}}],['Back',showTrips],['Close',hide]]);
   }
   /* ---------- Replay: play a recorded drive back on this screen (for videos, and to look at a moment again) ----------
      The recorded GPS goes through the same tracking, map and 3D as a live drive, so it looks like it did that day.
      Play / pause, a timeline to jump anywhere, 1x 2x 4x, and Film mode: every button hidden, only the map, car and
      buildings (tap the screen to bring the bar back for 3 s). The real GPS is ignored while replaying; X reloads the app. */
-  async function replay(n,passTry){
+  async function replay(n,passTry,exportOnly=false){
     if(rec.rec){panel('Stop the recording first, then replay.',[['Close',hide]]);return;}
     let pass=passTry||TN.up.get('pass');try{if(!pass) pass=sessionStorage.getItem('tn_rp_pass')||'';}catch(e){}
     if(!pass){
       panel('Trip password<br><small>The password the recordings are locked with (kept only until this page closes).</small><br><input id="tn-rpp" type="password" style="margin-top:10px;width:90%;font-size:18px;padding:10px;border-radius:10px;border:1px solid var(--tn-line);background:transparent;color:inherit">',
-        [['Open',()=>{const v=($('tn-rpp')||{}).value||'';if(v) replay(n,v);}],['Cancel',hide]]);
+        [['Open',()=>{const v=($('tn-rpp')||{}).value||'';if(v) replay(n,v,exportOnly);}],['Cancel',hide]]);
       setTimeout(()=>{try{$('tn-rpp').focus();}catch(e){}},50);return;}
     panel('Loading '+n+'…',[]);
     let trip=null;
-    try{const r=await fetch('https://raw.githubusercontent.com/Tessynav/tessynav-trips/main/trips/'+n+'.json?t='+Date.now(),{cache:'no-store'});
+    try{const token=TN.up.get('token');const r=await fetch('https://api.github.com/repos/Tessynav/tessynav-trips/contents/trips/'+encodeURIComponent(n)+'.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',...(token?{Authorization:'Bearer '+token}:{})}});
       if(!r.ok) throw new Error('not found ('+r.status+')');
       const e=await r.json(),b=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
       const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
       const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b(e.salt),iterations:e.iter||200000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
       let d;try{d=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b(e.iv)},key,b(e.data)));}
-      catch(x){try{sessionStorage.removeItem('tn_rp_pass');}catch(y){}panel('That password doesn’t open this trip.',[['Try again',()=>replay(n,'')],['Close',hide]]);return;}
+      catch(x){try{sessionStorage.removeItem('tn_rp_pass');}catch(y){}panel('That password doesn’t open this trip.',[['Try again',()=>replay(n,'',exportOnly)],['Close',hide]]);return;}
       if(e.gz) d=new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       trip=JSON.parse(new TextDecoder().decode(d));
       try{sessionStorage.setItem('tn_rp_pass',pass);}catch(x){}
     }catch(err){panel('Couldn’t load this trip: '+String(err.message||err).replace(/[<>&]/g,''),[['Back',showTrips],['Close',hide]]);return;}
-    const g=(trip.g||[]).filter(r=>r&&r[1]!=null&&r[2]!=null);
+    if(exportOnly){
+      const data={v:trip.v,start:trip.start,dur:trip.dur,g:trip.g,f:trip.f,p:trip.p,e:trip.e,x:trip.x,n:trip.n,diag:trip.diag,video:trip.info?.video};
+      const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
+      const url=URL.createObjectURL(blob),a=document.createElement('a');
+      a.href=url;a.download=n+'-diagnostics.json';a.textContent='Download diagnostics JSON';
+      panel('Diagnostics decrypted locally. This file contains private location data. Share only if you choose.',[['Download',()=>{document.body.appendChild(a);a.click();a.remove();}],['Back',()=>{URL.revokeObjectURL(url);showTrip(n); }]]);
+      setTimeout(()=>URL.revokeObjectURL(url),300000);return;
+    }
+    const delivery=new Map((trip.diag?.fixes||[]).map(entry=>[entry[0],entry]));
+    const g=(trip.g||[]).map((r,i)=>{
+      if(!r)return r;
+      const row=delivery.get(i),t=row?.[2],arrival=row?.[3]-trip.start;
+      return Number.isFinite(arrival)&&Math.abs(arrival-r[0])<=100?[arrival,...r.slice(1),t??null]:r;
+    }).filter(r=>r&&r[1]!=null&&r[2]!=null);
     if(g.length<10){panel('This trip has no GPS to replay.',[['Close',hide]]);return;}
-    hide();startReplay(g,n,trip.start);
+    hide();startReplay(g,n,trip.start,trip.n||[],trip.diag?.initial);
   }
-  function resetTrack(){const f=new TN.Track(net);for(const k of Object.keys(track)) delete track[k];Object.assign(track,f);}
-  function startReplay(g,n,t0){
+  function resetTrack(reason){
+    const f=new TN.Track(net);for(const k of Object.keys(track)) delete track[k];Object.assign(track,f);
+    lastObservation=-Infinity;
+    if(TN.tunnel){TN.tunnel.fixes=[];TN.tunnel.observation=null;}
+    wireDiagnostic();rec.event('pose-reset',reason);
+  }
+  function startReplay(g,n,t0,events=[],initial=null){
+    const routes=events.filter(e=>e[1]==='route line'&&Array.isArray(e[2]?.c)&&e[2].c.length>1).sort((a,b)=>a[0]-b[0]);
+    let shownRoute=null;
+    let fittedRoute=null,fitVersion=null;
+    const replayLine=()=>{
+      if(!TN.replay||!map.isStyleLoaded()) return;
+      const e=routes.filter(e=>e[0]<=TN.replay.t).pop();
+      const version=net.ver+':'+(net.hVer||0);
+      if(e===shownRoute&&fitVersion===version&&map.getSource('tn-replay-route')) return;
+      try{
+        if(e!==shownRoute||!fittedRoute){
+          fittedRoute=null;
+          if(e){const raw=e[2].c.map(c=>TN.toLocal(c[0],c[1])),pts=[raw[0]],cum=[0];
+            for(let i=1;i<raw.length;i++){const a=raw[i-1],b=raw[i],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/5));for(let j=1;j<=n;j++){const p=[a[0]+(b[0]-a[0])*j/n,a[1]+(b[1]-a[1])*j/n],q=pts[pts.length-1];cum.push(cum[cum.length-1]+Math.hypot(p[0]-q[0],p[1]-q[1]));pts.push(p);}}
+            fittedRoute={api:{net},route:{pts,cum,L:cum[cum.length-1]}};}
+        }
+        let coords=[];
+        if(fittedRoute){const R=fittedRoute.route;TN.Nav.prototype.fitRange.call(fittedRoute,0,R.pts.length-1);
+          coords=R.pts.map((p,i)=>{const a=R.pts[Math.max(0,i-1)],b=R.pts[Math.min(R.pts.length-1,i+1)],dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz)||1,m=R.sm[i]||[0,0,0,0];return TN.fromLocal(p[0]+m[1]-dz/len*m[0],p[1]+m[2]+dx/len*m[0]);});}
+        const data={type:'FeatureCollection',features:coords.length>1?[{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:coords}}]:[]};
+        if(map.getSource('tn-replay-route')) map.getSource('tn-replay-route').setData(data);else{map.addSource('tn-replay-route',{type:'geojson',data});map.addLayer({id:'tn-replay-route',type:'line',source:'tn-replay-route',layout:{'line-cap':'round','line-join':'round'},paint:{'line-color':'#2684ff','line-width':7}});}
+        shownRoute=e;fitVersion=version;
+      }catch(err){console.warn('Replay route fit',err);}
+    };
+    const routeTimer=setInterval(replayLine,500);
     /* (the sky, sun and shadows are worked out again right away, for the replayed moment) */
     const sky=()=>{try{scene.sunT=0;if(TN.shadows) TN.shadows.sunT=0;night();}catch(e){}};
-    try{if(watchId!==null&&watchId>=0) navigator.geolocation.clearWatch(watchId);}catch(e){}
-    watchId=-1;gpsLastAcc=5;   /* (the real GPS stays off; Recenter just recentres) */
+    stopGpsWatch();
+    watchId=-1;   /* (the real GPS stays off; Recenter just recentres) */
     const FILM_G=[
       /* (Nov 21: Film chooses what stays on screen, for the videos; remembered on this device. The map credits always stay) */
       ['ui','Buttons & search','#tn-search,#status,#tag,#rec,#trips,#ver,#btn,#zin,#zout,#panel,#tn-viewbtn,#tn-compass,#tn-gear,#tn-set,#tn-fbbtn,#tn-report,#tn-mute,#tn-upd,#tn-updpill,#tn-updbar,#tn-savemenu,#tn-park,#tn-chgcard,#tn-garage',false],
@@ -397,7 +537,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       ['pins','Map pins','.maplibregl-marker',false]];
     const R=TN.replay={g:g,i:0,t:g[0][0],k:1,play:true,dur:g[g.length-1][0],n:n,film:false,t0:typeof t0==='number'?t0:0};
     sky();
-    resetTrack();startFollow();
+    resetTrack('replay-start');
+    if(track.isHybrid&&initial?.pose)track.replayInitial=initial;
+    startFollow();
     const st=document.createElement('style');
     st.textContent='#tn-rp{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:50;display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:18px;background:rgba(20,22,26,.92);color:#fff;font:600 14px system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.4);width:min(760px,calc(100vw - 32px));box-sizing:border-box;transition:opacity .4s}'+
       '#tn-rp button{background:rgba(255,255,255,.12);border:0;color:#fff;border-radius:12px;height:40px;min-width:44px;padding:0 10px;font:600 14px system-ui;cursor:pointer;flex:none}#tn-rp button.on{background:#2f6fe4}#tn-rp .tm{font-variant-numeric:tabular-nums;flex:none;min-width:92px;text-align:center}'+
@@ -416,6 +558,24 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       '<button data-k="1" class="on">1×</button><button data-k="2">2×</button><button data-k="4">4×</button><button class="cl">Clip</button><button class="fm">Film</button><button class="x" aria-label="End replay">✕</button>';
     document.body.appendChild(bar);
     bar.querySelector('.nm').textContent='Replay · '+n;
+    const auditBtn=document.createElement('button');auditBtn.textContent='Test';auditBtn.title='Export replay tracking measurements';
+    auditBtn.onclick=()=>{const data={trip:n,tracking:track.engine?48:46,engine:track.engine||'v2',samples:R.audit||[],telemetry:R.telemetry||null,duration:R.dur,complete:R.i>=g.length};
+      const download=()=>{const u=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));const a=document.createElement('a');a.href=u;a.download=n+'-tracking-v'+data.tracking+'.json';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),60000);};
+      const name=n.replace(/[^a-zA-Z0-9_-]/g,'_')+'-tracking-'+Date.now()+'-'+Math.random().toString(36).slice(2,8);
+      let encrypted=null,busy=false;
+      const upload=async()=>{if(busy)return;busy=true;panel('Encrypting and uploading replay diagnostics…',[]);
+        try{const token=TN.up.get('token'),pass=TN.up.get('pass')||sessionStorage.getItem('tn_rp_pass');if(!token||!pass)throw Error('Pair this browser with your trips repository first.');
+          if(!encrypted)encrypted=await TN.up.encrypt(data,pass);
+          const url='https://api.github.com/repos/Tessynav/tessynav-trips/contents/diagnostics/'+name+'.json';
+          const headers={Accept:'application/vnd.github+json',Authorization:'Bearer '+token,'Content-Type':'application/json'};
+          const res=await fetch(url,{method:'PUT',headers,body:JSON.stringify({message:'Replay diagnostics '+name,content:btoa(encrypted)})});
+          if(!res.ok)throw Error('GitHub '+res.status);
+          panel('Encrypted diagnostics uploaded successfully.<br><small>'+name+'.json</small>',[['Close',hide]]);
+        }catch(e){panel('Diagnostics upload failed: '+String(e.message||e).replace(/[<>&]/g,'')+'<br><small>Keep this replay open to retry.</small>',[['Retry',upload],['Download JSON',download],['Close',hide]]);}finally{busy=false;}
+      };
+      panel('Replay diagnostics contain private route data. Upload encrypted to your existing private trips repository?', [['Upload encrypted',upload],['Download JSON',download],['Cancel',hide]]);
+    };
+    bar.appendChild(auditBtn);
     const fmt=ms=>{const s=Math.max(0,Math.floor(ms/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
     const sl=bar.querySelector('input'),tm=bar.querySelector('.tm'),pp=bar.querySelector('.pp');
     let dragging=false;
@@ -423,7 +583,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     pp.onclick=()=>{if(R.i>=g.length) seek(0);R.play=!R.play;ui();};
     bar.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{R.k=+b.dataset.k;bar.querySelectorAll('[data-k]').forEach(o=>o.classList.toggle('on',o===b));});
     /* jumping on the timeline: the car starts fresh from there, like opening the app at that spot */
-    const seek=f=>{R.t=g[0][0]+f*(R.dur-g[0][0]);let i=0;while(i<g.length&&g[i][0]<R.t) i++;R.i=i;resetTrack();frameBody.rpCar=null;
+    const seek=f=>{R.audit=[];R.telemetry=null;R.telemetryState=null;R.telemetryBin=null;R.previousMainMs=null;R.t=g[0][0]+f*(R.dur-g[0][0]);let i=0;while(i<g.length&&g[i][0]<R.t) i++;R.i=i;resetTrack('replay-seek');if(i===0&&track.isHybrid&&initial?.pose)track.replayInitial=initial;frameBody.rpCar=null;
       if(!R.play){R.play=true;setTimeout(()=>{R.play=false;ui();},1200);}   /* (paused: play 1 s so the car appears at the new spot, then hold) */
       startFollow();ui();sky();};
     sl.oninput=()=>{dragging=true;tm.textContent=fmt(+sl.value/1000*(R.dur-g[0][0]))+' / '+fmt(R.dur-g[0][0]);};
@@ -471,14 +631,14 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     bar.querySelector('.x').onclick=()=>{
       clearInterval(R.timer);clearTimeout(idleT);bar.remove();st.remove();document.body.classList.remove('tn-film');FILM_G.forEach(g=>document.body.classList.remove('tnh-'+g[0]));
       document.removeEventListener('pointerdown',wake,true);document.removeEventListener('mousemove',wake,true);
-      TN.replay=null;frameBody.rpCar=null;resetTrack();restartGps();sky();
+      clearInterval(routeTimer);try{if(map.getLayer('tn-replay-route')) map.removeLayer('tn-replay-route');if(map.getSource('tn-replay-route')) map.removeSource('tn-replay-route');}catch(e){} TN.replay=null;frameBody.rpCar=null;resetTrack('replay-end');restartGps();sky();
       $('speed').innerHTML='0 <small>km/h</small>';};
     /* the clock: recorded GPS fixes are given to the app at the moment they came in that day (times the speed) */
     let last=performance.now(),uiT=0;
-    R.timer=setInterval(()=>{const now=performance.now(),dt=Math.min(250,now-last);last=now;
+    R.timer=setInterval(()=>{const now=performance.now(),dt=now-last;last=now;
       if(R.play&&!dragging){R.t+=dt*R.k;
         while(R.i<g.length&&g[R.i][0]<=R.t){const r=g[R.i++];
-          onPos({coords:{latitude:r[1],longitude:r[2],accuracy:r[3]==null?5:r[3],speed:r[4],heading:r[5]}});}
+          onPos({timestamp:r[6]??null,replayTime:Date.now()-(R.t-r[0])/R.k,coords:{latitude:r[1],longitude:r[2],accuracy:r[3]==null?5:r[3],speed:r[4],heading:r[5]}});}
         if(R.i>=g.length){R.play=false;R.t=R.dur;}
         if(R.clipEnd&&R.t>=R.clipEnd){R.play=false;R.clipEnd=null;}}
       if(now-uiT>250){uiT=now;ui();}
@@ -505,12 +665,12 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     const render=()=>{
       const mine=new Set(L.map(x=>x.n));
       const rows=L.map(x=>({n:x.n,sub:tripLabel(x.n)+(x.d?' \u00b7 '+x.d+' min':'')+' \u00b7 this car'})).concat((more||[]).filter(n=>!mine.has(n)).map(n=>({n:n,sub:tripLabel(n)})));
-      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(repoErr?repoErr:more===null?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div>',[['Close',hide]]);return;}
+      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(repoErr?repoErr:more===null?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div>',[['Reconnect',()=>upCode(null)],['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);return;}
       const bin='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
       panel('<b>Recordings</b><div id="tn-trips" style="max-height:50vh;overflow:auto;margin-top:10px;text-align:left">'+
         rows.slice(0,30).map((r,i)=>'<div data-row="'+i+'" style="display:flex;align-items:center;gap:8px;padding:8px 6px 8px 10px;border-bottom:1px solid var(--tn-line)">'+
           '<div data-i="'+i+'" style="flex:1;min-width:0;padding:4px 0;cursor:pointer">'+r.n+'<br><small style="color:var(--tn-sub)">'+r.sub+'</small></div>'+
-          '<button data-del="'+i+'" aria-label="Delete trip" style="flex:none;width:48px;height:48px;border:none;border-radius:10px;background:transparent;color:#e5534b;display:flex;align-items:center;justify-content:center;cursor:pointer">'+bin+'</button></div>').join('')+'</div>',[['Close',hide]]);
+          '<button data-del="'+i+'" aria-label="Delete trip" style="flex:none;width:48px;height:48px;border:none;border-radius:10px;background:transparent;color:#e5534b;display:flex;align-items:center;justify-content:center;cursor:pointer">'+bin+'</button></div>').join('')+'</div>',[['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);
       document.querySelectorAll('#tn-trips [data-i]').forEach(el=>el.onclick=()=>showTrip(rows[+el.dataset.i].n));
       /* the trash button asks first, right in that row */
       document.querySelectorAll('#tn-trips [data-del]').forEach(el=>el.onclick=()=>{
@@ -541,32 +701,28 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     [['Upload it',()=>uploadTrip(saved)],['Delete',()=>{try{localStorage.removeItem('tn2_rec');}catch(e){}hide();}]]),1500);
 
   /* ---------- version and updates ----------
-     The check asks GitHub itself (not the website copy, which can be up to 10 minutes behind), so it sees an
-     upload within about a minute. "Update now" reloads; if the website copy is still behind, it waits and retries
-     on its own until the new files are there. */
+     The development channel checks its own deployed HTML and module versions. */
   /* the files this page actually loaded (from the loader in index.html; older pages: the script tags) */
   const mine=(window.TN_FILES&&window.TN_FILES.length)?window.TN_FILES.slice():[...document.querySelectorAll('script[src]')].map(s=>s.getAttribute('src')).filter(s=>/^js\//.test(s));
-  const label=s=>{const m=s.match(/js\/([\w-]+)\.js\?v=(\d+)/);return m?m[1]+' v'+m[2]:s;};
+  const revision=document.querySelector('meta[name="mapkoon-revision"]')?.content;
+  if(/^[a-f0-9]{40}$/.test(revision||'')) mine.push('revision:'+revision);
+  const label=s=>{if(s.startsWith('revision:')) return 'Deployment '+s.slice(9,16);const m=s.match(/js\/([\w-]+)\.js\?v=(\d+)/);return m?m[1]+' v'+m[2]:s;};
   /* the files as a tidy two-column table, sorted by name (instead of one long line) */
-  const table=list=>{const it=list.map(f=>{const m=f.match(/js\/([\w-]+)\.js\?v=(\d+)/);return m?[m[1],'v'+m[2]]:[f,''];}).sort((x,y)=>x[0].localeCompare(y[0]));
+  const table=list=>{const it=list.filter(f=>!f.startsWith('revision:')).map(f=>{const m=f.match(/js\/([\w-]+)\.js\?v=(\d+)/);return m?[m[1],'v'+m[2]]:[f,''];}).sort((x,y)=>x[0].localeCompare(y[0]));
     /* (4 narrow columns, scrolling if needed: the list grew past the height of the Tesla screen and the Close button was cut off) */
     return '<div style="display:grid;grid-template-columns:repeat('+(innerWidth>620?4:2)+',minmax(0,1fr));gap:2px 12px;font-size:12.5px;text-align:left;margin:8px 0 2px;max-height:46vh;overflow:auto">'+
       it.map(x=>'<div style="display:flex;justify-content:space-between;gap:6px;border-bottom:1px solid rgba(127,127,127,.18);padding:1px 0;white-space:nowrap"><span>'+x[0]+'</span><span style="opacity:.6">'+x[1]+'</span></div>').join('')+'</div>';};
   async function latest(){
     const parse=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>m[1]);
-    const api='https://api.github.com/repos/Tessynav/tessynav.github.io/contents/v2/index.html?t='+Date.now();
-    const token=TN.up.get('token');
-    /* 1. GitHub itself (with the saved token if it works, otherwise without) */
-    for(const useTok of token?[true,false]:[false]){
-      try{
-        const h={'Accept':'application/vnd.github+json'};if(useTok) h['Authorization']='Bearer '+token;
-        const r=await fetch(api,{headers:h,cache:'no-store'});
-        if(r.ok){const j=await r.json();const l=parse(atob(j.content.replace(/\n/g,'')));if(l.length) return l;}
-      }catch(e){}
-    }
-    /* 2. GitHub's raw copy (a few minutes behind at most), 3. the website copy */
-    for(const u of ['https://raw.githubusercontent.com/Tessynav/tessynav.github.io/main/v2/index.html?t='+Date.now(),location.pathname+'?check='+Date.now()]){
-      try{const r=await fetch(u,{cache:'no-store'});if(r.ok){const l=parse(await r.text());if(l.length) return l;}}catch(e){}
+    const check=new URL(location.pathname,location.origin);
+    check.searchParams.set('check',Date.now());
+    const response=await fetch(check,{cache:'no-store'});
+    if(response.ok){
+      const html=await response.text();
+      if(/window\.TN_CHANNEL=['"]v2-first-dev['"]/.test(html)){
+        const list=parse(html).filter(f=>/^js\/[\w-]+\.js\?v=\d+$/.test(f));
+        if(list.length){const rev=html.match(/<meta name="mapkoon-revision" content="([a-f0-9]{40})">/);if(rev) list.push('revision:'+rev[1]);return list;}
+      }
     }
     throw new Error('no connection');
   }
@@ -592,13 +748,13 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     setTimeout(go,1200);
   }
   $('ver').onclick=async()=>{
-    panel('Checking GitHub…',[]);
+    panel('Checking development updates…',[]);
     try{
       const now=await latest();
       if(now.join('|')!==mine.join('|')){
         const changed=now.filter(x=>mine.indexOf(x)<0).map(label).join(', ');
         panel('Update available: <b>'+changed+'</b><br><br>Running now:'+table(mine),[['Update now',()=>update(now)],['Later',hide]]);
-      }else panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:4px">'+TN.roccoSVG(40)+'</div>':'')+'<b>MapKoon</b> · build '+TN.APPBUILD+'<br><span style="font-size:14px">Heights: '+(TN.HV2?'new':'current')+'</span>'+table(mine)+'<br>You have the latest version.',[['Close',hide]]);
+      }else panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:4px">'+TN.roccoSVG(40)+'</div>':'')+'<b>MapKoon</b> · dev build '+TN.APPBUILD+'<br><span style="font-size:14px">Heights: '+(TN.HV2?'new':'current')+'</span>'+table(mine)+'<br>You have the latest version.',[['Close',hide]]);
     }catch(e){panel('Could not check: '+String(e.message||e),[['Close',hide]]);}
   };
   /* the app checks for updates by itself (20 s after opening, then every 10 minutes); a found update shows a dot on
@@ -637,17 +793,19 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     let target=null,tries=0,prev=null;
     try{target=JSON.parse(sessionStorage.getItem('tn2_target')||'null');tries=+sessionStorage.getItem('tn2_tries')||0;prev=JSON.parse(sessionStorage.getItem('tn2_prev')||'null');}catch(e){}
     if(!target) return;
-    if(target.join('|')===mine.join('|')){
+    const legacyTarget=!target.some(x=>x.startsWith('revision:'));
+    const installed=legacyTarget?mine.filter(x=>!x.startsWith('revision:')):mine;
+    if(target.join('|')===installed.join('|')){
       try{sessionStorage.removeItem('tn2_target');}catch(e){}
       const changed=mine.filter(x=>!prev||prev.indexOf(x)<0).map(label).join(', ');
       setTimeout(()=>panel('Updated: <b>'+(changed||mine.map(label).join(', '))+'</b>',[['Close',hide]]),800);
       return;
     }
     if(tries>=8){try{sessionStorage.removeItem('tn2_target');}catch(e){}
-      setTimeout(()=>panel('GitHub is taking longer than usual to publish. Try Version again in a few minutes.',[['Close',hide]]),800);return;}
+      setTimeout(()=>panel('Cloudflare is taking longer than usual to deliver the update. Try Version again in a few minutes.',[['Close',hide]]),800);return;}
     try{sessionStorage.setItem('tn2_tries',String(tries+1));}catch(e){}
     let left=20;
-    const tick=()=>{panel('Finishing the update… GitHub is still publishing the new files.<br><small>Trying again in '+left+' s (try '+(tries+1)+' of 8)</small>',[['Cancel',()=>{try{sessionStorage.removeItem('tn2_target');}catch(e){}hide();clearInterval(iv2);}]]);
+    const tick=()=>{panel('Finishing the update… Cloudflare is still delivering the new files.<br><small>Trying again in '+left+' s (try '+(tries+1)+' of 8)</small>',[['Cancel',()=>{try{sessionStorage.removeItem('tn2_target');}catch(e){}hide();clearInterval(iv2);}]]);
       if(left--<=0){clearInterval(iv2);location.replace(location.pathname+TN.keepQuery('r='+Date.now()));}};
     const iv2=setInterval(tick,1000);setTimeout(tick,500);
   })();
@@ -714,8 +872,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        Not after an update reload. */
     let wm='always';try{wm=(JSON.parse(localStorage.getItem('tn2_settings')||'{}').welcome)||'always';}catch(e){}
     const want=wm==='always'||(wm==='first'&&first);
-    if(!/[?&]welcome=0/.test(q)&&!TN.ORBIT&&(/[?&]welcome=1/.test(q)||(want&&!/[?&]r=\d/.test(q)))){
-      TN.welcome={t0:0,dur:6200,done:false};
+    const forced=/[?&]welcome=1/.test(q);
+    if(!/[?&]welcome=0/.test(q)&&!TN.ORBIT&&(forced||(want&&!/[?&]r=\d/.test(q)))){
+      TN.welcome={t0:0,dur:6200,done:false,forced};
       const stop=()=>{if(TN.welcome&&!TN.welcome.done){TN.welcome.done=true;try{localStorage.setItem('tn2_welcomed','1');}catch(x){}}};
       map.getCanvasContainer().addEventListener('pointerdown',stop,{once:true});
       setTimeout(()=>{if(TN.welcome&&!TN.welcome.t0) TN.welcome.done=true;},30000);   /* (no car found in time: skipped) */
@@ -730,15 +889,57 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         setTimeout(()=>d.classList.remove('on'),5200);setTimeout(()=>{d.remove();st.remove();},6000);
         try{if(TN.voice&&TN.voice.say&&!(TN.settings&&TN.settings.voice===false)) TN.voice.say(fr?'Salut, moi c\u2019est Rocco. Bienvenue dans MapKoon !':'Hi, I\u2019m Rocco. Welcome to MapKoon!');}catch(e){}};}}catch(e){}
   /* snapshots are taken right after the map is drawn (the picture is only complete at that moment) */
-  map.on('render',()=>{if(rec.rec) rec.shoot(map.getCanvas(),map);});
+  map.on('render',()=>{if(rec.rec){const t=performance.now();rec.shoot(map.getCanvas(),map);TN.prof('recording',performance.now()-t);}});
   let last=performance.now(),fpsN=0,fpsT=performance.now(),worst=0,lastRec=0,prevCar=null,lastFps=0;
   let loopErr=0;
+  let displayFrameId=0;
   function loop(){
     requestAnimationFrame(loop);
+    const measure=replayTelemetry&&TN.replay?.play;
+    const record=!!rec.rec,start=measure||record?performance.now():0;displayFrameId++;
     try{frameBody();}catch(e){if(loopErr++<5) console.warn('frame',e);}
+    finally{if(measure&&TN.replay)TN.replay.previousMainMs=performance.now()-start;if(record)rec.previousFrameMs=performance.now()-start;}
+  }
+  const replayTelemetry=new URLSearchParams(location.search).has('replayTelemetry');
+  function appendReplayTelemetry(report,rows,row,limit){
+    if(rows.length<limit)rows.push(row);else report.dropped++;
+  }
+  function recordReplayFrame(R,car,gap,trackingMs,renderedHeading,headlightHeading){
+    const road=car.snapped?(car.w?.id??car.wid??null):null;
+    const lane=road!==null&&Number.isInteger(car.lane)?car.lane:null;
+    const worker=track.workerFailed?'fallback':!track.engine?'legacy':
+      track.workerRequest||track.syncJob?'building':track.revision===undefined?'starting':'ready';
+    const report=R.telemetry||(R.telemetry={schema:2,seconds:[],transitions:[],gaps:[],pose:[],dropped:0});
+    const second=Math.floor(R.t/1000);
+    let bin=R.telemetryBin;
+    if(!bin||bin.second!==second){
+      bin=R.telemetryBin={second,frames:0,maxGapMs:0,maxTrackingMs:0,over33Ms:0,over50Ms:0};
+      appendReplayTelemetry(report,report.seconds,bin,3600);
+    }
+    bin.frames++;bin.maxGapMs=Math.max(bin.maxGapMs,Math.round(gap*10)/10);
+    bin.maxTrackingMs=Math.max(bin.maxTrackingMs,Math.round(trackingMs*10)/10);
+    if(gap>33.4)bin.over33Ms++;
+    if(gap>50)bin.over50Ms++;
+    const prev=R.telemetryState;
+    if(!prev||prev.road!==road||prev.lane!==lane||prev.worker!==worker){
+      const next={t:Math.round(R.t),road,lane,worker,net:net.ver};
+      appendReplayTelemetry(report,report.transitions,next,4096);
+      R.telemetryState=next;
+    }
+    const last=report.pose[report.pose.length-1];
+    if(!last||R.t-last.t>=200){
+      const finite=n=>Number.isFinite(n)?Math.round(n*100)/100:null;
+      appendReplayTelemetry(report,report.pose,{t:Math.round(R.t),road,lane,
+        rawHeading:finite(track.rawGpsHeading),matchedHeading:finite(car.matchedHeading),
+        renderedHeading:finite(renderedHeading),rightOffsetM:finite(car.snapped?car.lat:null),
+        direction:car.snapped?(car.dir??null):null,headlightHeading:finite(headlightHeading)},18000);
+    }
+    if(gap>50)appendReplayTelemetry(report,report.gaps,{t:Math.round(R.t),gapMs:Math.round(gap),road,worker,
+      previousMainMs:R.previousMainMs==null?null:Math.round(R.previousMainMs*10)/10,
+      mapNetworkBusy:!!net.job,mapWorkerReady:!!(TN.RW?.ready&&!TN.RW.failed)},1024);
   }
   function frameBody(){
-    const pnow=performance.now(),dt=Math.min(0.25,(pnow-last)/1000);worst=Math.max(worst,pnow-last);last=pnow;
+    const pnow=performance.now(),gap=pnow-last,dt=Math.min(0.25,gap/1000);worst=Math.max(worst,gap);last=pnow;
     fpsN++;if(pnow-fpsT>=1000){rec.second(fpsN,worst);if(TN.fb) TN.fb.second(fpsN,worst);lastFps=fpsN;fpsN=0;worst=0;fpsT=pnow;}
     if(!ready) return;
     /* one shared budget for background work each frame (about 7 ms): the road network first, then roads,
@@ -759,7 +960,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     {const RW=TN.RW;if(RW&&RW.ready&&!RW.failed&&!net.job&&RW.syncVer!==net.ver&&!(RW.syncVer!==RW.ver&&RW.syncT&&performance.now()-RW.syncT<15000)){const tn=performance.now();
       if(!RW.sj){RW.sj=net.workerSyncJob();RW.sjVer=net.ver;}
       let r;do{r=RW.sj.next();}while(!r.done&&performance.now()-tn<Math.max(1,Math.min(3,TN.workLeft())));
-      if(r.done){RW.sj=null;if(RW.sjVer===net.ver){try{RW.w.postMessage(r.value.msg,r.value.transfer);RW.syncVer=net.ver;RW.syncT=performance.now();}catch(e){if(TN.RWfail) TN.RWfail();}}}
+      if(r.done){RW.sj=null;if(RW.sjVer===net.ver){try{r.value.msg.hVer=(net.hVer||0)+(r.value.msg.remote?1:0);RW.w.postMessage(r.value.msg,r.value.transfer);RW.note?.('requested',[net.ver,r.value.msg.hVer]);RW.syncVer=net.ver;RW.syncT=performance.now();}catch(e){if(TN.RWfail) TN.RWfail();}}}
       TN.prof('network',performance.now()-tn);}}
     const t0=performance.now();
     /* (a paused replay: the car stays exactly where it is. The tracking otherwise kept moving it ahead on its last
@@ -767,6 +968,16 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     let car;
     if(TN.replay&&!TN.replay.play&&frameBody.rpCar) car=Object.assign({},frameBody.rpCar);
     else{car=track.frame(Date.now(),dt);if(TN.replay&&car) frameBody.rpCar=Object.assign({},car);}
+    const rawDiagnostic=(rec.rec||replayTelemetry&&TN.replay?.play)&&car?{pose:[car.x,car.y,car.z,car.hd],id:car.wid??null,locked:!!car.snapped}:null;
+    // Replay-only telemetry; never modifies tracking or sends location data.
+    if(TN.replay?.play&&car&&Number.isFinite(car.x)&&Number.isFinite(car.z)){
+      const R=TN.replay,A=R.audit||(R.audit=[]),p=A[A.length-1];
+      if(!p||R.t<p.t||R.t-p.t>=100){
+        if(p&&R.t<p.t) A.length=0;
+        if(A.length<30000) A.push({t:R.t,x:car.x,z:car.z,hd:car.hd,lat:car.lat,w:car.w?.id??car.wid??null,on:!!car.snapped,engine:car.engine||'v2',net:net.ver});
+      }
+    }
+    const replayTrackingMs=replayTelemetry&&TN.replay?.play?performance.now()-t0:0;
     if(garage&&car){try{car=garage.frame(car,track.last?track.last.v:0);}catch(e){}}
     TN.prof('track',performance.now()-t0);
     if(car&&car.x!=null){
@@ -776,7 +987,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       /* navigating: on straight roads the car keeps its normal tracking (steady); in turns it follows the route's curve,
          blended in and out gradually (Settings: glue Off / In turns / Always) */
       const glueAll=TN.glueAll(),glueTurns=!(TN.settings&&TN.settings.glueTurns===false);
-      if(nav&&nav.active&&(glueAll||glueTurns)){try{const pc=nav.place(car,track.last,Date.now(),dt);
+      if(!track.engine&&nav&&nav.active&&(glueAll||glueTurns)){try{const pc=nav.place(car,track.last,Date.now(),dt);
           /* (Nov 22, trip 16:00: in the tunnel the car's own position estimate drifted up to 9 m sideways and the car
              swung across the lanes: in a tunnel, on a route, the car stays on the route's line, moving at its speed) */
           if(glueAll||(pc&&track.last&&track.last.dr)){if(pc) car=pc;frameBody.gw=0;}
@@ -787,7 +998,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       /* the car on screen is DRIVEN like a real car: it only moves forward along its nose and steers toward where
          it should be (a point a little ahead on its path), within a real turning circle. Corrections happen by
          steering, never by sliding, so it can't move sideways (corners, roundabouts, parking lots). */
-      {const vT=track.last?track.last.v:0;
+      if(track.isHybrid&&car.engine){dX=car.x;dZ=car.z;dH=car.hd;dispHd=car.hd;TN.drawnCar={x:dX,z:dZ};}
+      else {const vT=track.last?track.last.v:0;
        /* (just released from the route after leaving it: placed straight at the real position if it's more than
           8 m away, rather than driving across a median to get there) */
        const justRel=nav&&nav.relAt&&Date.now()-nav.relAt<1500;
@@ -818,14 +1030,45 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        car=Object.assign({},car,{x:dX,z:dZ,hd:dH});dispHd=dH;}
       /* the car's height changes at most 5 m per second: when it moves onto a road piece at another height (a ramp
          beside a raised highway, after navigation ends), it glides up or down instead of jumping 10 m at once */
-      {const yT=car.y||0;if(TN._ys==null||Math.abs(yT-TN._ys)>30) TN._ys=yT;else{const st=5*Math.min(0.1,dt||0.016);TN._ys+=Math.max(-st,Math.min(st,yT-TN._ys));}}
       /* (the drawn car follows the tracking directly again: the extra sideways smoothing of builds 116 and 117 caused the
          stepping and the zigzag on screen, while the tracking itself, in the recordings, was smooth) */
+      // Run the road scene before vehicle placement and guidance consume its triangles.
+      const carLL=TN.fromLocal(car.x,car.z),v=track.last?.v||0;
+      const head=car.hd*TN.R;
+      TN.aheadDir=follow&&Number.isFinite(head)&&v>4?[Math.sin(head),Math.cos(head)]:null;
+      const ac=follow?{lng:carLL[0],lat:carLL[1]}:map.getCenter();
+      scene.update(ac.lng,ac.lat);
+      if(TN.tunnel)try{TN.tunnel.update(dt,track.isHybrid?car:null,track.good);}catch(e){}
+      let presentation=null;
+      if(track.isHybrid&&!TN.inGarage){
+        presentation=scene.vehicleSurface(car,track.good?.acc);
+        if(track.presentationState==='gps-last-known'){
+          const status=$('status');
+          if(status)status.textContent='Last known position · waiting for GPS';
+        }else if(presentation?.kind==='surface-pending'||presentation?.kind==='unsupported-near-road'){
+          const status=$('status');
+          if(status)status.textContent=presentation.kind==='surface-pending'?'Loading road surface…':'GPS position approximate · road uncertain';
+        }
+        if(presentation?.point){
+          car=Object.assign({},car,{x:presentation.point[0],z:presentation.point[1]});
+          TN.drawnCar={x:car.x,z:car.z};
+        }
+      }
+
+      // A current triangle on the confirmed strip supplies presentation height.
+      // The hybrid already manages uncertain vertical transitions. Applying a
+      // second height filter here can leave the model and camera on different decks.
+      const hybridPose=track.isHybrid&&!!car.engine;
+      const yT=TN.tunnel?.vehicleHeight()??(hybridPose&&car.snapped?presentation?.hit?.h:null)??(car.y||0);
+      if(hybridPose||TN._ys==null||car.groundReset||Math.abs(yT-TN._ys)>30)TN._ys=yT;
+      else{const st=5*Math.min(0.1,dt||0.016);TN._ys+=Math.max(-st,Math.min(st,yT-TN._ys));}
       scene.placeCar(car.x,car.z,TN._ys,dispHd,track.last?track.last.v:0,dt);
       if(ground){try{ground.update({x:car.x,z:car.z,hd:dispHd},dt);}catch(e){}}
-      if(TN.shadows){try{const sl=TN.fromLocal(car.x,car.z);TN.shadows.update(sl[0],sl[1],{x:car.x,z:car.z,y:car.y,hd:dispHd,br:car.br});}catch(e){}}
-      try{scene.updateBeam(car);}catch(e){}
-      if(nav){try{nav.update(dt);}catch(e){}}
+      if(TN.shadows){try{const sl=TN.fromLocal(car.x,car.z);TN.shadows.update(sl[0],sl[1],{x:car.x,z:car.z,y:TN._ys,hd:dispHd,br:car.br});}catch(e){}}
+      let beamHeading;
+      try{beamHeading=scene.updateBeam(hybridPose?{...car,y:TN._ys,hd:dispHd}:car);}catch(e){}
+      if(replayTelemetry&&TN.replay?.play)recordReplayFrame(TN.replay,car,gap,replayTrackingMs,dispHd,beamHeading);
+      if(nav){try{nav.update(dt,track.engine?car:null);}catch(e){}}
       /* without a route: the speed limit of the road the car is on (from the road tiles) */
       if(nav&&!nav.active){try{const rc=track.car;nav.showLimit(rc&&rc.w&&rc.snapped?(rc.w.lim||null):null,(track.last?track.last.v:0)*3.6);}catch(e){}}
       /* live traffic lines when browsing the map or looking at a route overview (not while following the car) */
@@ -834,7 +1077,6 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       if(signs) try{signs.update();}catch(e){}
       if(fsigns) try{fsigns.update();fsigns.frame();}catch(e){}
       try{autoRecenter();}catch(e){}
-      if(TN.tunnel) try{TN.tunnel.update(dt);}catch(e){}
       {const cc=track.car,lv=track.last;TN.carSlow=!lv||(lv.v||0)<3;TN.carOffRoad=!!(cc&&cc.x!=null&&!cc.snapped&&(!lv||(lv.v||0)<2.5));}   /* (not on a road, and slow: the x-ray bubble) */   /* (tunnel mode: the tunnel you're in, and the view dims) */
       if(incidents&&pnow-(incT||0)>250){incT=pnow;try{const il=TN.fromLocal(car.x,car.z);incidents.update(car,il[0],il[1]);}catch(e){}}
       if(weather){try{weather.carV=track.last?track.last.v:0;weather.carHd=dispHd;const wl=TN.fromLocal(car.x,car.z);weather.update(dt,wl[1],wl[0],car.x,car.y||0,car.z);}catch(e){}}
@@ -864,7 +1106,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         sKmh+=(kmh-sKmh)*Math.min(1,dt*0.8);
         /* from Codriver on Tessy's screen: tilted enough to see the sky and the city ahead, close when slow,
            further back at speed */
-        const sf=Math.pow(Math.min(1,sKmh/70),0.9),y=car.y||0,pitch=66+3*sf;
+        const sf=Math.pow(Math.min(1,sKmh/70),0.9),y=hybridPose?TN._ys:(car.y||0),pitch=66+3*sf;
         /* stopped: close on the car (it fills more of the screen), like Codriver at a light */
         let zoom=21.85-2.05*sf;
         {const Hc=map.getContainer().clientHeight||600,c=1.5*Hc*Math.cos(pitch*TN.R)*40075016.7*Math.cos(ll[1]*TN.R)/512;
@@ -878,7 +1120,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         if(pitchT!==pitch){const Hc=map.getContainer().clientHeight||600,c2=1.5*Hc*Math.cos(pitchT*TN.R)*40075016.7*Math.cos(ll[1]*TN.R)/512;
           zMaxNow=Math.log2(c2/(y>0.5?y+8:3.5));if(zoomT>zMaxNow) zoomT=zMaxNow;}
         gZoom+=(zoomT-gZoom)*Math.min(1,dt*1.2);gPitch+=(pitchT-gPitch)*Math.min(1,dt*2.5);
-        camY+=(y-camY)*Math.min(1,dt*4);
+        if(hybridPose)camY=y;
+        else camY+=(y-camY)*Math.min(1,dt*4);
         const H=map.getContainer().clientHeight||800;
         /* the map can only aim at the ground. On a raised road the car is above the ground point, so it showed up
            too high on the screen (looking like it flies, or even off the top of the screen on the Champlain bridge).
@@ -900,26 +1143,33 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
            above the city and sweeps down in a curve to the car, while Rocco says hello. About 6 s, right after the
            opening animation. Any tap ends it. */
         try{const W=TN.welcome;if(W&&!W.done){
-          if(document.body.classList.contains('tn-intro')||!ready){W.t0=0;}
+          if(!W.forced&&kmh>=7.2&&track.last?.acc<=25)W.done=true;
+          else if(document.body.classList.contains('tn-intro')||!ready){W.t0=0;}
           else{if(!W.t0){W.t0=performance.now();W.from={c:aim,z:Math.max(12.6,view.zoom-5),p:20,b:view.bearing-140};try{TN.welcomeHello&&TN.welcomeHello();}catch(e){}}
             const k=Math.min(1,(performance.now()-W.t0)/W.dur),e=k<0.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2,F=W.from;
             const db=((view.bearing-F.b+540)%360)-180;
             view.zoom=F.z+(view.zoom-F.z)*e;view.pitch=F.p+(view.pitch-F.p)*e;view.bearing=F.b+db*e;
             view.padding={top:Math.round(view.padding.top*e),bottom:0,left:0,right:0};
             if(k>=1){W.done=true;try{localStorage.setItem('tn2_welcomed','1');}catch(x){}}}}}catch(e){}
-        map.jumpTo(view);
+        // Leave the WebGL and loader loops running, but avoid reopening a
+        // MapLibre camera move for sub-pixel changes while the map settles.
+        const prev=lastFollowView;
+        if(!prev||Math.abs(view.center[0]-prev.center[0])>1e-7||Math.abs(view.center[1]-prev.center[1])>1e-7||
+           Math.abs(TN.angDiff2(view.bearing,prev.bearing))>.001||Math.abs(view.zoom-prev.zoom)>.0001||
+           Math.abs(view.pitch-prev.pitch)>.001||view.padding.top!==prev.padding.top){
+          map.jumpTo(view);
+          lastFollowView=view;
+        }
         if(ready) setLite(true);
-      }
+      }else lastFollowView=null;
       /* roads and trees are built around the car while following, and around what you look at when you browse */
-      const ac=follow?{lng:ll[0],lat:ll[1]}:map.getCenter();
       /* building ahead: while driving, the areas in the direction you're going are built first (roads), and trees,
          buildings and water are centred up to 200 m ahead, so what you're about to see is ready before you get there */
       let ahead=ac;
       {const v=track.last?track.last.v:0;
-       if(follow&&car&&car.hd!=null&&v>4){const hr=car.hd*TN.R;TN.aheadDir=[Math.sin(hr),Math.cos(hr)];   /* (east, north) */
+       if(follow&&car&&car.hd!=null&&v>4){const hr=car.hd*TN.R;   /* (east, north) */
          const d=Math.min(200,v*8),q=TN.fromLocal(car.x+Math.sin(hr)*d,car.z-Math.cos(hr)*d);ahead={lng:q[0],lat:q[1]};}
-       else TN.aheadDir=null;}
-      scene.update(ac.lng,ac.lat);
+      }
       if(trees){try{trees.update(ahead.lng,ahead.lat,lastFps);}catch(e){}}
       if(buildings){try{buildings.update(ahead.lng,ahead.lat,lastFps);}catch(e){}}
       if(landmarks){try{landmarks.update(ac.lng,ac.lat);}catch(e){}}
@@ -944,6 +1194,23 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        const on=braking||Date.now()-(brk.hold||0)<800||(v<0.5&&Date.now()-brk.moved<600000);
        brk.k+=((on?1:0)-brk.k)*Math.min(1,dt*(on?12:5));try{scene.setBrake(Math.round(brk.k*20)/20);}catch(e){}}
       try{scene.blinkTick(performance.now());}catch(e){}
+      if(replayTelemetry&&TN.replay?.play){
+        const R=TN.replay,t=R.telemetry;
+        if(t&&(!R.lastDisplay||R.t-R.lastDisplay>=200||gap>50)){
+          R.lastDisplay=R.t;
+          const model=scene.car3d,p=model?.position,center=map.getCenter();
+          appendReplayTelemetry(t,t.display||(t.display=[]),{frame:displayFrameId,t:Math.round(R.t),
+            raw:rawDiagnostic??null,draw:p?[p.x,p.y,p.z,-model.rotation.y/TN.R,model.visible]:null,
+            camera:[center.lng,center.lat,map.getBearing(),map.getPitch(),map.getZoom()],
+            revisions:[net.ver,net.hVer??0,track.revision??null,track.heightRevision??null],
+            surface:presentation,association:track.surfaceState??null},4800);
+        }
+      }
+      if(rec.rec){
+        const model=scene.car3d,p=model?.position;
+        rec.displayFrame(displayFrameId,gap,track,rawDiagnostic,p?{x:p.x,y:p.y,z:p.z,heading:-model.rotation.y/TN.R,visible:model.visible}:null,
+          map,presentation,net,follow);
+      }
       if(rec.rec&&Date.now()-lastRec>=500){
         lastRec=Date.now();rec.frame(car,map.getZoom(),follow);
         /* something looks wrong: take a snapshot right away */
@@ -957,6 +1224,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         prevCar={x:car.x,z:car.z,y:car.y||0};
       }
     }else{
+
+      if(rec.rec)rec.displayFrame(displayFrameId,gap,track,null,null,map,null,net,follow);
       const c=map.getCenter();scene.update(c.lng,c.lat);
       if(trees){try{trees.update(c.lng,c.lat,lastFps);}catch(e){}}
       if(buildings){try{buildings.update(c.lng,c.lat,lastFps);}catch(e){}}
@@ -971,6 +1240,18 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   }
   requestAnimationFrame(loop);
   /* when not following, still load roads where the map is looked at */
+  let browsePackAt=0;
+  map.on('move',()=>{if(!follow&&Date.now()-browsePackAt>350){browsePackAt=Date.now();const c=map.getCenter();wantPacks(c.lng,c.lat);}});
   map.on('moveend',()=>{if(!follow){const c=map.getCenter();wantPacks(c.lng,c.lat);}});
-  const iv=setInterval(()=>{if(idx){const c=map.getCenter();wantPacks(c.lng,c.lat);clearInterval(iv);}},500);
+  const iv=setInterval(()=>{
+    if(!idx)return;
+    const fix=track.good||track.last;
+    if(follow&&fix?.acc<=60&&Number.isFinite(fix.x)&&Number.isFinite(fix.z)){
+      // A stationary first fix can arrive before the manifest.
+      wantPacks(...TN.fromLocal(fix.x,fix.z));
+    }else{
+      const c=map.getCenter();wantPacks(c.lng,c.lat);
+    }
+    clearInterval(iv);
+  },500);
 })();

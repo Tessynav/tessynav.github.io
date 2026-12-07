@@ -623,7 +623,7 @@ TN.Nav.prototype.setRoute=function(rt){
   try{if(TN.prefetchRoute&&rt&&rt.geometry) TN.prefetchRoute(rt.geometry.coordinates);}catch(e){}   /* (the map data along the route, saved in advance) */
   /* a new route starts from scratch: where the car is along it, its lane, the release timers (a leftover position
      from a previous route made the car look for itself in the wrong part of the new one, for the whole trip) */
-  this.blk=null;this.pi=0;this.ps=null;this.noGlue=false;this.latS=null;this.laneI=null;this.latF=null;this.relT=0;this.turnW=0;this.relAt=0;this.fullT=0;
+  this.ribbonLat=null;this.ribbonS=null;this.blk=null;this.pi=0;this.ps=null;this.noGlue=false;this.latS=null;this.laneI=null;this.latF=null;this.relT=0;this.turnW=0;this.relAt=0;this.fullT=0;
   /* the route line in local metres, densified to about every 5 m, with distances along it */
   const C=rt.geometry.coordinates,pts=[];
   /* each corner of the route becomes a real arc, about as wide as a car drives (up to 12 m radius, tighter
@@ -684,18 +684,109 @@ TN.Nav.prototype.setRoute=function(rt){
    for each point, the road under it (same level as the point before, never a road passing underneath), its height,
    the shift that puts the line exactly on that road, and the lane offset. Points with no road loaded yet are tried
    again once more roads have loaded. */
+// Fit a connected section from both ends. Cost differences between full
+// paths, rather than point order or the current vehicle lock, resolve decks.
+function routeDeckSection(R,net,first,last,anchor){
+  const rows=[];
+  const old=R.deckRows;
+  const reusable=old&&old.ver===net.ver&&old.hVer===(net.hVer||0);
+  let step=0;
+  while(step+1<R.steps.length&&R.steps[step+1].at<=R.cum[first])step++;
+  for(let i=first;i<=last;i++){
+    while(step+1<R.steps.length&&R.steps[step+1].at<=R.cum[i])step++;
+    const cached=reusable&&old.rows[i-old.first];
+    if(cached){rows.push(cached);continue;}
+    const {ref,name}=R.steps[step]||{};
+    const p=R.pts[i],a=R.pts[Math.max(0,i-1)],b=R.pts[Math.min(R.pts.length-1,i+1)];
+    const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz)||1;
+    const candidates=new Map();
+    net.near(p[0],p[1],15,(w,k)=>{
+      if(w.tun)return;
+      const r=TN.seg(w,k,p[0],p[1]), hw=TN.width(w)/2;
+      const alignment=(r.tx*dx+r.tz*dz)/length,dot=Math.abs(alignment);
+      if(r.d>hw+7 || (w.ow && alignment*Math.sign(w.ow)<.3))return;
+      const h=TN.heightAt(w,r.s);
+      const roadHint=(ref&&w.ref===ref)||(name&&w.name===name);
+      const score=r.d+(1-dot)*20-(roadHint?2:0);
+      const prior=candidates.get(w.id);
+      if(!prior||score<prior.score||(score===prior.score&&k<prior.segment))
+        candidates.set(w.id,{score,dot,h,hw,ow:!!w.ow,w:w.id,segment:k,
+          x:r.qx,z:r.qz,dx:r.qx-p[0],dz:r.qz-p[1],lane:w.ow?0:Math.max(1.2,hw/2)});
+    });
+    rows.push([...candidates.values()].sort((a,b)=>a.score-b.score||String(a.w).localeCompare(String(b.w))).slice(0,8));
+  }
+  R.deckRows={first,rows,ver:net.ver,hVer:net.hVer||0};
+  const change=(a,b,gap)=>{
+    const rise=Math.abs(a.h-b.h), dx=a.x-b.x,dz=a.z-b.z;
+    const reach=gap+2,distanceSq=dx*dx+dz*dz;
+    const extra=distanceSq>reach*reach?Math.sqrt(distanceSq)-reach:0;
+    // Separate decks are not connected merely because they overlap in XY.
+    return (a.w===b.w?0:3)+Math.max(0,rise-.18*gap-.6)*18+
+      extra*3;
+  };
+  for(const direction of [1,-1]){
+    const key=direction>0?'forward':'backward';
+    for(let j=direction>0?0:rows.length-1;j>=0&&j<rows.length;j+=direction){
+      const adjacent=rows[j-direction];
+      const gap=adjacent?.length?Math.abs(R.cum[first+j]-R.cum[first+j-direction]):0;
+      for(const c of rows[j]){
+        let cost=0;
+        if(adjacent?.length){
+          cost=Infinity;
+          for(const p of adjacent)cost=Math.min(cost,p[key]+change(p,c,gap));
+        }
+        if(direction>0&&j===0&&anchor&&anchor.w!==c.w)
+          cost+=Math.max(0,Math.abs(anchor.h-c.h)-1)*18;
+        c[key]=c.score+cost;
+      }
+    }
+  }
+  return rows.map(row=>{
+    let best=null;
+    for(const c of row){
+      c.total=c.forward+c.backward-c.score;
+      if(!best||c.total<best.total||
+          (c.total===best.total&&String(c.w).localeCompare(String(best.w))<0))best=c;
+    }
+    if(!best)return null;
+    if(row.some(c=>Math.abs(c.h-best.h)>2&&c.total<=best.total+2))
+      return {ambiguous:true};
+    return best;
+  });
+}
+
 TN.Nav.prototype.fitRange=function(i0,i1){
   const R=this.route,net=this.api.net;if(!R.fit) R.fit=new Array(R.pts.length).fill(null);
+  const hybrid=!!this.api.getCar?.()?.engine;
+  const stale=i=>!R.fit[i]||R.fit[i].ver!==net.ver||R.fit[i].hVer!==(net.hVer||0)||R.fit[i].section!==hybrid;
+  let first=i0,last=i1,section=null;
+  if(hybrid){
+    // Keep the short update-time fit and subsequent draws on the same
+    // look-ahead, with loaded approach context on either side.
+    while(first>0&&R.cum[i0]-R.cum[first-1]<=80)first--;
+    while(last<R.pts.length-1&&R.cum[last+1]-R.cum[i0]<=1620)last++;
+    let needsFit=false;
+    for(let i=i0;i<=i1;i++)if(stale(i)){needsFit=true;break;}
+    if(!needsFit)return;
+    const prior=R.fit[first-1], anchor=prior&&!prior.miss&&!stale(first-1)?prior:null;
+    section=routeDeckSection(R,net,first,last,anchor);
+    i0=first;i1=last;
+  }
   for(let i=i0;i<=i1;i++){
-    const f0=R.fit[i];if(f0&&(!f0.miss||f0.ver===net.ver)) continue;
+    if(!section&&!stale(i))continue;
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     const prev=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1].h:null;
     /* (the road the previous point was laid on: staying on it is preferred, so the line doesn't hop between roads side by
        side, like a ramp next to a street, which made it wiggle across the lanes) */
     const prevW=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1].w:null;
-    let best=null;
-    net.near(p[0],p[1],15,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>TN.width(w)/2+7) return;
-      if(w.ow&&(r.tx*ux+r.tz*uz)<0.3) return;   /* (the other carriageway of a divided road, or a one-way going the other way) */
+    let best=section?section[i-first]:null;
+    if(best?.ambiguous){
+      R.fit[i]={ambiguous:true,miss:true,h:0,lane:0,dx:0,dz:0,
+        ver:net.ver,hVer:net.hVer||0,section:hybrid};
+      continue;
+    }
+    if(!section)net.near(p[0],p[1],15,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>TN.width(w)/2+7) return;
+      if(w.ow&&(r.tx*ux+r.tz*uz)*(w.ow===-1?-1:1)<0.3) return;   /* (the other carriageway of a divided road, or a one-way going the other way) */
       const h0=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);
       const sc=r.d+(1-Math.abs(r.tx*ux+r.tz*uz))*20+(prev==null?0:Math.abs(h0-prev)*4)+(prevW!=null&&w.id!==prevW?6:0);
       if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,lane:w.ow?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id};});
@@ -713,7 +804,7 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     const follows=best&&best.dot>0.94&&Math.hypot(best.dx,best.dz)<best.hw+2.5;
     if(best&&turnHere&&!ring&&!follows){const pp=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1]:null;best.dx=pp?pp.dx*0.5:0;best.dz=pp?pp.dz*0.5:0;}
     const pf=i>0&&R.fit[i-1]&&!turnHere&&R.cum[i]-R.cum[i-1]<25?R.fit[i-1]:null;
-    R.fit[i]=best?{h:best.h,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,rg:!!(ring&&turnHere)}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver};
+    R.fit[i]=best?{h:best.h,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,ver:net.ver,hVer:net.hVer||0,rg:!!(ring&&turnHere),section:hybrid}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver,hVer:net.hVer||0,section:hybrid};
   }
   /* smoothed values for drawing and placing the car (lane and shift change gradually, over about 40 m) */
   R.sm=R.sm||{};const sm=R.sm;
@@ -735,6 +826,29 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     sm[i]=[ln/Math.max(1,nl),dx/(wt||1),dz/(wt||1),R.fit[i].h];}
 };
 TN.Nav.prototype.heights=function(){};
+// The redraw check and the mesh use the same applied offset, after
+// the route's taper and pavement bounds.
+function ribbonOffset(route,i,lat,station,way){
+  const fit=route.fit[i],base=route.sm[i]?.[0]??0;
+  if(lat==null||station==null||way==null||String(fit?.w)!==way)return base;
+  const ahead=route.cum[i]-station;
+  if(ahead>=120)return base;
+  const t=Math.max(0,ahead-25)/95,fade=t*t*(3-2*t);
+  const limit=Math.max(0,(fit.hw||0)-1.3);
+  return Math.max(-limit,Math.min(limit,lat+(base-lat)*fade));
+}
+TN.Nav.prototype.ribbonGeometryChanged=function(route,threshold){
+  const drawn=this.ribbonDrawOffsets;
+  if(!drawn||drawn.route!==route)return true;
+  const end=Math.max(this.ribbonS??0,this.ribbonDrawS??0)+120;
+  for(let j=0;j<drawn.offsets.length&&route.cum[drawn.start+j]<end;j++){
+    const i=drawn.start+j;
+    if(route.fit[i]?.ambiguous)continue;
+    const offset=ribbonOffset(route,i,this.ribbonLat,this.ribbonS,this.ribbonWay);
+    if(Math.abs(offset-drawn.offsets[j])>threshold)return true;
+  }
+  return false;
+};
 TN.Nav.prototype.draw=function(from){
   const R=this.route;if(!R) return;
   const S=this.api.scene;if(!S.three) return;
@@ -744,28 +858,84 @@ TN.Nav.prototype.draw=function(from){
   const pos=[],idx=[],col=[],rd=[],hw=1.3,CL=[];let n=0;const tc=new THREE.Color();
   const a0=Math.max(0,from|0);
   let a1=a0;while(a1<R.pts.length-1&&R.cum[a1]-R.cum[a0]<1500) a1++;
-  this.fitRange(Math.max(0,a0-40),a1);this.drawVer=this.api.net.ver+':'+(this.api.net.hVer||0);
+  this.fitRange(Math.max(0,a0-40),a1);this.drawVer=this.api.net.ver+':'+(this.api.net.hVer||0);this.drawSurfaceEpoch=S.surfaceEpoch;
+  const offsets=this.api.getCar()?.engine?new Float64Array(a1-a0+1):null;
   for(let i=a0;i<=a1;i++){
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     const m=R.sm[i]||[0,0,0,0];let y=m[3]+0.22;let lo=m[0];
-    if(this.latS!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<500){const t=Math.max(0,ah-400)/100,k=t*t*(3-2*t);lo=this.latS+(m[0]-this.latS)*k;}}
-    else if(this.latD!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<200){const t=Math.max(0,ah-60)/140,k=t*t*(3-2*t);lo=this.latD+(m[0]-this.latD)*k;}}
-    const cx=p[0]+m[1]-uz*lo,cz=p[1]+m[2]+ux*lo;
+    if(this.ribbonLat!=null&&this.ribbonS!=null&&this.ribbonWay!=null&&String(R.fit[i]?.w)===this.ribbonWay)
+      lo=ribbonOffset(R,i,this.ribbonLat,this.ribbonS,this.ribbonWay);
+    else if(!offsets&&this.latS!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<500){const t=Math.max(0,ah-400)/100,k=t*t*(3-2*t);lo=this.latS+(m[0]-this.latS)*k;}}
+    else if(!offsets&&this.latD!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<200){const t=Math.max(0,ah-60)/140,k=t*t*(3-2*t);lo=this.latD+(m[0]-this.latD)*k;}}
+    if(offsets)offsets[i-a0]=lo;
+    let cx=p[0]+m[1]-uz*lo,cz=p[1]+m[2]+ux*lo;
     /* never under the road it lies on: where the line is moved over to your lane it can land on the piece beside
        (a lane joining on a climb, a few dozen cm higher), which hid it on the Champlain approach. Roads more than
        2.5 m above it are bridges passing over, not the road it's on. */
-    try{let top=-1e9;this.api.net.near(cx,cz,3,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,cx,cz);if(r.d>TN.width(w)/2) return;
-      const h=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);if(h<y+2.5&&h>top) top=h;});
-      if(top+0.22>y) y=top+0.22;}catch(e){}
-    CL.push([cx,y,cz,R.cum[i]]);
-    pos.push(cx-uz*hw,y,cz+ux*hw,cx+uz*hw,y,cz-ux*hw);
+    // Use the selected carriageway for both rendered and fallback heights.
+    // Never lift the route onto an unrelated crossing road.
+    const fit=R.fit[i],wayId=fit?.w,projection=fit?.section?fit.projection:null;
+    let surface=null;
+    if(wayId!=null&&!fit.ambiguous){
+      // Scene cells can finish asynchronously within a network revision.
+      // Always prefer a newly available exact surface to the cached fallback.
+      surface=S.surfaceForWay?.(wayId,cx,cz);
+      if(!surface&&offsets&&lo!==m[0]&&S.surfaceForWay){
+        // A lateral ribbon offset can outlive the width of its lane at a taper.
+        // Use the fitted center only when the same rendered carriageway supports it.
+        const fx=p[0]+m[1]-uz*m[0],fz=p[1]+m[2]+ux*m[0];
+        const fitted=S.surfaceForWay(wayId,fx,fz);
+        if(fitted){cx=fx;cz=fz;surface=fitted;}
+      }
+      if(surface)y=surface.h+.22;
+      else if(projection&&projection.x===cx&&projection.z===cz)y=projection.y;
+      else try{
+        let nearest=null;
+        this.api.net.near(cx,cz,8,(w,k)=>{
+          if(w.id!==wayId)return;
+          const r=TN.seg(w,k,cx,cz);
+          if(!nearest||r.d<nearest.d)nearest={d:r.d,h:TN.heightAt(w,r.s)};
+        });
+        if(nearest&&Number.isFinite(nearest.h)){
+          y=nearest.h+.22;
+          if(fit.section)fit.projection={x:cx,z:cz,y};
+        }
+      }catch(e){}
+    }
+    const ambiguous=!!fit?.ambiguous||S.requireRibbonSurface&&!surface&&!TN.tunnel?.hasSurface(wayId);
+    CL.push([cx,y,cz,R.cum[i],ambiguous]);
+    for(const side of [1,-1]){
+      let d=side*hw,edgeY=y;
+      if(offsets&&surface){
+        let low=0,high=hw;
+        let edge=S.surfaceForWay(wayId,cx-uz*d,cz+ux*d);
+        if(!edge){
+          // Keep the edge inside the selected surface, within 17 cm of the
+          // boundary. Reuse the center hit for a taper narrower than one step.
+          edge=surface;
+          for(let j=0;j<3;j++){
+            const mid=(low+high)/2;
+            const hit=S.surfaceForWay(wayId,cx-uz*mid*side,cz+ux*mid*side);
+            if(hit){low=mid;edge=hit;}else high=mid;
+          }
+          d=side*low;
+        }
+        edgeY=edge.h+.22;
+      }
+      pos.push(cx-uz*d,edgeY,cz+ux*d);
+    }
     tc.set(TN.TRAFFIC_COL[R.cong?R.cong[i]:'unknown']||'#3b82f6');col.push(tc.r,tc.g,tc.b,tc.r,tc.g,tc.b);
     rd.push(R.cum[i],R.cum[i]);
-    if(i>a0) idx.push(n-2,n-1,n+1,n-2,n+1,n);
+    // Keep 2D guidance and instructions on unresolved spans, but draw no
+    // 3D ribbon or connector on a deck that the route cannot identify.
+    if(i>a0&&!ambiguous&&!CL[CL.length-2][4]&&
+        (!R.fit[i]?.section||Math.abs(y-CL[CL.length-2][1])<=2+.2*(R.cum[i]-R.cum[i-1])))
+      idx.push(n-2,n-1,n+1,n-2,n+1,n);
     n+=2;
   }
   if(this.mesh){S.three.scene.remove(this.mesh);this.mesh.geometry.dispose();}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setAttribute('rd',new THREE.Float32BufferAttribute(rd,1));g.setIndex(idx);
+  this.ribbonDrawOffsets=offsets?{route:R,start:a0,offsets}:null;
   this.CL=CL;   /* (kept for the recording: the line's height near the car, see 'line height') */
   this.mesh=new THREE.Mesh(g,TN.settings&&TN.settings.rainbow?this.rainbowMat():this.mat);this.mesh.frustumCulled=false;this.mesh.renderOrder=4;S.three.scene.add(this.mesh);this.drawn=a0;
   /* (for the trip recording: places where the drawn line ends up under the road surface, which hides it; checked
@@ -915,7 +1085,7 @@ TN.Nav.prototype.drawArrows=function(CL){
   const s0=CL[0][3],s1=CL[CL.length-1][3];
   /* a point on the line at distance s along the route, with its direction */
   const at=s=>{let lo=0,hi=CL.length-1;if(s<=CL[0][3]||s>=CL[hi][3]) return null;while(hi-lo>1){const m=(lo+hi)>>1;if(CL[m][3]<=s) lo=m;else hi=m;}
-    const a=CL[lo],b=CL[hi],t=(s-a[3])/((b[3]-a[3])||1);let ux=b[0]-a[0],uz=b[2]-a[2];const l=Math.hypot(ux,uz)||1;
+    const a=CL[lo],b=CL[hi];if(a[4]||b[4])return null;const t=(s-a[3])/((b[3]-a[3])||1);let ux=b[0]-a[0],uz=b[2]-a[2];const l=Math.hypot(ux,uz)||1;
     return {x:a[0]+(b[0]-a[0])*t,y:a[1]+(b[1]-a[1])*t+0.03,z:a[2]+(b[2]-a[2])*t,ux:ux/l,uz:uz/l};};
   /* the next turn (and the one after it, when it comes within 150 m) */
   const turns=R.steps.filter(st=>st.at>s0+8&&st.at<s1&&st.type!=='depart'&&st.type!=='arrive'&&st.type!=='new name'&&st.type!=='continue'&&!/straight/.test(st.mod||'')&&st.mod);
@@ -1805,7 +1975,21 @@ TN.Nav.prototype.curveAt=function(s){
   if(Math.hypot(p1[0]-p0[0],p1[1]-p0[1])<5||Math.hypot(p2[0]-p1[0],p2[1]-p1[1])<5) return 0;
   const k=Math.max(0,Math.min(1,(dh-12)/13));return k*k*(3-2*k);
 };
-TN.Nav.prototype.update=function(dt){
+// Hybrid route ribbon alignment is read-only with respect to vehicle tracking.
+TN.Nav.prototype.hybridRibbonOffset=function(c,i,u,off){
+  const R=this.route,a=R.pts[i],b=R.pts[i+1],f=R.fit?.[i],m=R.sm?.[i],n=R.sm?.[i+1]||m;
+  if(!c?.snapped||!a||!b||!f||f.miss||!m||off>15||String(c.w?.id??c.wid)!==String(f.w))return null;
+  const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
+  if(len<.01||!Number.isFinite(c.hd))return null;
+  const h=c.hd*Math.PI/180;
+  if((dx*Math.sin(h)-dz*Math.cos(h))/len<.85)return null;
+  const x=a[0]+u*dx+m[1]+u*(n[1]-m[1]),z=a[1]+u*dz+m[2]+u*(n[2]-m[2]);
+  const lat=((c.x-x)*(-dz)+(c.z-z)*dx)/len;
+  if(!Number.isFinite(lat)||Math.abs(lat)>f.hw)return null;
+  const limit=Math.max(0,f.hw-1.3);
+  return Math.max(-limit,Math.min(limit,lat));
+};
+TN.Nav.prototype.update=function(dt,renderedCar){
   try{this.roccoWatch();}catch(e){}
   if(this.mesh){const rb=!!(TN.settings&&TN.settings.rainbow);
     if(rb){const m=this.rainbowMat();if(this.mesh.material!==m) this.mesh.material=m;m.uniforms.shift.value=(m.uniforms.shift.value+dt*0.35)%1;m.uniforms.op.value=this.mat?this.mat.opacity:0.85;}
@@ -1831,9 +2015,45 @@ TN.Nav.prototype.update=function(dt){
     if(bs===null||score<bs){bs=score;bd=d;bi=i;bu=u;}}
   if(R.pts.length<2){bd=(R.pts[0][0]-px)**2+(R.pts[0][1]-pz)**2;}
   const off=Math.sqrt(bd);this.idx=bi;const s=R.cum[bi]+bu*((R.cum[bi+1]||R.cum[bi])-R.cum[bi]),left=R.L-s;this.lastOff=off;
-  this.stT=(this.stT||0)+dt;if(this.stT>5){this.stT=0;this.note('status',{at:Math.round(s),left:Math.round(left),off:+off.toFixed(1),onRoute:this.ps!=null,glued:TN.glueAll(),drawn:this.drawn});}
-  const lnow=this.latS!=null?this.latS:this.latD,laneMoved=Math.abs((lnow==null?0:lnow)-(this.drawLat==null?0:this.drawLat))>(this.latS!=null?0.35:0.5);
-  if(R.cum[bi]-R.cum[Math.max(0,this.drawn)]>100||bi<this.drawn||(this.api.net.ver+':'+(this.api.net.hVer||0))!==this.drawVer||laneMoved){this.draw(Math.max(0,bi-4));this.drawLat=this.latS!=null?this.latS:this.latD;}
+  const hybrid=!!renderedCar?.engine,net=this.api.net;
+  let hybridOnRoute=false;
+  if(hybrid){
+    // Match against this revision before using fit data, including the
+    // first active frame and the first frame after a tile/height update.
+    const next=Math.min(R.pts.length-1,bi+1);
+    const stale=i=>R.fit?.[i]?.ver!==net.ver||R.fit?.[i]?.hVer!==(net.hVer||0);
+    if(stale(bi)||stale(next))this.fitRange(Math.max(0,bi-2),next);
+    const target=this.hybridRibbonOffset(renderedCar,bi,bu,off);
+    const fit=R.fit[bi],road=renderedCar.w?.id??renderedCar.wid;
+    hybridOnRoute=!!renderedCar.snapped&&!!fit&&!fit.miss&&off<=15&&String(road)===String(fit.w);
+    const nextWay=target==null?null:String(road);
+    this.ribbonS=s;
+    this.ribbonLat=target==null?null:(this.ribbonLat==null||this.ribbonWay!==nextWay?
+      target:this.ribbonLat+(target-this.ribbonLat)*Math.min(1,dt*4));
+    this.ribbonWay=nextWay;
+  }else{this.ribbonS=null;this.ribbonLat=null;this.ribbonWay=null;}
+  this.stT=(this.stT||0)+dt;
+  if(this.stT>5){
+    this.stT=0;
+    this.note('status',{at:Math.round(s),left:Math.round(left),off:+off.toFixed(1),
+      onRoute:hybrid?hybridOnRoute:this.ps!=null,glued:!hybrid&&TN.glueAll(),drawn:this.drawn});
+  }
+  const lnow=hybrid?this.ribbonLat:(this.latS!=null?this.latS:this.latD);
+  const laneThreshold=this.latS!=null?0.35:0.5;
+  const laneMoved=Math.abs((lnow??0)-(this.drawLat??0))>laneThreshold;
+  const ribbonChanged=hybrid&&(this.ribbonWay!==this.drawRibbonWay||(this.ribbonLat==null)!==(this.drawLat==null));
+  const nowDraw=Date.now();
+  const laneDue=hybrid?nowDraw-(this.ribbonDrawAt||0)>=250&&(laneMoved||ribbonChanged)&&
+    this.ribbonGeometryChanged(R,laneThreshold):laneMoved;
+  // Mesh start includes padding behind the car. Measure forward redraw
+  // progress from the last actual update station, not that padding.
+  const drawProgress=hybrid&&this.ribbonDrawRoute===R?this.ribbonDrawS:R.cum[Math.max(0,this.drawn)];
+  const scene=this.api.scene;
+  const surfaceDue=scene.requireRibbonSurface&&scene.surfaceEpoch!==this.drawSurfaceEpoch&&nowDraw-(this.ribbonDrawAt||0)>=250;
+  if(surfaceDue||(hybrid?s:R.cum[bi])-drawProgress>100||bi<this.drawn||(net.ver+':'+(net.hVer||0))!==this.drawVer||laneDue){
+    this.draw(Math.max(0,bi-4));this.drawLat=lnow;this.drawRibbonWay=this.ribbonWay;this.ribbonDrawAt=nowDraw;
+    if(hybrid){this.ribbonDrawRoute=R;this.ribbonDrawS=s;}
+  }
   if(this.rerouting) return;
   /* a stop reached (passed its arrival point): dropped from the list, so a recalculation won't send you back */
   {const st=R.steps.find(q=>q.stop===1);if(st&&s>st.at+30&&this.stops.length){this.stops.shift();this.stopPins();for(const q of R.steps) if(q.stop) q.stop--;}}

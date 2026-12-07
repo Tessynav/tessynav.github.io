@@ -356,7 +356,19 @@ TN.Track.prototype.frame=function(now,dt){
      onto one only when really on it (within 2 m of its edge, or 4 m above 30 km/h); on a road it lets go at 6 m as before) */
   const dRoad=h?(h.side!=null?h.side:h.r.d)-TN.width(h.w)/2:1e9;
   const tolOn=inTun?30:(this.offRoad?(L.v>8?4:2):6)+mergeTol;
-  const snapped=!!h&&dRoad<=tolOn;
+  const eligible=!!h&&dRoad<=tolOn;
+  // V44: require sustained fresh GPS evidence for marginal lock transitions.
+  // Never hold a missing hypothesis or a clearly departed road.
+  let snapped=eligible;
+  if(h&&this.offRoad!=null&&eligible===this.offRoad){
+    const hardDeparture=!eligible&&dRoad>tolOn+3;
+    if(!hardDeparture){
+      const pending=this._lockPending;
+      if(!pending||pending.on!==eligible||pending.w!==h.w){this._lockPending={on:eligible,w:h.w,t:L.t};}
+      if(L.t-this._lockPending.t<(eligible?650:900)) snapped=!this.offRoad;
+    }
+  }
+  if(snapped===eligible) this._lockPending=null;
   this.offRoad=!snapped;
   let car=this.car;
   /* turning at an intersection: when the car is near a junction and its real direction (filtered GPS) differs
@@ -432,7 +444,7 @@ TN.Track.prototype.frame=function(now,dt){
          no road piece), or landing beyond the new road's edge, it now starts where the GPS says, kept 1 m inside the
          edge; the drawn car still steers smoothly onto it, it never jumps) */
       {const lim=Math.max(0.5,TN.width(w)/2-1);
-       if(!car.w||car.turning||Math.abs(lat0)>lim+1){const g0=TN.latOf(h,L.x,L.z);lat0=Math.max(-lim,Math.min(lim,g0));}}
+       if(car.turning||Math.abs(lat0)>lim+1){const g0=TN.latOf(h,L.x,L.z);lat0=Math.max(-lim,Math.min(lim,g0));}}
     }
     car={w:w,dir:dir,s:s0,lat:lat0,v:car?car.v:L.v,cv:car&&car.cv||0,x:car?car.x:null,z:car?car.z:null,hd:car?car.hd:h.hd,y:car?car.y:0,gl:lat0,
       ease:{lat0:lat0,s0:s0,len:car&&car.hd!=null&&TN.angDiff(car.hd,h.hd)>45?12:Math.max(35,(L.v||0)*3)}};   /* (about 3 s of driving: at 90 km/h a switch is a lane change, not a 13-degree swerve) */
@@ -455,7 +467,7 @@ TN.Track.prototype.frame=function(now,dt){
          piece's own centre line (not carried over as a number from the old one, which could land on the edge when
          the pieces have different widths or centre lines), and kept at least 1 m inside the edge */
       let lat0=car.lat;
-      if(car.laneK!=null&&car.x!=null){const c0=this.pointOn(nx.w,ns,0,nx.dir),c1=this.pointOn(nx.w,ns,1,nx.dir);
+      if(car.x!=null){const c0=this.pointOn(nx.w,ns,0,nx.dir),c1=this.pointOn(nx.w,ns,1,nx.dir);
         const rx=c1.x-c0.x,rz=c1.z-c0.z,Wn=TN.width(nx.w);lat0=(car.x-c0.x)*rx+(car.z-c0.z)*rz;
         const lim=Math.max(0,Wn/2-1.0);lat0=Math.max(-lim,Math.min(lim,lat0));}
       const nc={w:nx.w,dir:nx.dir,s:ns,lat:lat0,v:car.v,cv:car.cv,x:car.x,z:car.z,hd:car.hd,y:car.y,gl:car.gl,ease:{lat0:lat0,s0:ns},
@@ -480,55 +492,31 @@ TN.Track.prototype.frame=function(now,dt){
   /* lane: smoothed GPS across the road, centred in its lane, with hysteresis */
   const W=TN.width(w),gl=TN.latOf(h,L.x,L.z);
   car.gl=car.gl==null?gl:car.gl+(gl-car.gl)*(1-Math.exp(-dt/1.5));
-  /* like Codriver: no lane guessing (the GPS can't tell lanes apart). One-way roads and highways: the car rides in
-     the middle of its carriageway. Two-way streets: in the middle of the right half. Steady, no lane jumps. */
-  let target=w.ow?0:Math.max(1.2,W/4);
-  /* city streets without a route: the car follows the Tesla's own GPS across the road (steady and precise, about 2 m),
-     kept inside its side of the street. Where the map's line for a street bends differently from the real street (short
-     pieces at junctions, Nuns' Island, Outremont), riding the line drifted the car 3-4 m off and back: a zigzag. */
-  if(!TN.navActive&&!/^(motorway|trunk)/.test(w.cls||'')&&(L.acc||9)<=6&&!L.dr&&car.gl!=null){
-    const lo=w.ow?-Math.max(0,W/2-1.6):0.6,hi=Math.max(lo,W/2-1.6);   /* (1.6 m from the edge: the car's whole body stays inside the edge line; 1.0 m let half a wheel ride the curb) */target=Math.max(lo,Math.min(hi,car.gl));}
-  /* highways: the car keeps its line from one road piece to the next instead of re-centring on each one. Where lanes
-     are added or dropped, each piece's middle shifts by a lane or two, and re-centring swung the car left and right
-     (a zigzag on the A-15 and A-10). It only comes back inside the edges (1.8 m in) when a piece is narrower. */
-  /* (not while navigating: the blue route line runs down the middle, and the car is drawn on it) */
-  if(!TN.navActive&&w.ow&&/^(motorway|trunk)/.test(w.cls||'')&&car.lat!=null){const edge=Math.max(0,W/2-1.8),drift=Math.sign(car.lat)*Math.min(Math.abs(car.lat),0.25*dt);/* (when the car has drifted more than 2.5 m from where the precise GPS says you are, it heads back to the GPS. The
-     hold above only moved the car back toward the middle at a few millimetres a second, so after the on-ramp merge onto
-     the Champlain Bridge it stayed 8 m out, beside the deck, for three minutes) */
-  const far=(L.acc||9)<=6&&!L.dr&&car.gf!=null&&Math.abs(car.gf-car.lat)>2.5;target=Math.max(-edge,Math.min(edge,far?car.gf:car.lat-drift));}   /* (and drifts back to the middle very slowly, 25 cm a second) */
-  /* optional (Settings -> Follow my lane on wide roads, off by default): on one-way roads with 3 lanes or more, the
-     car takes the lane the GPS has clearly been in, whole lanes only, changing after 2 s near another lane's centre.
-     Closer to your real lane on wide highways and bridges, but it moves sideways more than the steady middle. */
-  if(TN.settings&&TN.settings.wideLanes&&w.ow&&W>=9.5&&L.v>4){
-    const n=Math.max(3,Math.round(W/3.5)),lw=W/n,cen=k=>-W/2+lw*(k+0.5);
-    const cand=Math.max(0,Math.min(n-1,Math.round((car.gl+W/2)/lw-0.5)));
-    if(car.laneK==null||car.laneK>=n||car.laneW!==w.id&&Math.abs((car.laneN||n)-n)>0){car.laneK=cand;car.laneT=0;}
-    else if(cand!==car.laneK&&Math.abs(car.gl-cen(cand))<lw*0.4&&(L.acc||5)<10&&!L.dr){car.laneT=(car.laneT||0)+dt;if(car.laneT>2){car.laneK=cand;car.laneT=0;}}
-    else car.laneT=0;
-    car.laneW=w.id;car.laneN=n;target=Math.max(-(W/2-1.0),Math.min(W/2-1.0,cen(car.laneK)));
-  }else{car.laneK=null;}
-  /* splits and long merges on highways (the A-10 toward DIX30): two branches separate slowly and you drive between their
-     centrelines. When the precise GPS stays clearly beside the centreline at speed, the car follows it sideways, up to
-     3 m past the road's edge, instead of riding a branch's centreline 7 m away from you. City streets stay steady. */
-  /* (only without a route, and only at a real split: another highway branch alongside, going the same way. With a route,
-     the car stays on the blue line, which already follows the right branch: on the Champlain Bridge, following the lane
-     put the car beside the line) */
-  if(car.laneK==null&&!TN.navActive&&w.ow&&/^(motorway|trunk)/.test(w.cls||'')&&L.v>12&&(L.acc||9)<=6&&!L.dr&&Math.abs(car.gl)>W/2*0.75&&this.besideBranch(w,L)){
-    /* (no further out than the middle of the outer lane. It used to allow 3 m past the road's edge, and on highways with a
-       parallel collector road the Tesla's GPS, often a couple of metres to the right, put the car on the edge line or the
-       shoulder for minutes, the A-15 and A-10 near La Prairie and Brossard) */
-    const nL=w.lanes||Math.max(1,Math.round(W/3.4)),lim=Math.max(0,W/2-W/(2*nL));target=Math.sign(car.gl)*Math.min(Math.abs(car.gl),lim);}
-  /* splits drawn late (all roads, without a route): the map often puts the split at the end of the painted gore,
-     100-150 m after the lanes really part (the Taschereau exit off the A-10). When a split is coming up within 180 m
-     and the precise GPS is clearly over on the side of one of its branches, the car moves over with you (up to 8 m past
-     the road's edge), so it's already beside the branch when the map splits, instead of riding the middle */
-  {const sp=car.laneK==null&&!TN.navActive&&(L.acc||9)<=6&&!L.dr&&L.v>3?this.splitAhead(w,dir,car.s,180):null;
-   car.gf=car.gf==null?gl:car.gf+(gl-car.gf)*(1-Math.exp(-dt/0.5));
-   if(sp&&sp.has(Math.sign(car.gf))&&Math.abs(car.gf)>Math.max(2,W/4)){const lim=W/2+8;target=Math.sign(car.gf)*Math.min(Math.abs(car.gf),lim);}}
-  /* a ramp joining a wider highway just ahead (80 m): the car moves over with you as you merge, following the precise
-     GPS, so it's already in the highway's lanes where the map joins the two */
-  if(w.ramp&&(L.acc||9)<=3&&L.v>8&&car.gf!=null&&Math.abs(car.gf)>2){const mt=this.mergeAhead(this.cur||{w:w,dir:dir,r:{s:car.s}});
-    if(mt>0) target=Math.sign(car.gf)*Math.min(Math.abs(car.gf),W/2+mt);}
+  /* One lateral policy, regardless of route guidance. Preserve physical lateral
+     position at road joins; accept lane changes only from sustained fresh GPS. */
+  const edge=Math.max(0,W/2-1.15),lo=w.ow?-edge:Math.min(edge,0.6),hi=edge;
+  const clamp=v=>Math.max(lo,Math.min(hi,v));
+  const lanes=this.lanesOf(w);
+  let hold=this.lateralHold;
+  if(!hold||hold.w!==w||hold.dir!==dir){
+    hold=this.lateralHold={w,dir,target:clamp(car.lat),candidate:null,since:L.t,lastFix:0,count:0};
+  }
+  if(L.t!==hold.lastFix){
+    hold.lastFix=L.t;
+    const reliable=!L.dr&&L.acc<=3&&L.v>2&&!L.rev;
+    if(reliable&&lanes&&lanes.length>1){
+      const nearest=lanes.reduce((a,b)=>Math.abs(b-gl)<Math.abs(a-gl)?b:a);
+      const spacing=Math.abs(lanes[1]-lanes[0]);
+      if(Math.abs(nearest-hold.target)>spacing*0.65&&Math.abs(gl-nearest)<spacing*0.28){
+        if(hold.candidate!==nearest){hold.candidate=nearest;hold.since=L.t;hold.count=1;}
+        else hold.count++;
+        if(hold.count>=4&&L.t-hold.since>=3000){hold.target=clamp(nearest);hold.candidate=null;hold.count=0;}
+      }else{hold.candidate=null;hold.count=0;}
+    }else{hold.candidate=null;hold.count=0;}
+  }
+  let target=clamp(hold.target);
+  car.gf=car.gl;
+  car.laneK=null;
   /* (gliding onto a new road piece: on highways up to 3 m past the edge, on city streets never onto the sidewalk) */
   {const eLim=/^(motorway|trunk)/.test(w.cls||'')?W/2+3:Math.max(0.5,W/2-0.8);
    if(car.ease&&car.ease.lat0!=null&&Math.abs(car.ease.lat0)>eLim) car.ease.lat0=Math.sign(car.ease.lat0)*eLim;}
@@ -565,7 +553,8 @@ TN.Track.prototype.frame=function(now,dt){
   car.hd=(car.hd+TN.angDiff2(p.hd,car.hd)*Math.min(1,dt*hrate)*(1-(car.mw||0))+360)%360;   /* (no pull from the street during a manoeuvre) */
   /* corners of the road drawing (and turns from one road piece onto another) are rounded: the shown car follows
      the road point fully along its direction, and smoothly (about 0.2 s) sideways */
-  if(car.x==null||dt===0){car.x=p.x;car.z=p.z;}
+  if(car.x==null){car.x=p.x;car.z=p.z;}
+  else if(dt===0){/* preserve the displayed position during recursive handoff */}
   else{
     const ex=p.x-car.x,ez=p.z-car.z,hr=car.hd*TN.R,fx=Math.sin(hr),fz=-Math.cos(hr);
     const al=ex*fx+ez*fz,sd=ex*(-fz)+ez*fx,k=1-Math.exp(-dt/0.2);
