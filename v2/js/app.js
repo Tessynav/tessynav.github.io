@@ -189,7 +189,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
        !Number.isFinite(c.longitude)||Math.abs(c.longitude)>180||
        !Number.isFinite(c.accuracy)||c.accuracy<0)return false;
     rec.gps(c);
-    const observation=track.isHybrid?TN.hybridFixTime(TN.replay?p.replayTime:p.timestamp,now,lastObservation):now;
+    const observation=track.isHybrid?TN.hybridFixTime(TN.replay?p.replayTime:p.timestamp,now,lastObservation,c.speed):now;
     // Match the time the vehicle was observed. Batched callbacks must not
     // turn a sequence of fixes into several positions at the same instant.
     const stamp=observation;

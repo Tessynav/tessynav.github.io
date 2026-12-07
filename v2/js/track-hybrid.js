@@ -6,9 +6,15 @@
  const adapterVersion=30;
  // Keep observation time separate from the browser's callback time.
  // Several queued callbacks may arrive during the same event-loop turn.
- TN.hybridFixTime=function(source,arrival,previous){
+ TN.hybridFixTime=function(source,arrival,previous,speed){
   const t=Number.isFinite(source)&&source>0&&source<=arrival+1000?Math.min(source,arrival):arrival;
-  return t<=previous||arrival-t>2500?null:t;
+  /* a parked car keeps getting the same old timestamp: that is not a late batch, so a stopped car (or the very
+     first fix) is taken as seen now; moving cars still drop truly stale fixes */
+  if(arrival-t>2500){
+    const parked=Number.isFinite(speed)&&speed<1;
+    return (!previous||parked)&&arrival>previous?arrival:null;
+  }
+  return t<=previous?null:t;
  };
  function builder(){
   if(typeof Worker!=='function')return null;
@@ -626,10 +632,11 @@
    if(this.world)return this.car;
    const gps=this.good;
    const ageMs=gps?now-gps.t:Infinity;
-   if(!gps||gps.acc>30||ageMs>15000)return this.car;
+   const parked=!!gps&&!(gps.v>=1);   /* (a parked car gets no new fixes: its last position is still right, don't age it out) */
+   if(!gps||gps.acc>30||(ageMs>15000&&!parked))return this.car;
    // The first usable fix can arrive before map and worker initialization.
    // Present that last observed position without extrapolating a stale fix.
-   if(ageMs>2500){
+   if(ageMs>2500&&!parked){
     this.presentationState='gps-last-known';
     return this.car|| (this.car={x:gps.x,z:gps.z,y:0,hd:gps.hd??0,v:0,snapped:false,engine:'v3-gps',verticalStatus:'uncertain'});
    }
