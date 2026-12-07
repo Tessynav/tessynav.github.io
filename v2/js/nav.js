@@ -858,7 +858,7 @@ TN.Nav.prototype.draw=function(from){
   const pos=[],idx=[],col=[],rd=[],hw=1.3,CL=[];let n=0;const tc=new THREE.Color();
   const a0=Math.max(0,from|0);
   let a1=a0;while(a1<R.pts.length-1&&R.cum[a1]-R.cum[a0]<1500) a1++;
-  this.fitRange(Math.max(0,a0-40),a1);this.drawVer=this.api.net.ver+':'+(this.api.net.hVer||0);
+  this.fitRange(Math.max(0,a0-40),a1);this.drawVer=this.api.net.ver+':'+(this.api.net.hVer||0);this.drawSurfaceEpoch=S.surfaceEpoch;
   const offsets=this.api.getCar()?.engine?new Float64Array(a1-a0+1):null;
   for(let i=a0;i<=a1;i++){
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
@@ -868,17 +868,25 @@ TN.Nav.prototype.draw=function(from){
     else if(!offsets&&this.latS!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<500){const t=Math.max(0,ah-400)/100,k=t*t*(3-2*t);lo=this.latS+(m[0]-this.latS)*k;}}
     else if(!offsets&&this.latD!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<200){const t=Math.max(0,ah-60)/140,k=t*t*(3-2*t);lo=this.latD+(m[0]-this.latD)*k;}}
     if(offsets)offsets[i-a0]=lo;
-    const cx=p[0]+m[1]-uz*lo,cz=p[1]+m[2]+ux*lo;
+    let cx=p[0]+m[1]-uz*lo,cz=p[1]+m[2]+ux*lo;
     /* never under the road it lies on: where the line is moved over to your lane it can land on the piece beside
        (a lane joining on a climb, a few dozen cm higher), which hid it on the Champlain approach. Roads more than
        2.5 m above it are bridges passing over, not the road it's on. */
     // Use the selected carriageway for both rendered and fallback heights.
     // Never lift the route onto an unrelated crossing road.
     const fit=R.fit[i],wayId=fit?.w,projection=fit?.section?fit.projection:null;
-    if(wayId!=null){
+    let surface=null;
+    if(wayId!=null&&!fit.ambiguous){
       // Scene cells can finish asynchronously within a network revision.
       // Always prefer a newly available exact surface to the cached fallback.
-      const surface=S.surfaceForWay?.(wayId,cx,cz);
+      surface=S.surfaceForWay?.(wayId,cx,cz);
+      if(!surface&&offsets&&lo!==m[0]&&S.surfaceForWay){
+        // A lateral ribbon offset can outlive the width of its lane at a taper.
+        // Use the fitted center only when the same rendered carriageway supports it.
+        const fx=p[0]+m[1]-uz*m[0],fz=p[1]+m[2]+ux*m[0];
+        const fitted=S.surfaceForWay(wayId,fx,fz);
+        if(fitted){cx=fx;cz=fz;surface=fitted;}
+      }
       if(surface)y=surface.h+.22;
       else if(projection&&projection.x===cx&&projection.z===cz)y=projection.y;
       else try{
@@ -894,14 +902,33 @@ TN.Nav.prototype.draw=function(from){
         }
       }catch(e){}
     }
-    const ambiguous=!!R.fit[i]?.ambiguous;
+    const ambiguous=!!fit?.ambiguous||S.requireRibbonSurface&&!surface&&!TN.tunnel?.hasSurface(wayId);
     CL.push([cx,y,cz,R.cum[i],ambiguous]);
-    pos.push(cx-uz*hw,y,cz+ux*hw,cx+uz*hw,y,cz-ux*hw);
+    for(const side of [1,-1]){
+      let d=side*hw,edgeY=y;
+      if(offsets&&surface){
+        let low=0,high=hw;
+        let edge=S.surfaceForWay(wayId,cx-uz*d,cz+ux*d);
+        if(!edge){
+          // Keep the edge inside the selected surface, within 17 cm of the
+          // boundary. Reuse the center hit for a taper narrower than one step.
+          edge=surface;
+          for(let j=0;j<3;j++){
+            const mid=(low+high)/2;
+            const hit=S.surfaceForWay(wayId,cx-uz*mid*side,cz+ux*mid*side);
+            if(hit){low=mid;edge=hit;}else high=mid;
+          }
+          d=side*low;
+        }
+        edgeY=edge.h+.22;
+      }
+      pos.push(cx-uz*d,edgeY,cz+ux*d);
+    }
     tc.set(TN.TRAFFIC_COL[R.cong?R.cong[i]:'unknown']||'#3b82f6');col.push(tc.r,tc.g,tc.b,tc.r,tc.g,tc.b);
     rd.push(R.cum[i],R.cum[i]);
     // Keep 2D guidance and instructions on unresolved spans, but draw no
     // 3D ribbon or connector on a deck that the route cannot identify.
-    if(i>a0&&!ambiguous&&!R.fit[i-1]?.ambiguous&&
+    if(i>a0&&!ambiguous&&!CL[CL.length-2][4]&&
         (!R.fit[i]?.section||Math.abs(y-CL[CL.length-2][1])<=2+.2*(R.cum[i]-R.cum[i-1])))
       idx.push(n-2,n-1,n+1,n-2,n+1,n);
     n+=2;
@@ -2021,7 +2048,9 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   // Mesh start includes padding behind the car. Measure forward redraw
   // progress from the last actual update station, not that padding.
   const drawProgress=hybrid&&this.ribbonDrawRoute===R?this.ribbonDrawS:R.cum[Math.max(0,this.drawn)];
-  if((hybrid?s:R.cum[bi])-drawProgress>100||bi<this.drawn||(net.ver+':'+(net.hVer||0))!==this.drawVer||laneDue){
+  const scene=this.api.scene;
+  const surfaceDue=scene.requireRibbonSurface&&scene.surfaceEpoch!==this.drawSurfaceEpoch&&nowDraw-(this.ribbonDrawAt||0)>=250;
+  if(surfaceDue||(hybrid?s:R.cum[bi])-drawProgress>100||bi<this.drawn||(net.ver+':'+(net.hVer||0))!==this.drawVer||laneDue){
     this.draw(Math.max(0,bi-4));this.drawLat=lnow;this.drawRibbonWay=this.ribbonWay;this.ribbonDrawAt=nowDraw;
     if(hybrid){this.ribbonDrawRoute=R;this.ribbonDrawS=s;}
   }

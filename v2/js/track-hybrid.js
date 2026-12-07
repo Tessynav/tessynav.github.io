@@ -3,7 +3,7 @@
  if(!MK||!new URLSearchParams(location.search).has('hybrid'))return;
  const Legacy=TN.Track;
  const browser=typeof document!=='undefined';
- const adapterVersion=27;
+ const adapterVersion=30;
  // Keep observation time separate from the browser's callback time.
  // Several queued callbacks may arrive during the same event-loop turn.
  TN.hybridFixTime=function(source,arrival,previous){
@@ -237,12 +237,18 @@
   Object.assign(st,{k,dir,s:hit.s,lat,lane,hs:[],lh:[],pendingLane:null,acc:0,slow:0});
   return true;
  };
- Hybrid.prototype.gps=function(t,lng,lat,acc,speed,heading){
+ Hybrid.prototype.gps=function(t,lng,lat,acc,speed,heading,received=t){
   this.rawGpsHeading=Number.isFinite(heading)?heading:null;
-  const L=this.legacy.gps(t,lng,lat,acc,speed,heading);this.last=this.legacy.last;this.hd=this.legacy.hd;
+  const L=this.legacy.gps(received,lng,lat,acc,speed,heading);this.last=this.legacy.last;this.hd=this.legacy.hd;
   const [x,z]=TN.toLocal(lng,lat);if(!Number.isFinite(x)||!Number.isFinite(z))return L;
   if(acc>=80&&(!this.good||t-this.good.t>3000||Math.hypot(x-this.good.x,z-this.good.z)>(this.good.v||0)*(t-this.good.t)/1000+6))return L;
   const f={t:t/1000,x,z,acc,v:Number.isFinite(speed)?speed:(this.good?.v||0),hd:Number.isFinite(heading)?heading:null};
+  if(this.good&&t<this.good.t){
+   // A renewed browser watch can briefly deliver an earlier but fresh
+   // source timestamp. Keep the pose and association, clear time history.
+   this.mt.hist=[];this.mt.lastFix=null;this.fixMotion=null;
+   if(this.mt.st){this.mt.st.hs=[];this.mt.st.turnSince=null;}
+  }
   this.good={...f,t};
   if(!this.workerFailed){
    this.sync(x,z);
@@ -619,7 +625,14 @@
    this.presentationState=waiting?'waiting-for-matcher':'gps-only';
    if(this.world)return this.car;
    const gps=this.good;
-   if(!gps||gps.acc>30||now-gps.t>2500)return this.car;
+   const ageMs=gps?now-gps.t:Infinity;
+   if(!gps||gps.acc>30||ageMs>15000)return this.car;
+   // The first usable fix can arrive before map and worker initialization.
+   // Present that last observed position without extrapolating a stale fix.
+   if(ageMs>2500){
+    this.presentationState='gps-last-known';
+    return this.car|| (this.car={x:gps.x,z:gps.z,y:0,hd:gps.hd??0,v:0,snapped:false,engine:'v3-gps',verticalStatus:'uncertain'});
+   }
    const prior=this.car?.engine==='v3-gps'?this.car:null;
    const elapsed=Math.max(0,Math.min(.1,(now-(this.provisionalTime??now))/1000));
    this.provisionalTime=now;
@@ -662,7 +675,8 @@
   // Integrate physical movement once per monotonic frame timestamp.
   // The smoothing delta supplied by the camera can be shorter than a
   // real frame interval (for example after a long render or at 10 Hz).
-  const motionDt=this.worldTime==null?dt:Math.max(dt,Math.min(.1,(now-this.worldTime)/1000));
+  const elapsed=this.worldTime==null?dt:Math.max(0,(now-this.worldTime)/1000);
+  const motionDt=Math.max(dt,Math.min(.1,elapsed));
   this.worldTime=now;
   const fresh=now/1000-fix.t<=1,accurate=fresh&&Number.isFinite(fix.acc)&&fix.acc<=5;
   let candidate=observe(mt,fix);
@@ -680,7 +694,7 @@
    const history=mt.hist?.[0],dx=history?fix.x-history.x:0,dz=history?fix.z-history.z:0;
    const course=Number.isFinite(fix.hd)?fix.hd*Math.PI/180:null;
    const sin=Math.sin(course),cos=Math.cos(course),distance=Math.hypot(dx,dz);
-   this.fixMotion=motion={fix,history,course,sin,cos,moving:course!=null&&
+   this.fixMotion=motion={fix,history,course,sin,cos,distance,moving:course!=null&&
     distance>=Math.max(2,fix.acc)&&dx*sin-dz*cos>0.7*distance};
   }
   const {course,sin,cos}=motion;
@@ -709,7 +723,9 @@
   // A stopped vehicle does not travel to the edge of a jittering fix
   // when its last supported position is inside the observation envelope.
   // A contradictory observation or changed strip ends the hold.
-  const stationaryHold=old&&incumbent&&fix.v===0&&old.path?.way===oldWay&&
+  const parkedSpeed=fix.v===0||accurate&&fix.v<=.25&&motion.history?.v<=.25&&
+    fix.t-motion.history.t>=.6&&motion.distance<=.35;
+  const stationaryHold=old&&incumbent&&parkedSpeed&&old.path?.way===oldWay&&
     Number.isFinite(fix.acc)&&Math.hypot(old.x-fix.x,old.z-fix.z)<=fix.acc;
   const oldOverlap=accurate&&incumbent&&observationHit(this,fix,oldWay,Math.max(.15,fix.acc));
   // The accuracy envelope can support a cross-track continuation on
@@ -727,6 +743,12 @@
      {s:oldWay.ow===-1?oldWay.L-incumbent.s:incumbent.s},
      {s:way.ow===-1?way.L-evidence.s:evidence.s},observationReach);
   const targetOnCandidate=evidence&&compatible&&(oldRef?.id===candidate.id||!oldRef||seam);
+  // After a blocked render frame, recover elapsed forward progress only on
+  // the supported incumbent. A road acquisition, seam or lateral move
+  // still uses the normal frame budget.
+  const forwardReach=continuing&&targetOnCandidate&&moving&&way===oldWay&&
+    sin*Math.sin(old.hd)-cos*Math.cos(old.hd)>.85?
+    Math.max(reach,(v+2)*Math.min(.75,elapsed)):reach;
   const predictedWay=this.net.ways.get(predicted);
   // Prediction may propose a target on a seam but cannot confirm a new surface.
   const predictedTarget=predictedWay&&oldRef&&incumbent&&
@@ -749,7 +771,7 @@
   if(!corridorOnly&&targetOnCandidate&&raw.road?.g===candidate.id)desired=raw.hd3;
   else if(moving)desired=Math.atan2(sin,-cos);
   const delta=old?Math.atan2(Math.sin(desired-old.hd),Math.cos(desired-old.hd)):0;
-  const heading=old?old.hd+Math.max(-motionDt,Math.min(motionDt,delta*(1-Math.exp(-motionDt/.2)))):desired;
+  const heading=stationaryHold?old.hd:old?old.hd+Math.max(-motionDt,Math.min(motionDt,delta*(1-Math.exp(-motionDt/.2)))):desired;
   let x=tx,z=tz,candidateHit;
   if(stationaryHold){x=old.x;z=old.z;}
   else if(old){
@@ -757,7 +779,8 @@
    const limit=Math.min(reach,3*dt);
    const side=Math.max(-limit,Math.min(limit,ex*fz-ez*fx));
    const alongLimit=Math.sqrt(Math.max(0,reach*reach-side*side));
-   const along=Math.max(-alongLimit,Math.min(alongLimit,ex*fx+ez*fz));
+   const forwardLimit=forwardReach===reach?alongLimit:Math.sqrt(forwardReach*forwardReach-side*side);
+   const along=Math.max(-alongLimit,Math.min(forwardLimit,ex*fx+ez*fz));
    x=old.x+along*fx+side*fz;
    z=old.z+along*fz-side*fx;
    const here=targetOnCandidate&&(way===oldWay&&incumbent||roadSurface(this.net,way,old.x,old.z));
@@ -775,7 +798,8 @@
     if(roadSurface(this.net,oldWay,ax,az,.15,anchor)){x=ax;z=az;candidateHit=undefined;}
    }
   }
-  const candidateAnchor=way===oldWay?anchor:null;
+  const candidateAnchor=way===oldWay&&anchor?
+    (forwardReach>reach?{s:anchor.s,reach:forwardReach+.15}:anchor):null;
   // Reuse the projection at the final candidate point if it also
   // satisfies the narrower station constraint of the confirmation step.
   if(!stationaryHold&&targetOnCandidate&&(candidateHit===undefined||
@@ -813,7 +837,7 @@
   const vertical=this.verticalSurface;
   let support=hit?{w,hit,ref}:null;
   const compatibleHeight=support&&(!vertical||vertical.w===w&&
-   Math.abs(hit.s-vertical.hit.s)<=reach+.15||transition?.from===vertical.ref.id||
+   Math.abs(hit.s-vertical.hit.s)<=forwardReach+.15||transition?.from===vertical.ref.id||
    vertical.ref.id===w.id&&(vertical.rev!==this.net.ver||vertical.hVer!==this.net.hVer));
   let grade=null, reacquired=false;
   if(vertical&&!compatibleHeight){

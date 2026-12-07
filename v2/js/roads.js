@@ -1342,6 +1342,29 @@ TN.clipParkingCell=function(poly,cb){
   }
   return poly;
 };
+// Emit only the real drivable deck triangles while a full visual cell is
+// queued. Use the same midpoint ownership, rails, grade and asphalt lift.
+TN.Net.prototype.pavementCellJob=function*(cx,cy){
+  const [left,north]=TN.toLocal(cx*TN.CELL,(cy+1)*TN.CELL);
+  const [right,south]=TN.toLocal((cx+1)*TN.CELL,cy*TN.CELL);
+  const road=TN.geo(),drivable={schema:TN.DRIVABLE_SCHEMA,revision:this.ver,spans:[]};
+  const seen=new Set();
+  let visited=0;
+  for(let gx=Math.floor(left/100);gx<=Math.floor(right/100);gx++)
+    for(let gz=Math.floor(north/100);gz<=Math.floor(south/100);gz++)
+      for(const way of this.idx.get(gx*1e6+gz)||[]){
+        if(way.tun||seen.has(way))continue;
+        seen.add(way);
+        for(let i=0;i<way.pts.length-1;i++){
+          if(++visited%32===0)yield;
+          const a=way.pts[i],b=way.pts[i+1],x=(a[0]+b[0])*.5,z=(a[1]+b[1])*.5;
+          if(x<left||x>=right||z<=north||z>south)continue;
+          drivable.spans.push(way.id,way.ow,way.layer||0,Number(!!way.br),way.cum[i],way.cum[i+1],road.i.length);
+          TN.quad(road,...this.pavementQuad(way,i),TN.C.road);
+        }
+      }
+  return {road,drivable};
+};
 TN.Net.prototype.buildCell=function(tx,ty){const g=this.buildCellJob(tx,ty);let r;do{r=g.next();}while(!r.done);return r.value;};
 TN.Net.prototype.buildCellJob=function*(tx,ty){
   const L={lot:TN.geo(),curb:TN.geo(),road:TN.geo(),mark:TN.geo(),glow:TN.geo(),trk:TN.geo(),lamps:[],

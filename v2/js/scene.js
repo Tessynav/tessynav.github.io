@@ -6,7 +6,7 @@ var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.Scene=function(map,net){
   this.map=map;this.net=net;
-  this.cells=new Map();this.netVer=-1;this.lastBuild=0;
+  this.cells=new Map();this.pavementCells=new Map();this.requireRibbonSurface=!TN.MBXMODE;this.netVer=-1;this.lastBuild=0;
   this.three=null;this.car3d=null;this.wheels=[];this.mats={};
   this.night=0;
 };
@@ -102,7 +102,8 @@ TN.Scene.prototype.surfaceForWay=function(wayId,x,z){
   const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL);
   let best=null;
   for(let i=cx-1;i<=cx+1;i++)for(let j=cy-1;j<=cy+1;j++){
-    const cell=this.cells.get(i+','+j),surface=cell?.surface;
+    const key=i+','+j;
+    const full=this.cells.get(key),cell=full?.surface?full:this.pavementCells?.get(key),surface=cell?.surface;
     if(!surface||cell.old||surface.revision!==this.net.ver||cell.heightRevision!==(this.net.hVer||0))continue;
     const hit=TN.sampleDrivable(surface,x,z,{wayId});
     if(!hit)continue;
@@ -115,10 +116,10 @@ TN.Scene.prototype.vehicleSurface=function(car,accuracy){
   if(TN.MBXMODE||!this.three||!Number.isFinite(car.x)||!Number.isFinite(car.z))return null;
   const {x,z}=car,way=car.w?.id??car.wid,net=this.net,y=car.y||0;
   const last=this.vehicleSurfaceCheck;
-  if(last&&last.x===x&&last.z===z&&last.y===y&&last.way===way&&last.ver===net.ver&&
+  if(last&&last.x===x&&last.z===z&&last.y===y&&last.way===way&&last.snapped===!!car.snapped&&last.ver===net.ver&&
      last.hVer===net.hVer&&last.cells===this.surfaceEpoch&&last.accuracy===accuracy)return last.result;
   const save=result=>{
-    this.vehicleSurfaceCheck={x,z,y,way,ver:net.ver,hVer:net.hVer,cells:this.surfaceEpoch,accuracy,result};
+    this.vehicleSurfaceCheck={x,z,y,way,snapped:!!car.snapped,ver:net.ver,hVer:net.hVer,cells:this.surfaceEpoch,accuracy,result};
     return result;
   };
   if(car.snapped&&way!=null){
@@ -126,7 +127,8 @@ TN.Scene.prototype.vehicleSurface=function(car,accuracy){
     if(exact&&Math.abs(exact.h-y)<=.35)return save({kind:'matched-triangle',hit:exact});
   }
   const [lng,lat]=TN.fromLocal(x,z),key=Math.floor(lng/TN.CELL)+','+Math.floor(lat/TN.CELL);
-  const cell=this.cells.get(key);
+  const installed=this.cells.get(key),early=this.pavementCells?.get(key);
+  const cell=installed?.surface&&!installed.old?installed:early?.surface?early:installed;
   if(!cell||cell.old||cell.roadRevision!==net.ver||cell.heightRevision!==(net.hVer||0))
     return save({kind:'surface-pending'});
   let nearPavement=false,hit=null,point=null;
@@ -148,6 +150,71 @@ TN.Scene.prototype.vehicleSurface=function(car,accuracy){
   });
   if(hit)return save({kind:point?'matched-edge':'on-pavement',hit,point});
   return save({kind:nearPavement?'unsupported-near-road':'off-network'});
+};
+TN.Scene.prototype.freePavementCell=function(key){
+  const cell=this.pavementCells.get(key);
+  if(!cell)return;
+  if(cell.mesh){this.three.scene.remove(cell.mesh);cell.mesh.geometry.dispose();}
+  this.pavementCells.delete(key);
+  this.surfaceEpoch=(this.surfaceEpoch||0)+1;
+};
+TN.Scene.prototype.updatePavement=function(cx,cy,x,z,ahead){
+  const net=this.net,rev=net.ver,hVer=net.hVer||0;
+  if(!this.pavementCells||!net.pavementCellJob)return;
+  for(const key of this.pavementCells.keys()){
+    const [i,j]=key.split(',').map(Number);
+    if(Math.abs(i-cx)>2||Math.abs(j-cy)>2)this.freePavementCell(key);
+  }
+  // In worker mode, a pending rebuild leaves the previous index and its
+  // deck heights usable until the next revision is published.
+  if(!net.ways.size||(net.remoteHeights?net.heightsRoadRevision!==rev:net.job))return;
+  const targets=[];
+  const addTarget=(px,pz)=>{
+    const cellAt=(x,z)=>{
+      const [lng,lat]=TN.fromLocal(x,z);
+      targets.push([Math.floor(lng/TN.CELL),Math.floor(lat/TN.CELL)]);
+    };
+    // Long road segments belong to the cell containing their midpoint.
+    // Request that cell before the geographic cell of the vehicle.
+    net.near(px,pz,0,(way,k)=>{
+      if(way.tun||!TN.quadClearance(net.pavementQuad(way,k),px,pz,.15,-Infinity,Infinity))return;
+      const a=way.pts[k],b=way.pts[k+1];
+      cellAt((a[0]+b[0])*.5,(a[1]+b[1])*.5);
+      return true;
+    });
+    cellAt(px,pz);
+  };
+  addTarget(x,z);
+  if(ahead)for(const d of [160,360])addTarget(x+ahead[0]*d,z-ahead[1]*d);
+  for(const [i,j] of targets){
+    const key=i+','+j,full=this.cells.get(key),prior=this.pavementCells.get(key);
+    if(full?.surface||full?.roadRevision===rev&&full?.heightRevision===hVer&&!full.old||
+       prior?.roadRevision===rev&&prior?.heightRevision===hVer)continue;
+    let job=this.pavementJob;
+    if(!job||job.key!==key||job.rev!==rev||job.hVer!==hVer)
+      this.pavementJob=job={key,rev,hVer,build:net.pavementCellJob(i,j)};
+    const end=performance.now()+1.5;
+    let step;
+    do{step=job.build.next();}while(!step.done&&performance.now()<end);
+    if(!step.done)return;
+    this.pavementJob=null;
+    this.freePavementCell(key);
+    const data=step.value,road=data.road;
+    let mesh=null,surface=null;
+    if(road.n){
+      const g=new THREE.BufferGeometry(),positions=new Float32Array(road.p);
+      const indices=road.n>65535?new Uint32Array(road.i):new Uint16Array(road.i);
+      g.setAttribute('position',new THREE.BufferAttribute(positions,3));
+      g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(road.c),3));
+      g.setIndex(new THREE.BufferAttribute(indices,1));
+      mesh=new THREE.Mesh(g,this.mat('road'));mesh.renderOrder=2;
+      surface={...TN.packDrivable(data),positions,indices};
+      this.three.scene.add(mesh);
+    }
+    this.pavementCells.set(key,{mesh,surface,roadRevision:rev,heightRevision:hVer});
+    this.surfaceEpoch=(this.surfaceEpoch||0)+1;
+    return;
+  }
 };
 TN.Scene.prototype.freeCell=function(k){
   const e=this.cells.get(k);if(!e) return;
@@ -175,6 +242,10 @@ TN.Scene.prototype.update=function(lng,lat){
    if(key!==this.glowKey||this.cells.size!==this.glowN){this.glowKey=key;this.glowN=this.cells.size;
      for(const [k,e] of this.cells){if(!e.grp) continue;const [x,y]=k.split(',').map(Number),near=Math.abs(x-cx)<=1&&Math.abs(y-cy)<=1;
        for(const m of e.grp.children) if(m.tnGlow) m.visible=lit&&near;}}}
+  if(!TN.MBXMODE){
+    const [x,z]=TN.toLocal(lng,lat);
+    this.updatePavement(cx,cy,x,z,TN.aheadDir);
+  }
   const t0=performance.now();
   /* keep building the current area, a few milliseconds per frame (no stutter) */
   /* an area being built by the background road builder: when it's back, it becomes 3D shapes (a slice per frame);
@@ -243,6 +314,7 @@ TN.Scene.prototype.update=function(lng,lat){
     }
     if(F.li>=F.layers.length){
       this.fin=null;const grp=F.grp.children.length?F.grp:null;this.freeCell(F.k);
+      if(this.pavementCells)this.freePavementCell(F.k);
       if(grp) this.three.scene.add(grp);
       /* (built from an older map than the one now loaded: shown, and rebuilt again soon) */
       this.cells.set(F.k,{grp:grp,surface:F.surface||null,roadRevision:F.ver,heightRevision:F.hVer,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.surfaceEpoch=(this.surfaceEpoch||0)+1;TN.rec?.event('surface-installed',[F.k,F.ver,F.hVer]);this.glowKey=null;   /* (refresh which light pools are shown) */
@@ -257,6 +329,7 @@ TN.Scene.prototype.update=function(lng,lat){
     if(e&&!e.old&&e.roadRevision===net.ver&&e.heightRevision===(net.hVer||0)) continue;
     /* the areas ahead of the car come first (along the route or the road you're driving), the ones behind last */
     let d=dx*dx+dy*dy;const A=TN.aheadDir;if(A&&(dx||dy)){const dl=Math.sqrt(dx*dx+dy*dy),dot=(dx*A[0]+dy*A[1])/dl;d-=1.6*dot*dl;}
+    if(dx===0&&dy===0&&!e?.surface)d=-10;
     if(!best||d<best.d) best={k:k,x:cx+dx,y:cy+dy,d:d};
   }
   if(!best||!net.ways.size) return;
@@ -604,9 +677,10 @@ TN.Scene.prototype.styleMap=function(){
     this.sat=true;}}catch(e){}
   this.lastNt=null;if(this.wxNt!=null) this.applyGround(this.wxNt);
   if(!map.getLayer('tn-buildings')){
+    const hidden=['any',['boolean',['feature-state','hide'],false],['boolean',['feature-state','landmarkHide'],false]];
     map.addLayer({id:'tn-buildings',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,
-      paint:{'fill-extrusion-color':TN.farBuildingColor(0),'fill-extrusion-height':['case',['boolean',['feature-state','hide'],false],0,['max',['coalesce',['get','render_height'],8],['+',['coalesce',['feature-state','lift'],0],2]]],
-        'fill-extrusion-base':['case',['boolean',['feature-state','hide'],false],0,['max',['coalesce',['get','render_min_height'],0],['coalesce',['feature-state','lift'],0]]],'fill-extrusion-opacity':1}});
+      paint:{'fill-extrusion-color':TN.farBuildingColor(0),'fill-extrusion-height':['case',hidden,0,['max',['coalesce',['get','render_height'],8],['+',['coalesce',['feature-state','lift'],0],2]]],
+        'fill-extrusion-base':['case',hidden,0,['max',['coalesce',['get','render_min_height'],0],['coalesce',['feature-state','lift'],0]]],'fill-extrusion-opacity':1}});
   }
   for(const l of map.getStyle().layers) if(l.type==='fill-extrusion'&&l.id!=='tn-buildings') map.setLayoutProperty(l.id,'visibility','none');
   /* (Nov 22) the far buildings (past the detailed ones, about 1 km) get rows of windows instead of plain walls: a small

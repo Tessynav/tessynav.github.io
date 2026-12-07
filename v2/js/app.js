@@ -2,14 +2,14 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=139;
+TN.APPBUILD=140;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
 (function(){
   const $=id=>document.getElementById(id);
   /* (declared first: the navigation and alert modules can ask about it while the app is still starting) */
-  let follow=false;
+  let follow=false,userZoom=0;
   const start=(()=>{try{return JSON.parse(localStorage.getItem('lastPos'))||TN.ORIGIN;}catch(e){return TN.ORIGIN;}})();
   /* (Nov 24, test mode ?mbx=1: Mapbox's own 3D map, "Mapbox Standard", draws the city; see index.html) */
   TN.MBXMODE=!!(window.TN_MBXMODE&&window.mapboxgl);
@@ -46,7 +46,7 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     const rwNote=(k,d)=>{rec.event('road-worker-'+k,d);};RW.note=rwNote;
     W.onmessage=e=>{const m=e.data;
       if(m.t==='ready'){RW.ready=true;rwNote('ready');}
-      else if(m.t==='heights'&&m.ver===net.ver){rwNote('heights-installed',[m.ver,m.hVer]);const t0=performance.now();net.applyHeights(m.h);net.hVer=m.hVer;TN.prof('network',performance.now()-t0);}
+      else if(m.t==='heights'&&m.ver===net.ver){rwNote('heights-installed',[m.ver,m.hVer]);const t0=performance.now();net.applyHeights(m.h);net.hVer=m.hVer;net.heightsRoadRevision=m.ver;TN.prof('network',performance.now()-t0);}
       else if(m.t==='synced'){rwNote('completed',[m.ver,m.hVer]);RW.ver=m.ver;RW.hVer=m.hVer;RW.syncedT=performance.now();}
       else if(m.t==='cell'||m.t==='bld'||m.t==='error'){const cb=RW.pend.get(m.id);RW.pend.delete(m.id);if(cb) cb(m.t==='cell'?m.L:m.t==='bld'?m.R:null,m.t==='error'?m.msg:null,m.ver,m.hVer);
         if(m.t==='cell')rwNote('cell-completed',[m.id,m.k,m.ver,m.hVer]);
@@ -107,7 +107,9 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
    cv.addEventListener('mousedown',down);cv.addEventListener('mousemove',move);cv.addEventListener('mouseup',up);}catch(e){}
   TN.app={map:map,net:net,track:track,scene:scene,rec:rec};
   const brk={t:0,v:0,d:0,k:0,moved:0};let lastFollowT=null,incT=0,dispHd=null,dispX=null,dispZ=null,mvX=null,mvZ=null,mvHd=null,dX=null,dZ=null,dH=null,dV=0;
-  let watchId=null,ready=false,camHd=null,gZoom=20.5,gPitch=55,camY=0,sKmh=0,autoZoom=20.5,zMaxNow=24;
+  let watchId=null,ready=false,camHd=null,lastFollowView=null,gZoom=20.5,gPitch=55,camY=0,sKmh=0,autoZoom=20.5,zMaxNow=24;
+
+  map.on('move',()=>{lastFollowView=null;});
 
   /* ---------- panel ---------- */
   function panel(html,buttons){
@@ -183,18 +185,26 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   addEventListener('pagehide',()=>persistLiveLocation(Date.now(),true));
   function onPos(p){
     const c=p.coords,now=Date.now();
+    if(!c||!Number.isFinite(c.latitude)||Math.abs(c.latitude)>90||
+       !Number.isFinite(c.longitude)||Math.abs(c.longitude)>180||
+       !Number.isFinite(c.accuracy)||c.accuracy<0)return false;
     rec.gps(c);
     const observation=track.isHybrid?TN.hybridFixTime(TN.replay?p.replayTime:p.timestamp,now,lastObservation):now;
-    // Preserve the established matcher clock on live navigation. Source
-    // time orders observations and rejects stale fixes, while the matcher
-    // integrates pose from the time an accepted observation is applied.
-    const stamp=observation===null?null:now;
+    // Match the time the vehicle was observed. Batched callbacks must not
+    // turn a sequence of fixes into several positions at the same instant.
+    const stamp=observation;
     if(stamp!==null){
       lastObservation=observation;
-      track.gps(stamp,c.longitude,c.latitude,c.accuracy,c.speed==null?null:c.speed*(TN.replay?TN.replay.k:1),c.heading);
+      track.gps(stamp,c.longitude,c.latitude,c.accuracy,c.speed==null?null:c.speed*(TN.replay?TN.replay.k:1),c.heading,now);
+      if(track.isHybrid)TN.tunnel?.rememberFix(track.good);
+      const accepted=track.isHybrid?track.good?.t===stamp:track.last?.t===now;
+      if(!TN.replay&&accepted&&c.accuracy<=30){
+        gpsAcceptedT=now;gpsRestarts=0;
+        try{localStorage.setItem('tn2_gpsok','1');}catch(e){}
+      }
     }
     if(rec.rec)rec.gpsDiagnostic(TN.replay?'replay':'browser-geolocation',p.timestamp??null,now,
-      stamp!==null&&track.last?.t===stamp?stamp:null,
+      stamp!==null&&track.last?.t===now?now:null,
       stamp!==null&&track.good?.t===stamp?(track.fixPending?'pending-worker':stamp):null);
     if(stamp===null)return;
     if(garage){try{garage.fix(c.accuracy,c.speed);}catch(e){}}
@@ -216,27 +226,56 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
     }
     if(follow) wantPacks(c.longitude,c.latitude);
   }
-  let gpsStartT=0,gpsGoodT=0,gpsLastAcc=1e9,gpsRestarts=0;
+  let gpsStartT=0,gpsRestarts=0,gpsAcceptedT=0,gpsGeneration=0,gpsDenied=false;
+  function stopGpsWatch(){
+    ++gpsGeneration;
+    try{if(watchId!==null&&watchId>=0)navigator.geolocation.clearWatch(watchId);}catch(e){}
+    watchId=null;
+  }
+  function startGpsWatch(){
+    if(watchId!==null||TN.replay||gpsDenied)return;
+    if(!navigator.geolocation){$('status').textContent='Location unavailable in this browser';return;}
+    gpsStartT=Date.now();
+    const generation=++gpsGeneration;
+    try{
+      watchId=navigator.geolocation.watchPosition(p=>{
+        if(!TN.replay&&generation===gpsGeneration)onPos(p);
+      },error=>{
+        if(TN.replay||generation!==gpsGeneration)return;
+        if(error?.code===1){
+          stopGpsWatch();gpsDenied=true;
+          $('status').textContent='Location permission denied · tap Recenter to retry';
+        }else if(!track.car){
+          $('status').textContent='Waiting for GPS · retrying';
+        }
+      },{enableHighAccuracy:true,maximumAge:0,timeout:15000});
+    }catch(e){$('status').textContent='Location unavailable · tap Recenter to retry';}
+  }
   function startFollow(){
     follow=true;userZoom=0;$('btn').classList.remove('free');
-    /* the car isn't placed yet (GPS still rough): bring the camera back to its last known spot, driving view */
-    if(!track.car||track.car.x==null){
+    if(ready&&(!track.car||track.car.x==null)){
       let c=null;try{c=JSON.parse(localStorage.getItem('lastPos')||'null');}catch(e){}
       try{map.easeTo({center:c||map.getCenter(),zoom:18.5,pitch:60,duration:900});}catch(e){}
     }
-    if(watchId===null){gpsStartT=Date.now();
-      watchId=navigator.geolocation.watchPosition(p=>{if(TN.replay) return;try{localStorage.setItem('tn2_gpsok','1');}catch(e){}
-          gpsLastAcc=p.coords.accuracy;if(gpsLastAcc<100) gpsGoodT=Date.now();onPos(p);},
-        ()=>{$('status').textContent='Location not available';},{enableHighAccuracy:true,maximumAge:0,timeout:15000});}
+    startGpsWatch();
   }
-  function restartGps(){try{if(watchId!==null) navigator.geolocation.clearWatch(watchId);}catch(e){}watchId=null;startFollow();}
-  /* GPS watchdog: if the position stays rough (a network guess over 1 km) for more than 8 s, ask again;
-     that makes the browser switch to the car's precise GPS */
+  function restartGps(){
+    stopGpsWatch();lastObservation=-Infinity;startGpsWatch();
+  }
+  // Recover watches with callbacks that are silent, stale or too rough
+  // to place the car. Background retries preserve the user's camera.
   setInterval(()=>{
-    if(watchId===null||TN.replay) return;const now=Date.now();
-    if(now-gpsStartT>8000&&now-gpsGoodT>10000&&gpsLastAcc>1000&&gpsRestarts<5){gpsRestarts++;restartGps();}
+    if(watchId===null||TN.replay||gpsDenied)return;
+    const now=Date.now();
+    if(now-gpsStartT<=15000||now-gpsAcceptedT<=15000)return;
+    if(gpsRestarts<5){gpsRestarts++;restartGps();}
+    else if(!track.car)$('status').textContent='GPS unavailable · tap Recenter to retry';
   },4000);
-  $('btn').onclick=()=>{if(watchId!==null&&gpsLastAcc>1000) restartGps();else startFollow();};
+  $('btn').onclick=()=>{
+    gpsDenied=false;
+    if(watchId!==null&&!TN.replay&&Date.now()-Math.max(gpsStartT,gpsAcceptedT)>15000){gpsRestarts=0;restartGps();}
+    startFollow();
+  };
   /* start following Tessy by itself when location is already allowed (no Start tap needed);
      the first time on a new device, the Start button asks for permission as before */
   /* ---- filming mode (?orbit=olympic): for the TikTok / Reels videos. The camera circles one landmark slowly, like a
@@ -285,9 +324,8 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   (function autoStart(){
     if(TN.ORBIT) return;   /* (filming mode: no GPS, the camera circles a landmark instead) */
     let ok=false;try{ok=localStorage.getItem('tn2_gpsok')==='1';}catch(e){}
-    /* start once the map has loaded, plus a moment (like a natural tap on Start), so the GPS answers precisely */
-    const go=()=>{$('status').textContent='Finding your car…';const st=()=>setTimeout(()=>{if(watchId===null) startFollow();},1500);
-      if(ready) st();else map.once('load',st);};
+    // Map and model downloads must not block the GPS watch.
+    const go=()=>{if(watchId===null){$('status').textContent='Finding your car…';startFollow();}};
     if(navigator.permissions&&navigator.permissions.query){
       navigator.permissions.query({name:'geolocation'}).then(r=>{if(r.state==='granted'||(ok&&r.state!=='denied')) go();}).catch(()=>{if(ok) go();});
     }else if(ok) go();
@@ -295,7 +333,6 @@ TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split
   /* using the screen while following:
      - pinch / zoom buttons / scroll: your zoom is kept as an offset, and the map keeps following the car
      - dragging, rotating or tilting by hand: following pauses so you can look around; Recenter brings it back */
-  let userZoom=0;
   map.on('zoom',e=>{if(follow&&e.originalEvent) userZoom=Math.max(-4,Math.min(3,map.getZoom()-autoZoom));});
   /* zoom buttons (like Codriver's): they always work, even where the screen's pinch gesture doesn't reach the map */
   $('zin').onclick=()=>{userZoom=Math.min(3,userZoom+0.5);if(!follow) map.easeTo({zoom:map.getZoom()+0.5,duration:300});};
@@ -456,7 +493,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   }
   function resetTrack(reason){
     const f=new TN.Track(net);for(const k of Object.keys(track)) delete track[k];Object.assign(track,f);
-    lastObservation=-Infinity;wireDiagnostic();rec.event('pose-reset',reason);
+    lastObservation=-Infinity;
+    if(TN.tunnel){TN.tunnel.fixes=[];TN.tunnel.observation=null;}
+    wireDiagnostic();rec.event('pose-reset',reason);
   }
   function startReplay(g,n,t0,events=[],initial=null){
     const routes=events.filter(e=>e[1]==='route line'&&Array.isArray(e[2]?.c)&&e[2].c.length>1).sort((a,b)=>a[0]-b[0]);
@@ -485,8 +524,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     const routeTimer=setInterval(replayLine,500);
     /* (the sky, sun and shadows are worked out again right away, for the replayed moment) */
     const sky=()=>{try{scene.sunT=0;if(TN.shadows) TN.shadows.sunT=0;night();}catch(e){}};
-    try{if(watchId!==null&&watchId>=0) navigator.geolocation.clearWatch(watchId);}catch(e){}
-    watchId=-1;gpsLastAcc=5;   /* (the real GPS stays off; Recenter just recentres) */
+    stopGpsWatch();
+    watchId=-1;   /* (the real GPS stays off; Recenter just recentres) */
     const FILM_G=[
       /* (Nov 21: Film chooses what stays on screen, for the videos; remembered on this device. The map credits always stay) */
       ['ui','Buttons & search','#tn-search,#status,#tag,#rec,#trips,#ver,#btn,#zin,#zout,#panel,#tn-viewbtn,#tn-compass,#tn-gear,#tn-set,#tn-fbbtn,#tn-report,#tn-mute,#tn-upd,#tn-updpill,#tn-updbar,#tn-savemenu,#tn-park,#tn-chgcard,#tn-garage',false],
@@ -833,8 +872,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        Not after an update reload. */
     let wm='always';try{wm=(JSON.parse(localStorage.getItem('tn2_settings')||'{}').welcome)||'always';}catch(e){}
     const want=wm==='always'||(wm==='first'&&first);
-    if(!/[?&]welcome=0/.test(q)&&!TN.ORBIT&&(/[?&]welcome=1/.test(q)||(want&&!/[?&]r=\d/.test(q)))){
-      TN.welcome={t0:0,dur:6200,done:false};
+    const forced=/[?&]welcome=1/.test(q);
+    if(!/[?&]welcome=0/.test(q)&&!TN.ORBIT&&(forced||(want&&!/[?&]r=\d/.test(q)))){
+      TN.welcome={t0:0,dur:6200,done:false,forced};
       const stop=()=>{if(TN.welcome&&!TN.welcome.done){TN.welcome.done=true;try{localStorage.setItem('tn2_welcomed','1');}catch(x){}}};
       map.getCanvasContainer().addEventListener('pointerdown',stop,{once:true});
       setTimeout(()=>{if(TN.welcome&&!TN.welcome.t0) TN.welcome.done=true;},30000);   /* (no car found in time: skipped) */
@@ -990,15 +1030,24 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        car=Object.assign({},car,{x:dX,z:dZ,hd:dH});dispHd=dH;}
       /* the car's height changes at most 5 m per second: when it moves onto a road piece at another height (a ramp
          beside a raised highway, after navigation ends), it glides up or down instead of jumping 10 m at once */
-      {const yT=car.y||0;if(TN._ys==null||car.groundReset||Math.abs(yT-TN._ys)>30) TN._ys=yT;else{const st=5*Math.min(0.1,dt||0.016);TN._ys+=Math.max(-st,Math.min(st,yT-TN._ys));}}
       /* (the drawn car follows the tracking directly again: the extra sideways smoothing of builds 116 and 117 caused the
          stepping and the zigzag on screen, while the tracking itself, in the recordings, was smooth) */
+      // Run the road scene before vehicle placement and guidance consume its triangles.
+      const carLL=TN.fromLocal(car.x,car.z),v=track.last?.v||0;
+      const head=car.hd*TN.R;
+      TN.aheadDir=follow&&Number.isFinite(head)&&v>4?[Math.sin(head),Math.cos(head)]:null;
+      const ac=follow?{lng:carLL[0],lat:carLL[1]}:map.getCenter();
+      scene.update(ac.lng,ac.lat);
+      if(TN.tunnel)try{TN.tunnel.update(dt,track.isHybrid?car:null,track.good);}catch(e){}
       let presentation=null;
       if(track.isHybrid&&!TN.inGarage){
         presentation=scene.vehicleSurface(car,track.good?.acc);
-        if(presentation?.kind==='unsupported-near-road'){
+        if(track.presentationState==='gps-last-known'){
           const status=$('status');
-          if(status)status.textContent='GPS position approximate · road uncertain';
+          if(status)status.textContent='Last known position · waiting for GPS';
+        }else if(presentation?.kind==='surface-pending'||presentation?.kind==='unsupported-near-road'){
+          const status=$('status');
+          if(status)status.textContent=presentation.kind==='surface-pending'?'Loading road surface…':'GPS position approximate · road uncertain';
         }
         if(presentation?.point){
           car=Object.assign({},car,{x:presentation.point[0],z:presentation.point[1]});
@@ -1006,11 +1055,18 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         }
       }
 
+      // A current triangle on the confirmed strip supplies presentation height.
+      // The hybrid already manages uncertain vertical transitions. Applying a
+      // second height filter here can leave the model and camera on different decks.
+      const hybridPose=track.isHybrid&&!!car.engine;
+      const yT=TN.tunnel?.vehicleHeight()??(hybridPose&&car.snapped?presentation?.hit?.h:null)??(car.y||0);
+      if(hybridPose||TN._ys==null||car.groundReset||Math.abs(yT-TN._ys)>30)TN._ys=yT;
+      else{const st=5*Math.min(0.1,dt||0.016);TN._ys+=Math.max(-st,Math.min(st,yT-TN._ys));}
       scene.placeCar(car.x,car.z,TN._ys,dispHd,track.last?track.last.v:0,dt);
       if(ground){try{ground.update({x:car.x,z:car.z,hd:dispHd},dt);}catch(e){}}
-      if(TN.shadows){try{const sl=TN.fromLocal(car.x,car.z);TN.shadows.update(sl[0],sl[1],{x:car.x,z:car.z,y:car.y,hd:dispHd,br:car.br});}catch(e){}}
+      if(TN.shadows){try{const sl=TN.fromLocal(car.x,car.z);TN.shadows.update(sl[0],sl[1],{x:car.x,z:car.z,y:TN._ys,hd:dispHd,br:car.br});}catch(e){}}
       let beamHeading;
-      try{beamHeading=scene.updateBeam(car);}catch(e){}
+      try{beamHeading=scene.updateBeam(hybridPose?{...car,y:TN._ys,hd:dispHd}:car);}catch(e){}
       if(replayTelemetry&&TN.replay?.play)recordReplayFrame(TN.replay,car,gap,replayTrackingMs,dispHd,beamHeading);
       if(nav){try{nav.update(dt,track.engine?car:null);}catch(e){}}
       /* without a route: the speed limit of the road the car is on (from the road tiles) */
@@ -1021,7 +1077,6 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       if(signs) try{signs.update();}catch(e){}
       if(fsigns) try{fsigns.update();fsigns.frame();}catch(e){}
       try{autoRecenter();}catch(e){}
-      if(TN.tunnel) try{TN.tunnel.update(dt);}catch(e){}
       {const cc=track.car,lv=track.last;TN.carSlow=!lv||(lv.v||0)<3;TN.carOffRoad=!!(cc&&cc.x!=null&&!cc.snapped&&(!lv||(lv.v||0)<2.5));}   /* (not on a road, and slow: the x-ray bubble) */   /* (tunnel mode: the tunnel you're in, and the view dims) */
       if(incidents&&pnow-(incT||0)>250){incT=pnow;try{const il=TN.fromLocal(car.x,car.z);incidents.update(car,il[0],il[1]);}catch(e){}}
       if(weather){try{weather.carV=track.last?track.last.v:0;weather.carHd=dispHd;const wl=TN.fromLocal(car.x,car.z);weather.update(dt,wl[1],wl[0],car.x,car.y||0,car.z);}catch(e){}}
@@ -1051,7 +1106,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         sKmh+=(kmh-sKmh)*Math.min(1,dt*0.8);
         /* from Codriver on Tessy's screen: tilted enough to see the sky and the city ahead, close when slow,
            further back at speed */
-        const sf=Math.pow(Math.min(1,sKmh/70),0.9),y=car.y||0,pitch=66+3*sf;
+        const sf=Math.pow(Math.min(1,sKmh/70),0.9),y=hybridPose?TN._ys:(car.y||0),pitch=66+3*sf;
         /* stopped: close on the car (it fills more of the screen), like Codriver at a light */
         let zoom=21.85-2.05*sf;
         {const Hc=map.getContainer().clientHeight||600,c=1.5*Hc*Math.cos(pitch*TN.R)*40075016.7*Math.cos(ll[1]*TN.R)/512;
@@ -1065,7 +1120,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         if(pitchT!==pitch){const Hc=map.getContainer().clientHeight||600,c2=1.5*Hc*Math.cos(pitchT*TN.R)*40075016.7*Math.cos(ll[1]*TN.R)/512;
           zMaxNow=Math.log2(c2/(y>0.5?y+8:3.5));if(zoomT>zMaxNow) zoomT=zMaxNow;}
         gZoom+=(zoomT-gZoom)*Math.min(1,dt*1.2);gPitch+=(pitchT-gPitch)*Math.min(1,dt*2.5);
-        camY+=(y-camY)*Math.min(1,dt*4);
+        if(hybridPose)camY=y;
+        else camY+=(y-camY)*Math.min(1,dt*4);
         const H=map.getContainer().clientHeight||800;
         /* the map can only aim at the ground. On a raised road the car is above the ground point, so it showed up
            too high on the screen (looking like it flies, or even off the top of the screen on the Champlain bridge).
@@ -1087,26 +1143,33 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
            above the city and sweeps down in a curve to the car, while Rocco says hello. About 6 s, right after the
            opening animation. Any tap ends it. */
         try{const W=TN.welcome;if(W&&!W.done){
-          if(document.body.classList.contains('tn-intro')||!ready){W.t0=0;}
+          if(!W.forced&&kmh>=7.2&&track.last?.acc<=25)W.done=true;
+          else if(document.body.classList.contains('tn-intro')||!ready){W.t0=0;}
           else{if(!W.t0){W.t0=performance.now();W.from={c:aim,z:Math.max(12.6,view.zoom-5),p:20,b:view.bearing-140};try{TN.welcomeHello&&TN.welcomeHello();}catch(e){}}
             const k=Math.min(1,(performance.now()-W.t0)/W.dur),e=k<0.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2,F=W.from;
             const db=((view.bearing-F.b+540)%360)-180;
             view.zoom=F.z+(view.zoom-F.z)*e;view.pitch=F.p+(view.pitch-F.p)*e;view.bearing=F.b+db*e;
             view.padding={top:Math.round(view.padding.top*e),bottom:0,left:0,right:0};
             if(k>=1){W.done=true;try{localStorage.setItem('tn2_welcomed','1');}catch(x){}}}}}catch(e){}
-        map.jumpTo(view);
+        // Leave the WebGL and loader loops running, but avoid reopening a
+        // MapLibre camera move for sub-pixel changes while the map settles.
+        const prev=lastFollowView;
+        if(!prev||Math.abs(view.center[0]-prev.center[0])>1e-7||Math.abs(view.center[1]-prev.center[1])>1e-7||
+           Math.abs(TN.angDiff2(view.bearing,prev.bearing))>.001||Math.abs(view.zoom-prev.zoom)>.0001||
+           Math.abs(view.pitch-prev.pitch)>.001||view.padding.top!==prev.padding.top){
+          map.jumpTo(view);
+          lastFollowView=view;
+        }
         if(ready) setLite(true);
-      }
+      }else lastFollowView=null;
       /* roads and trees are built around the car while following, and around what you look at when you browse */
-      const ac=follow?{lng:ll[0],lat:ll[1]}:map.getCenter();
       /* building ahead: while driving, the areas in the direction you're going are built first (roads), and trees,
          buildings and water are centred up to 200 m ahead, so what you're about to see is ready before you get there */
       let ahead=ac;
       {const v=track.last?track.last.v:0;
-       if(follow&&car&&car.hd!=null&&v>4){const hr=car.hd*TN.R;TN.aheadDir=[Math.sin(hr),Math.cos(hr)];   /* (east, north) */
+       if(follow&&car&&car.hd!=null&&v>4){const hr=car.hd*TN.R;   /* (east, north) */
          const d=Math.min(200,v*8),q=TN.fromLocal(car.x+Math.sin(hr)*d,car.z-Math.cos(hr)*d);ahead={lng:q[0],lat:q[1]};}
-       else TN.aheadDir=null;}
-      scene.update(ac.lng,ac.lat);
+      }
       if(trees){try{trees.update(ahead.lng,ahead.lat,lastFps);}catch(e){}}
       if(buildings){try{buildings.update(ahead.lng,ahead.lat,lastFps);}catch(e){}}
       if(landmarks){try{landmarks.update(ac.lng,ac.lat);}catch(e){}}
@@ -1180,5 +1243,15 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   let browsePackAt=0;
   map.on('move',()=>{if(!follow&&Date.now()-browsePackAt>350){browsePackAt=Date.now();const c=map.getCenter();wantPacks(c.lng,c.lat);}});
   map.on('moveend',()=>{if(!follow){const c=map.getCenter();wantPacks(c.lng,c.lat);}});
-  const iv=setInterval(()=>{if(idx){const c=map.getCenter();wantPacks(c.lng,c.lat);clearInterval(iv);}},500);
+  const iv=setInterval(()=>{
+    if(!idx)return;
+    const fix=track.good||track.last;
+    if(follow&&fix?.acc<=60&&Number.isFinite(fix.x)&&Number.isFinite(fix.z)){
+      // A stationary first fix can arrive before the manifest.
+      wantPacks(...TN.fromLocal(fix.x,fix.z));
+    }else{
+      const c=map.getCenter();wantPacks(c.lng,c.lat);
+    }
+    clearInterval(iv);
+  },500);
 })();
