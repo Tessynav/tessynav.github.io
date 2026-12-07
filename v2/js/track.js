@@ -129,7 +129,7 @@ TN.Track.prototype.emit=function(h){
     side=Math.abs(h.r.lat!=null?((L.x-a[0])*(-(b[1]-a[1])/sl)+(L.z-a[1])*((b[0]-a[0])/sl)):h.r.d);
     over=(h.r.ur<0?-h.r.ur:h.r.ur-1)*sl;
   }
-  h.side=side;
+  h.side=side;h.over=over;
   const out=Math.max(0,side-hw*0.7);
   let e=(out/3)*(out/3)+(over/12)*(over/12);
   if(this.hd!=null&&L.v>2){
@@ -366,7 +366,10 @@ TN.Track.prototype.frame=function(now,dt){
   /* (Nov 25: turning into a driveway or a lot entrance that isn't on the map, about 6 m off the street, the car flipped
      between the street and the real position several times a second: it shook. Once off the roads, the car comes back
      onto one only when really on it (within 2 m of its edge, or 4 m above 30 km/h); on a road it lets go at 6 m as before) */
-  const dRoad=h?(h.side!=null?h.side:h.r.d)-TN.width(h.w)/2:1e9;
+  /* (Dec 7, 14:33: leaving an aisle's end into a lot, the sideways distance ignored how far past the aisle's end you were:
+     you were 20 m beyond it, the car still counted as on it and ran on along the aisle's direction, up to 21 m from you.
+     On an aisle / driveway, the distance past its end now counts too (after 2 m)) */
+  const dRoad=h?Math.hypot(h.side!=null?h.side:h.r.d,h.w.cls==='service'&&h.over>2?h.over-2:0)-TN.width(h.w)/2:1e9;
   /* (Dec 7: in a parking lot the mapped aisle can be 5-8 m from where you really are, and the car stayed glued to it,
      keeping the aisle's direction while you turned into a stall. On a service road (aisle, driveway, alley) the car
      now stays on the road only when really on it (3 m from its edge) and when going its way: if your real direction
