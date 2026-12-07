@@ -159,7 +159,7 @@ TN.Trees.prototype.build=function(ck){
     const x=b[i],z=b[i+1],scale=b[i+2],seed=b[i+3];
     const mapped=i<street.length,conifer=seed%4===0;
     const clearance=(conifer?1.6:2.2)*scale+.35;
-    const top=(conifer?4.2:5.6)*scale;   /* (Dec 7) the leafy crown reaches 5.6 x scale (bare winter ones 5.0), not 4.4: crowns poked through a ramp rising past 4.4 m */
+    const top=(conifer?7.7:8.0)*scale;   /* (Dec 7) the real crown tops: leafy about 7.8 x scale, cone about 7.6 (the shapes start at the trunk top, not centred): 4.4 left crowns poking through a ramp or deck 4-8 m up */
     const conflict=net.pavementConflict(x,z,clearance,-.35,top);
     if(conflict&&mapped){
       this.mappedPavementConflicts=(this.mappedPavementConflicts||0)+1;
