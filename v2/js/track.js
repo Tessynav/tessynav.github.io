@@ -355,8 +355,14 @@ TN.Track.prototype.frame=function(now,dt){
      between the street and the real position several times a second: it shook. Once off the roads, the car comes back
      onto one only when really on it (within 2 m of its edge, or 4 m above 30 km/h); on a road it lets go at 6 m as before) */
   const dRoad=h?(h.side!=null?h.side:h.r.d)-TN.width(h.w)/2:1e9;
-  const tolOn=inTun?30:(this.offRoad?(L.v>8?4:2):6)+mergeTol;
-  const eligible=!!h&&dRoad<=tolOn;
+  /* (Dec 7: in a parking lot the mapped aisle can be 5-8 m from where you really are, and the car stayed glued to it,
+     keeping the aisle's direction while you turned into a stall. On a service road (aisle, driveway, alley) the car
+     now stays on the road only when really on it (3 m from its edge) and when going its way: if your real direction
+     leaves the aisle's by more than 40 degrees while moving, the car follows your real path instead) */
+  const svc=!!h&&h.w.cls==='service'&&!inTun&&!h.w.tun;
+  const svcAway=svc&&L.v>1.2&&this.hd!=null&&TN.angDiff(this.hd,h.hd)>40;
+  const tolOn=inTun?30:(svc?(this.offRoad?2:3):(this.offRoad?(L.v>8?4:2):6))+mergeTol;
+  const eligible=!!h&&dRoad<=tolOn&&!svcAway;
   // V44: require sustained fresh GPS evidence for marginal lock transitions.
   // Never hold a missing hypothesis or a clearly departed road.
   let snapped=eligible;
@@ -515,6 +521,10 @@ TN.Track.prototype.frame=function(now,dt){
     }else{hold.candidate=null;hold.count=0;}
   }
   let target=clamp(hold.target);
+  /* (Dec 7: a parking aisle or alley has no lanes: the car follows where you really are across it, on either side,
+     kept inside the edge, instead of staying on the right half while you are on the left) */
+  const svcFree=w.cls==='service'&&!lanes;
+  if(svcFree) target=Math.max(-edge,Math.min(edge,car.gl));
   car.gf=car.gl;
   car.laneK=null;
   /* (gliding onto a new road piece: on highways up to 3 m past the edge, on city streets never onto the sidewalk) */
@@ -544,7 +554,7 @@ TN.Track.prototype.frame=function(now,dt){
     /* (city streets: at most 0.5 m per second while the car is on the road. Streets are split into many short pieces,
        and switching between a two-way piece (car in the right half) and a one-way piece (car in the middle) slid the
        car across 2 m and back, the zigzag on Nuns' Island and in Outremont. Off the road's edge it still comes back fast.) */
-    else if(Math.abs(car.lat)<=Math.max(0.5,W/2-0.8)){const mx=0.5*dt;d=Math.max(-mx,Math.min(mx,d));}
+    else if(Math.abs(car.lat)<=Math.max(0.5,W/2-0.8)){const mx=(svcFree?1.5:0.5)*dt;d=Math.max(-mx,Math.min(mx,d));}
     car.lat+=d;}
   const p=this.pointOn(w,car.s,car.lat,dir);
   /* (on highways at speed the direction follows gently, over about half a second: heading jumps at road-piece joins
