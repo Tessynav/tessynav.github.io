@@ -1722,11 +1722,13 @@ TN.Net.prototype.drawLights=function(L,w,runs){
   if(typeof location!=='undefined'&&/[?&]lamps=0/.test(location.search)) return;
   /* back on, with stricter rules: ordinary streets only (not primary roads, boulevards or wide roads), and never anywhere
      a road surface is within 0.6 m of the lamp's foot */
-  if(w.cls==='primary'||TN.width(w)>13) return;
+  if(w.ramp||/_link|ramp/.test(w.cls||'')) return;   /* (ramps and interchange loops: none) */
+  /* highways and wide roads: only on the outer edge of one-way carriageways (never in the median); two-way wide roads: not */
+  if((/^(motorway|trunk)/.test(w.cls||'')||TN.width(w)>13)&&!w.ow) return;
   /* no made-up lamps on highways, their ramps, or raised decks: the map has no lamp positions, so they are placed by
      a rule, and on interchanges, medians and ramps that rule put lamps in the middle of roads (and on Turcot alone
      drew hundreds of extra poles and light pools). City streets keep theirs, where the rule works. */
-  if(/^(motorway|trunk)/.test(w.cls||'')||w.br||(w.hs&&Math.max(...w.hs)>2.5)) return;
+  if(w.hs&&Math.max(...w.hs)>6.5&&!w.br) return;   /* (high interchange decks: none) */
   const sp=TN.LIGHT[w.cls];if(!sp) return;
   const P=w.pts,N=TN.normals(P),hw=TN.width(w)/2,H=j=>w.hs?w.hs[j]:(w.br?w.H:0);
   for(const [a,b] of runs){
@@ -1980,6 +1982,7 @@ TN.Net.prototype.champlainTower=function(L){
       const anchor=d.rails[0].slice();
       anchor[1]+=.16;
       TN.bridgeBeam(G,point(0,d.side*6,attach),anchor,.23,.23,TN.C.cable);
+      if(L.glow) TN.bridgeBeam(L.glow,point(0,d.side*6,attach),anchor,.55,.55,'#8fa6cf');   /* (night: the cables are lit, like the real bridge) */
       stays++;
     }
     const a=row.get(-1).rails[1].slice(),b=row.get(1).rails[1].slice();
