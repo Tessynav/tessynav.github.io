@@ -8,11 +8,12 @@
  // Several queued callbacks may arrive during the same event-loop turn.
  TN.hybridFixTime=function(source,arrival,previous,speed){
   const t=Number.isFinite(source)&&source>0&&source<=arrival+1000?Math.min(source,arrival):arrival;
-  /* a parked car keeps getting the same old timestamp: that is not a late batch, so a stopped car (or the very
-     first fix) is taken as seen now; moving cars still drop truly stale fixes */
   if(arrival-t>2500){
+    /* the car's GPS clock can run a few seconds behind (a Tesla's does). Dropping those fixes froze the car, so a late
+       fix counts as seen now, as long as it is not part of a burst of old fixes arriving together (then only the first
+       is kept) and a parked car (no speed) always counts. */
     const parked=Number.isFinite(speed)&&speed<1;
-    return (!previous||parked)&&arrival>previous?arrival:null;
+    return arrival>previous&&(!previous||parked||arrival-previous>=700)?arrival:null;
   }
   return t<=previous?null:t;
  };
