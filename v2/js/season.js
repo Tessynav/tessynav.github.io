@@ -10,7 +10,7 @@ TN.Season=function(scene,trees){
   const q=typeof location!=='undefined'?location.search:'';
   const m=new Date().getMonth()+1,d=new Date().getDate();
   this.mode=/[?&]leaves=0/.test(q)?null:/[?&]leaves=snow/.test(q)?'snow':/[?&]leaves=autumn/.test(q)?'leaves':
-    ((m===9&&d>=15)||m===10||m===11)?'leaves':(m===12||m<=3)?'snow':null;
+    ((m===9&&d>=15)||m===10||m===11)?'leaves':null;   /* (Dec 7: winter no longer snows by the calendar; the real weather switches the snow on, see weather.js: it rained at 9 degrees and the flakes kept falling) */
   this.calMode=this.mode;this.t=0;this.night=0;
 };
 /* Canadian maple leaves: each falling leaf is the same single flat piece as before, now cut to a maple leaf's shape by a

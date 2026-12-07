@@ -2349,7 +2349,9 @@ TN.Net.prototype.drawDivider=function(L,w){
     if(!c||!c2||!c1){flush();continue;}
     const dl=Math.hypot(c2[0]-c1[0],c2[1]-c1[1])||1,dx=(c2[0]-c1[0])/dl,dz=(c2[1]-c1[1])/dl,h=TN.heightAt(w,s);
     const o=this.oppAt(w,s,c,dx,dz,h,hw);
-    if(!o||String(w.id)>String(o.v.id)){flush();continue;}
+    /* (Dec 7: where the two roads' edges touch or overlap there is no median: the barrier landed on the lanes, slanted white
+       slabs in the middle of the street. A barrier is drawn only where there is room for it between the two roads) */
+    if(!o||o.gap<0.8||String(w.id)>String(o.v.id)){flush();continue;}
     const p=TN.wayPt(w,s,o.side*(hw+Math.max(-0.5,o.gap)/2));run.push([p[0],p[1],h]);
   }
   flush();
