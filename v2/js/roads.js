@@ -1719,7 +1719,10 @@ TN.Net.prototype.drawLights=function(L,w,runs){
   /* no made-up lamps at all any more: the map has no lamp positions, so they were placed by a rule, and that rule kept
      putting lamps in the middle of roads (medians, junctions, wide boulevards like René-Lévesque). Codriver shows none.
      ?lamps=1 brings them back for testing. */
-  if(!(typeof location!=='undefined'&&/[?&]lamps=1/.test(location.search))) return;
+  if(typeof location!=='undefined'&&/[?&]lamps=0/.test(location.search)) return;
+  /* back on, with stricter rules: ordinary streets only (not primary roads, boulevards or wide roads), and never anywhere
+     a road surface is within 0.6 m of the lamp's foot */
+  if(w.cls==='primary'||TN.width(w)>13) return;
   /* no made-up lamps on highways, their ramps, or raised decks: the map has no lamp positions, so they are placed by
      a rule, and on interchanges, medians and ramps that rule put lamps in the middle of roads (and on Turcot alone
      drew hundreds of extra poles and light pools). City streets keep theirs, where the rule works. */
@@ -1749,6 +1752,7 @@ TN.Net.prototype.drawLights=function(L,w,runs){
         if(w.br||y0>0.5) break;
       }
       if(!ok) continue;
+      if(this.roadAtHeight(x,z,y0,0.6,true)) continue;   /* (foot of the lamp on or next to any road surface: left out) */
       const rx=-ox,rz=-oz,top=y0+(w.br?8.5:(TN.LAMPH[w.cls]||8));
       TN.box(L.road,x,z,ux,uz,0.18,0.18,y0,top,TN.C.post);
       TN.box(L.road,x+rx*1.1,z+rz*1.1,rx,rz,2.2,0.12,top-0.2,top-0.06,TN.C.post);
