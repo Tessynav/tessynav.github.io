@@ -7,15 +7,16 @@
  // Keep observation time separate from the browser's callback time.
  // Several queued callbacks may arrive during the same event-loop turn.
  TN.hybridFixTime=function(source,arrival,previous,speed){
-  const t=Number.isFinite(source)&&source>0&&source<=arrival+1000?Math.min(source,arrival):arrival;
-  if(arrival-t>2500){
-    /* the car's GPS clock can run a few seconds behind (a Tesla's does). Dropping those fixes froze the car, so a late
-       fix counts as seen now, as long as it is not part of a burst of old fixes arriving together (then only the first
-       is kept) and a parked car (no speed) always counts. */
-    const parked=Number.isFinite(speed)&&speed<1;
-    return arrival>previous&&(!previous||parked||arrival-previous>=700)?arrival:null;
-  }
-  return t<=previous?null:t;
+  const ok=Number.isFinite(source)&&source>0&&source<=arrival+1000;
+  if(!ok){TN._gpsLag=null;return arrival>previous?arrival:null;}
+  const raw=Math.max(0,arrival-source);
+  if(raw<=2500&&TN._gpsLag==null){return source<=previous?null:Math.min(source,arrival);}   /* (normal clock: as before) */
+  /* the car's GPS clock runs behind (a Tesla's does). Dropping those fixes froze the car and stamping each one with its
+     own arrival time made it hesitate back and forth. Instead keep the fixes' own spacing and shift them by a slowly
+     tracked lag, so they stay in order and evenly spaced. */
+  TN._gpsLag=TN._gpsLag==null?raw:TN._gpsLag+(raw-TN._gpsLag)*0.1;
+  const t=Math.min(arrival,source+TN._gpsLag);
+  return t>previous?t:null;
  };
  function builder(){
   if(typeof Worker!=='function')return null;
