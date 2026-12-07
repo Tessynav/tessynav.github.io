@@ -1724,7 +1724,7 @@ TN.Net.prototype.drawLights=function(L,w,runs){
      a road surface is within 0.6 m of the lamp's foot */
   if(w.ramp||/_link|ramp/.test(w.cls||'')) return;   /* (ramps and interchange loops: none) */
   /* highways and wide roads: only on the outer edge of one-way carriageways (never in the median); two-way wide roads: not */
-  if((/^(motorway|trunk)/.test(w.cls||'')||TN.width(w)>13)&&!w.ow) return;
+  if((/^(motorway|trunk)/.test(w.cls||'')||TN.width(w)>13)&&!w.ow&&!w.br) return;
   /* no made-up lamps on highways, their ramps, or raised decks: the map has no lamp positions, so they are placed by
      a rule, and on interchanges, medians and ramps that rule put lamps in the middle of roads (and on Turcot alone
      drew hundreds of extra poles and light pools). City streets keep theirs, where the rule works. */
@@ -1748,7 +1748,8 @@ TN.Net.prototype.drawLights=function(L,w,runs){
          if(l&&l.length>1&&Math.hypot(P[q][0]-x0,P[q][1]-z0)<14) nearJ=true;}
        if(nearJ) continue;}
       let x=0,z=0,ok=false;
-      for(const extra of [0,1,2]){
+      if(w.br){x=x0+ox*(hw-0.45);z=z0+oz*(hw-0.45);ok=true;}   /* (bridge: on the deck's outer edge, beside the barrier) */
+      else for(const extra of [0,1,2]){
         const off=(w.br||y0>0.5?hw+0.25:hw+0.9)+extra;x=x0+ox*off;z=z0+oz*off;
         if(!this.pavementConflict(x,z,.6,y0<6?-.25:y0-.4,y0+.4)){ok=true;break;}   /* (a low ramp's lamp: not over a street below either) */
         if(w.br||y0>0.5) break;
@@ -1757,7 +1758,7 @@ TN.Net.prototype.drawLights=function(L,w,runs){
       /* lamps only at ground level, and not beside or under raised roads (a ramp, an overpass): there the foot of the lamp
          ended up on the strip between two decks */
       if(y0<0.5){let up=false;this.near(x,z,14,(ww,ii)=>{if(ww===w||ww.tun) return;const h=ww.hs?Math.max(ww.hs[ii],ww.hs[ii+1]):(ww.br?ww.H:0);if(h>1.5){up=true;return true;}});if(up) continue;}
-      if(this.roadAtHeight(x,z,y0,0.6,true)) continue;   /* (foot of the lamp on or next to any road surface: left out) */
+      if(!w.br&&this.roadAtHeight(x,z,y0,0.6,true)) continue;   /* (foot of the lamp on or next to any road surface: left out) */
       const rx=-ox,rz=-oz,top=y0+(w.br?8.5:(TN.LAMPH[w.cls]||8));
       TN.box(L.road,x,z,ux,uz,0.18,0.18,y0,top,TN.C.post);
       TN.box(L.road,x+rx*1.1,z+rz*1.1,rx,rz,2.2,0.12,top-0.2,top-0.06,TN.C.post);
