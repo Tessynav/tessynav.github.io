@@ -855,7 +855,7 @@ TN.Nav.prototype.draw=function(from){
   /* (lifted 0.22 m above the road with only a light "on top" setting: a strong one made it draw over the car's
      lower body on bridges, so the car looked sunk) */
   if(!this.mat){this.mat=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,opacity:0.85,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});if(TN.CUTU) TN.liftPatch(this.mat,0.9);}
-  const pos=[],idx=[],col=[],rd=[],hw=1.3,CL=[];let n=0;const tc=new THREE.Color();
+  const pos=[],idx=[],col=[],rd=[],hw=1.3,CL=[],SEC=[],SOFT=[];let n=0;const tc=new THREE.Color();
   const a0=Math.max(0,from|0);
   let a1=a0;while(a1<R.pts.length-1&&R.cum[a1]-R.cum[a0]<1500) a1++;
   this.fitRange(Math.max(0,a0-40),a1);this.drawVer=this.api.net.ver+':'+(this.api.net.hVer||0);this.drawSurfaceEpoch=S.surfaceEpoch;
@@ -928,11 +928,23 @@ TN.Nav.prototype.draw=function(from){
     rd.push(R.cum[i],R.cum[i]);
     // Keep 2D guidance and instructions on unresolved spans, but draw no
     // 3D ribbon or connector on a deck that the route cannot identify.
-    if(i>a0&&!ambiguous&&!CL[CL.length-2][4]&&
-        (!R.fit[i]?.section||Math.abs(y-CL[CL.length-2][1])<=2+.2*(R.cum[i]-R.cum[i-1])))
-      idx.push(n-2,n-1,n+1,n-2,n+1,n);
+    SEC.push(!!R.fit[i]?.section);SOFT.push(ambiguous&&!fit?.ambiguous);
     n+=2;
   }
+  /* (Dec 7, trip 08:49: the blue line was cut into blocks all along the road. Where one road piece ends and the next one
+     begins, the road surface has a hair-thin gap, so the line's points exactly there found no surface and the line was left
+     out for 2 or 3 points (about 7 m), at every joint. A gap of up to 6 such points, with good points on both sides at
+     nearly the same height, is now filled in at the height between them. Real gaps (a deck the route can't identify) stay) */
+  for(let q=0;q<CL.length;){
+    if(CL[q][4]&&SOFT[q]){let e=q;while(e<CL.length&&CL[e][4]&&SOFT[e]) e++;
+      const Lq=q-1;
+      if(e-q<=6&&Lq>=0&&e<CL.length&&!CL[Lq][4]&&!CL[e][4]&&CL[e][3]-CL[Lq][3]<=20&&Math.abs(CL[e][1]-CL[Lq][1])<=1.2){
+        for(let k=q;k<e;k++){const t=(CL[k][3]-CL[Lq][3])/Math.max(0.01,CL[e][3]-CL[Lq][3]),yy=CL[Lq][1]+(CL[e][1]-CL[Lq][1])*t;
+          CL[k][1]=yy;CL[k][4]=false;pos[k*6+1]=yy;pos[k*6+4]=yy;}}
+      q=e;}else q++;}
+  for(let k=1;k<CL.length;k++){
+    if(!CL[k][4]&&!CL[k-1][4]&&(!SEC[k]||Math.abs(CL[k][1]-CL[k-1][1])<=2+.2*(CL[k][3]-CL[k-1][3])))
+      idx.push(2*k-2,2*k-1,2*k+1,2*k-2,2*k+1,2*k);}
   if(this.mesh){S.three.scene.remove(this.mesh);this.mesh.geometry.dispose();}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setAttribute('rd',new THREE.Float32BufferAttribute(rd,1));g.setIndex(idx);
   this.ribbonDrawOffsets=offsets?{route:R,start:a0,offsets}:null;
