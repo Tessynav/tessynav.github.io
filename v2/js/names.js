@@ -140,8 +140,8 @@ TN.Names.prototype.make=function(c,y0){
     /* no building of its own: a small sign on a pole, facing the screen */
     const H=1.3,W=Math.min(9,H*ar);const y=(c.cls==='fuel'?5:2.6)+H/2;
     const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,y,0);pl.renderOrder=9;g.add(pl);
-    const sm=new T.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0,depthWrite:false});sm.userData.o=0.5;mats.push(sm);
-    const st=new T.Mesh(new T.CylinderGeometry(0.04,0.04,y-H/2,6),sm);st.position.set(0,(y-H/2)/2,0);g.add(st);
+    const sm=new T.MeshBasicMaterial({color:0x8a919c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
+    const st=new T.Mesh(new T.CylinderGeometry(0.1,0.12,y-H/2,8),sm);st.position.set(0,(y-H/2)/2,0);g.add(st);
     g.position.set(c.x,y0,c.z);
     it={g:g,mats:mats,a:0,target:1,pole:true};
   }
