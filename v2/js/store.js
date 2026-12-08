@@ -23,7 +23,7 @@ TN.Store={
         const c=await caches.open(name),hit=await c.match(url);
         if(hit){this.hits++;return hit.status===404?{missing:true}:await hit.json();}
         const r=await fetch(url);this.miss++;
-        if(r.ok||r.status===404){c.put(url,r.clone()).then(()=>this.trim(kind,c)).catch(()=>{});}
+        if(r.ok){c.put(url,r.clone()).then(()=>this.trim(kind,c)).catch(()=>{});}
         return r.status===404?{missing:true}:(r.ok?await r.json():null);
       }catch(e){}
     }
