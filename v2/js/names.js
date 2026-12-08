@@ -154,13 +154,15 @@ TN.Names.prototype.update=function(){
   let car=this.track.car;const lv=this.track.last;const want=new Map();
   /* (no car on a road yet, "Finding the road...": use where the GPS puts you) */
   if((!car||car.x==null)&&lv&&lv.x!=null) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:this.track.hd,y:0};
+  /* (Dec 7 pictures: "Finding the road..." but the car still held an old place far away, so only 1 name was chosen around that old place: when the car and the GPS are more than 40 m apart, the GPS wins) */
+  if(car&&car.x!=null&&lv&&lv.x!=null&&Math.hypot(car.x-lv.x,car.z-lv.z)>40) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:car.hd,y:car.y};
   if(this.on&&!(TN.settings&&TN.settings.names===false)&&car&&car.x!=null){
     try{this.loadPlaces(car);}catch(e){this.perr='load '+String(e&&e.message||e).slice(0,40);}
     let lst=null;try{lst=this.pickPlaces(car);}catch(e){lst=null;}
     if(!lst) lst=this.pick(car,lv?lv.v||0:0);
     for(const c of lst) want.set(c.id,c);
     try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
-      this.dbg('names v7 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(this.perr?' | err '+this.perr:''));}catch(e){}}
+      this.dbg('names v9 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(this.perr?' | err '+this.perr:''));}catch(e){}}
   else this.dbg('names off or no position');
   const y0=car&&car.y!=null?car.y:0;this._nn=0;
   for(const [id,c] of want){let it=this.items.get(id);
