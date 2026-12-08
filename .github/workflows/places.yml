@@ -1,0 +1,21 @@
+name: Build Montréal places
+on:
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - run: pip install overturemaps
+      - name: Download Overture places for Greater Montréal
+        run: overturemaps download --bbox=-74.10,45.30,-73.30,45.80 -f geojsonseq --type=place -o /tmp/places.geojsonseq
+      - name: Build tiles
+        run: python3 tools/build_places.py /tmp/places.geojsonseq places
+      - name: Commit
+        run: |
+          git config user.name "places-bot"; git config user.email "places-bot@users.noreply.github.com"
+          git add places; git commit -m "places: rebuilt from Overture Maps" || echo nothing; git push
