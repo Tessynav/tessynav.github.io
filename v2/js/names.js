@@ -49,7 +49,7 @@ TN.Names.prototype.facade=function(c){
       if(!inside){d=1e9;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
         const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz,u=L?Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/L)):0;
         d=Math.min(d,Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz));}
-        if(d>(c.cls==='fuel'?30:16)) continue;}
+        if(d>(c.cls==='fuel'?30:2.5)) continue;}   /* (Dec 7: a bank 'on' a supermarket's wall: only a place that really stands in the building gets its wall) */
       let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
       if(Math.abs(A)/2<25) continue;                                  /* (sheds and tiny pieces) */
       const sc=(inside?0:d)+(inside?0:3);if(!best||sc<best.sc) best={sc:sc,ring:ring,A:A,H:+(fs[i].properties||{}).render_height||6};}}
@@ -64,7 +64,7 @@ TN.Names.prototype.facade=function(c){
   if(!pick||pick.dr>45) return null;
   /* where along that wall: the closest point to the place, kept inside its middle part */
   const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];
-  let u=((c.x-pick.a[0])*dx+(c.z-pick.a[1])*dz)/(pick.L*pick.L);u=Math.max(0.3,Math.min(0.7,u));
+  let u=((c.x-pick.a[0])*dx+(c.z-pick.a[1])*dz)/(pick.L*pick.L);{const mg=Math.min(0.45,(Math.min(pick.L*0.85,8)/2+0.4)/pick.L);u=Math.max(mg,Math.min(1-mg,u));}
   return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H};
 };
 TN.Names.prototype.pick=function(car,v){
@@ -82,7 +82,8 @@ TN.Names.prototype.pick=function(car,v){
     if(moving&&(dx*fx+dz*fz)/d<0.25) continue;                           /* (ahead of you, within about 75 degrees) */
     const key=nm+'|'+Math.round(q[0]/40)+'|'+Math.round(q[1]/40);
     if(seen.has(key)) continue;seen.add(key);
-    out.push({id:p.class+':'+nm+':'+Math.round(q[0])+':'+Math.round(q[1]),name:nm,cls:p.class,x:q[0],z:q[1],d:d,sc:K[0]*30-d,col:K[1]});
+    const id=p.class+':'+nm+':'+Math.round(q[0])+':'+Math.round(q[1]);
+    out.push({id:id,name:nm,cls:p.class,x:q[0],z:q[1],d:d,sc:K[0]*30-d+(this.items&&this.items.has(id)?40:0),col:K[1]});
   }
   out.sort((a,b)=>b.sc-a.sc);
   const keep=[];
