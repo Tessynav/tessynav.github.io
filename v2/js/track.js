@@ -584,7 +584,12 @@ TN.Track.prototype.frame=function(now,dt){
     const ex=p.x-car.x,ez=p.z-car.z,hr=car.hd*TN.R,fx=Math.sin(hr),fz=-Math.cos(hr);
     const al=ex*fx+ez*fz,sd=ex*(-fz)+ez*fx,k=1-Math.exp(-dt/0.2);
     if(Math.hypot(ex,ez)>15){car.x=p.x;car.z=p.z;}
-    else{car.x+=fx*al+(-fz)*sd*k;car.z+=fz*al+fx*sd*k;}
+    else{let ss=sd*k;
+      /* (Dec 7, your drives: where one road piece hands over to the next (a motorway piece, a ramp) the new piece's middle can
+         sit 3-9 m from the old one, and the shown car slid across in a quarter of a second, a jump to the side that looked
+         like a lane change you did not make. At speed the shown car now moves across at most 2.5 m a second, a smooth glide) */
+      if((L.v||0)>3&&Math.abs(TN.angDiff2(p.hd,car.hd))<20&&!(car.turning)){const cap=2.5*dt;ss=Math.max(-cap,Math.min(cap,ss));}
+      car.x+=fx*al+(-fz)*ss;car.z+=fz*al+fx*ss;}
   }
   /* slow manoeuvres (a U-turn, a three-point turn, turning into a driveway): when the GPS direction clearly leaves the
      street's direction at walking-to-city speed, the car turns with you and follows your real position, blended in
