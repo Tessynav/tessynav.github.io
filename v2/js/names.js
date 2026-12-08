@@ -19,7 +19,7 @@ TN.Names.KIND={
   fuel:[9,'#d64545'],grocery:[8,'#2f7d4f'],supermarket:[8,'#2f7d4f'],pharmacy:[7,'#1f9d8a'],bank:[6,'#2f6fe4'],
   fast_food:[6,'#e08a1e'],restaurant:[6,'#e08a1e'],cafe:[6,'#8a5a3c'],bar:[5,'#6b4fc9'],
   shop:[5,'#6b4fc9'],clothing_store:[5,'#6b4fc9'],hospital:[7,'#d64545'],library:[4,'#2f6fe4'],post:[4,'#2f6fe4'],
-  cinema:[5,'#6b4fc9'],hairdresser:[3,'#6b4fc9'],laundry:[3,'#6b4fc9'],dentist:[3,'#1f9d8a'],car:[4,'#6b7280']
+  cinema:[5,'#6b4fc9'],hairdresser:[2,'#6b4fc9'],gym:[3,'#2f6fe4'],laundry:[3,'#6b4fc9'],dentist:[3,'#1f9d8a'],car:[4,'#6b7280']
 };
 
 /* the brands everyone knows, in their own colours: [name test, background, text] */
@@ -91,6 +91,57 @@ TN.Names.prototype.pick=function(car,v){
     if(keep.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<16*16)) continue;keep.push(c);}
   return keep;
 };
+
+/* ---------- our own places list (Overture Maps places, built into places/<cx>_<cy>.json by the GitHub Action) ---------- */
+TN.Names.GRID=0.02;
+TN.Names.SKIP=/\b(ATM|guichet|parking|stationnement|borne|charging|supercharger|bus stop|arr[eê]t|western union|insta.?cheques?|money ?mart|cash ?store|payday|siege social|siège social)\b/i;
+TN.Names.kindOf=function(cat,name,brand){
+  /* consumer-facing places only (no offices, accountants, contractors, churches, schools, parks, cash machines, chargers) */
+  const c=(cat||'').toLowerCase(),n=name||'';
+  if(/gas_station|fueling|fuel_station/.test(c)||/^(esso|shell|petro-?canada|ultramar|couche-?tard|irving|sonic|harnois)\b/i.test(n)) return 'fuel';
+  if(/coffee|cafe|tea_|bakery|donut/.test(c)||/tim ?hortons?|starbucks|second cup|van houtte/i.test(n)) return 'cafe';
+  if(/restaurant|eatery|diner|pizza|burger|food_truck|sushi|steakhouse/.test(c)) return 'restaurant';
+  if(/convenience|supermarket|grocery|food_and_beverage_store|market/.test(c)||/^(iga|provigo|metro|maxi|super c|adonis|walmart|costco|dollarama)\b/i.test(n)) return 'grocery';
+  if(/pharmacy|drug_store/.test(c)) return 'pharmacy';
+  if(/bank_or_credit_union|^bank/.test(c)||/^(rbc|td |bmo|scotiabank|banque|desjardins|cibc)\b/i.test(n)) return 'bank';
+  if(/hospital|urgent_care/.test(c)) return 'hospital';
+  if(/^bar$|pub|nightclub|brewery|lounge/.test(c)) return 'bar';
+  if(/dental/.test(c)) return 'dentist';
+  if(/gym|fitness/.test(c)) return 'gym';
+  if(/personal_or_beauty|hair|barber|salon/.test(c)) return 'hairdresser';
+  if(/auto_dealer|automotive_service|car_wash|tire/.test(c)) return 'car';
+  if(/_store$|^shopping|mall|hotel|lodging|cinema|movie|bookstore|bank/.test(c)) return 'shop';
+  if(!c&&(brand||/^(banque|boutique|cafe|café|restaurant|pizz|pharm|marché|marche|depanneur|dépanneur)\b/i.test(n))) return 'shop';
+  return null;
+};
+TN.Names.prototype.loadPlaces=function(car){
+  const G=TN.Names.GRID,ll=TN.fromLocal(car.x,car.z);if(!ll) return;
+  this.pl=this.pl||new Map();const cx=Math.floor(ll[0]/G),cy=Math.floor(ll[1]/G);
+  for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++){
+    const k=(cx+a)+'_'+(cy+b);if(this.pl.has(k)) continue;this.pl.set(k,null);
+    fetch('/places/'+k+'.json').then(r=>r.ok?r.json():[]).then(j=>{
+      const list=[];for(const r of (j||[])){if(TN.Names.SKIP.test(r[0])) continue;const q=TN.toLocal(r[3],r[4]);
+        const cls=TN.Names.kindOf(r[1],r[0],r[2]);if(!cls) continue;let nm=r[0].replace(/\s+#?\d{2,5}$/,'').replace(/\s+/g,' ').trim();if(nm.length<2||nm.length>30) continue;list.push({name:nm,cls:cls,x:q[0],z:q[1]});}
+      this.pl.set(k,list);this.plOk=true;}).catch(()=>{this.pl.set(k,[]);});}
+  if(this.pl.size>60){const keep=new Set();for(let a=-2;a<=2;a++) for(let b=-2;b<=2;b++) keep.add((cx+a)+'_'+(cy+b));
+    for(const k of this.pl.keys()) if(!keep.has(k)) this.pl.delete(k);}
+};
+TN.Names.prototype.pickPlaces=function(car){
+  if(!this.pl) return null;
+  const G=TN.Names.GRID,ll=TN.fromLocal(car.x,car.z),cx=Math.floor(ll[0]/G),cy=Math.floor(ll[1]/G);
+  const mid=this.pl.get(cx+'_'+cy);if(!mid) return null;                        /* (the car's own tile not here yet: use the map's own layer meanwhile) */
+  const R=300,out=[];
+  for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++){const L=this.pl.get((cx+a)+'_'+(cy+b));if(!L) continue;
+    for(const p of L){const dx=p.x-car.x,dz=p.z-car.z,d=Math.hypot(dx,dz);if(d>R||d<(p.cls==='fuel'?5:12)) continue;
+      const K=TN.Names.KIND[p.cls]||[3,'#6b4fc9'];
+      const id='o:'+p.name+':'+Math.round(p.x)+':'+Math.round(p.z);
+      let bb=0;for(const B of TN.Names.BRAND) if(B[0].test(p.name)){bb=60;break;}
+      out.push({id:id,name:p.name,cls:p.cls,x:p.x,z:p.z,d:d,sc:K[0]*40-d+bb+(this.items&&this.items.has(id)?60:0),col:K[1]});}}
+  out.sort((a,b)=>b.sc-a.sc);const keep=[];
+  for(const c of out){if(keep.length>=36) break;
+    if(keep.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<9*9)) continue;keep.push(c);}
+  return keep;
+};
 TN.Names.prototype.update=function(){
   const S=this.scene;if(!S||!S.three||!this.track) return;
   const now=performance.now();if(now-this.t<1500) return;this.t=now;
@@ -98,14 +149,17 @@ TN.Names.prototype.update=function(){
   /* (no car on a road yet, "Finding the road...": use where the GPS puts you) */
   if((!car||car.x==null)&&lv&&lv.x!=null) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:this.track.hd,y:0};
   if(this.on&&!(TN.settings&&TN.settings.names===false)&&car&&car.x!=null){
-    for(const c of this.pick(car,lv?lv.v||0:0)) want.set(c.id,c);}
-  const y0=car&&car.y!=null?car.y:0;
+    try{this.loadPlaces(car);}catch(e){}
+    let lst=null;try{lst=this.pickPlaces(car);}catch(e){lst=null;}
+    if(!lst) lst=this.pick(car,lv?lv.v||0:0);
+    for(const c of lst) want.set(c.id,c);}
+  const y0=car&&car.y!=null?car.y:0;this._nn=0;
   for(const [id,c] of want){let it=this.items.get(id);
     /* (a pole sign chosen while the map's buildings were still arriving: look again for its wall every few seconds) */
     if(it&&it.pole&&now-(it.ft||it.t0||0)>3000){it.ft=now;let F=null;try{F=this.facade(c);}catch(e){}
       if(F){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);this.fc.set(id,F);it=null;}}
-    if(!it){it=this.make(c,y0);if(!it) continue;it.t0=now;this.items.set(id,it);}
-    it.gone=0;it.target=1;it.s=Math.max(0.6,Math.min(1.8,Math.hypot(c.x-car.x,c.z-car.z)/42));}
+    if(!it){if((this._nn=(this._nn||0)+1)>4) continue;it=this.make(c,y0);if(!it) continue;it.t0=now;this.items.set(id,it);}
+    it.gone=0;it.target=1;it.s=Math.max(0.8,Math.min(1.8,Math.hypot(c.x-car.x,c.z-car.z)/60));}
   for(const [id,it] of this.items){
     if(!want.has(id)){it.gone=(it.gone||0)+1;it.target=0;}
     if(it.gone>3){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);}}
@@ -139,7 +193,7 @@ TN.Names.prototype.make=function(c,y0){
     it={g:g,mats:mats,a:0,target:1,pole:false};
   }else{
     /* no building of its own: a small sign on a pole, facing the screen */
-    const H=1.3,W=Math.min(9,H*ar);const y=(c.cls==='fuel'?5:2.6)+H/2;
+    const H=1.3,W=Math.min(4.5,H*ar);const y=(c.cls==='fuel'?5:2.6)+H/2;
     const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,y,0);pl.renderOrder=9;g.add(pl);
     const sm=new T.MeshBasicMaterial({color:0x8a919c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
     const st=new T.Mesh(new T.CylinderGeometry(0.1,0.12,y-H/2,8),sm);st.position.set(0,(y-H/2)/2,0);g.add(st);
