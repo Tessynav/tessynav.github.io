@@ -208,12 +208,13 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   /* a building whose footprint crosses a street (a skybridge, a building over a road): room to drive underneath */
   if(this.crossesRoad(ring)){const Bx=Math.max(b.B,b.H>=8?5.5:b.H*0.55);b={ring:ring,H:Math.max(b.H,Bx+2),B:Bx,id:b.id};
     if(fs){try{map.setFeatureState(fs,{lift:Bx});}catch(e){}}}
-  /* the map's own plain copy of this building is flattened while the detailed one is shown */
-  if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}
   /* clockwise rings in local x/z (z points south) give outward walls with this winding */
   let area=0;for(let i=0;i<n;i++){const a=ring[i],c=ring[(i+1)%n];area+=a[0]*c[1]-c[0]*a[1];}
   if(area<0) ring=ring.slice().reverse();area=Math.abs(area)/2;
+  /* (Dec 7: a building under 12 m2 was left undrawn AFTER its map copy had been hidden, so it vanished: now the map's copy stays) */
   if(area<12) return;
+  /* the map's own plain copy of this building is flattened while the detailed one is shown */
+  if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}
   /* (Nov 25, trip 17:10: a tiny utility box in the grass by the A-10 on Nuns' Island was drawn as a whole house with
      windows and a roof) a footprint under 40 m2 is a shed, kiosk or electrical box: low, flat, plain */
   /* (Nov 25, trip 17:10 in a DIX30 parking lot: the car was drawn inside the shops, GPS bouncing off the walls) the
@@ -396,15 +397,27 @@ TN.lodApply=function(cells,lng,lat,far,getObj){
 TN.Buildings.prototype.syncPlain=function(){
   const map=this.scene.map,now=performance.now();if(!map||this.noIdMode) return;
   if(!this.plainHid) this.plainHid=new Map();
-  if(!this.pl||(this.pl.i>=this.pl.f.length&&now-this.pl.t>6000)){
+  if(!this.pl||(!this.pl.keys&&now-this.pl.t>6000)){
     let f=[];try{if(map.getLayer('tn-buildings')&&map.getLayoutProperty('tn-buildings','visibility')!=='none') f=map.querySourceFeatures('openmaptiles',{sourceLayer:'building'});}catch(e){f=[];}
     this.pl={f:f,i:0,t:now,seen:new Set()};}
   const P=this.pl,C=TN.CELL,t0=performance.now();
-  while(P.i<P.f.length&&performance.now()-t0<2){const f=P.f[P.i++],id=f.id;if(id==null||P.seen.has(id)) continue;P.seen.add(id);
-    let q=null;try{const g=f.geometry;q=g.type==='Polygon'?g.coordinates[0][0]:g.type==='MultiPolygon'?g.coordinates[0][0][0]:null;}catch(e){}
-    if(!q) continue;
-    const key=Math.floor(q[0]/C)+','+Math.floor(q[1]/C),e=this.cells.get(key),want=!!(e&&e.mesh&&e.mesh.visible),cur=this.plainHid.get(id);
-    if(want&&cur!==key){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:true});}catch(x){}this.plainHid.set(id,key);(e.ids||(e.ids=[])).push(id);}
+  /* (Dec 7: buildings missing. The plain copy used to be hidden when the area holding the building's FIRST CORNER was on screen,
+     but our detailed buildings are filed by the building's MIDDLE, and a building cut in pieces by the map tiles has pieces in
+     several areas. Near an area edge the plain copy was hidden while our detailed one was not there: the building vanished.
+     Now a plain copy is hidden only when EVERY piece of it sits in an area that is on screen, filed the same way as the builder.) */
+  if(!P.keys) P.keys=new Map();
+  while(P.i<P.f.length&&performance.now()-t0<2){const f=P.f[P.i++],id=f.id;if(id==null) continue;
+    let rings=null;try{const g=f.geometry;rings=g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map(c=>c[0]):null;}catch(e){}
+    if(!rings) continue;
+    let ks=P.keys.get(id);if(!ks){ks=new Set();P.keys.set(id,ks);}
+    for(const r of rings){if(!r||r.length<4) continue;let sx=0,sy=0;for(const q of r){sx+=q[0];sy+=q[1];}sx/=r.length;sy/=r.length;ks.add(Math.floor(sx/C)+','+Math.floor(sy/C));}}
+  if(P.i<P.f.length) return;
+  if(!P.it) P.it=P.keys.entries();
+  for(let n=0;n<4000&&performance.now()-t0<2;n++){const nx=P.it.next();if(nx.done){P.it=null;P.keys=null;P.f=P.f.slice(0,0);P.i=0;P.t=now;P.f=[];break;}
+    const id=nx.value[0],ks=nx.value[1];if(!ks.size) continue;
+    let want=true,first=null;for(const k of ks){const e=this.cells.get(k);if(!(e&&e.mesh&&e.mesh.visible)){want=false;break;}if(first===null) first=k;}
+    const kk=[...ks].sort().join('|'),cur=this.plainHid.get(id);
+    if(want&&cur!==kk){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:true});}catch(x){}this.plainHid.set(id,kk);const e=this.cells.get(first);if(e) (e.ids||(e.ids=[])).push(id);}
     else if(!want&&cur){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:false});}catch(x){}this.plainHid.delete(id);}}
 };
 TN.Buildings.prototype.update=function(lng,lat,fps){
