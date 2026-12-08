@@ -5,7 +5,7 @@ Each tile places/<cx>_<cy>.json is a list of [name, category, brand_or_empty, lo
 import json,sys,os,math,collections
 src,out=sys.argv[1],sys.argv[2]
 G=0.02
-tiles=collections.defaultdict(list);n=0;skip=0
+tiles=collections.defaultdict(list);n=0;skip=0;seenkeys=[]
 def rd(line):
     line=line.strip().rstrip(',')
     if not line.startswith('{'): return None
@@ -26,8 +26,15 @@ for f in feats:
     if conf is not None and conf<0.55: skip+=1;continue
     if p.get('operating_status') not in (None,'open'): skip+=1;continue
     cat=''
-    c=p.get('categories')
-    if isinstance(c,dict): cat=c.get('primary') or ''
+    for key in ('basic_category',):
+        if isinstance(p.get(key),str) and p.get(key): cat=p[key];break
+    if not cat:
+        t=p.get('taxonomy')
+        if isinstance(t,dict): cat=t.get('primary') or ''
+    if not cat:
+        c=p.get('categories')
+        if isinstance(c,dict): cat=c.get('primary') or ''
+    if not seenkeys: seenkeys.append(sorted(p.keys()));print('property keys:',seenkeys[0]);print('sample:',json.dumps(p)[:600])
     b=p.get('brand');br=''
     if isinstance(b,dict):
         br=((b.get('names') or {}).get('primary')) or ''
