@@ -205,7 +205,7 @@ const stopCanvas=(()=>{const c=document.createElement('canvas');c.width=c.height
 const stopTex=new THREE.CanvasTexture(stopCanvas);if(THREE.SRGBColorSpace) stopTex.colorSpace=THREE.SRGBColorSpace;stopTex.anisotropy=4;
 const stopFaceG=(()=>{const g=new THREE.CircleGeometry(0.5,8);const P=g.attributes.position,U=g.attributes.uv;
   for(let i=0;i<P.count;i++){const x=P.getX(i),y=P.getY(i),c=Math.cos(Math.PI/8),s=Math.sin(Math.PI/8),nx=x*c-y*s,ny=x*s+y*c;P.setXY(i,nx,ny);U.setXY(i,0.5+nx*0.953,0.5+ny*0.953);}
-  g.translate(0,2.3,0);return g;})();
+  g.translate(0,2.8,0);return g;})();
 const stopFaceM=new THREE.MeshBasicMaterial({map:stopTex,transparent:true,alphaTest:0.5,side:THREE.DoubleSide});
 const netCache=new Map();
 function netRoads(k){if(!netCache.has(k)){netCache.set(k,(async()=>{try{const b=await gunzip(base+'n/'+k+'.json.gz');return b?JSON.parse(new TextDecoder().decode(b)).roads:[];}catch(e){return [];}})());}return netCache.get(k);}
