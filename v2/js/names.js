@@ -67,7 +67,7 @@ TN.Names.prototype.facade=function(c){
   let u=((c.x-pick.a[0])*dx+(c.z-pick.a[1])*dz)/(pick.L*pick.L);{const mg=Math.min(0.45,(Math.min(pick.L*0.85,8)/2+0.4)/pick.L);u=Math.max(mg,Math.min(1-mg,u));}
   return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H};
 };
-TN.Names.prototype.pick=function(car,v){
+TN.Names.prototype.pick=function(car,v,wide){
   const S=this.scene,map=S&&S.map;if(!map||!car||car.x==null) return [];
   const f=TN.srcFeat?TN.srcFeat(map,'poi'):[];const out=[],seen=new Set();
   const hd=(car.hd!=null?car.hd:0)*Math.PI/180,fx=Math.sin(hd),fz=-Math.cos(hd),moving=v>2.5;
@@ -78,8 +78,8 @@ TN.Names.prototype.pick=function(car,v){
     const g=ft.geometry;if(!g||g.type!=='Point') continue;
     const q=TN.toLocal(g.coordinates[0],g.coordinates[1]);
     const dx=q[0]-car.x,dz=q[1]-car.z,d=Math.hypot(dx,dz);
-    if(d<(p.class==='fuel'?5:14)||d>(moving?110:90)) continue;
-    if(moving&&(dx*fx+dz*fz)/d<0.25) continue;                           /* (ahead of you, within about 75 degrees) */
+    if(d<(p.class==='fuel'?5:14)||d>(wide?300:moving?110:90)) continue;
+    if(!wide&&moving&&(dx*fx+dz*fz)/d<0.25) continue;                           /* (ahead of you, within about 75 degrees) */
     const key=nm+'|'+Math.round(q[0]/40)+'|'+Math.round(q[1]/40);
     if(seen.has(key)) continue;seen.add(key);
     const id=p.class+':'+nm+':'+Math.round(q[0])+':'+Math.round(q[1]);
@@ -87,7 +87,7 @@ TN.Names.prototype.pick=function(car,v){
   }
   out.sort((a,b)=>b.sc-a.sc);
   const keep=[];
-  for(const c of out){if(keep.length>=5) break;
+  for(const c of out){if(keep.length>=(wide?24:5)) break;
     if(keep.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<16*16)) continue;keep.push(c);}
   return keep;
 };
@@ -160,9 +160,13 @@ TN.Names.prototype.update=function(){
     try{this.loadPlaces(car);}catch(e){this.perr='load '+String(e&&e.message||e).slice(0,40);}
     let lst=null;try{lst=this.pickPlaces(car);}catch(e){lst=null;}
     if(!lst) lst=this.pick(car,lv?lv.v||0:0);
+    else{ /* (Dec 7: our Overture list is thin in some places, e.g. a gas station missing: add the map's own business layer for anything Overture does not already show within 30 m or by name within 80 m) */
+      try{const mp=this.pick(car,0,true);for(const c of mp){
+        if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
+        lst.push(c);}}catch(e){}}
     for(const c of lst) want.set(c.id,c);
     try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
-      this.dbg('names v9 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(this.perr?' | err '+this.perr:''));}catch(e){}}
+      this.dbg('names v10 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(this.perr?' | err '+this.perr:''));}catch(e){}}
   else this.dbg('names off or no position');
   const y0=car&&car.y!=null?car.y:0;this._nn=0;
   for(const [id,c] of want){let it=this.items.get(id);
