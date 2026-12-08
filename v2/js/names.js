@@ -122,7 +122,7 @@ TN.Names.prototype.loadPlaces=function(car){
     fetch('/places/'+k+'.json').then(r=>r.ok?r.json():[]).then(j=>{
       const list=[];for(const r of (j||[])){if(TN.Names.SKIP.test(r[0])) continue;const q=TN.toLocal(r[3],r[4]);
         const cls=TN.Names.kindOf(r[1],r[0],r[2]);if(!cls) continue;let nm=r[0].replace(/\s+#?\d{2,5}$/,'').replace(/\s+/g,' ').trim();if(nm.length<2||nm.length>30) continue;list.push({name:nm,cls:cls,x:q[0],z:q[1]});}
-      this.pl.set(k,list);this.plOk=true;}).catch(()=>{this.pl.set(k,[]);});}
+      this.pl.set(k,list);this.plOk=true;}).catch(e=>{this.perr=String(e&&e.message||e).slice(0,40);this.pl.set(k,[]);});}
   if(this.pl.size>60){const keep=new Set();for(let a=-2;a<=2;a++) for(let b=-2;b<=2;b++) keep.add((cx+a)+'_'+(cy+b));
     for(const k of this.pl.keys()) if(!keep.has(k)) this.pl.delete(k);}
 };
@@ -142,6 +142,12 @@ TN.Names.prototype.pickPlaces=function(car){
     if(keep.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<9*9)) continue;keep.push(c);}
   return keep;
 };
+TN.Names.prototype.dbg=function(msg){
+  /* ?names=debug: a small line at the bottom centre of the screen saying what the names are doing */
+  if(!(typeof location!=='undefined'&&/[?&]names=debug/.test(location.search))) return;
+  let e=document.getElementById('namesDbg');if(!e){e=document.createElement('div');e.id='namesDbg';e.style.cssText='position:fixed;left:50%;bottom:4px;transform:translateX(-50%);z-index:99999;background:rgba(0,0,0,.7);color:#9f9;font:12px monospace;padding:3px 8px;border-radius:6px;pointer-events:none;max-width:90vw';document.body.appendChild(e);}
+  e.textContent=msg;
+};
 TN.Names.prototype.update=function(){
   const S=this.scene;if(!S||!S.three||!this.track) return;
   const now=performance.now();if(now-this.t<1500) return;this.t=now;
@@ -149,10 +155,13 @@ TN.Names.prototype.update=function(){
   /* (no car on a road yet, "Finding the road...": use where the GPS puts you) */
   if((!car||car.x==null)&&lv&&lv.x!=null) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:this.track.hd,y:0};
   if(this.on&&!(TN.settings&&TN.settings.names===false)&&car&&car.x!=null){
-    try{this.loadPlaces(car);}catch(e){}
+    try{this.loadPlaces(car);}catch(e){this.perr='load '+String(e&&e.message||e).slice(0,40);}
     let lst=null;try{lst=this.pickPlaces(car);}catch(e){lst=null;}
     if(!lst) lst=this.pick(car,lv?lv.v||0:0);
-    for(const c of lst) want.set(c.id,c);}
+    for(const c of lst) want.set(c.id,c);
+    try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
+      this.dbg('names v7 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(this.perr?' | err '+this.perr:''));}catch(e){}}
+  else this.dbg('names off or no position');
   const y0=car&&car.y!=null?car.y:0;this._nn=0;
   for(const [id,c] of want){let it=this.items.get(id);
     /* (a pole sign chosen while the map's buildings were still arriving: look again for its wall every few seconds) */
