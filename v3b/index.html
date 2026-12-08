@@ -189,7 +189,57 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
     {const N=g.attributes.normal.array;for(let i=0;i<N.length;i+=3){if(N[i]*N[i]+N[i+1]*N[i+1]+N[i+2]*N[i+2]<1e-8||N[i]!==N[i]){N[i]=0;N[i+1]=1;N[i+2]=0;}}}
     const m=new THREE.Mesh(g,MAT[L.name]||MAT.road);m.renderOrder={ground:1,water:1,paved:2,road:3,walk:3,paint:4,shade:4.5}[L.name]||5;grp.add(m);}
   props(hdr.props,grp);
-  if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}}
+  /* (v3b, Dec 8: the stop signs were drawn where the map data has the stop point, often in a parking aisle or on the grass, all turned the same way.
+     Now each one is put beside the road it belongs to, at the right edge of the approach lane just before the junction, turned toward the cars coming
+     to it; the ones with no public road next to them, or on a parking aisle, are not drawn) */
+  if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}
+  stopSigns(k,hdr.props.filter(p=>p[0]==='stop'),grp);}
+const netCache=new Map();
+function netRoads(k){if(!netCache.has(k)){netCache.set(k,(async()=>{try{const b=await gunzip(base+'n/'+k+'.json.gz');return b?JSON.parse(new TextDecoder().decode(b)).roads:[];}catch(e){return [];}})());}return netCache.get(k);}
+async function stopSigns(k,stops,grp){
+  if(!stops.length||!NETHAS.has(k)) return;
+  const roads=await netRoads(k);if(!roads.length||loaded.get(k)!==grp) return;
+  const out=[];
+  for(const st of stops){
+    let best=null;
+    for(const r of roads){
+      if(r.s==='parking_aisle'||r.c==='footway'||r.c==='path'||r.c==='cycleway'||r.c==='pedestrian'||r.c==='steps') continue;
+      const P=r.p,n=P.length/2;
+      for(let i=0;i<n-1;i++){
+        const ax=P[2*i],az=P[2*i+1],bx=P[2*i+2],bz=P[2*i+3],dx=bx-ax,dz=bz-az,L2=dx*dx+dz*dz;
+        const u=L2?Math.max(0,Math.min(1,((st[1]-ax)*dx+(st[2]-az)*dz)/L2)):0,d=Math.hypot(st[1]-ax-u*dx,st[2]-az-u*dz);
+        if(d<(best?best.d:1e9)) best={d,r,i,u,ax,az,dx,dz,n};
+      }
+    }
+    if(!best||best.d>(best.r.w||6)/2+4) continue;                       /* no road beside it */
+    const r=best.r,P=r.p,n=best.n,w=r.w||6;
+    /* the junction is the nearer end of this road; the cars come from the other way */
+    const e0=Math.hypot(st[1]-P[0],st[2]-P[1]),e1=Math.hypot(st[1]-P[2*n-2],st[2]-P[2*n-1]);
+    const atEnd=e0<e1?0:1,dist=Math.min(e0,e1);
+    if(dist>30) continue;                                                /* not at a junction: not a stop sign here */
+    /* direction of travel toward the junction, at the stop's place */
+    let tx=best.dx,tz=best.dz;const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;if(atEnd===0){tx=-tx;tz=-tz;}
+
+    const px=best.ax+best.dx*best.u,pz=best.az+best.dz*best.u;
+    /* right of the driver: (x east, z south) the right of direction (tx,tz) is (-tz,tx) */
+    const off=w/2+0.9,x=px+(-tz)*off,z=pz+tx*off;
+    /* (never on a road surface: at a junction the place beside this road can be on the one crossing it) */
+    let onRoad=false;
+    for(const q of roads){if(q.c==='footway'||q.c==='path'||q.c==='cycleway'||q.c==='pedestrian'||q.c==='steps') continue;
+      const Q=q.p,qn=Q.length/2,qw=q.w||6;
+      for(let i=0;i<qn-1&&!onRoad;i++){const ax=Q[2*i],az=Q[2*i+1],dx=Q[2*i+2]-ax,dz=Q[2*i+3]-az,L2=dx*dx+dz*dz;
+        const u=L2?Math.max(0,Math.min(1,((x-ax)*dx+(z-az)*dz)/L2)):0;
+        if(Math.hypot(x-ax-u*dx,z-az-u*dz)<qw/2-0.3) onRoad=true;}
+      if(onRoad) break;}
+    if(onRoad) continue;
+    out.push([x,z,Math.atan2(-tx,-tz)]);                                  /* the disc faces the drivers: back along the road */
+  }
+  if(!out.length||loaded.get(k)!==grp) return;
+  const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),Y=new THREE.Vector3(0,1,0),V=new THREE.Vector3(),Sc=new THREE.Vector3(1,1,1);
+  const a=new THREE.InstancedMesh(thin,poleM,out.length),b=new THREE.InstancedMesh(stopG,stopM,out.length);
+  out.forEach((o,i)=>{Q.setFromAxisAngle(Y,o[2]);V.set(o[0],0,o[1]);M.compose(V,Q,Sc);a.setMatrixAt(i,M);b.setMatrixAt(i,M);});
+  window.__stopsDrawn=(window.__stopsDrawn||0)+out.length;window.__stopsGiven=(window.__stopsGiven||0)+stops.length;
+  grp.add(a);grp.add(b);}
 /* the road network for lane lock comes in tiles too; they are added as the car gets near (each road once) */
 async function loadNet(k){if(netDone.has(k)||!NETHAS.has(k)) return;netDone.add(k);
   try{const b=await gunzip(base+'n/'+k+'.json.gz');if(b) NET.add(JSON.parse(new TextDecoder().decode(b)).roads);}
@@ -219,7 +269,7 @@ function props(list,grp){const by={lamp:[],light:[],stop:[],tree:[],pine:[]};for
       Qn.identity();grp.add(cr);}}
   if(by.lamp.length){const m=new THREE.InstancedMesh(poolG,poolM,by.lamp.length);const M=new THREE.Matrix4();by.lamp.forEach((p,i)=>{M.makeTranslation(p[1],0,p[2]);m.setMatrixAt(i,M);});m.renderOrder=5;grp.add(m);}
   const inst=(geo,mat,arr,dy)=>{if(!arr.length) return;const m=new THREE.InstancedMesh(geo,mat,arr.length);const M=new THREE.Matrix4();arr.forEach((p,i)=>{M.makeTranslation(p[1],dy||0,p[2]);m.setMatrixAt(i,M);});grp.add(m);};
-  inst(pole,poleM,by.lamp);inst(lampG,lampM,by.lamp,8);inst(thin,poleM,by.stop);inst(stopG,stopM,by.stop);
+  inst(pole,poleM,by.lamp);inst(lampG,lampM,by.lamp,8);
   if(by.light.length) lights(by.light,grp);}
 /* traffic lights (Nov 28): a pole at the corner, an arm over the road, heads with red/yellow/green facing the drivers.
    New tiles give the driving direction [light,x,z,tx,tz,arm]; old tiles only a point (pole and one head). */
