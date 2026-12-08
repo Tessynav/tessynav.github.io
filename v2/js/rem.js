@@ -117,13 +117,13 @@ TN.Rem.prototype.buildStation=function(name,b){
     TN.quad(G,P(-Lh,o0,y0),P(Lh,o0,y0),P(Lh,o0,y1),P(-Lh,o0,y1),col);TN.quad(G,P(-Lh,o1,y0),P(Lh,o1,y0),P(Lh,o1,y1),P(-Lh,o1,y1),col);};
   const plat=TN.hex('#e6e8ea'),edge=TN.hex('#f2c94c'),canopy=TN.hex('#f4f5f6'),col=TN.hex('#9aa3ab'),tower=TN.hex('#d8dbde');
   if(half>4.5){slab(-half+3.2,half-3.2,h,yp,plat);}           /* island platform between the tracks */
-  else{slab(-half-6,-half-3,h,yp,plat);slab(half+3,half+6,h,yp,plat);}   /* side platforms */
-  const outer=half>4.5?half+1:half+6.5;
+  else{slab(-half-4.2,-half-1.8,h,yp,plat);slab(half+1.8,half+4.2,h,yp,plat);}   /* side platforms (Dec 7: 3 m closer in: they lay across the highway lanes beside the REM at Île-des-Sœurs) */
+  const outer=half>4.5?half+1:half+4.8;
   /* white canopy on columns over the platforms and tracks */
   slab(-outer-1,outer+1,yc,yc+0.35,canopy);
   for(let al=-Lh+4;al<=Lh-4;al+=10) for(const o of [-outer,outer]){const p=P(al,o,0);TN.box(G,p[0],p[2],ux,uz,0.3,0.3,yp,yc,col);}
   /* stair and elevator tower down to the street at one end */
-  {const p=P(Lh+3,outer+2,0);TN.box(G,p[0],p[2],ux,uz,5,4,0,yc+1.5,tower);}
+  {const p=P(Lh-4,outer-1.5,0);TN.box(G,p[0],p[2],ux,uz,4,3,0,yc+1.5,tower);}   /* (Dec 7: it stood 43 m along and 11 m to the side, in the highway lanes: now inside the station's own footprint) */
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(G.p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(G.c,3));g.setIndex(G.i);
   if(!this.stMat){this.stMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});this.stMat.color.set(TN.mix('#ffffff','#7d8494',this.night));}
   const mesh=new THREE.Mesh(g,this.stMat);mesh.frustumCulled=false;this.scene.three.scene.add(mesh);
