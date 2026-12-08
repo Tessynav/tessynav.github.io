@@ -785,7 +785,7 @@
   if(stationaryHold){x=old.x;z=old.z;}
   else if(old){
    const fx=Math.sin(heading),fz=Math.cos(heading),ex=tx-old.x,ez=tz-old.z;
-   const limit=Math.min(reach,3*dt);
+   const limit=Math.min(reach,(TN.HLAT||3)*dt);
    const side=Math.max(-limit,Math.min(limit,ex*fz-ez*fx));
    const alongLimit=Math.sqrt(Math.max(0,reach*reach-side*side));
    const forwardLimit=forwardReach===reach?alongLimit:Math.sqrt(forwardReach*forwardReach-side*side);
@@ -927,5 +927,44 @@
     verticalEstimated:this.surfaceState.verticalEstimated,groundReset,engine:ref?'v3-locked':'v3-free'};
   return this.car;
  };
+ /* (Dec 8) Parking lots and service roads: the hybrid engine locked onto crossing aisles (hesitating, stepping back and
+    sideways: replay of the 08:49 and 10:27 trips). There the car follows the plain engine, which follows the GPS freely;
+    on real roads the hybrid engine drives. The change over is blended across about half a second. */
+ {const hybridFrame=Hybrid.prototype.frame;
+  Hybrid.prototype.frame=function(now,dt){
+   const car=hybridFrame.call(this,now,dt);
+   if(this.workerFailed||!car) return car;
+   const lg=this.legacy,lc=lg&&lg.car,w=lg&&lg.cur&&lg.cur.w;
+   let lot=false;
+   if(lc&&lc.x!=null){
+    if(w&&!w.tun&&(w.cls==='service'||w.pa||w.dw)) lot=true;
+    else if(this.net.parkings&&lg.last){const L=lg.last;
+     for(const pk of this.net.parkings.values()){if(pk.fuel) continue;const b=pk.bb;if(L.x<b[0]||L.x>b[1]||L.z<b[2]||L.z>b[3]) continue;if(TN.pip(L.x,L.z,pk.pts)){lot=true;break;}}}
+   }
+   /* into a lot: half a second; back onto a road: two seconds, and the car never steps backwards while the two engines
+      are still a few metres apart (the hybrid engine starts again from the GPS point, which is behind the plain car) */
+   /* (Dec 8, trip 15:05 on a loop ramp: the hybrid car lost the road, stayed at one heading and ended 42 m from the GPS while
+      the plain engine stayed within 4 m. When the hybrid car is far from where the GPS puts you and the plain car is clearly
+      closer, the plain engine drives until the hybrid one agrees again.) */
+   if(!lot&&lg.last&&(lg.last.v||0)>2){const L=lg.last,dh=Math.hypot(car.x-L.x,car.z-L.z),dl=Math.hypot(lc.x-L.x,lc.z-L.z);
+    if(dh>8&&dl<dh-4) lot=true;}
+   const prev=this.lotK||0,step=Math.max(0,Math.min(.1,dt))/(lot?.5:2);
+   const k=lot?Math.min(1,prev+step):Math.max(0,prev-step);this.lotK=k;
+   if(k<=0.001){this.lotPrev=null;return car;}
+   /* the hybrid engine starts again from where the GPS puts the car when it leaves the lot */
+   this.world=null;this.verticalSurface=null;this.traversedSurface=null;
+   if(k>=0.999){this.presentationState='lot-plain-engine';this.lotPrev={x:lc.x,z:lc.z};return this.car=lc;}
+   const m=Object.assign({},car);
+   m.x=car.x+(lc.x-car.x)*k;m.z=car.z+(lc.z-car.z)*k;
+   m.hd=(car.hd+TN.angDiff2(lc.hd,car.hd)*k+360)%360;
+   const lp=this.lotPrev;
+   if(lp&&(car.v||lc.v||0)>1){
+    const a=m.hd*Math.PI/180,fx=Math.sin(a),fz=-Math.cos(a),dx=m.x-lp.x,dz=m.z-lp.z,al=dx*fx+dz*fz;
+    if(al<0){m.x-=al*fx;m.z-=al*fz;}   /* (drop the backwards part, keep the sideways part) */
+   }
+   this.lotPrev={x:m.x,z:m.z};
+   return this.car=m;
+  };}
+ TN.HLAT=(typeof location!=='undefined'&&parseFloat((/[?&]hlat=([\d.]+)/.exec(location.search)||[])[1]))||1.2; /* sideways speed limit of the hybrid car, m/s: 1.2 after the replay of six recorded trips (?hlat=3 gives the old value) */
  TN.Track=Hybrid;
 })(globalThis.TN,globalThis.MKLanes);
