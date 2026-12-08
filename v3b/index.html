@@ -206,7 +206,9 @@ const stopTex=new THREE.CanvasTexture(stopCanvas);if(THREE.SRGBColorSpace) stopT
 const stopFaceG=(()=>{const g=new THREE.CircleGeometry(0.5,8);const P=g.attributes.position,U=g.attributes.uv;
   for(let i=0;i<P.count;i++){const x=P.getX(i),y=P.getY(i),c=Math.cos(Math.PI/8),s=Math.sin(Math.PI/8),nx=x*c-y*s,ny=x*s+y*c;P.setXY(i,nx,ny);U.setXY(i,0.5+nx*0.953,0.5+ny*0.953);}
   g.translate(0,2.8,0);return g;})();
-const stopFaceM=new THREE.MeshBasicMaterial({map:stopTex,transparent:true,alphaTest:0.5,side:THREE.DoubleSide});
+const stopFaceM=new THREE.MeshBasicMaterial({map:stopTex,transparent:true,alphaTest:0.5,side:THREE.FrontSide});
+/* (the back of a stop sign is plain grey metal, as on the street) */
+const stopBackM=new THREE.MeshBasicMaterial({color:0x8d939a,side:THREE.BackSide});
 const netCache=new Map();
 function netRoads(k){if(!netCache.has(k)){netCache.set(k,(async()=>{try{const b=await gunzip(base+'n/'+k+'.json.gz');return b?JSON.parse(new TextDecoder().decode(b)).roads:[];}catch(e){return [];}})());}return netCache.get(k);}
 async function stopSigns(k,stops,grp){
@@ -249,10 +251,10 @@ async function stopSigns(k,stops,grp){
   }
   if(!out.length||loaded.get(k)!==grp) return;
   const M=new THREE.Matrix4(),Q=new THREE.Quaternion(),Y=new THREE.Vector3(0,1,0),V=new THREE.Vector3(),Sc=new THREE.Vector3(1,1,1);
-  const a=new THREE.InstancedMesh(thin,poleM,out.length),b=new THREE.InstancedMesh(stopFaceG,stopFaceM,out.length);
-  out.forEach((o,i)=>{Q.setFromAxisAngle(Y,o[2]);V.set(o[0],0,o[1]);M.compose(V,Q,Sc);a.setMatrixAt(i,M);b.setMatrixAt(i,M);});
+  const a=new THREE.InstancedMesh(thin,poleM,out.length),b=new THREE.InstancedMesh(stopFaceG,stopFaceM,out.length),c=new THREE.InstancedMesh(stopFaceG,stopBackM,out.length);
+  out.forEach((o,i)=>{Q.setFromAxisAngle(Y,o[2]);V.set(o[0],0,o[1]);M.compose(V,Q,Sc);a.setMatrixAt(i,M);b.setMatrixAt(i,M);c.setMatrixAt(i,M);});
   window.__stopsDrawn=(window.__stopsDrawn||0)+out.length;window.__stopsGiven=(window.__stopsGiven||0)+stops.length;
-  grp.add(a);grp.add(b);}
+  grp.add(a);grp.add(b);grp.add(c);}
 /* the road network for lane lock comes in tiles too; they are added as the car gets near (each road once) */
 async function loadNet(k){if(netDone.has(k)||!NETHAS.has(k)) return;netDone.add(k);
   try{const b=await gunzip(base+'n/'+k+'.json.gz');if(b) NET.add(JSON.parse(new TextDecoder().decode(b)).roads);}
