@@ -166,7 +166,7 @@ TN.Names.prototype.update=function(){
         lst.push(c);}}catch(e){}}
     for(const c of lst) want.set(c.id,c);
     try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
-      this.dbg('names v11 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(()=>{try{const B=TN.buildings,lg=TN.fromLocal?TN.fromLocal(car.x,car.z):null;if(!B||!lg) return '';const ck=Math.floor(lg[0]/TN.CELL)+','+Math.floor(lg[1]/TN.CELL),key=Math.floor(Math.floor(lg[0]/TN.CELL)/4)+'_'+Math.floor(Math.floor(lg[1]/TN.CELL)/4),P=B.tp&&B.tp.get(key),e=B.cells&&B.cells.get(ck);return ' | bld pack '+key+' '+(P?(P.st||'ok'):'none')+' cell '+(e?(e.mesh?(e.mesh.visible?'drawn':'hidden'):'nomesh'):'absent')+' n '+(P&&P.raw&&P.raw.get(ck)?(P.raw.get(ck).list?P.raw.get(ck).list.length:(P.raw.get(ck).recs||[]).length):'-');}catch(e){return ' | bld ?';}})()+(this.perr?' | err '+this.perr:''));}catch(e){}}
+      this.dbg('names v12 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(()=>{try{const B=TN.buildings,lg=TN.fromLocal?TN.fromLocal(car.x,car.z):null;if(!B||!lg) return '';const ck=Math.floor(lg[0]/TN.CELL)+','+Math.floor(lg[1]/TN.CELL),key=Math.floor(Math.floor(lg[0]/TN.CELL)/4)+'_'+Math.floor(Math.floor(lg[1]/TN.CELL)/4),P=B.tp&&B.tp.get(key),e=B.cells&&B.cells.get(ck);return ' | bld pack '+key+' '+(P?(P.st||'ok'):'none')+' cell '+(e?(e.mesh?(e.mesh.visible?'drawn':'hidden'):'nomesh'):'absent')+' n '+(P&&P.raw&&P.raw.get(ck)?(P.raw.get(ck).list?P.raw.get(ck).list.length:(P.raw.get(ck).recs||[]).length):'-');}catch(e){return ' | bld ?';}})()+(this.perr?' | err '+this.perr:''));}catch(e){}}
   else this.dbg('names off or no position');
   const y0=car&&car.y!=null?car.y:0;this._nn=0;
   for(const [id,c] of want){let it=this.items.get(id);
@@ -204,8 +204,17 @@ TN.Names.prototype.make=function(c,y0){
        F.H includes the roof, so the sign goes lower, about the middle of the building, and a little further out) */
     const yc=Math.max(1.9,Math.min(F.H*0.5,3.4));
     const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,yc,0);pl.renderOrder=9;g.add(pl);
-    g.position.set(F.x+F.nx*0.55,y0,F.z+F.nz*0.55);g.rotation.y=Math.atan2(F.nx,F.nz);
-    it={g:g,mats:mats,a:0,target:1,pole:false};
+    /* (Dec 8 pictures: two businesses on one building put their signs in the same place, one over the other: "Circle K" under
+       "Tim Hortons", "Promenades" under "Provigo". A new sign now moves along the wall to the nearest free place, or is not
+       put up if there is no room) */
+    const tx_=F.nz,tz_=-F.nx,gap=W+0.35,seq=[0,gap,-gap,2*gap,-2*gap];let sx=0,ok=false;
+    for(const o of seq){const px=F.x+F.nx*0.55+tx_*o,pz=F.z+F.nz*0.55+tz_*o;let hit=false;
+      if(this.items) for(const it2 of this.items.values()){if(!it2.wall) continue;
+        if(Math.hypot(px-it2.px,pz-it2.pz)<(W+it2.W)/2+0.25&&Math.abs(it2.nx*F.nx+it2.nz*F.nz)>0.7){hit=true;break;}}
+      if(!hit&&Math.abs(o)<=Math.max(0,F.L*0.5-W*0.5)+0.01){sx=o;ok=true;break;}}
+    if(!ok){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}
+    g.position.set(F.x+F.nx*0.55+tx_*sx,y0,F.z+F.nz*0.55+tz_*sx);g.rotation.y=Math.atan2(F.nx,F.nz);
+    it={g:g,mats:mats,a:0,target:1,pole:false,wall:true,px:g.position.x,pz:g.position.z,W:W,nx:F.nx,nz:F.nz};
   }else{
     /* no building of its own: a small sign on a pole, facing the screen */
     const H=1.3,W=Math.min(4.5,H*ar);const y=(c.cls==='fuel'?5:2.6)+H/2;
