@@ -129,10 +129,12 @@ TN.Names.prototype.make=function(c,y0){
   const mats=[m];let it;
   if(F){
     /* on the wall facing the street, just under the roofline */
-    let H=1.8,W=H*ar;const mw=Math.min(F.L*0.85,8);if(W>mw){W=mw;H=W/ar;}
-    const yc=Math.max(2.3,Math.min(F.H-0.9,4));
+    let H=Math.min(2.0,Math.max(1.2,F.H*0.3)),W=H*ar;const mw=Math.min(F.L*0.85,8);if(W>mw){W=mw;H=W/ar;}
+    /* (Dec 7 picture: on a low building with a pitched roof the sign sat where the roof begins and was cut off by it:
+       F.H includes the roof, so the sign goes lower, about the middle of the building, and a little further out) */
+    const yc=Math.max(1.9,Math.min(F.H*0.5,3.4));
     const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,yc,0);pl.renderOrder=9;g.add(pl);
-    g.position.set(F.x+F.nx*0.2,y0,F.z+F.nz*0.2);g.rotation.y=Math.atan2(F.nx,F.nz);
+    g.position.set(F.x+F.nx*0.55,y0,F.z+F.nz*0.55);g.rotation.y=Math.atan2(F.nx,F.nz);
     it={g:g,mats:mats,a:0,target:1,pole:false};
   }else{
     /* no building of its own: a small sign on a pole, facing the screen */
