@@ -626,7 +626,7 @@ async function uploadTrip(trip){msg('Uploading your drive…');
 /* (Nov 28) Flag: one tap while recording marks the moment (a note + 3 big pictures), so a problem is found later without
    remembering where it happened */
 let flagShots=0,flagT=0;
-document.getElementById('bFlag').onclick=()=>{if(!rec.rec) return;rec.note('flag',{});flagShots=3;flagT=0;msg('⚑ Flagged',2000);};
+document.getElementById('bFlag').onclick=()=>{if(!rec.rec) return;rec.note('flag',{at:(()=>{try{const f=(x,z)=>[+(IDX.lon0+x/IDX.kx).toFixed(6),+(IDX.lat0-z/IDX.ky).toFixed(6)];return {cam:f(cam.position.x,cam.position.z),camH:Math.round(cam.position.y),target:f(ctrl.target.x,ctrl.target.z),follow:!!follow};}catch(e){return null;}})()});flagShots=3;flagT=0;msg('⚑ Flagged',2000);};
 function flagShoot(cv){if(!flagShots||!rec.rec) return;const t=performance.now();if(t-flagT<1500) return;flagT=t;flagShots--;
   try{const c=document.createElement('canvas'),w=960,h=Math.round(960*cv.height/cv.width);c.width=w;c.height=h;c.getContext('2d').drawImage(cv,0,0,w,h);
     rec.rec.shots=rec.rec.shots||[];rec.rec.shots.push([rec.t(),c.toDataURL('image/jpeg',0.75),'flag']);}catch(e){}}
