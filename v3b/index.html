@@ -314,12 +314,15 @@ async function shopSigns(k,tx,tz,P,I,grp){
     let pick=null;
     for(const s of G.segs){if(s.L<4) continue;const dx=(s.bx-s.ax)/s.L,dz=(s.bz-s.az)/s.L;let nx=dz,nz=-dx;const mx=(s.ax+s.bx)/2,mz=(s.az+s.bz)/2;
       if((mx-G.cx)*nx+(mz-G.cz)*nz<0){nx=-nx;nz=-nz;}
-      const qx=mx+nx*5,qz=mz+nz*5;let dr=60;
+      const qx=mx+nx*5,qz=mz+nz*5;let dr=60,da=60;
       for(const r of roads){if(r.c==='footway'||r.c==='path'||r.c==='cycleway'||r.c==='pedestrian'||r.c==='steps') continue;
+        const isA=r.s==='parking_aisle';
         const R=r.p,rn=R.length/2;for(let i=0;i<rn-1;i++){const ax=R[2*i],az=R[2*i+1];if(Math.abs(ax-qx)>70&&Math.abs(R[2*i+2]-qx)>70&&(ax-qx)*(R[2*i+2]-qx)>0) continue;
-          const dd=segDist(qx,qz,{ax,az,bx:R[2*i+2],bz:R[2*i+3]})-(r.w||6)/2;if(dd<dr) dr=dd;}}
+          const dd=segDist(qx,qz,{ax,az,bx:R[2*i+2],bz:R[2*i+3]})-(r.w||6)/2;if(isA){if(dd<da) da=dd;}else if(dd<dr) dr=dd;}}
+      /* the front of a shop is the side with the parking lot: a wall that looks at parking aisles wins over one that looks at the street */
+      if(da<30) dr=Math.min(dr,da)-100+da;
       const scw=dr-Math.min(s.L,20)*0.2;if(!pick||scw<pick.sc) pick={sc:scw,s,nx,nz,dr,dx,dz};}
-    if(!pick||pick.dr>45) continue;
+    if(!pick||pick.dr>45&&pick.dr>-50) continue;
     const s=pick.s;let br=null;for(const Bq of SHOP_BRAND) if(Bq[0].test(p.name)){br=Bq;break;}
     const K=SHOP_KIND[p.cls]||[3,'#6b4fc9'];const tex=shopFace(p.name,K[1],br);const ar=tex.userData.ar;
     let H=Math.min(2.4,Math.max(1.4,G.h*0.3)),W=H*ar;const mw=Math.min(s.L*0.85,9);if(W>mw){W=mw;H=W/ar;}
