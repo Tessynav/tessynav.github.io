@@ -189,14 +189,14 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
     /* (Nov 29, Mazen's A10 drive: a black wall) a corner whose faces point both ways gets no light direction and draws
        black: light it like a flat surface instead */
     {const N=g.attributes.normal.array;for(let i=0;i<N.length;i+=3){if(N[i]*N[i]+N[i+1]*N[i+1]+N[i+2]*N[i+2]<1e-8||N[i]!==N[i]){N[i]=0;N[i+1]=1;N[i+2]=0;}}}
-    const m=new THREE.Mesh(g,MAT[L.name]||MAT.road);m.renderOrder={ground:1,water:1,paved:2,road:3,walk:3,paint:4,shade:4.5}[L.name]||5;grp.add(m);}
+    const m=new THREE.Mesh(g,MAT[L.name]||MAT.road);if(L.name==='deck'){grp.userData.deckMesh=m;grp.userData.deckI=I;}m.renderOrder={ground:1,water:1,paved:2,road:3,walk:3,paint:4,shade:4.5}[L.name]||5;grp.add(m);}
   props(hdr.props,grp);
   /* (v3b, Dec 8: the stop signs were drawn where the map data has the stop point, often in a parking aisle or on the grass, all turned the same way.
      Now each one is put beside the road it belongs to, at the right edge of the approach lane just before the junction, turned toward the cars coming
      to it; the ones with no public road next to them, or on a parking aisle, are not drawn) */
   if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}
   stopSigns(k,hdr.props.filter(p=>p[0]==='stop'),grp);
-  if(deckP) deckLamps(deckP,deckI,grp);
+  if(deckP) cleanDeckPosts(k,deckP,grp).then(()=>deckLamps(deckP,(grp.userData.deckMesh?grp.userData.deckMesh.geometry.index.array:deckI),grp)).catch(e=>console.warn('deck posts',k,e));
   streetLamps(k,grp,deckP).catch(e=>console.warn('street lamps',k,e));
   if(bldP&&NETHAS.has(k)) shopSigns(k,tx,tz,bldP,bldI,grp).catch(e=>console.warn('shop signs',k,e));}
 
@@ -229,6 +229,33 @@ async function streetLamps(k,grp,dP){
   out.forEach((o,i)=>{M.makeTranslation(o[0],o[1],o[2]);m1.setMatrixAt(i,M);M.makeTranslation(o[0],o[1]+8,o[2]);m2.setMatrixAt(i,M);M.makeTranslation(o[0],o[1],o[2]);m3.setMatrixAt(i,M);});
   for(const m of [m1,m2,m3]) m.frustumCulled=false;m2.renderOrder=6;m3.renderOrder=5;grp.add(m1);grp.add(m2);grp.add(m3);
   window.__streetLamps=(window.__streetLamps||0)+out.length;}
+/* Dec 8 (Mazen's photos: lamp posts and arms standing in the middle of a ramp): the posts of the bridge deck are cut out of the deck
+   shape when they stand inside a driving lane of a road at the same height (a post belongs beside the lane, never in it). */
+async function cleanDeckPosts(k,P,grp){
+  const dm=grp.userData.deckMesh,I0=grp.userData.deckI;if(!dm||!I0||!NETHAS.has(k)) return;
+  const roads=await netRoads(k);if(!roads.length||loaded.get(k)!==grp) return;
+  const segs=[];for(const r of roads){if(r.s==='parking_aisle'||r.s==='driveway'||r.c==='footway'||r.c==='path'||r.c==='cycleway'||r.c==='pedestrian'||r.c==='steps') continue;
+    const hw=Math.max(r.w||6,(r.ln||1)*3.4)/2-0.6,Q=r.p,n=Q.length/2;for(let i=0;i<n-1;i++) segs.push([Q[2*i],Q[2*i+1],Q[2*i+2],Q[2*i+3],hw,(r.h&&r.h[i])||0]);}
+  const inLane=(x,z,y)=>{for(const s of segs){const dx=s[2]-s[0],dz=s[3]-s[1],L2=dx*dx+dz*dz;const u=L2?Math.max(0,Math.min(1,((x-s[0])*dx+(z-s[1])*dz)/L2)):0;if(Math.hypot(x-s[0]-u*dx,z-s[1]-u*dz)<s[4]&&Math.abs(y-s[5])<4) return true;}return false;};
+  /* thin upright pieces -> posts (and their arms/lamp heads, which hang from the same group of corners) */
+  const kill=new Set();const posts=[];
+  for(let t=0;t<I0.length;t+=3){const a=I0[t],b=I0[t+1],c=I0[t+2];const xs=[P[3*a],P[3*b],P[3*c]],zs=[P[3*a+2],P[3*b+2],P[3*c+2]],ys=[P[3*a+1],P[3*b+1],P[3*c+1]];
+    if(Math.max(...ys)-Math.min(...ys)<5||Math.max(...xs)-Math.min(...xs)>0.6||Math.max(...zs)-Math.min(...zs)>0.6) continue;
+    posts.push([t,xs[0],zs[0],Math.min(...ys),Math.max(...ys)]);}
+  const bad=new Map();for(const p of posts){const key=Math.round(p[1]/1.5)+','+Math.round(p[2]/1.5);if(!bad.has(key)) bad.set(key,inLane(p[1],p[2],p[3]+0.5));}
+  let n=0;for(const p of posts){if(bad.get(Math.round(p[1]/1.5)+','+Math.round(p[2]/1.5))){kill.add(p[0]);n++;}}
+  if(!kill.size) return;
+  /* also remove the lamp heads/arms hanging near a removed post (small pieces within 2.5 m horizontally and above 4 m high) */
+  const pk=[...bad.entries()].filter(e=>e[1]).map(e=>e[0].split(',').map(Number).map(v=>v*1.5));
+  for(let t=0;t<I0.length;t+=3){if(kill.has(t)) continue;const a=I0[t],b=I0[t+1],c=I0[t+2];
+    const cx=(P[3*a]+P[3*b]+P[3*c])/3,cz=(P[3*a+2]+P[3*b+2]+P[3*c+2])/3,cy=(P[3*a+1]+P[3*b+1]+P[3*c+1])/3;
+    const ex=Math.max(P[3*a],P[3*b],P[3*c])-Math.min(P[3*a],P[3*b],P[3*c]),ez=Math.max(P[3*a+2],P[3*b+2],P[3*c+2])-Math.min(P[3*a+2],P[3*b+2],P[3*c+2]);
+    if(ex>3.5||ez>3.5) continue;
+    for(const q of pk){if(Math.hypot(cx-q[0],cz-q[1])<2.6){const ys=Math.max(P[3*a+1],P[3*b+1],P[3*c+1]);let ok=false;for(const p of posts) if(Math.abs(p[1]-q[0])<2&&Math.abs(p[2]-q[1])<2&&cy>p[3]+3.5){ok=true;break;}if(ok&&ys>0){kill.add(t);}break;}}}
+  const keep=[];for(let t=0;t<I0.length;t+=3) if(!kill.has(t)) keep.push(I0[t],I0[t+1],I0[t+2]);
+  const arr=I0.length>65535||dm.geometry.index.array instanceof Uint32Array?new Uint32Array(keep):new Uint16Array(keep);
+  dm.geometry.setIndex(new THREE.BufferAttribute(arr,1));
+  window.__postsCut=(window.__postsCut||0)+Math.round(kill.size/1);}
 /* Dec 8: the lamp posts on the bridges and raised roads are part of the deck shape and had no light. Find each post (a thin upright piece)
    and put a glowing ball at its top and a pool of light under it, like the lamps in the old props, only at night. */
 function deckLamps(P,I,grp){
