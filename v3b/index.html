@@ -454,7 +454,7 @@ function want(x,z){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floo
     if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)<r) loadTile(a,b);}
   for(let a=tx-1;a<=tx+1;a++) for(let b=tz-1;b<=tz+1;b++) loadNet(a+'_'+b);
   for(const [k,g] of loaded){if(!g) continue;const [a,b]=k.split('_').map(Number);
-    if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)>r+600){S.remove(g);g.traverse(o=>{if(o.geometry&&!o.isInstancedMesh&&![pole,lampG,boxG,stopG,thin,trunkG,crownG,pineG,poolG].includes(o.geometry)) o.geometry.dispose();});loaded.delete(k);}}}
+    if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)>r+1600&&!(lastFix&&Math.hypot((a+0.5)*T-lastFix.x,(b+0.5)*T-lastFix.z)<r+400)){S.remove(g);g.traverse(o=>{if(o.geometry&&!o.isInstancedMesh&&![pole,lampG,boxG,stopG,thin,trunkG,crownG,pineG,poolG].includes(o.geometry)) o.geometry.dispose();});loaded.delete(k);}}}
 /* ------------------------------------------------------------------ recording: the same trip format, encryption and
    upload as v2 (uses the upload setup already saved in this browser). Kept in this browser every 20 s until uploaded. */
 const rec=new TN.Rec();const RKEY='tn3_rec';
