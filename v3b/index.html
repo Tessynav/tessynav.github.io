@@ -197,8 +197,30 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
   if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}
   stopSigns(k,hdr.props.filter(p=>p[0]==='stop'),grp);
   if(deckP) deckLamps(deckP,deckI,grp);
+  streetLamps(k,grp).catch(e=>console.warn('street lamps',k,e));
   if(bldP&&NETHAS.has(k)) shopSigns(k,tx,tz,bldP,bldI,grp).catch(e=>console.warn('shop signs',k,e));}
 
+/* Dec 8: the map data has no lamp posts for ordinary streets, so they are placed here along the roads of each map piece: a post every
+   ~36 m, alternating sides on wide roads, lit at night like the bridge lamps. Not on raised roads (those have their own posts), not on
+   driveways, parking aisles, paths. */
+async function streetLamps(k,grp){
+  if(!NETHAS.has(k)) return;const roads=await netRoads(k);if(!roads.length||loaded.get(k)!==grp) return;
+  const OK={motorway:1,trunk:1,primary:1,secondary:1,tertiary:1,residential:1,unclassified:1,living_street:1};
+  const out=[];let side=1;
+  for(const r of roads){if(!OK[r.c]||r.s==='driveway'||r.s==='parking_aisle') continue;
+    const P=r.p,n=P.length/2;if(n<2) continue;const w=r.w||6,gap=(r.c==='residential'||r.c==='living_street')?42:34;
+    let carry=gap/2;
+    for(let i=0;i<n-1;i++){const ax=P[2*i],az=P[2*i+1],bx=P[2*i+2],bz=P[2*i+3],dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz);if(L<0.5) continue;
+      const ux=dx/L,uz=dz/L,ha=(r.h&&r.h[i])||0,hb=(r.h&&r.h[i+1])||0;
+      for(let d=carry;d<L;d+=gap){const u=d/L,y=ha+(hb-ha)*u;if(y>2.5) continue;
+        side=-side;const off=w/2+1.4;out.push([ax+dx*u-uz*off*side,y,az+dz*u+ux*off*side]);}
+      carry=((carry-L)%gap+gap)%gap;if(carry===0) carry=gap;}
+    if(out.length>420) break;}
+  if(!out.length||loaded.get(k)!==grp) return;
+  const M=new THREE.Matrix4(),m1=new THREE.InstancedMesh(pole,poleM,out.length),m2=new THREE.InstancedMesh(haloG,haloM,out.length),m3=new THREE.InstancedMesh(poolG,poolM,out.length);
+  out.forEach((o,i)=>{M.makeTranslation(o[0],o[1],o[2]);m1.setMatrixAt(i,M);M.makeTranslation(o[0],o[1]+8,o[2]);m2.setMatrixAt(i,M);M.makeTranslation(o[0],o[1],o[2]);m3.setMatrixAt(i,M);});
+  for(const m of [m1,m2,m3]) m.frustumCulled=false;m2.renderOrder=6;m3.renderOrder=5;grp.add(m1);grp.add(m2);grp.add(m3);
+  window.__streetLamps=(window.__streetLamps||0)+out.length;}
 /* Dec 8: the lamp posts on the bridges and raised roads are part of the deck shape and had no light. Find each post (a thin upright piece)
    and put a glowing ball at its top and a pool of light under it, like the lamps in the old props, only at night. */
 function deckLamps(P,I,grp){
