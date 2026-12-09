@@ -505,7 +505,7 @@ function flagShoot(cv){if(!flagShots||!rec.rec) return;const t=performance.now()
   try{const c=document.createElement('canvas'),w=960,h=Math.round(960*cv.height/cv.width);c.width=w;c.height=h;c.getContext('2d').drawImage(cv,0,0,w,h);
     rec.rec.shots=rec.rec.shots||[];rec.rec.shots.push([rec.t(),c.toDataURL('image/jpeg',0.75),'flag']);}catch(e){}}
 document.getElementById('bRec').onclick=e=>{const b=e.target;
-  if(rec.rec){document.getElementById('bFlag').style.display='none';const trip=rec.stop();b.classList.remove('rec');b.textContent='● Record';if(trip&&(trip.g.length>20||(trip.e&&trip.e.length))) uploadTrip(trip);else msg('Drive too short, not uploaded.',4000);return;}
+  if(rec.rec){document.getElementById('bFlag').style.display='none';const trip=rec.stop();b.classList.remove('rec');b.textContent='● Record';if(trip&&(trip.g.length>20||(trip.n&&trip.n.some(x=>x[1]==="flag")))) uploadTrip(trip);else msg('Drive too short, not uploaded.',4000);return;}
   const old=rec.saved();if(old&&old.g&&old.g.length>50){uploadTrip(old);return;}   /* (a drive left from before: upload it first) */
   rec.start();rec.rec.app='v3';rec.rec.info.view='v3';rec.rec.info.map=IDX.built;b.classList.add('rec');b.textContent='■ Stop';msg('Recording ●',2500);document.getElementById('bFlag').style.display='';};
 let recLast=0,worst=0;
