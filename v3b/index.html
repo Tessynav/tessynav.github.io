@@ -175,7 +175,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
   let buf;try{buf=await gunzip(base+'t/'+k+'.bin.gz');}catch(e){loaded.delete(k);retryAt.set(k,performance.now()+5000);return;}
   if(!buf) return;
   const dv=new DataView(buf);const hl=dv.getUint32(4,true);const hdr=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,8,hl)));
-  let o=8+hl;const pad=n=>n+((4-n%4)%4);const grp=new THREE.Group();let bldP=null,bldI=null;
+  let o=8+hl;const pad=n=>n+((4-n%4)%4);const grp=new THREE.Group();let bldP=null,bldI=null,deckP=null,deckI=null;
   for(const L of hdr.layers){/* positions: 2 cm steps around the tile centre */
     const q=hdr.q,ox=hdr.o[0],oz=hdr.o[1],S16=new Int16Array(buf,o,L.nv*3);o+=pad(L.nv*6);
     const P=new Float32Array(L.nv*3);for(let i=0;i<L.nv*3;i+=3){P[i]=S16[i]*q+ox;P[i+1]=S16[i+1]*q;P[i+2]=S16[i+2]*q+oz;}
@@ -184,6 +184,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
     let I;if(L.i16){I=new Uint16Array(buf,o,L.ni);o+=pad(L.ni*2);}else{I=new Uint32Array(buf,o,L.ni);o+=L.ni*4;}
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('color',new THREE.BufferAttribute(C,3,true));
     if(L.name==='bld'){bldP=P;bldI=I;}
+    if(L.name==='deck'){deckP=P;deckI=I;}
     if(L.name==='bld') g.setAttribute('ex',new THREE.BufferAttribute(E,1));g.setIndex(new THREE.BufferAttribute(I,1));g.computeVertexNormals();
     /* (Nov 29, Mazen's A10 drive: a black wall) a corner whose faces point both ways gets no light direction and draws
        black: light it like a flat surface instead */
@@ -195,8 +196,25 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
      to it; the ones with no public road next to them, or on a parking aisle, are not drawn) */
   if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}
   stopSigns(k,hdr.props.filter(p=>p[0]==='stop'),grp);
+  if(deckP) deckLamps(deckP,deckI,grp);
   if(bldP&&NETHAS.has(k)) shopSigns(k,tx,tz,bldP,bldI,grp).catch(e=>console.warn('shop signs',k,e));}
 
+/* Dec 8: the lamp posts on the bridges and raised roads are part of the deck shape and had no light. Find each post (a thin upright piece)
+   and put a glowing ball at its top and a pool of light under it, like the lamps in the old props, only at night. */
+function deckLamps(P,I,grp){
+  const seen=new Map();
+  for(let t=0;t<I.length;t+=3){const a=I[t],b=I[t+1],c=I[t+2];
+    const xs=[P[3*a],P[3*b],P[3*c]],zs=[P[3*a+2],P[3*b+2],P[3*c+2]],ys=[P[3*a+1],P[3*b+1],P[3*c+1]];
+    const hy=Math.max(...ys)-Math.min(...ys);if(hy<5) continue;
+    if(Math.max(...xs)-Math.min(...xs)>0.6||Math.max(...zs)-Math.min(...zs)>0.6) continue;
+    const key=Math.round(xs[0]/1.5)+','+Math.round(zs[0]/1.5);let o=seen.get(key);
+    if(!o){o={x:xs[0],z:zs[0],y0:Math.min(...ys),y1:Math.max(...ys)};seen.set(key,o);}else{o.y0=Math.min(o.y0,...ys);o.y1=Math.max(o.y1,...ys);}}
+  const L=[...seen.values()].filter(o=>o.y1-o.y0>5&&o.y1-o.y0<14);
+  if(!L.length) return;
+  const M=new THREE.Matrix4(),h=new THREE.InstancedMesh(haloG,haloM,L.length),p=new THREE.InstancedMesh(poolG,poolM,L.length);
+  L.forEach((o,i)=>{M.makeTranslation(o.x,o.y1,o.z);h.setMatrixAt(i,M);M.makeTranslation(o.x,o.y0,o.z);p.setMatrixAt(i,M);});
+  h.frustumCulled=false;p.frustumCulled=false;h.renderOrder=6;p.renderOrder=5;grp.add(h);grp.add(p);
+  window.__deckLamps=(window.__deckLamps||0)+L.length;}
 /* ====================== v3b: shop and brand signs on the walls ======================
    Dec 8. Each map piece (tile) finds the shops and restaurants that stand in its buildings (the places list of v2, Overture Maps),
    puts the name on the wall of that building that faces the street, in the brand's colours for the common ones, and keeps it with the
@@ -415,11 +433,16 @@ const thin=new THREE.CylinderGeometry(0.05,0.05,2.3,5);thin.translate(0,1.15,0);
 const trunkG=new THREE.CylinderGeometry(0.16,0.24,2.6,5);trunkG.translate(0,1.3,0);const trunkM=new THREE.MeshLambertMaterial({color:0x5a4434});
 const crownG=new THREE.IcosahedronGeometry(2.4,0);crownG.scale(1,1.15,1);crownG.translate(0,4.6,0);const crownM=new THREE.MeshLambertMaterial({flatShading:true});
 const pineG=new THREE.ConeGeometry(1.9,6.5,7);pineG.translate(0,4.9,0);
+/* the lamp itself glows at night: a warm ball around the bulb, seen from afar */
+const haloG=new THREE.SphereGeometry(1.5,10,8);
+const haloM=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:U,
+  vertexShader:`varying vec3 vN;varying vec3 vV;void main(){vec4 mv=modelViewMatrix*instanceMatrix*vec4(position,1.0);vN=normalize(normalMatrix*mat3(instanceMatrix)*normal);vV=normalize(-mv.xyz);gl_Position=projectionMatrix*mv;}`,
+  fragmentShader:`uniform float night;varying vec3 vN;varying vec3 vV;void main(){float f=max(dot(normalize(vN),normalize(vV)),0.0);gl_FragColor=vec4(vec3(1.0,0.8,0.5)*f*f*0.6*night,1.0);}`});
 /* a pool of warm light under each street lamp, only at night */
-const poolG=new THREE.PlaneGeometry(16,16);poolG.rotateX(-Math.PI/2);poolG.translate(0,0.2,0);
+const poolG=new THREE.PlaneGeometry(22,22);poolG.rotateX(-Math.PI/2);poolG.translate(0,0.2,0);
 const poolM=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,uniforms:U,
   vertexShader:`varying vec2 vU;void main(){vU=uv*2.0-1.0;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.0);}`,
-  fragmentShader:`uniform float night;varying vec2 vU;void main(){float d=length(vU);float a=smoothstep(1.0,0.0,d);gl_FragColor=vec4(vec3(1.0,0.78,0.45)*a*a*0.55*night,1.0);}`});
+  fragmentShader:`uniform float night;varying vec2 vU;void main(){float d=length(vU);float a=smoothstep(1.0,0.0,d);gl_FragColor=vec4(vec3(1.0,0.78,0.45)*a*a*0.7*night,1.0);}`});
 function props(list,grp){const by={lamp:[],light:[],stop:[],tree:[],pine:[]};for(const p of list) by[p[0]]&&by[p[0]].push(p);
   const trees=by.tree.concat(by.pine);
   if(trees.length){const M=new THREE.Matrix4(),Sc=new THREE.Vector3(),Qn=new THREE.Quaternion(),Ps=new THREE.Vector3(),C=new THREE.Color();
@@ -430,7 +453,7 @@ function props(list,grp){const by={lamp:[],light:[],stop:[],tree:[],pine:[]};for
       Qn.identity();grp.add(cr);}}
   if(by.lamp.length){const m=new THREE.InstancedMesh(poolG,poolM,by.lamp.length);const M=new THREE.Matrix4();by.lamp.forEach((p,i)=>{M.makeTranslation(p[1],0,p[2]);m.setMatrixAt(i,M);});m.renderOrder=5;grp.add(m);}
   const inst=(geo,mat,arr,dy)=>{if(!arr.length) return;const m=new THREE.InstancedMesh(geo,mat,arr.length);const M=new THREE.Matrix4();arr.forEach((p,i)=>{M.makeTranslation(p[1],dy||0,p[2]);m.setMatrixAt(i,M);});grp.add(m);};
-  inst(pole,poleM,by.lamp);inst(lampG,lampM,by.lamp,8);
+  inst(pole,poleM,by.lamp);inst(lampG,lampM,by.lamp,8);inst(haloG,haloM,by.lamp,8);
   if(by.light.length) lights(by.light,grp);}
 /* traffic lights (Nov 28): a pole at the corner, an arm over the road, heads with red/yellow/green facing the drivers.
    New tiles give the driving direction [light,x,z,tx,tz,arm]; old tiles only a point (pole and one head). */
@@ -454,7 +477,7 @@ function want(x,z){if(!IDX) return;const T=IDX.T,tx=Math.floor(x/T),tz=Math.floo
     if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)<r) loadTile(a,b);}
   for(let a=tx-1;a<=tx+1;a++) for(let b=tz-1;b<=tz+1;b++) loadNet(a+'_'+b);
   for(const [k,g] of loaded){if(!g) continue;const [a,b]=k.split('_').map(Number);
-    if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)>r+1600&&!(lastFix&&Math.hypot((a+0.5)*T-lastFix.x,(b+0.5)*T-lastFix.z)<r+400)){S.remove(g);g.traverse(o=>{if(o.geometry&&!o.isInstancedMesh&&![pole,lampG,boxG,stopG,thin,trunkG,crownG,pineG,poolG].includes(o.geometry)) o.geometry.dispose();});loaded.delete(k);}}}
+    if(Math.hypot((a+0.5)*T-x,(b+0.5)*T-z)>r+1600&&!(lastFix&&Math.hypot((a+0.5)*T-lastFix.x,(b+0.5)*T-lastFix.z)<r+400)){S.remove(g);g.traverse(o=>{if(o.geometry&&!o.isInstancedMesh&&![pole,lampG,haloG,boxG,stopG,thin,trunkG,crownG,pineG,poolG].includes(o.geometry)) o.geometry.dispose();});loaded.delete(k);}}}
 /* ------------------------------------------------------------------ recording: the same trip format, encryption and
    upload as v2 (uses the upload setup already saved in this browser). Kept in this browser every 20 s until uploaded. */
 const rec=new TN.Rec();const RKEY='tn3_rec';
