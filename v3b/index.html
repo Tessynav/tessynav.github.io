@@ -175,7 +175,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
   let buf;try{buf=await gunzip(base+'t/'+k+'.bin.gz');}catch(e){loaded.delete(k);retryAt.set(k,performance.now()+5000);return;}
   if(!buf) return;
   const dv=new DataView(buf);const hl=dv.getUint32(4,true);const hdr=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,8,hl)));
-  let o=8+hl;const pad=n=>n+((4-n%4)%4);const grp=new THREE.Group();let bldP=null,bldI=null,deckP=null,deckI=null;
+  let o=8+hl;const pad=n=>n+((4-n%4)%4);const grp=new THREE.Group();let bldP=null,bldI=null,deckP=null,deckI=null,paintP=null;
   for(const L of hdr.layers){/* positions: 2 cm steps around the tile centre */
     const q=hdr.q,ox=hdr.o[0],oz=hdr.o[1],S16=new Int16Array(buf,o,L.nv*3);o+=pad(L.nv*6);
     const P=new Float32Array(L.nv*3);for(let i=0;i<L.nv*3;i+=3){P[i]=S16[i]*q+ox;P[i+1]=S16[i+1]*q;P[i+2]=S16[i+2]*q+oz;}
@@ -185,6 +185,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('color',new THREE.BufferAttribute(C,3,true));
     if(L.name==='bld'){bldP=P;bldI=I;}
     if(L.name==='deck'){deckP=P;deckI=I;}
+    if(L.name==='paint'){paintP=P;}
     if(L.name==='bld') g.setAttribute('ex',new THREE.BufferAttribute(E,1));g.setIndex(new THREE.BufferAttribute(I,1));g.computeVertexNormals();
     /* (Nov 29, Mazen's A10 drive: a black wall) a corner whose faces point both ways gets no light direction and draws
        black: light it like a flat surface instead */
@@ -197,6 +198,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
   if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}
   stopSigns(k,hdr.props.filter(p=>p[0]==='stop'),grp);
   if(deckP) cleanDeckPosts(k,deckP,grp).then(()=>deckLamps(deckP,(grp.userData.deckMesh?grp.userData.deckMesh.geometry.index.array:deckI),grp)).catch(e=>console.warn('deck posts',k,e));
+  fillPaint(k,grp,paintP).catch(e=>console.warn('fill paint',k,e));
   streetLamps(k,grp,deckP).catch(e=>console.warn('street lamps',k,e));
   if(bldP&&NETHAS.has(k)) shopSigns(k,tx,tz,bldP,bldI,grp).catch(e=>console.warn('shop signs',k,e));}
 
@@ -256,6 +258,36 @@ async function cleanDeckPosts(k,P,grp){
   const arr=I0.length>65535||dm.geometry.index.array instanceof Uint32Array?new Uint32Array(keep):new Uint16Array(keep);
   dm.geometry.setIndex(new THREE.BufferAttribute(arr,1));
   window.__postsCut=(window.__postsCut||0)+Math.round(kill.size/1);}
+/* Dec 8 (Mazen: wide roads with no lines): some one-way roads with 2+ lanes have no paint in the map data. Where a road like that has
+   no paint beside its centre line, draw it here: a solid white edge on the right, a solid yellow edge on the left, white dashes between
+   lanes. Only the stretches with no paint of their own are drawn, so existing lines are never doubled. */
+async function fillPaint(k,grp,pP){
+  if(!NETHAS.has(k)) return;const roads=await netRoads(k);if(!roads.length||loaded.get(k)!==grp) return;
+  const grid=new Set();if(pP) for(let i=0;i<pP.length;i+=3){const gx=Math.round(pP[i]/4),gz=Math.round(pP[i+2]/4);grid.add(gx+','+gz);}
+  const has=(x,z,r)=>{const m=Math.ceil(r/4);const gx=Math.round(x/4),gz=Math.round(z/4);for(let a=-m;a<=m;a++) for(let b=-m;b<=m;b++) if(grid.has((gx+a)+','+(gz+b))) return true;return false;};
+  const pos=[],col=[],idx=[];const W=[235,235,235],Y=[232,196,64];
+  const quad=(x0,z0,x1,z1,nx,nz,hw,y,c)=>{const b=pos.length/3;
+    pos.push(x0-nx*hw,y,z0-nz*hw,x0+nx*hw,y,z0+nz*hw,x1+nx*hw,y,z1+nz*hw,x1-nx*hw,y,z1-nz*hw);for(let i=0;i<4;i++) col.push(c[0],c[1],c[2]);idx.push(b,b+1,b+2,b,b+2,b+3);};
+  let made=0;
+  for(const r of roads){
+    if(r.ow!==1||(r.ln||1)<2||(r.w||0)<6.5||r.s==='parking_aisle'||r.s==='driveway'||r.c==='service'||r.c==='footway'||r.c==='path'||r.c==='cycleway'||r.c==='pedestrian'||r.c==='steps') continue;
+    const Q=r.p,n=Q.length/2,w=r.w,ln=r.ln;let s0=0;
+    for(let i=0;i<n-1;i++){const ax=Q[2*i],az=Q[2*i+1],bx=Q[2*i+2],bz=Q[2*i+3],dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz);if(L<0.3) continue;
+      const ux=dx/L,uz=dz/L,nx=-uz,nz=ux,ha=(r.h&&r.h[i])||0,hb=(r.h&&r.h[i+1])||0;
+      const steps=Math.max(1,Math.round(L/1.5));
+      for(let j=0;j<steps;j++){const t0=j/steps,t1=(j+1)/steps,x0=ax+dx*t0,z0=az+dz*t0,x1=ax+dx*t1,z1=az+dz*t1,y=(ha+(hb-ha)*(t0+t1)/2)+0.08;
+        const sA=s0+L*t0;
+        if(has((x0+x1)/2,(z0+z1)/2,w*0.7)) continue;
+        /* the right side of the drive direction is +n here (x right, z down: n = (-uz,ux)) */
+        quad(x0+nx*w/2,z0+nz*w/2,x1+nx*w/2,z1+nz*w/2,nx,nz,0.09,y,W);
+        quad(x0-nx*w/2,z0-nz*w/2,x1-nx*w/2,z1-nz*w/2,nx,nz,0.09,y,Y);
+        if((sA%9)<3.2) for(let q=1;q<ln;q++){const o=-w/2+q*w/ln;quad(x0+nx*o,z0+nz*o,x1+nx*o,z1+nz*o,nx,nz,0.075,y,W);}
+        made++;}
+      s0+=L;}}
+  if(!made||loaded.get(k)!==grp) return;
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(pos),3));g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(col),3,true));g.setIndex(idx);
+  const m=new THREE.Mesh(g,MAT.paint);m.renderOrder=4;m.frustumCulled=false;grp.add(m);
+  window.__paintFilled=(window.__paintFilled||0)+made;}
 /* Dec 8: the lamp posts on the bridges and raised roads are part of the deck shape and had no light. Find each post (a thin upright piece)
    and put a glowing ball at its top and a pool of light under it, like the lamps in the old props, only at night. */
 function deckLamps(P,I,grp){
