@@ -276,6 +276,7 @@ async function cleanDeckPosts(k,P,grp){
    no paint beside its centre line, draw it here: a solid white edge on the right, a solid yellow edge on the left, white dashes between
    lanes. Only the stretches with no paint of their own are drawn, so existing lines are never doubled. */
 async function fillPaint(k,grp,pP){
+  if(/[?&]nofill=1/.test(location.search)) return;
   if(!NETHAS.has(k)) return;const roads=await netRoads(k);if(!roads.length||loaded.get(k)!==grp) return;
   const grid=new Set();if(pP) for(let i=0;i<pP.length;i+=3){const gx=Math.round(pP[i]/4),gz=Math.round(pP[i+2]/4);grid.add(gx+','+gz);}
   const has=(x,z,r)=>{const m=Math.ceil(r/4);const gx=Math.round(x/4),gz=Math.round(z/4);for(let a=-m;a<=m;a++) for(let b=-m;b<=m;b++) if(grid.has((gx+a)+','+(gz+b))) return true;return false;};
@@ -291,6 +292,7 @@ async function fillPaint(k,grp,pP){
       const steps=Math.max(1,Math.round(L/1.5));
       for(let j=0;j<steps;j++){const t0=j/steps,t1=(j+1)/steps,x0=ax+dx*t0,z0=az+dz*t0,x1=ax+dx*t1,z1=az+dz*t1,y=(ha+(hb-ha)*(t0+t1)/2)+0.08;
         const sA=s0+L*t0;
+        if(y>1.2) continue; /* raised roads and bridges carry their own paint in the deck layer: drawing more on top doubled the lines (Dec 9) */
         if(has((x0+x1)/2,(z0+z1)/2,w*0.7)) continue;
         /* the right side of the drive direction is +n here (x right, z down: n = (-uz,ux)) */
         quad(x0+nx*w/2,z0+nz*w/2,x1+nx*w/2,z1+nz*w/2,nx,nz,0.09,y,W);
