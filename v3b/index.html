@@ -248,6 +248,13 @@ async function cleanDeckPosts(k,P,grp){
     posts.push([t,xs[0],zs[0],Math.min(...ys),Math.max(...ys)]);}
   const bad=new Map();for(const p of posts){const key=Math.round(p[1]/1.5)+','+Math.round(p[2]/1.5);if(!bad.has(key)) bad.set(key,inLane(p[1],p[2],p[3]+0.5));}
   let n=0;for(const p of posts){if(bad.get(Math.round(p[1]/1.5)+','+Math.round(p[2]/1.5))){kill.add(p[0]);n++;}}
+  /* Dec 9 (Mazen: far too many street lamps on the Champlain bridge): the map has a lamp about every 9 m on each side. Keep one lamp
+     where none is already kept within 24 m and take away the posts (and, below, their heads) of the others. */
+  {const L=new Map();for(const p of posts){if(kill.has(p[0])||p[4]-p[3]>14) continue;const key=Math.round(p[1]/1.5)+','+Math.round(p[2]/1.5);if(!L.has(key)) L.set(key,{x:p[1],z:p[2],t:[]});L.get(key).t.push(p[0]);}
+   const arr=[...L.values()].sort((u,v)=>u.x-v.x||u.z-v.z),kept=[];let nth=0;
+   for(const l of arr){let ok=true;for(let i=kept.length-1;i>=0&&l.x-kept[i].x<24;i--){if(Math.hypot(kept[i].x-l.x,kept[i].z-l.z)<24){ok=false;break;}}
+     if(ok) kept.push(l);else{for(const t of l.t) kill.add(t);nth++;}}
+   window.__lampsThinned=(window.__lampsThinned||0)+nth;}
   /* the lamp heads are small separate flat pieces (about 0.2 m thick, under 2.6 m long) hanging at the top of a post: take away every
      head that has no post left under it (its post stood in a lane, or it was never attached to one) */
   {const nv=P.length/3,par=new Int32Array(nv);for(let i=0;i<nv;i++) par[i]=i;const fd=a=>{while(par[a]!==a){par[a]=par[par[a]];a=par[a];}return a;};
