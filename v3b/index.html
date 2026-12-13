@@ -27,6 +27,36 @@ canvas{display:block}
 #set .seg button.on,#set .tg.on{background:var(--accent);color:#2b1a08}
 #set .done{margin-top:16px;width:100%;border:0;border-radius:12px;padding:12px;background:#45474d;color:var(--text);font:600 16px system-ui}
 #set .ver{margin-top:12px;color:var(--sub);font-size:12px;text-align:center}
+/* ===== Dec 13: the new look ("A, glass", day and night). Only with ?ui=2 so the normal screen is untouched. Same buttons and
+   same numbers, only the look and place change: turn card top-left, speed bottom-left, arrival bottom-right ===== */
+body.ui2{--g:rgba(14,20,28,.72);--gb:rgba(255,255,255,.09);--gt:#fff;--gs:#aab6c6;--gsh:none;--gbtn:rgba(255,255,255,.1)}
+body.ui2:not(.ui-night){--g:rgba(255,255,255,.84);--gb:rgba(14,22,32,.08);--gt:#0e1620;--gs:#5b6879;--gsh:0 6px 20px rgba(20,30,45,.14);--gbtn:rgba(14,22,32,.07)}
+body.ui2 .hud,body.ui2 #nsearch,body.ui2 #nov,body.ui2 #nbar .t,body.ui2 #nres{background:var(--g);color:var(--gt);border:1px solid var(--gb);box-shadow:var(--gsh);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+body.ui2 #top{border-radius:22px;font-size:15px;padding:10px 16px}body.ui2 #top small,body.ui2 #stats{color:var(--gs)}
+body.ui2.nav-on #top{display:none}
+body.ui2 #stats{display:none}
+body.ui2 #spd{left:calc(32px + env(safe-area-inset-left,0px));bottom:calc(32px + env(safe-area-inset-bottom,0px));border-radius:28px;padding:10px 26px;font:800 76px/1 system-ui}
+body.ui2 #spd small{font:600 20px system-ui;color:var(--gs);margin-left:8px}
+body.ui2 #ctl{border-radius:24px;padding:8px;bottom:calc(32px + env(safe-area-inset-bottom,0px))}
+body.ui2 #ctl button{background:var(--gbtn);color:var(--gt);border-radius:16px;padding:14px 18px}
+body.ui2 #ctl button.on{background:#3b8cff;color:#fff}body.ui2 #ctl button.rec{background:#e23b3b;color:#fff}
+body.ui2 #nsearch{border-radius:22px;right:calc(32px + env(safe-area-inset-right,0px));top:calc(32px + env(safe-area-inset-top,0px))}
+body.ui2 #nsearch input{color:var(--gt)}body.ui2 #nsearch .x{color:var(--gs)}
+body.ui2 #nres{border-radius:22px;right:calc(32px + env(safe-area-inset-right,0px));top:calc(100px + env(safe-area-inset-top,0px))}
+body.ui2 #nres .r{color:var(--gt)}body.ui2 #nres .r small,body.ui2 #nres .d,body.ui2 #nres .msg{color:var(--gs)}
+body.ui2 #nov{border-radius:24px}body.ui2 #nov .s,body.ui2 #nov .big small{color:var(--gs)}
+body.ui2 #nov button{background:var(--gbtn);color:var(--gt)}body.ui2 #nov button.go{background:#3b8cff;color:#fff}
+body.ui2 #msg{border-radius:20px}
+/* the turn card (top-left) and the arrival panel (bottom-right) are the two halves of the old top bar */
+body.ui2 #nbar{left:calc(32px + env(safe-area-inset-left,0px));top:calc(32px + env(safe-area-inset-top,0px));transform:none;background:none!important;border:0!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;padding:0;max-width:min(62vw,720px)}
+body.ui2 #nbar .t{border-right:0;border-radius:28px;padding:16px 28px 16px 18px;gap:20px}
+body.ui2 #nbar .t svg{width:56px;height:56px;padding:14px;background:#3b8cff;border-radius:22px;box-sizing:content-box}
+body.ui2 #nbar .t b{font:800 44px/1 system-ui}body.ui2 #nbar .w{font:500 22px system-ui;color:var(--gs);margin-top:6px;max-width:40vw}
+body.ui2 #nbar .eta{position:fixed;right:calc(32px + env(safe-area-inset-right,0px));bottom:calc(32px + env(safe-area-inset-bottom,0px));background:var(--g);color:var(--gt);border:1px solid var(--gb);box-shadow:var(--gsh);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-radius:28px;padding:18px 30px}
+body.ui2 #nbar .eta b{font:800 34px/1 system-ui;display:block}body.ui2 #nbar .eta span{color:var(--gs);font-size:18px;margin-top:4px}
+body.ui2 #nbar>button{position:fixed;right:calc(32px + env(safe-area-inset-right,0px));top:calc(32px + env(safe-area-inset-top,0px));background:var(--g);color:var(--gt);border:1px solid var(--gb);border-radius:20px;padding:20px 26px;font:700 18px system-ui;flex:none}
+body.ui2 #cr{bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+@media (max-width:900px){body.ui2 #spd{font-size:52px;padding:8px 18px}body.ui2 #nbar .t b{font-size:32px}body.ui2 #nbar .t svg{width:40px;height:40px;padding:10px}}
 @media (max-width:560px){#ctl{bottom:70px;flex-wrap:wrap;justify-content:center;width:calc(100% - 32px)}#stats{display:none}}
 </style></head><body>
 <div id="top" class="hud">MapKoon v3b <span style="color:var(--accent)">test</span><small id="gps">Waiting for GPS…</small></div>
@@ -70,8 +100,9 @@ async function checkUpdate(){if(!(await newerPage())){upStart=false;return;}
   if(upStart||(parked&&!recOn)){await fetch(location.href,{cache:'reload'}).catch(()=>{});location.reload();}
   upStart=false;}
 checkUpdate();setInterval(checkUpdate,120000);
-const PAGEV=19;   /* (shown under Info, so you can see which version the car has) */
+const PAGEV=20;   /* (shown under Info, so you can see which version the car has) */
 const Q=new URLSearchParams(location.search);
+if(Q.get('ui')==='2') document.body.classList.add('ui2');
 /* (Nov 30) the map now comes from Cloudflare R2 (map.mapkoon.com: free downloads, room for Québec and more); if it
    doesn't answer, the copy on GitHub Pages (../mapkoon-map/) is used instead, so the app never goes without a map */
 const R2BASE='https://map.mapkoon.com/',PAGESBASE='../mapkoon-map/';
@@ -97,7 +128,7 @@ const skyM=new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:fa
   vertexShader:`varying vec3 vP;void main(){vP=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}`,
   fragmentShader:`uniform vec3 top,hor;varying vec3 vP;void main(){float h=normalize(vP).y;gl_FragColor=vec4(mix(hor,top,smoothstep(0.0,0.45,h)),1.0);}`});
 const skyDome=new THREE.Mesh(new THREE.SphereGeometry(3600,24,12),skyM);skyDome.renderOrder=-1;skyDome.frustumCulled=false;S.add(skyDome);
-const sky=()=>{const c=night?0x141c33:0xcfe2f2;skyU.top.value.set(night?0x0e1736:0x4f8fd8);skyU.hor.value.set(c);R.setClearColor(c);S.fog=new THREE.Fog(c,600,1900);hemi.intensity=night?0.38:0.85;sun.intensity=night?0.15:1.0;U.night.value=night?1:0;document.getElementById('bNight').classList.toggle('on',night);};
+const sky=()=>{const c=night?0x141c33:0xcfe2f2;skyU.top.value.set(night?0x0e1736:0x4f8fd8);skyU.hor.value.set(c);R.setClearColor(c);S.fog=new THREE.Fog(c,600,1900);hemi.intensity=night?0.38:0.85;sun.intensity=night?0.15:1.0;U.night.value=night?1:0;document.getElementById('bNight').classList.toggle('on',night);document.body.classList.toggle('ui-night',night);};
 /* the ground under everything (the land the map has nothing on) */
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(20000,20000),new THREE.MeshLambertMaterial({color:0x6f8f5a}));ground.rotation.x=-Math.PI/2;S.add(ground);
 const U={night:{value:0}};
