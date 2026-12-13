@@ -100,9 +100,9 @@ async function checkUpdate(){if(!(await newerPage())){upStart=false;return;}
   if(upStart||(parked&&!recOn)){await fetch(location.href,{cache:'reload'}).catch(()=>{});location.reload();}
   upStart=false;}
 checkUpdate();setInterval(checkUpdate,120000);
-const PAGEV=20;   /* (shown under Info, so you can see which version the car has) */
+const PAGEV=21;   /* (shown under Info, so you can see which version the car has) */
 const Q=new URLSearchParams(location.search);
-if(Q.get('ui')==='2') document.body.classList.add('ui2');
+if(Q.get('ui')!=='1') document.body.classList.add('ui2');   /* (Dec 13) the new look is the default; ?ui=1 brings back the old one */
 /* (Nov 30) the map now comes from Cloudflare R2 (map.mapkoon.com: free downloads, room for Québec and more); if it
    doesn't answer, the copy on GitHub Pages (../mapkoon-map/) is used instead, so the app never goes without a map */
 const R2BASE='https://map.mapkoon.com/',PAGESBASE='../mapkoon-map/';
