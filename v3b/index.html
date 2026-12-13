@@ -100,7 +100,7 @@ async function checkUpdate(){if(!(await newerPage())){upStart=false;return;}
   if(upStart||(parked&&!recOn)){await fetch(location.href,{cache:'reload'}).catch(()=>{});location.reload();}
   upStart=false;}
 checkUpdate();setInterval(checkUpdate,120000);
-const PAGEV=21;   /* (shown under Info, so you can see which version the car has) */
+const PAGEV=22;   /* (shown under Info, so you can see which version the car has) */
 const Q=new URLSearchParams(location.search);
 if(Q.get('ui')!=='1') document.body.classList.add('ui2');   /* (Dec 13) the new look is the default; ?ui=1 brings back the old one */
 /* (Nov 30) the map now comes from Cloudflare R2 (map.mapkoon.com: free downloads, room for Québec and more); if it
@@ -248,15 +248,19 @@ async function streetLamps(k,grp,dP){
   roads.forEach((r,ri)=>{const P=r.p,n=P.length/2,hw=Math.max(r.w||6,(r.ln||1)*3.4)/2;for(let i=0;i<n-1;i++){const ax=P[2*i],az=P[2*i+1],bx=P[2*i+2],bz=P[2*i+3],L=Math.hypot(bx-ax,bz-az),m=Math.max(1,Math.ceil(L/3));
     for(let j=0;j<=m;j++){const x=ax+(bx-ax)*j/m,z=az+(bz-az)*j/m;for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++){const key=gk(x+a*8,z+b*8);let l=G.get(key);if(!l){l=[];G.set(key,l);}l.push([x,z,hw,ri]);}}}});
   const onRoad=(x,z,ri)=>{const l=G.get(gk(x,z));if(!l) return false;for(const q of l){if(q[3]===ri) continue;if(Math.hypot(x-q[0],z-q[1])<q[2]+1.2) return true;}return false;};
-  const out=[];let side=1;
+  const out=[];let side=1;const LG=new Map();
   for(let ri=0;ri<roads.length;ri++){const r=roads[ri];if(!OK[r.c]||r.s==='driveway'||r.s==='parking_aisle') continue;
-    const P=r.p,n=P.length/2;if(n<2) continue;const w=Math.max(r.w||6,(r.ln||1)*3.4),gap=(r.c==='residential'||r.c==='living_street')?42:34;
+    const P=r.p,n=P.length/2;if(n<2) continue;const w=Math.max(r.w||6,(r.ln||1)*3.4),gap=(r.c==='residential'||r.c==='living_street')?42:(r.c==='motorway'||r.c==='trunk')?60:(r.c==='primary')?44:34;   /* (Dec 13, Mazen: far too many lamps on the highways) wider spacing on the big roads */
     let carry=gap/2;
     for(let i=0;i<n-1;i++){const ax=P[2*i],az=P[2*i+1],bx=P[2*i+2],bz=P[2*i+3],dx=bx-ax,dz=bz-az,L=Math.hypot(dx,dz);if(L<0.5) continue;
       const ux=dx/L,uz=dz/L,ha=(r.h&&r.h[i])||0,hb=(r.h&&r.h[i+1])||0;
       for(let d=carry;d<L;d+=gap){const u=d/L,y=ha+(hb-ha)*u;if(y>2.5) continue;
         {const px=ax+dx*u,pz=az+dz*u;if(dk.has(Math.round(px/6)+','+Math.round(pz/6))) continue;}
-        side=-side;const off=w/2+3;const lx=ax+dx*u-uz*off*side,lz=az+dz*u+ux*off*side;if(onRoad(lx,lz,ri)) continue;out.push([lx,y,lz]);}
+        side=-side;const off=w/2+3;const lx=ax+dx*u-uz*off*side,lz=az+dz*u+ux*off*side;if(onRoad(lx,lz,ri)) continue;
+        /* two roads side by side (the two sides of a highway) or a new road piece must not put a second lamp within 22 m of one already placed */
+        {const gx=Math.floor(lx/24),gz=Math.floor(lz/24);let near=false;for(let a=-1;a<=1&&!near;a++) for(let b=-1;b<=1&&!near;b++){const l=LG.get((gx+a)+','+(gz+b));if(l) for(const q of l) if((q[0]-lx)*(q[0]-lx)+(q[1]-lz)*(q[1]-lz)<484){near=true;break;}}
+         if(near) continue;const kk=gx+','+gz;let l=LG.get(kk);if(!l){l=[];LG.set(kk,l);}l.push([lx,lz]);}
+        out.push([lx,y,lz]);}
       carry=((carry-L)%gap+gap)%gap;if(carry===0) carry=gap;}
     if(out.length>420) break;}
   if(!out.length||loaded.get(k)!==grp) return;
