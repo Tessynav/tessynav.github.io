@@ -100,7 +100,7 @@ async function checkUpdate(){if(!(await newerPage())){upStart=false;return;}
   if(upStart||(parked&&!recOn)){await fetch(location.href,{cache:'reload'}).catch(()=>{});location.reload();}
   upStart=false;}
 checkUpdate();setInterval(checkUpdate,120000);
-const PAGEV=22;   /* (shown under Info, so you can see which version the car has) */
+const PAGEV=23;   /* (shown under Info, so you can see which version the car has) */
 const Q=new URLSearchParams(location.search);
 if(Q.get('ui')!=='1') document.body.classList.add('ui2');   /* (Dec 13) the new look is the default; ?ui=1 brings back the old one */
 /* (Nov 30) the map now comes from Cloudflare R2 (map.mapkoon.com: free downloads, room for Québec and more); if it
@@ -206,7 +206,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
   let buf;try{buf=await gunzip(base+'t/'+k+'.bin.gz');}catch(e){loaded.delete(k);retryAt.set(k,performance.now()+5000);return;}
   if(!buf) return;
   const dv=new DataView(buf);const hl=dv.getUint32(4,true);const hdr=JSON.parse(new TextDecoder().decode(new Uint8Array(buf,8,hl)));
-  let o=8+hl;const pad=n=>n+((4-n%4)%4);const grp=new THREE.Group();let bldP=null,bldI=null,deckP=null,deckI=null,paintP=null;
+  let o=8+hl;const pad=n=>n+((4-n%4)%4);const grp=new THREE.Group();let bldP=null,bldI=null,deckP=null,deckI=null,paintP=null,paintI=null;
   for(const L of hdr.layers){/* positions: 2 cm steps around the tile centre */
     const q=hdr.q,ox=hdr.o[0],oz=hdr.o[1],S16=new Int16Array(buf,o,L.nv*3);o+=pad(L.nv*6);
     const P=new Float32Array(L.nv*3);for(let i=0;i<L.nv*3;i+=3){P[i]=S16[i]*q+ox;P[i+1]=S16[i+1]*q;P[i+2]=S16[i+2]*q+oz;}
@@ -218,7 +218,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('color',new THREE.BufferAttribute(C,3,true));
     if(L.name==='bld'){bldP=P;bldI=I;}
     if(L.name==='deck'){deckP=P;deckI=I;}
-    if(L.name==='paint'){paintP=P;}
+    if(L.name==='paint'){paintP=P;paintI=I;}
     if(L.name==='bld') g.setAttribute('ex',new THREE.BufferAttribute(E,1));g.setIndex(new THREE.BufferAttribute(I,1));g.computeVertexNormals();
     /* (Nov 29, Mazen's A10 drive: a black wall) a corner whose faces point both ways gets no light direction and draws
        black: light it like a flat surface instead */
@@ -231,7 +231,7 @@ async function loadTile(tx,tz){const k=tx+'_'+tz;if(loaded.has(k)||(retryAt.get(
   if(loaded.has(k)){S.add(grp);loaded.set(k,grp);}
   stopSigns(k,hdr.props.filter(p=>p[0]==='stop'),grp);
   if(deckP) cleanDeckPosts(k,deckP,grp).then(()=>deckLamps(deckP,(grp.userData.deckMesh?grp.userData.deckMesh.geometry.index.array:deckI),grp)).catch(e=>console.warn('deck posts',k,e));
-  fillPaint(k,grp,paintP).catch(e=>console.warn('fill paint',k,e));
+  fillPaint(k,grp,paintP,paintI).catch(e=>console.warn('fill paint',k,e));
   streetLamps(k,grp,deckP).catch(e=>console.warn('street lamps',k,e));
   if(bldP&&NETHAS.has(k)) shopSigns(k,tx,tz,bldP,bldI,grp).catch(e=>console.warn('shop signs',k,e));}
 
@@ -323,15 +323,21 @@ async function cleanDeckPosts(k,P,grp){
 /* Dec 8 (Mazen: wide roads with no lines): some one-way roads with 2+ lanes have no paint in the map data. Where a road like that has
    no paint beside its centre line, draw it here: a solid white edge on the right, a solid yellow edge on the left, white dashes between
    lanes. Only the stretches with no paint of their own are drawn, so existing lines are never doubled. */
-async function fillPaint(k,grp,pP){
+async function fillPaint(k,grp,pP,pI){
   if(/[?&]nofill=1/.test(location.search)) return;
   if(!NETHAS.has(k)) return;const roads=await netRoads(k);if(!roads.length||loaded.get(k)!==grp) return;
-  const grid=new Set();if(pP) for(let i=0;i<pP.length;i+=3){const gx=Math.round(pP[i]/4),gz=Math.round(pP[i+2]/4);grid.add(gx+','+gz);}
+  /* (Dec 13, Mazen: far too many road marks) the grid only held the corner points of each painted shape, and a long solid line has corners
+     tens of metres apart: the stretch in between looked empty and got a second set of lines drawn over the real ones. Every edge of every
+     painted shape is now walked in 2 m steps, so the whole painted line counts. */
+  const grid=new Set();if(pP){const add=(x,z)=>grid.add(Math.round(x/4)+','+Math.round(z/4));
+    for(let i=0;i<pP.length;i+=3) add(pP[i],pP[i+2]);
+    if(pI) for(let t=0;t<pI.length;t+=3) for(let e=0;e<3;e++){const a=pI[t+e],b=pI[t+(e+1)%3],ax=pP[3*a],az=pP[3*a+2],bx=pP[3*b],bz=pP[3*b+2],L=Math.hypot(bx-ax,bz-az);
+      if(L>3){const m=Math.ceil(L/2);for(let j=1;j<m;j++) add(ax+(bx-ax)*j/m,az+(bz-az)*j/m);}}}
   const has=(x,z,r)=>{const m=Math.ceil(r/4);const gx=Math.round(x/4),gz=Math.round(z/4);for(let a=-m;a<=m;a++) for(let b=-m;b<=m;b++) if(grid.has((gx+a)+','+(gz+b))) return true;return false;};
   const pos=[],col=[],idx=[];const W=[235,235,235],Y=[232,196,64];
   const quad=(x0,z0,x1,z1,nx,nz,hw,y,c)=>{const b=pos.length/3;
     pos.push(x0-nx*hw,y,z0-nz*hw,x0+nx*hw,y,z0+nz*hw,x1+nx*hw,y,z1+nz*hw,x1-nx*hw,y,z1-nz*hw);for(let i=0;i<4;i++) col.push(c[0],c[1],c[2]);idx.push(b,b+1,b+2,b,b+2,b+3);};
-  let made=0;
+  let made=0;const _kk=k.split('_'),TX0=(+_kk[0])*500,TZ0=(+_kk[1])*500;
   for(const r of roads){
     if(r.ow!==1||(r.ln||1)<2||(r.w||0)<6.5||r.s==='parking_aisle'||r.s==='driveway'||r.c==='service'||r.c==='footway'||r.c==='path'||r.c==='cycleway'||r.c==='pedestrian'||r.c==='steps') continue;
     const Q=r.p,n=Q.length/2,w=r.w,ln=r.ln;let s0=0;
@@ -341,6 +347,9 @@ async function fillPaint(k,grp,pP){
       for(let j=0;j<steps;j++){const t0=j/steps,t1=(j+1)/steps,x0=ax+dx*t0,z0=az+dz*t0,x1=ax+dx*t1,z1=az+dz*t1,y=(ha+(hb-ha)*(t0+t1)/2)+0.08;
         const sA=s0+L*t0;
         if(y>1.2) continue; /* raised roads and bridges carry their own paint in the deck layer: drawing more on top doubled the lines (Dec 9) */
+        /* (Dec 13, the real cause of the doubled lines) a long road is listed in every tile it crosses, but only this tile's own paint is in the
+           grid: the parts of the road that lie in the NEIGHBOUR tiles looked empty and got lines drawn over the real ones. Own tile only. */
+        {const mx=(x0+x1)/2,mz=(z0+z1)/2;if(mx<TX0||mx>=TX0+500||mz<TZ0||mz>=TZ0+500) continue;}
         if(has((x0+x1)/2,(z0+z1)/2,w*0.7)) continue;
         /* the right side of the drive direction is +n here (x right, z down: n = (-uz,ux)) */
         quad(x0+nx*w/2,z0+nz*w/2,x1+nx*w/2,z1+nz*w/2,nx,nz,0.09,y,W);
