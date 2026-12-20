@@ -404,18 +404,19 @@ TN.Scene.prototype.loadCar=async function(){
     root.remove(tmp);root.add(body);root.add(wheelsG);
     this.addBrakeGlow(body);
     this.addSilhouette(body);
-    try{this.addSantaHat(body);}catch(e){}   /* (Christmas mode) */
+    try{this.addSantaHat(root);}catch(e){}   /* (Christmas mode) */
   }catch(e){console.warn('car model',e.message);}
 };
 /* (Christmas mode) a small low-poly Santa hat on the roof, red with a white band and pom-pom, leaning back a little. It is part of the
    car's body (it leans with it) and only shown while Settings -> Christmas mode is on (see placeCar). */
-TN.Scene.prototype.addSantaHat=function(body){
-  const box=new THREE.Box3();body.updateMatrixWorld(true);box.setFromObject(body);
+TN.Scene.prototype.addSantaHat=function(car){
+  const body=this.body3d||car;   /* (the tail lights are looked for in the body) */
+  const box=new THREE.Box3();car.updateMatrixWorld(true);box.setFromObject(car);   /* the exact box of the whole car (car3d) */
   if(box.isEmpty()) return;
   const c=new THREE.Vector3(),sz=new THREE.Vector3();box.getCenter(c);box.getSize(sz);
   /* which way is the back: where the tail lights are (as for the brake glow); no tail lights found: the hat stands straight */
   let back=0;{const tb=new THREE.Box3();let f=false;body.traverse(o=>{if(o.isMesh&&this.tails&&this.tails.indexOf(o.material)>=0){tb.expandByObject(o);f=true;}});if(f){const tc=new THREE.Vector3();tb.getCenter(tc);back=Math.sign(tc.z-c.z);}}
-  const R=Math.min(0.34,sz.x*0.18),H=R*2.3;
+  const R=sz.x*0.45/2/1.08,H=R*2.3;   /* the brim is 45% of the car's width */
   const red=new THREE.MeshLambertMaterial({color:0xd32f2f,flatShading:true}),white=new THREE.MeshLambertMaterial({color:0xf7f7f2,flatShading:true});
   const hat=new THREE.Group();
   const brim=new THREE.Mesh(new THREE.CylinderGeometry(R*1.08,R*1.08,R*0.32,10),white);brim.position.y=R*0.16;hat.add(brim);
@@ -426,7 +427,7 @@ TN.Scene.prototype.addSantaHat=function(body){
   hat.position.set(c.x,box.max.y+0.10,c.z+back*sz.z*0.04);   /* (0.12 m higher than first: it sits on the roof's snow layer, not in the roof) */
   hat.rotation.x=back*0.32;
   hat.visible=!!(TN.settings&&TN.settings.xmas);
-  body.add(hat);this.xmasHat=hat;
+  car.add(hat);this.xmasHat=hat;   /* (parented to car3d itself) */
 };
 TN.Scene.prototype.carMat=function(md){
   const m=this.carMat0(md),name=md.name||'';
