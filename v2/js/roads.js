@@ -2002,7 +2002,13 @@ TN.Net.prototype.champlainTower=function(L){
   for(const side of [-1,1]){
     TN.bridgeBeam(G,point(0,side*18,0),point(0,side*9,deck-3),7,6,tower);
     TN.bridgeBeam(G,point(0,side*9,deck-3),point(0,side*6,bow),6,5,tower);
-    TN.bridgeBeam(G,point(0,side*6,bow),point(0,side*6,top),4.5,4.5,tower);
+    /* (v96) the two upper legs lean in toward each other like the real wishbone: 6 m from the middle at the bow tie, 4.2 m at
+       the top, and the leg thins from 4.5 m to 3.6 m (stepped in short pieces, each a little narrower than the one below) */
+    const NS=8;
+    for(let k=0;k<NS;k++){
+      const t0=k/NS,t1=(k+1)/NS,tm=(t0+t1)/2;
+      TN.bridgeBeam(G,point(0,side*(6-1.8*t0),bow+(top-bow)*t0),point(0,side*(6-1.8*t1),bow+(top-bow)*t1),4.5-0.9*tm,4.5-0.9*tm,tower);
+    }
   }
   TN.box(G,cx,cz,nx,nz,45,15,-4,0,TN.C.cap);
   // The operator documents a 48 m transverse span, 8.7 m longitudinal
@@ -2013,6 +2019,7 @@ TN.Net.prototype.champlainTower=function(L){
   // of the tower. The two upper legs stay distinct.
   TN.bridgeBeam(G,point(0,-6,bow),point(0,6,bow),5.9,6,tower);
 
+  const dark=Array.isArray(TN.C.girder)?TN.C.girder.map(v=>v*.5):TN.C.girder;
   let stays=0,beams=0;
   for(const span of TN.CHAMPLAIN.spans)for(let i=0;i<15;i++){
     const station=span.direction*(span.length-span.pitch*(15-i-.5));
@@ -2021,17 +2028,22 @@ TN.Net.prototype.champlainTower=function(L){
     // The count and pitch are sourced. The first anchorage station and
     // upper leg attachments are estimates, tied to the installed decks.
     const low=bow+19,high=top-8;
-    const attach=low+(high-low)*i/14;
+    const attach=low+(high-low)*i/14,legO=6-1.8*(i/14);   /* (v96: the anchorage sits on the leaning leg) */
     for(const d of row.values()){
       const anchor=d.rails[0].slice();
       anchor[1]+=.16;
-      TN.bridgeBeam(G,point(0,d.side*6,attach),anchor,.23,.23,TN.C.cable);
-      if(L.glow) TN.bridgeBeam(L.glow,point(0,d.side*6,attach),anchor,.55,.55,'#8fa6cf');   /* (night: the cables are lit, like the real bridge) */
+      TN.bridgeBeam(G,point(0,d.side*legO,attach),anchor,.23,.23,TN.C.cable);
+      if(L.glow) TN.bridgeBeam(L.glow,point(0,d.side*legO,attach),anchor,.55,.55,'#8fa6cf');   /* (night: the cables are lit, like the real bridge) */
       stays++;
     }
     const a=row.get(-1).rails[1].slice(),b=row.get(1).rails[1].slice();
-    a[1]-=1.25;b[1]-=1.25;
+    a[1]-=1.35;b[1]-=1.35;   /* (v96: one crossbeam from the outer edge of one carriageway deck to the other, under the REM guideway too) */
     TN.bridgeBeam(G,a,b,1.35,.82,TN.C.girder);
+    /* dark steel webs on both faces of the beam, so the three-deck structure reads from below and from the approach */
+    for(const f of [-1,1]){
+      const o=f*.7,wa=[a[0]+ax*o,a[1]-.18,a[2]+az*o],wb=[b[0]+ax*o,b[1]-.18,b[2]+az*o];
+      TN.bridgeBeam(G,wa,wb,.1,1.2,dark);
+    }
     beams++;
   }
   return {stays,beams,lowerCrossbeam:true};
