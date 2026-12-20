@@ -676,7 +676,7 @@ TN.Nav.prototype.setRoute=function(rt){
      const kmh=m=>m&&m.speed?(m.unit==='mph'?Math.round(m.speed*1.609):m.speed):null;
      const lim=[];let k=0;for(let i=0;i<R0.pts.length;i++){const d=R0.cum[i]/R0.L*D[D.length-1];while(k<ms.length-1&&D[k+1]<d) k++;lim.push(kmh(ms[k]));}
      if(lim.some(v=>v)) R0.lim=lim;}}
-  this.idx=0;this.offT=0;this.drawn=-1;this.draw(0);
+  this.idx=0;this.offT=0;this.offHiT=0;this.offHi=false;this.glueSkip=false;this.drawn=-1;this.draw(0);
   this.mapLine(rt.geometry.coordinates);
 };
 /* height of the route at each point: the road it runs on (bridges and ramps included) */
@@ -1857,6 +1857,17 @@ TN.Nav.prototype.place=function(base,L,now,dt){
      in the next for 2-3 s. The point now uses the line's own place across the road, so the car is pulled onto the line) */
   const lp=(this.latD!=null&&!TN.glueAll()&&this.latS==null)?this.latD:lo;
   let ox=px+mi(1)-uz*lp,oz=pz+mi(2)+ux*lp,oh=hd;
+  /* (Dec 20, trip 13:46 at 14:24-14:30: the route line ran 12-14.5 m to the side of the road the car was really on, and 12 m
+     higher or lower (an upper deck or a parallel ramp), and the car was still pulled toward it. The car is never pulled toward
+     a line that is more than 6.5 m to the side of it, or more than 3.5 m above or below the road it is matched to: it stays
+     on its own road. It is glued again once the line is back within 5.5 m and 3 m.) */
+  if(base.x!=null){
+    const latG=Math.abs((base.x-ox)*(-uz)+(base.z-oz)*ux),dyG=base.y!=null?Math.abs(mi(3)-base.y):0;
+    const lim=this.glueSkip?[5.5,3.0]:[6.5,3.5];
+    if(latG>lim[0]||dyG>lim[1]){
+      if(!this.glueSkip||now-(this.gsT||0)>3000){this.gsT=now;this.note('glue skipped',{lat:+latG.toFixed(1),dy:+dyG.toFixed(1),v:+(L.v||0).toFixed(1)});}
+      this.glueSkip=true;this.latD=null;this.turnW=0;return null;}
+    this.glueSkip=false;}
   /* city turns: the route's corners sit in the middle of the intersection, while a driver starts turning earlier;
      near a turn at city speed, when the real direction clearly differs from the route line's, the car follows the
      real path (the GPS) through the turn, blended in smoothly, and goes back onto the route line after */
@@ -1961,7 +1972,7 @@ TN.Nav.prototype.reroute=async function(){
   {const ok=!!this.route&&this.active;setTimeout(()=>{try{if(TN.rrCard) TN.rrCard(ok&&this.active?2:0);}catch(e){}},Math.max(0,1500-(Date.now()-t0)));}
   this.note('rerouted',{ok:!!this.route&&this.route.L!==L0,km:this.route?+(this.route.L/1000).toFixed(2):null});
   if(this.mat) this.mat.opacity=0.85;
-  this.rerouting=false;this.pi=0;this.ps=null;this.idx=0;this.latS=null;this.latD=null;this.latGo=false;this.gdH=[];
+  this.rerouting=false;this.offHiT=0;this.offHi=false;this.glueSkip=false;this.pi=0;this.ps=null;this.idx=0;this.latS=null;this.latD=null;this.latGo=false;this.gdH=[];
 };
 /* how much the car should follow the route's curve right now (0 on straight roads, 1 in a turn): gluing starts
    70 m before a turn on the route, is full from 30 m before to 25 m after it, and ends 50 m after */
@@ -2054,7 +2065,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   if(this.stT>5){
     this.stT=0;
     this.note('status',{at:Math.round(s),left:Math.round(left),off:+off.toFixed(1),
-      onRoute:hybrid?hybridOnRoute:this.ps!=null,glued:!hybrid&&TN.glueAll(),drawn:this.drawn});
+      onRoute:(hybrid?hybridOnRoute:this.ps!=null)&&!this.offHi,glued:!hybrid&&TN.glueAll(),drawn:this.drawn});
   }
   const lnow=hybrid?this.ribbonLat:(this.latS!=null?this.latS:this.latD);
   const laneThreshold=this.latS!=null?0.35:0.5;
@@ -2194,7 +2205,17 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   const gh=G&&G.hd!=null?G.hd:c.hd;
   const rh=(Math.atan2(P1[0]-P0[0],-(P1[1]-P0[1]))*180/Math.PI+360)%360,hoff=Math.abs(((gh-rh+540)%360)-180);
   const fresh=!G||G.t==null||Date.now()-G.t<3000;
-  const away=fresh&&v>1.5&&(off>22||(off>12&&hoff>50));
+  const away0=fresh&&v>1.5&&(off>22||(off>12&&hoff>50));
+  /* (Dec 20, trip 13:46: the car sat 4-14.5 m off the route for 3 minutes on a parallel ramp and nothing happened, because the
+     usual test only waits for 22 m, or 12 m and another direction. Now: matched to a road (snapped), over 5 m/s and more than
+     8 m off the line for more than 8 s in a row = off the route: onRoute goes false and a new route is worked out from the
+     car's own road. At most once every 30 s, so a line that is badly placed on the map cannot start a loop of new routes.) */
+  {const gs=this.api.gps&&this.api.gps(),sp=gs&&gs.v!=null?gs.v:v,snapped=!!(renderedCar&&renderedCar.engine?renderedCar.snapped:(c&&c.snapped));
+   if(fresh&&snapped&&sp>5&&off>8) this.offHiT=(this.offHiT||0)+dt;else{this.offHiT=0;this.offHi=false;}
+   if(this.offHiT>8&&!this.offHi){this.offHi=true;this.note('off route',{off:+off.toFixed(1),sec:Math.round(this.offHiT)},true);}}
+  const forceOff=!!this.offHi&&Date.now()-(this.offForceAt||0)>30000&&!this.rerouting;
+  if(forceOff){this.offForceAt=Date.now();this.offT=Math.max(this.offT,3);}
+  const away=away0||forceOff;
   if(away) this.offT+=dt;else this.offT=Math.max(0,this.offT-dt*2);
   /* (Nov 21, trip 17:09 at 42:00: off the route by 22 m on another roadway, then stopped in traffic: no new route for
      about a minute, because a new one was only looked for while moving. Stopped and clearly off (over 20 m) for 6 s
