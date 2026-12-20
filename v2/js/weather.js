@@ -32,9 +32,14 @@ TN.Weather.prototype.check=async function(lat,lng){
     const w=this.fromCode(T[0],T[1]);w.snowDepth=this.test==='snow'?0.1:0;if(this.test==='rain'||this.test==='snow'){this.wind=6;this.windDir=270;}this.set(w);return;
   }
   try{
-    const u='https://api.open-meteo.com/v1/forecast?latitude='+lat.toFixed(3)+'&longitude='+lng.toFixed(3)+'&current=temperature_2m,is_day,weather_code,cloud_cover,snow_depth,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&timezone=auto';
+    const u='https://api.open-meteo.com/v1/forecast?latitude='+lat.toFixed(3)+'&longitude='+lng.toFixed(3)+'&current=temperature_2m,is_day,weather_code,cloud_cover,snow_depth,snowfall,precipitation,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&timezone=auto';
     const r=await fetch(u,{cache:'no-store'});if(!r.ok) return;const j=await r.json();
-    if(j&&j.current){const w=this.fromCode(j.current.weather_code,j.current.cloud_cover);w.snowDepth=+j.current.snow_depth||0;this.wind=+j.current.wind_speed_10m||0;this.windDir=+j.current.wind_direction_10m||0;this.temp=j.current.temperature_2m;this.code=j.current.weather_code;this.isDay=j.current.is_day;this.set(w);}
+    if(j&&j.current){const w=this.fromCode(j.current.weather_code,j.current.cloud_cover);w.snowDepth=+j.current.snow_depth||0;
+      /* (v9) light flurries under an overcast code (2 or 3) still count: any snowfall means snow, any other precipitation means rain */
+      const sf=+j.current.snowfall||0,pr=+j.current.precipitation||0;
+      if(sf>0){w.kind='snow';w.snow=Math.max(w.snow,Math.min(1,sf*2+0.45));w.cloud=Math.max(w.cloud,0.85);}
+      else if(pr>0&&!w.snow&&!w.rain){w.kind='rain';w.rain=Math.max(0.35,Math.min(1,pr));}
+      this.wind=+j.current.wind_speed_10m||0;this.windDir=+j.current.wind_direction_10m||0;this.temp=j.current.temperature_2m;this.code=j.current.weather_code;this.isDay=j.current.is_day;this.set(w);}
   }catch(e){}
 };
 TN.Weather.prototype.set=function(w){
@@ -63,10 +68,11 @@ TN.Weather.prototype.update=function(dt,lat,lng,cx,cy,cz){
   /* (Premium: rain, snow and fog on the map; switched off without it, back on with it if the setting is on) */
   const now=Date.now();
   /* (Nov 24) the 10-minute timer starts only once the car's position is known, so the first check isn't lost at start-up */
-  if(lat&&now-this.last>(this.temp==null&&this.last?60000:600000)){this.last=now;this.check(lat,lng);}
-  {const pro=!TN.isPro||TN.isPro();if(!pro&&this.on){this.proOff=true;this.setOn(false);}
-   else if(pro&&this.proOff){this.proOff=false;this.setOn(!(TN.settings&&TN.settings.weather===false));}
-   if(!pro) return;}
+  /* (v9) before the GPS has a fix (or at 0,0) the map's centre is used, so the weather is fetched right at start-up */
+  if(!lat||!lng){try{const c=this.scene.map&&this.scene.map.getCenter&&this.scene.map.getCenter();if(c&&c.lat&&c.lng){lat=c.lat;lng=c.lng;}}catch(e){}}
+  if(lat&&lng&&now-this.last>(this.temp==null&&this.last?60000:600000)){this.last=now;this.check(lat,lng);}
+  /* (v9) live weather no longer needs Pro: the Pro gate that switched it off is gone */
+  if(this.proOff){this.proOff=false;this.setOn(!(TN.settings&&TN.settings.weather===false));}
   const r=this.on?this.rain:0;
   /* (Nov 22) wet roads: wet within a minute of rain starting, drying slowly (a few minutes) after it stops */
   if(TN.WETU){const wt=this.on?Math.min(1,r*1.3):0,W=TN.WETU.wet;W.value+=(wt-W.value)*Math.min(1,dt*(wt>W.value?0.05:0.008));if(this.test) W.value=wt;
