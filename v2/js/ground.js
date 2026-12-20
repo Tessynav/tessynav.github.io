@@ -69,11 +69,9 @@ TN.Ground.prototype.update=function(car,dt){
   const on=this.on(),S=this.scene,w=S.weather||{};
   /* snow lying on the ground (from the weather's snow depth: full at about 3 cm) */
   /* (v5) a snowfall in progress whitens everything even while the measured depth is still 0 at its start */
-  /* (v6) Montreal winter, Dec 15 to Mar 15: the ground stays snow-covered even when the weather says only "cloudy" (snowfall 0) */
-  const dt0=TN.clock?TN.clock():new Date(),mo=dt0.getMonth(),dy=dt0.getDate();
-  const isWinter=(mo===11&&dy>=15)||mo<=1||(mo===2&&dy<=15);
-  const winterFloor=isWinter?0.72:0;
-  const rawSnow=Math.max(winterFloor,(w.snowDepth||0)/0.03,(TN.wx&&TN.wx.on?(TN.wx.snow||0)*0.85:0));
+  /* (v7) 100% real weather: no calendar floor any more. Snow shows only from the measured snow depth or a snowfall in progress;
+     with neither, the ground goes back to its natural seasonal colour. */
+  const rawSnow=Math.max((w.snowDepth||0)/0.03,(TN.wx&&TN.wx.on?(TN.wx.snow||0)*0.85:0));
   const target=on?Math.max(0,Math.min(1,rawSnow)):0;
   this.snow+=(target-this.snow)*Math.min(1,dt*0.5);
   const nt=S.night||0;TN.SNOWU.snowAmt.value=this.snow;TN.SNOWU.snowCol.value.setRGB(0.92-0.62*nt,0.94-0.62*nt,0.96-0.58*nt);
