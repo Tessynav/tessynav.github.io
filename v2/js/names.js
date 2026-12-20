@@ -107,6 +107,38 @@ TN.Names.prototype.pick=function(car,v,wide){
   return keep;
 };
 
+/* (Dec 20) last resort: when our own places tile for the car's spot is missing, failed to load or is nearly empty, ask OpenStreetMap (Overpass)
+   for the named shops and businesses within 600 m, once per 500 m cell, kept in sessionStorage (and in memory), at most one request every 20 s,
+   and nothing for 2 minutes after a failure, so the service is never hammered. */
+TN.Names.prototype.thinTile=function(car){
+  if(!this.pl) return false;const G=TN.Names.GRID,ll=TN.fromLocal(car.x,car.z),m=this.pl.get(Math.floor(ll[0]/G)+'_'+Math.floor(ll[1]/G));
+  return m===undefined?false:(m===null?false:m.length<5);   /* (null: still loading, not thin) */
+};
+TN.Names.prototype.loadOverpass=function(car){
+  const ll=TN.fromLocal(car.x,car.z);if(!ll) return;
+  this.ov=this.ov||new Map();const key='tn_ovp1_'+Math.round(car.x/500)+'_'+Math.round(car.z/500);
+  if(this.ov.has(key)) return;
+  try{const c=sessionStorage.getItem(key);if(c){this.ov.set(key,JSON.parse(c));return;}}catch(e){}
+  const now=performance.now();if(this.ovBusy||now-(this.ovFail||-1e9)<120000||now-(this.ovT||-1e9)<20000) return;
+  this.ovBusy=true;this.ovT=now;this.ov.set(key,null);
+  const A='(around:600,'+ll[1].toFixed(5)+','+ll[0].toFixed(5)+')';
+  const q='[out:json][timeout:8];(node["name"]["shop"]'+A+';node["name"]["amenity"~"restaurant|cafe|fast_food|pharmacy|bank|fuel|supermarket"]'+A+';way["name"]["shop"]'+A+';);out center tags 150;';
+  const ctl=typeof AbortController!=='undefined'?new AbortController():null,tm=ctl?setTimeout(()=>ctl.abort(),9000):0;
+  fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q),ctl?{signal:ctl.signal}:{}).then(r=>r.ok?r.json():Promise.reject(new Error('HTTP '+r.status))).then(j=>{
+    const list=[];for(const e of (j&&j.elements||[])){const t=e.tags||{},nm=(t.name||'').replace(/\s+/g,' ').trim(),lat=e.lat!=null?e.lat:e.center&&e.center.lat,lon=e.lon!=null?e.lon:e.center&&e.center.lon;
+      if(!nm||nm.length<2||nm.length>30||lat==null||lon==null||TN.Names.SKIP.test(nm)) continue;
+      const am=t.amenity;let cls=am==='fuel'?'fuel':am==='supermarket'?'grocery':TN.Names.KIND[am]?am:(TN.Names.kindOf(t.shop||am,nm,t.brand)||(t.shop?'shop':null));
+      if(!cls||!TN.Names.KIND[cls]) continue;list.push([nm,cls,t.brand||'',+(+lon).toFixed(5),+(+lat).toFixed(5)]);}
+    this.ov.set(key,list);try{sessionStorage.setItem(key,JSON.stringify(list));}catch(e){}
+  }).catch(e=>{this.ov.delete(key);this.ovFail=performance.now();this.perr='overpass '+String(e&&e.message||e).slice(0,30);}).finally(()=>{if(tm) clearTimeout(tm);this.ovBusy=false;});
+};
+TN.Names.prototype.pickOverpass=function(car){
+  const out=[];if(!this.ov) return out;
+  for(const L of this.ov.values()){if(!L) continue;
+    for(const r of L){const q=TN.toLocal(r[3],r[4]),d=Math.hypot(q[0]-car.x,q[1]-car.z);if(d>TN.Names.FAR||d<(r[1]==='fuel'?5:12)) continue;
+      const K=TN.Names.KIND[r[1]];out.push({id:'v:'+r[0]+':'+Math.round(q[0])+':'+Math.round(q[1]),name:r[0],cls:r[1],x:q[0],z:q[1],d:d,sc:K[0]*30-d+(this.items&&this.items.has('v:'+r[0]+':'+Math.round(q[0])+':'+Math.round(q[1]))?40:0),col:K[1]});}}
+  return out;
+};
 /* (Dec 20) the map's own `building` layer: a building with a name and a shop / amenity / brand field is a place too (centre of its box) */
 TN.Names.prototype.pickBuildings=function(car){
   const map=this.scene&&this.scene.map;if(!map||!TN.srcFeat) return [];
@@ -213,6 +245,10 @@ TN.Names.prototype.update=function(){
       try{const mp=this.pick(car,0,true);for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
         lst.push(c);}}catch(e){}}
+    try{if(this.thinTile(car)||lst.length<3) this.loadOverpass(car);}catch(e){}
+    try{for(const c of this.pickOverpass(car)){
+      if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
+      lst.push(c);}}catch(e){}
     try{for(const c of this.pickBuildings(car)){   /* (building layer: only what the other two lists do not already show) */
       if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
       lst.push(c);}}catch(e){}
@@ -221,12 +257,17 @@ TN.Names.prototype.update=function(){
     try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
       this.dbg('names v13 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(()=>{try{const B=TN.buildings,lg=TN.fromLocal?TN.fromLocal(car.x,car.z):null;if(!B||!lg) return '';const ck=Math.floor(lg[0]/TN.CELL)+','+Math.floor(lg[1]/TN.CELL),key=Math.floor(Math.floor(lg[0]/TN.CELL)/4)+'_'+Math.floor(Math.floor(lg[1]/TN.CELL)/4),P=B.tp&&B.tp.get(key),e=B.cells&&B.cells.get(ck);return ' | bld pack '+key+' '+(P?(P.st||'ok'):'none')+' cell '+(e?(e.mesh?(e.mesh.visible?'drawn':'hidden'):'nomesh'):'absent')+' n '+(P&&P.raw&&P.raw.get(ck)?(P.raw.get(ck).list?P.raw.get(ck).list.length:(P.raw.get(ck).recs||[]).length):'-');}catch(e){return ' | bld ?';}})()+(this.perr?' | err '+this.perr:''));}catch(e){}}
   else this.dbg('names off or no position');
-  const y0=car&&car.y!=null?car.y:0;this._nn=0;
+  const y0=car&&car.y!=null?car.y:0;this._nn=0;this._na=0;
   for(const [id,c] of want){let it=this.items.get(id);
     /* (a pole sign chosen while the map's buildings were still arriving: look again for its wall every few seconds) */
     if(it&&it.pole&&now-(it.ft||it.t0||0)>3000){it.ft=now;let F=null;try{F=this.facade(c);}catch(e){}
       if(F){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);this.fc.set(id,F);it=null;}}
-    if(!it){if((this._nn=(this._nn||0)+1)>4) continue;it=this.make(c,y0);if(!it) continue;it.t0=now;this.items.set(id,it);}
+    /* (Dec 20) a place that cannot be drawn (no wall, no free spot) used to take one of the 4 new signs allowed per round, and as it ranks high it was
+       tried again first every round, so with 4 or more of them nothing else was ever drawn: now it rests for 8 s and does not use up the 4 */
+    if(!it){if(!this.bad) this.bad=new Map();const bt=this.bad.get(id);if(bt&&now-bt<8000) continue;
+      if((this._nn||0)>=4||(this._na=(this._na||0)+1)>12) continue;
+      it=this.make(c,y0);if(!it){this.bad.set(id,now);if(this.bad.size>300) this.bad.delete(this.bad.keys().next().value);continue;}
+      this._nn=(this._nn||0)+1;it.t0=now;this.items.set(id,it);}
     it.gone=0;it.target=1;it.cx=c.x;it.cz=c.z;it.s=Math.max(0.8,Math.min(2.6,Math.hypot(c.x-car.x,c.z-car.z)/60));}
   for(const [id,it] of this.items){
     if(!want.has(id)){it.gone=(it.gone||0)+1;it.target=0;}
@@ -247,7 +288,9 @@ TN.Names.prototype.make=function(c,y0){
   if(!this.fc) this.fc=new Map();
   /* (no building drawn yet around here: wait for the map's buildings before choosing a wall or a pole) */
   try{const bf=TN.srcFeat(this.scene.map,'building');if(!bf||!bf.length) return null;}catch(e){return null;}
-  let F=this.fc.get(c.id);if(F===undefined){try{F=this.facade(c);}catch(e){F=null;}this.fc.set(c.id,F);if(this.fc.size>400) this.fc.delete(this.fc.keys().next().value);}
+  if(!this.fct) this.fct=new Map();const tnow=performance.now();
+  let F=this.fc.get(c.id);if(F===undefined||(F===null&&tnow-(this.fct.get(c.id)||0)>8000)){try{F=this.facade(c);}catch(e){F=null;}this.fc.set(c.id,F);this.fct.set(c.id,tnow);   /* (a wall not found is looked for again after 8 s: the map's buildings may have been only partly loaded) */
+  if(this.fc.size>400) this.fc.delete(this.fc.keys().next().value);}
   let br=null;for(const B of TN.Names.BRAND) if(B[0].test(c.name)){br=B;break;}
   const tx=this.face(c.name,c.col,br);if(!tx) return null;
   const ar=tx.userData.ar,g=new T.Group();
