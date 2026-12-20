@@ -187,7 +187,8 @@ TN.Names.prototype.loadPlaces=function(car){
   this.pl=this.pl||new Map();const cx=Math.floor(ll[0]/G),cy=Math.floor(ll[1]/G);
   for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++){
     const k=(cx+a)+'_'+(cy+b);if(this.pl.has(k)) continue;this.pl.set(k,null);
-    fetch('/places/'+k+'.json').then(r=>r.ok?r.json():[]).then(j=>{
+    /* (the tiles sit at the site root: /places/; if that is a 404, the same folder next to the app, ../places/ from /v2/) */
+    fetch('/places/'+k+'.json').then(r=>r.ok?r:fetch('../places/'+k+'.json')).then(r=>r.ok?r.json():[]).then(j=>{
       const list=[];for(const r of (j||[])){if(TN.Names.SKIP.test(r[0])) continue;const q=TN.toLocal(r[3],r[4]);
         const cls=TN.Names.kindOf(r[1],r[0],r[2]);if(!cls) continue;let nm=r[0].replace(/\s+#?\d{2,5}$/,'').replace(/\s+/g,' ').trim();if(nm.length<2||nm.length>30) continue;list.push({name:nm,cls:cls,x:q[0],z:q[1],brand:r[2]||''});}
       this.pl.set(k,list);this.plOk=true;}).catch(e=>{this.perr=String(e&&e.message||e).slice(0,40);this.pl.set(k,[]);});}
@@ -240,7 +241,7 @@ TN.Names.prototype.update=function(){
   if(this.on&&!(TN.settings&&TN.settings.names===false)&&car&&car.x!=null){
     try{this.loadPlaces(car);}catch(e){this.perr='load '+String(e&&e.message||e).slice(0,40);}
     let lst=null;try{lst=this.pickPlaces(car);}catch(e){lst=null;}
-    if(!lst) lst=this.pick(car,lv?lv.v||0:0);
+    if(!lst||!lst.length) lst=this.pick(car,lv?lv.v||0:0);   /* (Dec 20: also when our tile is empty or missing, not only before it has loaded) */
     else{ /* (Dec 7: our Overture list is thin in some places, e.g. a gas station missing: add the map's own business layer for anything Overture does not already show within 30 m or by name within 80 m) */
       try{const mp=this.pick(car,0,true);for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
@@ -286,8 +287,7 @@ TN.Names.prototype.frame=function(){
 TN.Names.prototype.make=function(c,y0){
   const T=globalThis.THREE;if(!T) return null;
   if(!this.fc) this.fc=new Map();
-  /* (no building drawn yet around here: wait for the map's buildings before choosing a wall or a pole) */
-  try{const bf=TN.srcFeat(this.scene.map,'building');if(!bf||!bf.length) return null;}catch(e){return null;}
+  /* (Dec 20: no map buildings yet, or none that match: no wall, so the sidewalk post sign below; facade() answers null on its own) */
   if(!this.fct) this.fct=new Map();const tnow=performance.now();
   let F=this.fc.get(c.id);if(F===undefined||(F===null&&tnow-(this.fct.get(c.id)||0)>8000)){try{F=this.facade(c);}catch(e){F=null;}this.fc.set(c.id,F);this.fct.set(c.id,tnow);   /* (a wall not found is looked for again after 8 s: the map's buildings may have been only partly loaded) */
   if(this.fc.size>400) this.fc.delete(this.fc.keys().next().value);}
