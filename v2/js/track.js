@@ -411,7 +411,11 @@ TN.Track.prototype.frame=function(now,dt){
      leaves the aisle's by more than 40 degrees while moving, the car follows your real path instead) */
   const svc=!!h&&h.w.cls==='service'&&!inTun&&!h.w.tun;
   const svcAway=svc&&L.v>1.2&&this.hd!=null&&TN.angDiff(this.hd,h.hd)>40;
-  const tolOn=inTun?30:(svc?(this.offRoad?2:3):(this.offRoad?(L.v>8?4:2):6))+mergeTol;
+  /* (Dec 19) already on a road that is not an aisle or driveway, moving (over 3 m/s) and heading the way the road goes (within
+     25 degrees): a one-second GPS spike must not knock the car off the road and back. The distance it may drift from the road
+     before it lets go is 4 m more (10 m), and it must stay away for 2.2 s instead of 0.9 s before it does */
+  const steady=!!h&&!svc&&!inTun&&!h.w.tun&&!this.offRoad&&L.v>3&&this.hd!=null&&h.hd!=null&&TN.angDiff(this.hd,h.hd)<25;
+  const tolOn=inTun?30:(svc?(this.offRoad?2:3):(this.offRoad?(L.v>8?4:2):6))+mergeTol+(steady?4:0);
   const eligible=!!h&&dRoad<=tolOn&&!svcAway;
   // V44: require sustained fresh GPS evidence for marginal lock transitions.
   // Never hold a missing hypothesis or a clearly departed road.
@@ -421,7 +425,7 @@ TN.Track.prototype.frame=function(now,dt){
     if(!hardDeparture){
       const pending=this._lockPending;
       if(!pending||pending.on!==eligible||pending.w!==h.w){this._lockPending={on:eligible,w:h.w,t:L.t};}
-      if(L.t-this._lockPending.t<(eligible?650:900)) snapped=!this.offRoad;
+      if(L.t-this._lockPending.t<(eligible?650:(steady?2200:900))) snapped=!this.offRoad;
     }
   }
   if(snapped===eligible) this._lockPending=null;
