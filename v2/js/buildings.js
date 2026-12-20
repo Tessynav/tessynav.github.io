@@ -136,21 +136,25 @@ TN.Buildings.prototype.material=function(){
       '  res=mix(res,fcol,max(ring,bar)*(0.35+0.65*lod));',
       '  res=mix(res,scol,sill*(0.4+0.6*lod));',
       '  res=mix(res,res*0.42,cwl*fd*0.85);',
-      /* (Christmas mode) holiday string lights along the eaves of houses and plexes (the first kind, brick), at night: a swag every
-         2.4 m below the roofline with a bulb every 0.6 m, red, green and gold, each twinkling on its own. The eave height of the
-         wall rides in the fraction of the seed (see wallS). */
+      /* (Christmas mode) holiday string lights along the top eave of houses and plexes (the first kind, brick), at night: a thin
+         dark wire in gentle swags (one every 2.4 m) right under the roofline, with a round bulb every 0.5 m that goes red, emerald
+         green, ice blue, gold, round and round, each twinkling on its own, so they cannot be mistaken for the yellow windows. The
+         eave height of the wall rides in the fraction of the seed (see wallS). */
       '  if(xmas>0.5&&night>0.2&&band<0.5&&off<0.5){',
       '    float eh=(vUv.z-zr)/0.015;',
       '    if(eh>2.4){',
-      '      float sw=fract(vUv.x/2.4);float sag=0.30*(1.0-pow(2.0*sw-1.0,2.0));',
-      '      float ly=eh-0.2-sag;float bu=vUv.x/0.6;float bid=floor(bu);',
-      '      vec2 dl=vec2((fract(bu)-0.5)*0.6,vUv.y-ly);float dd=length(dl);',
-      '      float tw=0.55+0.45*sin(xt*3.1+hh(vec2(bid,floor(vUv.x/2.4)+sd))*40.0);',
-      '      float cr=hh(vec2(bid+sd*0.11,2.0));',
-      '      vec3 bc=cr<0.34?vec3(1.0,0.16,0.14):(cr<0.67?vec3(0.20,1.0,0.35):vec3(1.0,0.78,0.25));',
-      '      float core=1.0-smoothstep(0.045,0.09,dd);float halo=1.0-smoothstep(0.06,0.30,dd);',
       '      float xk=smoothstep(0.2,0.5,night)*(1.0-smoothstep(90.0,260.0,length(cameraPosition-vCutW)))*al;',
-      '      res+=bc*(core*1.1+halo*0.35)*tw*xk;res=mix(res,bc,core*0.6*xk);',
+      '      float sw=fract(vUv.x/2.4);float sag=0.16*(1.0-pow(2.0*sw-1.0,2.0));',
+      '      float ly=eh-0.14-sag;',
+      '      float wire=1.0-smoothstep(0.014,0.030,abs(vUv.y-ly));',
+      '      res=mix(res,vec3(0.02,0.02,0.025),wire*0.9*xk);',
+      '      float bu=vUv.x/0.5;float bid=floor(bu);',
+      '      vec2 dl=vec2((fract(bu)-0.5)*0.5,vUv.y-(ly-0.085));float dd=length(dl);',
+      '      float tw=0.70+0.30*sin(xt*3.1+hh(vec2(bid,floor(vUv.x/2.4)+sd))*40.0);',
+      '      float ci=mod(bid+floor(sd*7.0),4.0);',
+      '      vec3 bc=ci<0.5?vec3(1.0,0.06,0.08):(ci<1.5?vec3(0.0,0.95,0.38):(ci<2.5?vec3(0.45,0.88,1.0):vec3(1.0,0.74,0.16)));',
+      '      float core=1.0-smoothstep(0.070,0.100,dd);float halo=1.0-smoothstep(0.08,0.26,dd);',
+      '      res=mix(res,bc*1.15,core*xk);res+=bc*halo*0.40*tw*xk;',
       '    }',
       '  }',
       '  gl_FragColor=vec4(res,al);}'].join('\n'),transparent:true

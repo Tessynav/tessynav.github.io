@@ -157,7 +157,7 @@ TN.Trees.prototype.sideFor=function(ck){
           if(out.length>=160*4) return out;}}}}
   return out;
 };
-TN.Trees.prototype.build=function(ck){
+TN.Trees.prototype.buildTrees=function(ck){
   const green=this.greenFor(ck);this.lastGreen=green.length;
   let side=[];try{if(!(TN.settings&&TN.settings.roadsideTrees===false)) side=this.sideFor(ck);}catch(e){side=[];}
   const street=this.buckets.get(ck)||[],b=street.concat(green,side);if(!b.length) return null;
@@ -229,6 +229,188 @@ TN.Trees.prototype.build=function(ck){
   if(TN.shadows&&TN.shadows.treeMesh){try{const sh=TN.shadows.treeMesh(shade);if(sh) grp.add(sh);}catch(e){}}   /* (their shadows) */
   return grp;
 };
+/* ---------- (Christmas mode) giant roundabout trees, and gifts / candy canes / snowmen / elves on the sidewalks ----------
+   All made of a few shared low-poly shapes merged, with vertex colours, into one mesh per block of the area (no models or
+   textures). Lit things (needles, gift boxes, snowmen, elves, canes) use a lit material; ornaments, stars and golden trims
+   use an unlit one so they glow at night. Blocks farther than 190 m (small props) or 420 m (giant trees) are hidden. */
+TN.Trees.prototype.xmasSetup=function(){
+  if(this.xp) return;
+  const ng=g=>g.index?g.toNonIndexed():g;
+  const cone=new THREE.ConeGeometry(1,1,10);cone.translate(0,0.5,0);
+  const cyl=new THREE.CylinderGeometry(1,1,1,6);cyl.translate(0,0.5,0);
+  const xp={box:ng(new THREE.BoxGeometry(1,1,1)),sph:ng(new THREE.SphereGeometry(1,8,6)),cone:ng(cone),cyl:ng(cyl),
+    ico:new THREE.IcosahedronGeometry(1,0),oct:new THREE.OctahedronGeometry(1,0),col:{},
+    lit:new THREE.MeshLambertMaterial({vertexColors:true}),glow:new THREE.MeshBasicMaterial({vertexColors:true}),
+    halo:new THREE.MeshBasicMaterial({color:0xffc94a,transparent:true,opacity:0.16,blending:THREE.AdditiveBlending,depthWrite:false})};
+  if(TN.cutPatch) for(const k of ['lit','glow','halo']) TN.cutPatch(xp[k],{fade:true});
+  this.xp=xp;
+};
+/* a mesh being collected: shapes are added with a position, size, colour and turn, and merged */
+TN.Trees.prototype.xb=function(){
+  const xp=this.xp,P=[],N=[],C=[],m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),nm=new THREE.Matrix3(),v=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),dv=new THREE.Vector3();
+  const colOf=c=>xp.col[c]||(xp.col[c]=new THREE.Color(c));
+  return {n:0,
+    add(shape,x,y,z,sx,sy,sz,col,ry,dx,dz){
+      const g=xp[shape],pa=g.attributes.position,na=g.attributes.normal,c=colOf(col);
+      if(dx!==undefined){dv.set(dx,0,dz).normalize();q.setFromUnitVectors(up,dv);}else{e.set(0,ry||0,0);q.setFromEuler(e);}
+      ps.set(x,y,z);sc.set(sx,sy,sz);m.compose(ps,q,sc);nm.getNormalMatrix(m);
+      for(let i=0;i<pa.count;i++){v.set(pa.getX(i),pa.getY(i),pa.getZ(i)).applyMatrix4(m);P.push(v.x,v.y,v.z);
+        v.set(na.getX(i),na.getY(i),na.getZ(i)).applyMatrix3(nm).normalize();N.push(v.x,v.y,v.z);C.push(c.r,c.g,c.b);}
+      this.n+=pa.count;},
+    mesh(mat){if(!this.n) return null;const G=new THREE.BufferGeometry();
+      G.setAttribute('position',new THREE.BufferAttribute(new Float32Array(P),3));G.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(N),3));
+      G.setAttribute('color',new THREE.BufferAttribute(new Float32Array(C),3));const o=new THREE.Mesh(G,mat);o.tnOwnGeo=true;o.frustumCulled=false;return o;}};
+};
+/* round things the map has as a one-way ring of curved streets (one closed way, or a few ways chained end to end):
+   [{x,z,r (smallest radius of the road's centre line), hw (half width of the road), ids}] */
+TN.Trees.prototype.rings=function(){
+  const net=this.net;if(this._rg&&this._rgN===net.ways.size) return this._rg;
+  const out=[],seen=new Set();
+  const okw=w=>w.pts&&w.pts.length>=2&&!w.br&&!w.tun&&!w.ramp&&!w.pa&&!w.dw&&!(w.layer>0)&&!/^(motorway|trunk)/.test(w.cls||'');
+  const turn=pts0=>{const pts=[];for(const p of pts0){const l=pts[pts.length-1];if(!l||Math.hypot(p[0]-l[0],p[1]-l[1])>0.05) pts.push(p);}let t=0;for(let i=1;i<pts.length-1;i++){const a=Math.atan2(pts[i][1]-pts[i-1][1],pts[i][0]-pts[i-1][0]),b=Math.atan2(pts[i+1][1]-pts[i][1],pts[i+1][0]-pts[i][0]);
+      let d=b-a;while(d>Math.PI) d-=2*Math.PI;while(d<-Math.PI) d+=2*Math.PI;t+=d;}return t;};
+  const test=ways=>{
+    const pts=[];for(const w of ways) for(const p of w.pts) pts.push(p);
+    let cx=0,cz=0;for(const p of pts){cx+=p[0];cz+=p[1];}cx/=pts.length;cz/=pts.length;
+    let mean=0,mn=1e9;const rs=pts.map(p=>Math.hypot(p[0]-cx,p[1]-cz));for(const r of rs){mean+=r;if(r<mn) mn=r;}mean/=rs.length;
+    if(mean<5||mean>50) return;let sd=0;for(const r of rs) sd+=(r-mean)*(r-mean);sd=Math.sqrt(sd/rs.length);if(sd/mean>0.2) return;
+    const closed=pts.concat([pts[0]]);if(Math.abs(turn(closed))<5.0) return;   /* it must go all the way round */
+    const id=Math.round(cx/3)+','+Math.round(cz/3);if(seen.has(id)) return;seen.add(id);
+    let hw=0;for(const w of ways) hw=Math.max(hw,TN.width(w)/2);
+    out.push({x:cx,z:cz,r:mn,hw:hw,ids:new Set(ways)});};
+  const cand=[];
+  for(const w of net.ways.values()){
+    if(!okw(w)||w.L<6||w.L>260) continue;
+    if(w.keys[0]===w.keys[w.keys.length-1]){if(w.L>=25) test([w]);continue;}
+    if(!w.ow) continue;   /* a ring is one-way */
+    const P=w.pts,a=Math.atan2(P[1][1]-P[0][1],P[1][0]-P[0][0]),b=Math.atan2(P[P.length-1][1]-P[P.length-2][1],P[P.length-1][0]-P[P.length-2][0]);
+    let d=b-a;while(d>Math.PI) d-=2*Math.PI;while(d<-Math.PI) d+=2*Math.PI;
+    if(Math.abs(d)<0.2) continue;   /* (a street that is straight is no piece of a ring) */
+    cand.push(w);}
+  const st=w=>w.ow===-1?w.keys[w.keys.length-1]:w.keys[0],en=w=>w.ow===-1?w.keys[0]:w.keys[w.keys.length-1];
+  const by=new Map();for(const w of cand){const k=st(w);let l=by.get(k);if(!l){l=[];by.set(k,l);}l.push(w);}
+  for(const w0 of cand){
+    const walk=(chain,len)=>{
+      const last=chain[chain.length-1],k=en(last);
+      if(k===st(w0)&&chain.length>=2){test(chain);return;}
+      if(chain.length>=8) return;
+      for(const n of by.get(k)||[]){if(chain.includes(n)||len+n.L>280) continue;walk(chain.concat([n]),len+n.L);}};
+    walk([w0],w0.L);}
+  this._rg=out;this._rgN=net.ways.size;return out;
+};
+const XGC=['#d6283a','#1f9d55','#2f6fe4','#e8b923'],XGR=['#f4c430','#f6f6f6','#f6f6f6','#e5333f'];
+/* one wrapped gift: coloured box, a cross of ribbon over it (gold or white) and a little bow */
+TN.Trees.prototype.xGift=function(B,x,y,z,w,h,d,k,ry){
+  const rb=Math.max(0.05,w*0.16),c=Math.cos(ry),s=Math.sin(ry);
+  B.lit.add('box',x,y+h/2,z,w,h,d,XGC[k],ry);
+  B.glow.add('box',x,y+h/2,z,w*1.03,h*1.03,rb,XGR[k],ry);
+  B.glow.add('box',x,y+h/2,z,rb,h*1.03,d*1.03,XGR[k],ry);
+  B.glow.add('box',x,y+h+rb*0.5,z,rb*1.9,rb*1.2,rb*1.9,XGR[k],ry+0.6);
+};
+TN.Trees.prototype.xmasProps=function(ck){
+  this.xmasSetup();
+  const net=this.net,xp=this.xp;
+  const [gx,gy]=ck.split(',').map(Number),c0=TN.toLocal(gx*TN.CELL,gy*TN.CELL),c1=TN.toLocal((gx+1)*TN.CELL,(gy+1)*TN.CELL);
+  const bx0=Math.min(c0[0],c1[0]),bx1=Math.max(c0[0],c1[0]),bz0=Math.min(c0[1],c1[1]),bz1=Math.max(c0[1],c1[1]),NB=4;
+  const bw=(bx1-bx0)/NB,bh=(bz1-bz0)/NB;
+  const blk=(x,z)=>Math.max(0,Math.min(NB-1,Math.floor((x-bx0)/bw)))*NB+Math.max(0,Math.min(NB-1,Math.floor((z-bz0)/bh)));
+  const S=new Map();   /* block+size class -> {lit,glow,halo} */
+  const get=(x,z,cat)=>{const k=blk(x,z)+cat;let b=S.get(k);if(!b){b={lit:this.xb(),glow:this.xb(),halo:this.xb(),blk:blk(x,z),lim:cat==='B'?420:190};S.set(k,b);}return b;};
+  const inCell=(x,z)=>x>=bx0&&x<bx1&&z>=bz0&&z<bz1;
+  let nB=0;
+  /* 1. giant trees in the middle of roundabouts */
+  for(const R of this.rings()){
+    if(!inCell(R.x,R.z)) continue;
+    const ri=R.r-R.hw-0.4;if(ri<2.2) continue;
+    let bad=false;net.near(R.x,R.z,0,(v,k)=>{if(R.ids.has(v)) return;const r=TN.seg(v,k,R.x,R.z);if(r.d<TN.width(v)/2+1.5){bad=true;return true;}});if(bad) continue;
+    const B=get(R.x,R.z,'B'),rb=Math.min(3.4,ri*0.72),y0=0.12;
+    B.lit.add('cyl',R.x,y0,R.z,0.38,1.2,0.38,'#5b4030');
+    const T=[[0.8,3.0,1.0,'#1f7a43'],[2.7,2.6,0.78,'#238a4c'],[4.5,2.4,0.56,'#279a56'],[6.3,2.3,0.36,'#2bab60']];
+    for(const t of T) B.lit.add('cone',R.x,y0+t[0],R.z,rb*t[2],t[1],rb*t[2],t[3]);
+    let h=(Math.round(R.x*7)*73856093)^(Math.round(R.z*7)*19349663);
+    const rnd=()=>{h^=h<<13;h^=h>>>17;h^=h<<5;return ((h>>>0)%10000)/10000;};
+    const OC=['#ff2d3d','#ffd24a','#3d8bff','#33e07a'];let oi=0;
+    for(const t of T){const nn=Math.max(5,Math.round(9*t[2]));
+      for(let j=0;j<nn;j++){const f=0.12+0.6*((j*0.618+rnd()*0.3)%1),a=j/nn*Math.PI*2+rnd()*0.6+t[0],rr=(1-f)*rb*t[2]*1.04;
+        B.glow.add('ico',R.x+Math.cos(a)*rr,y0+t[0]+f*t[1],R.z+Math.sin(a)*rr,0.3,0.3,0.3,OC[(oi++)&3]);}}
+    /* the star: a glowing warm gold star on top, with a soft halo */
+    B.glow.add('oct',R.x,y0+8.75,R.z,0.55,0.8,0.55,'#ffd34a');B.glow.add('oct',R.x,y0+8.75,R.z,0.8,0.28,0.8,'#fff0a0');
+    B.halo.add('sph',R.x,y0+8.75,R.z,1.25,1.25,1.25,'#ffffff');
+    /* stacked wrapped gifts around the foot */
+    const rg=Math.min(ri-0.7,rb+1.1);
+    if(rg>rb+0.3){const ng=Math.max(4,Math.min(8,Math.round(rg*1.6)));
+      for(let j=0;j<ng;j++){const a=j/ng*Math.PI*2+rnd()*0.4,w=0.7+rnd()*0.5,hh=0.55+rnd()*0.5,gx2=R.x+Math.cos(a)*rg,gz2=R.z+Math.sin(a)*rg,k=(j+(rnd()*4|0))&3,ry=rnd()*3;
+        this.xGift(B,gx2,y0,gz2,w,hh,w,k,ry);
+        if(rnd()<0.5) this.xGift(B,gx2,y0+hh+0.02,gz2,w*0.62,hh*0.7,w*0.62,(k+1)&3,ry+0.5);}}
+    nB++;}
+  /* 2. gifts, candy canes, snowmen and elves on the sidewalks, one cluster every 60-90 m */
+  let nc=0;
+  for(const w of net.ways.values()){
+    if(nc>=140) break;
+    if(!(w.cls==='secondary'||w.cls==='tertiary'||w.cls==='minor')||!TN.WALK[w.cls]||w.ramp||w.br||w.tun||w.pa||w.dw||(w.layer>0)||(w.hs&&w.hs.some(q=>q>0.3))||w.pts.length<2||w.L<30) continue;
+    const bb=w.bb;if(bb&&(bb[1]<bx0-4||bb[0]>bx1+4||bb[3]<bz0-4||bb[2]>bz1+4)) continue;
+    let h=0;const ids=String(w.id);for(let i=0;i<ids.length;i++) h=(Math.imul(h,31)+ids.charCodeAt(i))|0;h^=0x5bd1e995;
+    const rnd=()=>{h^=h<<13;h^=h>>>17;h^=h<<5;return ((h>>>0)%10000)/10000;};
+    const P=w.pts,hwid=TN.width(w)/2+1.3;let s=12+rnd()*40,seg=0;
+    while(s<w.L-12){
+      while(seg<P.length-2&&w.cum[seg+1]<s) seg++;
+      const A=P[seg],Bp=P[seg+1],sl=Math.hypot(Bp[0]-A[0],Bp[1]-A[1]);
+      const sd=rnd()<0.5?1:-1,r1=rnd(),r2=rnd(),r3=rnd(),r4=rnd(),r5=rnd(),r6=rnd();
+      const step=60+rnd()*30;
+      if(sl>=6){
+        const u=(s-w.cum[seg])/sl,tx=(Bp[0]-A[0])/sl,tz=(Bp[1]-A[1])/sl,nx=-tz*sd,nz=tx*sd;
+        const mx=A[0]+(Bp[0]-A[0])*u+nx*hwid,mz=A[1]+(Bp[1]-A[1])*u+nz*hwid;
+        if(inCell(mx,mz)&&!net.nearOther(w,mx,mz,1.3)&&!net.nearOther(w,mx+tx*1.7,mz+tz*1.7,1.3)&&!net.nearOther(w,mx-tx*1.7,mz-tz*1.7,1.3)){
+          const B=get(mx,mz,'S'),y=0.15,at=(t,o)=>[mx+tx*t+nx*o,mz+tz*t+nz*o],face=[-nx,-nz];
+          /* gifts */
+          const ng=2+(r1<0.4?1:0);
+          for(let j=0;j<ng;j++){const p=at(j*0.5-0.45,(j%2?0.12:-0.1)),sz=0.34+((j*37+(r2*10|0))%4)*0.07;
+            this.xGift(B,p[0],y,p[1],sz,sz*0.9,sz,(j+(r3*4|0))&3,Math.atan2(tz,tx)+j*0.4);}
+          /* snowman */
+          if(r4<0.7||r5>=0.65){const p=at(1.2,0.1),sx=p[0],sz=p[1];
+            B.lit.add('sph',sx,y+0.30,sz,0.36,0.31,0.36,'#f2f6fa');B.lit.add('sph',sx,y+0.78,sz,0.27,0.24,0.27,'#f4f8fb');B.lit.add('sph',sx,y+1.17,sz,0.20,0.19,0.20,'#f6f9fc');
+            B.lit.add('cyl',sx,y+1.01,sz,0.24,0.07,0.24,'#d6283a');
+            B.lit.add('cone',sx+face[0]*0.19,y+1.15,sz+face[1]*0.19,0.06,0.3,0.06,'#ff8a1f',0,face[0],face[1]);
+            B.lit.add('cyl',sx,y+1.33,sz,0.21,0.03,0.21,'#15151a');B.lit.add('cyl',sx,y+1.35,sz,0.13,0.2,0.13,'#15151a');
+            B.lit.add('sph',sx+face[0]*0.14,y+1.23,sz+face[1]*0.14,0.03,0.03,0.03,'#111111');}
+          /* elf */
+          if(r5<0.65||r4>=0.7){const p=at(-1.15,-0.05),ex=p[0],ez=p[1];
+            B.lit.add('box',ex-tz*0.07,y+0.05,ez+tx*0.07,0.10,0.10,0.15,'#7a1d1d');B.lit.add('box',ex+tz*0.07,y+0.05,ez-tx*0.07,0.10,0.10,0.15,'#7a1d1d');
+            B.lit.add('cyl',ex,y+0.10,ez,0.12,0.52,0.12,'#1f9d55');B.lit.add('cone',ex,y+0.10,ez,0.2,0.2,0.2,'#1f9d55');B.glow.add('cyl',ex,y+0.34,ez,0.175,0.05,0.175,'#f4c430');
+            B.lit.add('sph',ex,y+0.74,ez,0.115,0.115,0.115,'#f3c9a0');
+            B.lit.add('cone',ex,y+0.80,ez,0.13,0.34,0.13,'#d6283a');B.glow.add('sph',ex,y+1.14,ez,0.045,0.045,0.045,'#ffffff');
+            B.lit.add('sph',ex-tz*0.115,y+0.75,ez+tx*0.115,0.03,0.05,0.03,'#f3c9a0');B.lit.add('sph',ex+tz*0.115,y+0.75,ez-tx*0.115,0.03,0.05,0.03,'#f3c9a0');}
+          /* candy canes: red and white stripes with a hook, stuck beside the gifts */
+          const nk=1+(r6<0.5?1:0);
+          for(let j=0;j<nk;j++){const p=at(0.45+j*0.3,-0.55+j*0.1);
+            for(let q=0;q<7;q++) B.lit.add('cyl',p[0],y+q*0.115,p[1],0.035,0.115,0.035,q&1?'#f6f6f6':'#e0222f');
+            for(let q=0;q<4;q++){const a=q*0.5,hx=p[0]+tx*(0.07-0.07*Math.cos(a+0.2))*1.8,hy=y+0.83+0.07*Math.sin(a+0.2)*1.8;
+              B.lit.add('cyl',p[0]+tx*(0.09*(1-Math.cos(a))),hy-0.03,p[1]+tz*(0.09*(1-Math.cos(a))),0.035,0.06,0.035,q&1?'#e0222f':'#f6f6f6');}}
+          nc++;}
+      }
+      s+=step;}
+  }
+  const grp=new THREE.Group(),xs=[];
+  for(const b of S.values()){
+    for(const [kind,mat] of [['lit',xp.lit],['glow',xp.glow],['halo',xp.halo]]){const o=b[kind].mesh(mat);if(!o) continue;if(kind==='halo') o.renderOrder=3;
+      o.visible=false;grp.add(o);const k=b.blk,x0=bx0+Math.floor(k/NB)*bw,z0=bz0+(k%NB)*bh;xs.push({m:o,x0:x0,x1:x0+bw,z0:z0,z1:z0+bh,lim:b.lim});}}
+  if(!xs.length) return null;
+  grp.userData.xp=xs;return grp;
+};
+/* show a block's decorations only when it is near the car (small things 190 m, giant trees 420 m) */
+TN.Trees.prototype.xmasVis=function(grp,p){
+  const X=grp&&grp.userData.xp;if(!X) return;
+  for(const e of X){const dd=Math.hypot(Math.max(0,e.x0-p[0],p[0]-e.x1),Math.max(0,e.z0-p[1],p[1]-e.z1)),v=dd<e.lim;if(e.m.visible!==v) e.m.visible=v;}
+};
+TN.Trees.prototype.build=function(ck){
+  let g=this.buildTrees(ck);
+  if(TN.settings&&TN.settings.xmas&&this.net&&this.net.ways&&this.net.ways.size){
+    let x=null;try{x=this.xmasProps(ck);}catch(e){x=null;if(typeof console!=='undefined') console.warn('xmas props',e);}
+    if(x){if(!g) g=new THREE.Group();for(const c of x.children.slice()) g.add(c);
+      g.userData.xp=(g.userData.xp||[]).concat(x.userData.xp);}
+  }
+  return g;
+};
 /* rounded trees near the car: blocks of an area (about 100 x 140 m) within 170 m of the car get their own small
    set of rounded trees, and those trees are hidden in the simple set; farther blocks go back to the simple ones */
 TN.Trees.prototype.lodTrees=function(grp,p){
@@ -259,7 +441,7 @@ TN.Trees.prototype.update=function(lng,lat,fps){
   this.setup();this.load(lng,lat);
   /* rounded trees only within about 170 m of the car (checked twice a second) */
   if(performance.now()-(this.lodT2||0)>500&&this.geo){this.lodT2=performance.now();const p=TN.toLocal(lng,lat);
-    for(const e of this.cells.values()){if(e&&e.grp) this.lodTrees(e.grp,p);}}
+    for(const e of this.cells.values()){if(e&&e.grp){this.lodTrees(e.grp,p);this.xmasVis(e.grp,p);}}}
   /* keep the screen smooth: fewer areas if slow, off if very slow */
   if(fps){
     if(fps<45){this.slowT+=1;}else this.slowT=Math.max(0,this.slowT-1);
@@ -283,7 +465,7 @@ TN.Trees.prototype.update=function(lng,lat,fps){
   if(!best||!this.net.ways.size||this.net.job) return;
   this.lastBuild=now;
   const t0=performance.now(),grp=this.build(best.k);
-  if(grp) this.scene.three.scene.add(grp);
+  if(grp){this.scene.three.scene.add(grp);if(grp.userData.xp) this.xmasVis(grp,TN.toLocal(lng,lat));}
   /* if the map's green shapes for this area were not loaded yet, build it again a little later (up to 3 times) */
   const tries=best.tries||0;
   this.cells.set(best.k,{grp:grp,green:this.lastGreen||0,t:now,tries:tries});
@@ -292,5 +474,5 @@ TN.Trees.prototype.update=function(lng,lat,fps){
 TN.Trees.prototype.setNight=function(nt){
   if(!this.mats) return;
   const c=new THREE.Color(TN.mix('#ffffff','#7d879c',nt));
-  this.mats.crown.color.copy(c);this.mats.cone.color.copy(c);if(this.mats.crownLo){this.mats.crownLo.color.copy(c);this.mats.coneLo.color.copy(c);}this.mats.trunk.color.copy(new THREE.Color(TN.mix('#5b4636','#2e2a2c',nt)));
+  this.mats.crown.color.copy(c);this.mats.cone.color.copy(c);if(this.mats.crownLo){this.mats.crownLo.color.copy(c);this.mats.coneLo.color.copy(c);}this.mats.trunk.color.copy(new THREE.Color(TN.mix('#5b4636','#2e2a2c',nt)));if(this.xp) this.xp.lit.color.copy(c);
 };
