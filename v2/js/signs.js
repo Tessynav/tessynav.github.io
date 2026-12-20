@@ -55,6 +55,16 @@ TN.Signs.prototype.at=function(path,dd){
     return {x:A.x+(B.x-A.x)*u,z:A.z+(B.z-A.z)*u,ux:ux,uz:uz,w:w,h:hb+(ha-hb)*u};}
   return null;
 };
+/* (Dec 20) a sign point on the road ahead; where that point is inside a tunnel, the gantry would stand on the ground above it, so it
+   goes to the nearest road that is not in a tunnel just before the portal instead (looking back up to 250 m along the path);
+   null when there is no such stretch (the car is already inside, or the tunnel is longer than that) */
+TN.Signs.prototype.place=function(path,dd){
+  const pt=this.at(path,dd);if(!pt) return null;
+  if(!pt.w.tun) return pt;
+  for(let b=5;b<=250;b+=5){const d2=dd-b;if(d2<40) break;
+    const q=this.at(path,d2);if(q&&!q.w.tun){q.reloc=true;q.d=d2;return q;}}
+  return null;
+};
 TN.Signs.prototype.update=function(){
   const now=Date.now();if(now-this.t<500) return;this.t=now;
   const S=this.scene;if(!S||!S.three||!this.track) return;
@@ -69,8 +79,9 @@ TN.Signs.prototype.update=function(){
       for(const kind of ['adv','at']){
         const id=e.id+':'+kind;want.add(id);if(this.items.has(id)){const it=this.items.get(id);it.hot=routeExit===e.id;this.frame(it);continue;}
         const dd=kind==='adv'?p.d-1000:p.d-70;if(dd<40) continue;
-        const pt=this.at(path,dd);if(!pt) continue;
-        const it=this.make(e,kind,pt);if(!it) continue;it.hot=routeExit===e.id;this.frame(it);this.items.set(id,it);
+        const pt=this.place(path,dd);if(!pt) continue;
+        if(kind==='at'){const av=this.items.get(e.id+':adv');if(pt.reloc&&av&&av.reloc&&Math.hypot(av.x-pt.x,av.z-pt.z)<40) continue;}   /* (both moved to the same portal: one is enough) */
+        const it=this.make(e,kind,pt);if(!it) continue;it.reloc=!!pt.reloc;it.hot=routeExit===e.id;this.frame(it);this.items.set(id,it);
       }
     }
   }
@@ -127,6 +138,7 @@ TN.Signs.prototype.face=function(e,kind){
 };
 TN.Signs.prototype.make=function(e,kind,pt){
   const T=globalThis.THREE,S=this.scene;if(!T||!S.three) return null;
+  if(pt.w&&pt.w.tun) return null;   /* (never over a tunnel) */
   const cv=this.face(e,kind);if(!cv) return null;
   const tex=new T.CanvasTexture(cv);if(T.SRGBColorSpace) tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
   /* (Nov 25) overhead, like the real highway signs: a gantry across the carriageway (a post beyond each edge, two

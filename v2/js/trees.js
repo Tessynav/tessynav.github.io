@@ -315,6 +315,7 @@ TN.Trees.prototype.xmasProps=function(ck){
   const bw=(bx1-bx0)/NB,bh=(bz1-bz0)/NB;
   const blk=(x,z)=>Math.max(0,Math.min(NB-1,Math.floor((x-bx0)/bw)))*NB+Math.max(0,Math.min(NB-1,Math.floor((z-bz0)/bh)));
   const S=new Map();   /* block+size class -> {lit,glow,halo} */
+  const xcl=[];   /* the sidewalk clusters drawn: [x,z,tx,tz], to be checked again when the buildings are in */
   const get=(x,z,cat)=>{const k=blk(x,z)+cat;let b=S.get(k);if(!b){b={lit:this.xb(),glow:this.xb(),halo:this.xb(),blk:blk(x,z),lim:cat==='B'?420:190};S.set(k,b);}return b;};
   const inCell=(x,z)=>x>=bx0&&x<bx1&&z>=bz0&&z<bz1;
   let nB=0;
@@ -360,7 +361,8 @@ TN.Trees.prototype.xmasProps=function(ck){
       if(sl>=6){
         const u=(s-w.cum[seg])/sl,tx=(Bp[0]-A[0])/sl,tz=(Bp[1]-A[1])/sl,nx=-tz*sd,nz=tx*sd;
         const mx=A[0]+(Bp[0]-A[0])*u+nx*hwid,mz=A[1]+(Bp[1]-A[1])*u+nz*hwid;
-        if(inCell(mx,mz)&&!net.nearOther(w,mx,mz,1.3)&&!net.nearOther(w,mx+tx*1.7,mz+tz*1.7,1.3)&&!net.nearOther(w,mx-tx*1.7,mz-tz*1.7,1.3)){
+        if(inCell(mx,mz)&&!net.nearOther(w,mx,mz,1.3)&&!net.nearOther(w,mx+tx*1.7,mz+tz*1.7,1.3)&&!net.nearOther(w,mx-tx*1.7,mz-tz*1.7,1.3)&&!this.xInBuilding(mx,mz,tx,tz,nx,nz)){
+          xcl.push([mx,mz,tx,tz,nx,nz]);
           const B=get(mx,mz,'S'),y=0.15,at=(t,o)=>[mx+tx*t+nx*o,mz+tz*t+nz*o],face=[-nx,-nz];
           /* gifts */
           const ng=2+(r1<0.4?1:0);
@@ -395,8 +397,32 @@ TN.Trees.prototype.xmasProps=function(ck){
     for(const [kind,mat] of [['lit',xp.lit],['glow',xp.glow],['halo',xp.halo]]){const o=b[kind].mesh(mat);if(!o) continue;if(kind==='halo') o.renderOrder=3;
       o.visible=false;grp.add(o);const k=b.blk,x0=bx0+Math.floor(k/NB)*bw,z0=bz0+(k%NB)*bh;xs.push({m:o,x0:x0,x1:x0+bw,z0:z0,z1:z0+bh,lim:b.lim});}}
   if(!xs.length) return null;
-  grp.userData.xp=xs;return grp;
+  grp.userData.xp=xs;grp.userData.xcl=xcl;return grp;
 };
+/* (Dec 20) is a sidewalk cluster (centre mx,mz, along the street tx,tz, outward nx,nz) in a building's footprint? Its centre, its two
+   ends (1.7 m either way) and a point 0.7 m further out are checked against the buildings drawn so far */
+TN.Trees.prototype.xInBuilding=function(mx,mz,tx,tz,nx,nz){
+  if(typeof TN.outOfBuilding!=='function') return false;
+  for(const [a,o] of [[0,0],[1.7,0],[-1.7,0],[0,0.7]]) if(TN.outOfBuilding(mx+tx*a+nx*o,mz+tz*a+nz*o)) return true;
+  return false;
+};
+/* the buildings of an area often finish after its trees: the cluster list of a cell is checked again when the set of building
+   footprints has grown (and a few times after that), and if one now stands in a wall the cell's decorations are made again */
+TN.Trees.prototype.xmasRecheck=function(ck,e){
+  const g=e&&e.grp,X=g&&g.userData.xcl;if(!X||!X.length||!TN.FOOT) return;
+  const now=performance.now(),fz=TN.FOOT.size;
+  if(e.xfz===fz&&((e.xn||0)>=3||now-(e.xt||0)<8000)) return;
+  e.xfz=fz;e.xt=now;e.xn=(e.xn||0)+1;
+  let bad=false;for(const c of X) if(this.xInBuilding(c[0],c[1],c[2],c[3],c[4],c[5])){bad=true;break;}
+  if(!bad) return;
+  let x=null;try{x=this.xmasProps(ck);}catch(err){return;}
+  const old=g.userData.xkids||[];
+  for(const o of old){g.remove(o);if(o.geometry) o.geometry.dispose();if(TN.shadows&&TN.shadows.forget) try{TN.shadows.forget(o);}catch(err){}}
+  const kept=(g.userData.xp||[]).filter(q=>old.indexOf(q.m)<0);
+  let kids=[];if(x){kids=x.children.slice();for(const c of kids) g.add(c);}
+  g.userData.xkids=kids;g.userData.xp=kept.concat(x?x.userData.xp:[]);g.userData.xcl=x?x.userData.xcl:[];
+};
+
 /* show a block's decorations only when it is near the car (small things 190 m, giant trees 420 m) */
 TN.Trees.prototype.xmasVis=function(grp,p){
   const X=grp&&grp.userData.xp;if(!X) return;
@@ -407,6 +433,7 @@ TN.Trees.prototype.build=function(ck){
   if(TN.settings&&TN.settings.xmas&&this.net&&this.net.ways&&this.net.ways.size){
     let x=null;try{x=this.xmasProps(ck);}catch(e){x=null;if(typeof console!=='undefined') console.warn('xmas props',e);}
     if(x){if(!g) g=new THREE.Group();for(const c of x.children.slice()) g.add(c);
+      g.userData.xkids=x.children.slice();g.userData.xcl=x.userData.xcl;
       g.userData.xp=(g.userData.xp||[]).concat(x.userData.xp);}
   }
   return g;
@@ -441,7 +468,8 @@ TN.Trees.prototype.update=function(lng,lat,fps){
   this.setup();this.load(lng,lat);
   /* rounded trees only within about 170 m of the car (checked twice a second) */
   if(performance.now()-(this.lodT2||0)>500&&this.geo){this.lodT2=performance.now();const p=TN.toLocal(lng,lat);
-    for(const e of this.cells.values()){if(e&&e.grp){this.lodTrees(e.grp,p);this.xmasVis(e.grp,p);}}}
+    for(const e of this.cells.values()){if(e&&e.grp){this.lodTrees(e.grp,p);this.xmasVis(e.grp,p);}}
+    if(TN.settings&&TN.settings.xmas){let n=0;for(const [k,e] of this.cells){if(n>=1) break;if(e&&e.grp&&e.grp.userData.xcl){const b=e.xt;this.xmasRecheck(k,e);if(e.xt!==b){n++;this.xmasVis(e.grp,p);}}}}}
   /* keep the screen smooth: fewer areas if slow, off if very slow */
   if(fps){
     if(fps<45){this.slowT+=1;}else this.slowT=Math.max(0,this.slowT-1);
