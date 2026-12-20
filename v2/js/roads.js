@@ -1139,16 +1139,16 @@ TN.Net.prototype.onOther=function(way,x,z,h,tol){
 /* (Dec 7) which other road's asphalt lies under this point, at the same height; only where the point is over the inside
    of that road (not just past its end), so a continuing road does not count. Used so that where two roads overlap
    (a ramp joining a highway) only one of them paints lane dashes there. */
-TN.Net.prototype.otherAt=function(way,x,z,h,tol){
-  tol=tol||1;let found=null;
+TN.Net.prototype.otherAt=function(way,x,z,h,tol,m){
+  tol=tol||1;m=m||0;let found=null;
   const test=(w,i)=>{
     if(w===way||w.tun) return false;
-    const r=TN.seg(w,i,x,z);if(r.u<=0.001||r.u>=0.999||r.d>=TN.width(w)/2-0.2) return false;
+    const r=TN.seg(w,i,x,z);if(r.u<=0.001||r.u>=0.999||r.d>=TN.width(w)/2-0.2+m) return false;
     const wh=w.hs?w.hs[i]+(w.hs[i+1]-w.hs[i])*r.u:(w.br?w.H:0);
     if(Math.abs(wh-h)<tol){found=w;return true;}return false;};
   const G=this._sg;
   if(G){const gx=Math.floor(x/10),gz=Math.floor(z/10),l=G.get(gx*1e6+gz);if(!l) return null;for(const e of l) if(test(e[0],e[1])) break;return found;}
-  this.near(x,z,0,(w,i)=>test(w,i));return found;
+  this.near(x,z,m,(w,i)=>test(w,i));return found;
 };
 // Share the asphalt emitter's geometry with placement checks, including
 // the V2 width taper, miter and grade. Cache only per loaded network revision.
@@ -2996,7 +2996,30 @@ TN.Net.prototype.drawWay=function(L,w,runs){
   const paintNodes=L.paint?[0,P.length-1].filter(j=>(this.keys.get(w.keys[j])||[]).some(([v])=>v!==w)):[];
   const hasContinuation=L.paint&&this.paintPredecessor(w);
   const rank={motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[w.cls]||0;
-  const line=(G,a,b,of,dash,gap,col,half,edgeOut,ovl)=>{
+  /* (Dec 20) split approaches: the ends of this piece (0 = start, 1 = end) where it leaves or joins another highway-class road. Within 45 m of
+     such an end a lane divider that lies on, or within 1.3 m of, a more important road's asphalt is left out (the taper and the exit's
+     first metres are covered by both roads, which painted two staggered sets of dashes). */
+  const splitEnds=[];
+  for(const j of [0,P.length-1]) if((this.keys.get(w.keys[j])||[]).some(([v])=>v!==w&&!v.tun&&(v.ramp||/^(motorway|trunk|primary)(_link)?$/.test(v.cls||'')))) splitEnds.push(j===0?0:1);
+  /* (Dec 20) a one-way road that leaves a split point side by side with another one-way road: when that other road lies on its left, its
+     left edge faces the gore, so the first 14 m of it are painted white, not yellow (a yellow line must never cut across the gore).
+     Returns the stretch [from s, to s] along the piece, or null. */
+  const goreZone=(()=>{
+    if(!w.ow||w.tun||w.L<20) return null;
+    const j=w.ow===1?0:P.length-1,sw=w.ow===1?20:w.L-20;
+    const sib=(this.keys.get(w.keys[j])||[]).filter(([v,vi])=>v!==w&&!v.tun&&v.ow&&vi===(v.ow===1?0:v.pts.length-1)&&v.L>=20);
+    if(!sib.length) return null;
+    const a=TN.wayPt(w,w.ow===1?0:w.L,0),b=TN.wayPt(w,sw,0);if(!a||!b) return null;
+    let tx=b[0]-a[0],tz=b[1]-a[1];const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;
+    const rx=-tz,rz=tx;let left=false;
+    for(const [v] of sib){const q=TN.wayPt(v,v.ow===1?20:v.L-20,0);if(!q) continue;if((q[0]-b[0])*rx+(q[1]-b[1])*rz<-0.5) left=true;}
+    if(!left) return null;
+    return w.ow===1?[0,Math.min(14,w.L)]:[Math.max(0,w.L-14),w.L];})();
+  const clipIv=(d0,d1,z,inside)=>{const out=[];
+    if(inside){const a=Math.max(d0,z[0]),b=Math.min(d1,z[1]);if(b-a>=0.1) out.push([a,b]);}
+    else{const a=Math.min(d1,z[0]);if(a-d0>=0.1) out.push([d0,a]);const b=Math.max(d0,z[1]);if(d1-b>=0.1) out.push([b,d1]);}
+    return out;};
+  const line=(G,a,b,of,dash,gap,col,half,edgeOut,ovl,zone,zin)=>{
     const phase=dash===3&&gap===6&&L.paint?net.paintPhase(w,L.paint.phases):0;
     for(let i=a;i<b;i++){
       const s0=w.cum[i],s1=w.cum[i+1],len=s1-s0;if(len<0.05) continue;
@@ -3004,7 +3027,8 @@ TN.Net.prototype.drawWay=function(L,w,runs){
       const oa=of(i),ob=of(i+1),oo=u=>oa+(ob-oa)*u;
       let s=Math.floor((s0+phase)/(dash+gap))*(dash+gap)-phase;
       for(;s<s1;s+=dash+gap){
-        const d0=Math.max(s,s0),d1=Math.min(s+dash,s1);if(d1-d0<0.1) continue;
+        const D0=Math.max(s,s0),D1=Math.min(s+dash,s1);if(D1-D0<0.1) continue;
+        for(const [d0,d1] of (zone?clipIv(D0,D1,zone,zin):[[D0,D1]])){
         const u0=(d0-s0)/len,u1=(d1-s0)/len;
         const pt=u=>[P[i][0]+(P[i+1][0]-P[i][0])*u,P[i][1]+(P[i+1][1]-P[i][1])*u];
         const hh=u=>H(i)+(H(i+1)-H(i))*u+0.06;
@@ -3013,7 +3037,8 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         if(edgeOut&&net.onOther(w,mx+ux*edgeOut,mz+uz*edgeOut,hh(um)-0.06)) continue;
         if(edgeOut&&net.onOther(w,mx+ux*edgeOut*2,mz+uz*edgeOut*2,hh(um)-0.06)) continue;
         if(edgeOut&&nearJoin(s0+(d0+d1)/2-s0)) continue;
-        if(ovl){const o_=net.otherAt(w,mx,mz,hh(um)-0.06);   /* (a lane dash over another road's asphalt: the more important road paints it, never both) */
+        if(ovl){let o_=net.otherAt(w,mx,mz,hh(um)-0.06);   /* (a lane dash over another road's asphalt: the more important road paints it, never both) */
+          if(!o_&&splitEnds.length){const sm=(d0+d1)/2;for(const e of splitEnds){if((e===0?sm:w.L-sm)<=45){o_=net.otherAt(w,mx,mz,hh(um)-0.06,1,1.3);if(o_) break;}}}
           if(o_){const ro=({motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[o_.cls]||0)-(o_.ramp?0.5:0),rm=rank-(w.ramp?0.5:0);
             if(ro>rm||(ro===rm&&(o_.id|0)<(w.id|0))) continue;}}
         const o0=oo(u0),o1=oo(u1);
@@ -3025,6 +3050,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         if(nodes.length)L.paint.strokes.push({way:w,nodes,quad,offset:G.i.length,height:hh(um),
           priority:(w.ramp?0:10)+rank+(edgeOut?2:0)+(hasContinuation?1:0)});
         TN.quad(G,...quad,col);
+        }
       }
     }
   };
@@ -3071,7 +3097,10 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         const lft=w.ow===-1?-1:1;
         /* (edge lines a little wider, 20 cm, so they read clearly from the higher camera) */
         line(L.mark,a,b,j=>-lft*(hwJ(j)-0.35),1e6,0.001,TN.C.white,0.2,-lft*1.5);
-        line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5);
+        if(goreZone){   /* (the first 14 m beside the split: a white gore edge instead of the yellow one) */
+          line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5,false,goreZone,false);
+          line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.white,0.2,lft*1.5,false,goreZone,true);
+        }else line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5);
       }
     }else if(w.cls!=='service'){
       line(L.mark,a,b,()=>0,1e6,0.001,TN.C.yellow,0.14);

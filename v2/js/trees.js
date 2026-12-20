@@ -318,11 +318,19 @@ TN.Trees.prototype.xmasProps=function(ck){
   const xcl=[];   /* the sidewalk clusters drawn: [x,z,tx,tz], to be checked again when the buildings are in */
   const get=(x,z,cat)=>{const k=blk(x,z)+cat;let b=S.get(k);if(!b){b={lit:this.xb(),glow:this.xb(),halo:this.xb(),blk:blk(x,z),lim:cat==='B'?420:190};S.set(k,b);}return b;};
   const inCell=(x,z)=>x>=bx0&&x<bx1&&z>=bz0&&z<bz1;
+  /* (Dec 20) Christmas props belong to ordinary streets only. A street counts if it is primary, secondary, tertiary or a residential-type
+     street (residential, unclassified, living_street, which the road tiles call "minor") with a sidewalk, and is not a ramp or a link.
+     Motorways, trunk roads, their links and every ramp never get props, nor does any spot within 4 m of their asphalt (frontage roads,
+     the verge beside an exit lane). */
+  const xStreet=w=>/^(primary|secondary|tertiary|minor|residential|unclassified|living_street)$/.test(w.cls||'')&&(TN.WALK[w.cls]||/^(residential|unclassified|living_street)$/.test(w.cls))&&!w.ramp&&!/motorway|trunk|_link|ramp/.test(w.cls||'');
+  const xHwy=(x,z,pad)=>{let bad=false;net.near(x,z,12,(v,k)=>{if(v.br||v.tun) return;if(!(v.ramp||/motorway|trunk|_link|ramp/.test(v.cls||''))) return;
+      const q=TN.seg(v,k,x,z);if(q.d<TN.width(v)/2+pad){bad=true;return true;}});return bad;};
   let nB=0;
   /* 1. giant trees in the middle of roundabouts */
   for(const R of this.rings()){
     if(!inCell(R.x,R.z)) continue;
     const ri=R.r-R.hw-0.4;if(ri<2.2) continue;
+    if(xHwy(R.x,R.z,R.r+4)) continue;
     let bad=false;net.near(R.x,R.z,0,(v,k)=>{if(R.ids.has(v)) return;const r=TN.seg(v,k,R.x,R.z);if(r.d<TN.width(v)/2+1.5){bad=true;return true;}});if(bad) continue;
     const B=get(R.x,R.z,'B'),rb=Math.min(3.4,ri*0.72),y0=0.12;
     B.lit.add('cyl',R.x,y0,R.z,0.38,1.2,0.38,'#5b4030');
@@ -348,7 +356,7 @@ TN.Trees.prototype.xmasProps=function(ck){
   let nc=0;
   for(const w of net.ways.values()){
     if(nc>=140) break;
-    if(!(w.cls==='secondary'||w.cls==='tertiary'||w.cls==='minor')||!TN.WALK[w.cls]||w.ramp||w.br||w.tun||w.pa||w.dw||(w.layer>0)||(w.hs&&w.hs.some(q=>q>0.3))||w.pts.length<2||w.L<30) continue;
+    if(!xStreet(w)||w.br||w.tun||w.pa||w.dw||(w.layer>0)||(w.hs&&w.hs.some(q=>q>0.3))||w.pts.length<2||w.L<30) continue;
     const bb=w.bb;if(bb&&(bb[1]<bx0-4||bb[0]>bx1+4||bb[3]<bz0-4||bb[2]>bz1+4)) continue;
     let h=0;const ids=String(w.id);for(let i=0;i<ids.length;i++) h=(Math.imul(h,31)+ids.charCodeAt(i))|0;h^=0x5bd1e995;
     const rnd=()=>{h^=h<<13;h^=h>>>17;h^=h<<5;return ((h>>>0)%10000)/10000;};
@@ -361,7 +369,7 @@ TN.Trees.prototype.xmasProps=function(ck){
       if(sl>=6){
         const u=(s-w.cum[seg])/sl,tx=(Bp[0]-A[0])/sl,tz=(Bp[1]-A[1])/sl,nx=-tz*sd,nz=tx*sd;
         const mx=A[0]+(Bp[0]-A[0])*u+nx*hwid,mz=A[1]+(Bp[1]-A[1])*u+nz*hwid;
-        if(inCell(mx,mz)&&!net.nearOther(w,mx,mz,1.3)&&!net.nearOther(w,mx+tx*1.7,mz+tz*1.7,1.3)&&!net.nearOther(w,mx-tx*1.7,mz-tz*1.7,1.3)&&!this.xInBuilding(mx,mz,tx,tz,nx,nz)){
+        if(inCell(mx,mz)&&!xHwy(mx,mz,4)&&!net.nearOther(w,mx,mz,1.3)&&!net.nearOther(w,mx+tx*1.7,mz+tz*1.7,1.3)&&!net.nearOther(w,mx-tx*1.7,mz-tz*1.7,1.3)&&!this.xInBuilding(mx,mz,tx,tz,nx,nz)){
           xcl.push([mx,mz,tx,tz,nx,nz]);
           const B=get(mx,mz,'S'),y=0.15,at=(t,o)=>[mx+tx*t+nx*o,mz+tz*t+nz*o],face=[-nx,-nz];
           /* gifts */

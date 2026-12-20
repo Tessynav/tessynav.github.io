@@ -106,6 +106,9 @@ button.hud{border:0;cursor:pointer}
   #tn-mus *{color:inherit}
   /* the map credit (bottom-left) rides above the speed pill instead of behind it */
   .maplibregl-ctrl-bottom-left{bottom:88px!important;z-index:4}
+  /* (Dec 20) everything the map draws (its place and street names, pins, popups) stays under the HUD cards: the map is its own stacking layer */
+  #map{isolation:isolate}
+  #map .maplibregl-marker{z-index:1}#map .maplibregl-popup{z-index:2}
 }
 </style>
 </head>
@@ -166,7 +169,7 @@ window.TN_PROGRESS=function(){};
 <div id="panel" class="hud"></div>
 <!-- the app's files (read by the loader below; also what the Version button compares) -->
 <template id="tn-files">
-<script src="js/roads.js?v=98"></script>
+<script src="js/roads.js?v=99"></script>
 <script src="js/store.js?v=2"></script>
 <script src="js/i18n.js?v=36"></script>
 <script src="js/rocco.js?v=1"></script>
@@ -175,7 +178,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/track-hybrid.js?v=37"></script>
 <script src="js/scene.js?v=95"></script>
 <script src="js/shadows.js?v=6"></script>
-<script src="js/trees.js?v=21"></script>
+<script src="js/trees.js?v=22"></script>
 <script src="js/buildings.js?v=45"></script>
 <script src="js/premium.js?v=4"></script>
 <script src="js/landmarks.js?v=8"></script>
@@ -252,6 +255,45 @@ window.addEventListener('error',function(e){
     e.style.cssText='position:absolute;left:50%;top:84px;transform:translateX(-50%);z-index:9;padding:8px 14px;border-radius:12px;font:14px/1.3 system-ui,sans-serif;white-space:nowrap';
     e.textContent='Offline · the driving view works; search and routes need internet';document.body.appendChild(e);}
   window.addEventListener('online',off);window.addEventListener('offline',off);setTimeout(off,3000);
+})();
+</script>
+<script>
+/* (Dec 20) place and street names the map draws (e.g. "Île-des-Sœurs") fade out while they would sit under the top-left cards (search, music,
+   Record / Trips) on a phone or in portrait: x < 340 px and y < 220 px. The map's own names are drawn on its canvas, under every card;
+   the cards are a little see-through, so a name behind one showed through. Checked after each move of the map; ?labelfade=0 switches it off. */
+(function(){
+  if(/[?&]labelfade=0/.test(location.search)) return;
+  var mq=window.matchMedia?window.matchMedia('(orientation:portrait),(max-width:700px)'):null,ids=null,orig={},last='',tries=0,busy=false;
+  function layers(map){
+    if(ids) return ids;ids=[];
+    try{map.getStyle().layers.forEach(function(L){
+      if(/^tn-/.test(L.id)||L.type!=='symbol'||!L.layout||L.layout['text-field']==null) return;
+      var o=map.getPaintProperty(L.id,'text-opacity');
+      if(o==null) o=1;if(typeof o!=='number') return;   /* (an opacity that depends on the zoom is left alone) */
+      ids.push(L.id);orig[L.id]=o;});}catch(e){}
+    return ids;}
+  function apply(map,names){
+    var key=names.join('|');if(key===last) return;last=key;
+    layers(map).forEach(function(id){try{
+      map.setPaintProperty(id,'text-opacity',names.length?['case',['in',['coalesce',['get','name'],''],['literal',names]],0,orig[id]]:orig[id]);}catch(e){}});}
+  function check(map){
+    if(busy) return;busy=true;
+    try{
+      var names=[];
+      if(mq&&mq.matches){
+        var ls=layers(map).filter(function(id){return !!map.getLayer(id)&&(map.getLayoutProperty(id,'visibility')!=='none');});
+        if(ls.length) map.queryRenderedFeatures([[0,0],[340,220]],{layers:ls}).forEach(function(f){var n=f.properties&&f.properties.name;if(n&&names.indexOf(n)<0) names.push(n);});}
+      apply(map,names.sort());
+    }catch(e){}
+    busy=false;}
+  function hook(){
+    var map=window.TN&&TN.app&&TN.app.map;
+    if(!map||!map.on){if(++tries<120) setTimeout(hook,1000);return;}
+    map.on('moveend',function(){check(map);});map.on('idle',function(){check(map);});
+    map.on('style.load',function(){ids=null;orig={};last='';});
+    if(mq&&mq.addEventListener) mq.addEventListener('change',function(){last='';check(map);});
+    check(map);}
+  hook();
 })();
 </script>
 </body>
