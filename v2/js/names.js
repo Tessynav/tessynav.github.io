@@ -84,17 +84,21 @@ TN.Names.prototype.pick=function(car,v,wide){
   const hd=(car.hd!=null?car.hd:0)*Math.PI/180,fx=Math.sin(hd),fz=-Math.cos(hd),moving=v>2.5;
   for(const ft of f){
     const p=ft.properties||{},nm=p.name;if(!nm||nm.length>40) continue;
-    const K=TN.Names.KIND[p.class];if(!K) continue;
+    let pc=p.class;
+    if(!TN.Names.KIND[pc]){   /* (Dec 20) a place the map files under another class: go by its shop / amenity / brand fields */
+      pc=TN.Names.kindOf(p.subclass||p.shop||p.amenity||p.class,nm,p.brand)||(p.shop||p.brand?'shop':null);
+      if(pc&&/^(bus|parking|charging|atm|bicycle)/i.test(String(p.class||p.subclass||''))) pc=null;}
+    const K=pc&&TN.Names.KIND[pc];if(!K) continue;
     if(p.class==='fuel'&&p.subclass&&p.subclass!=='fuel') continue;      /* (charging stations are not gas stations) */
     const g=ft.geometry;if(!g||g.type!=='Point') continue;
     const q=TN.toLocal(g.coordinates[0],g.coordinates[1]);
     const dx=q[0]-car.x,dz=q[1]-car.z,d=Math.hypot(dx,dz);
-    if(d<(p.class==='fuel'?5:14)||d>(wide?300:moving?110:90)) continue;
+    if(d<(pc==='fuel'?5:14)||d>(wide?TN.Names.FAR:moving?110:90)) continue;
     if(!wide&&moving&&(dx*fx+dz*fz)/d<0.25) continue;                           /* (ahead of you, within about 75 degrees) */
     const key=nm+'|'+Math.round(q[0]/40)+'|'+Math.round(q[1]/40);
     if(seen.has(key)) continue;seen.add(key);
-    const id=p.class+':'+nm+':'+Math.round(q[0])+':'+Math.round(q[1]);
-    out.push({id:id,name:nm,cls:p.class,x:q[0],z:q[1],d:d,sc:K[0]*30-d+(this.items&&this.items.has(id)?40:0),col:K[1]});
+    const id=pc+':'+nm+':'+Math.round(q[0])+':'+Math.round(q[1]);
+    out.push({id:id,name:nm,cls:pc,x:q[0],z:q[1],d:d,sc:K[0]*30-d+(this.items&&this.items.has(id)?40:0),col:K[1]});
   }
   out.sort((a,b)=>b.sc-a.sc);
   const keep=[];
@@ -103,9 +107,28 @@ TN.Names.prototype.pick=function(car,v,wide){
   return keep;
 };
 
+/* (Dec 20) the map's own `building` layer: a building with a name and a shop / amenity / brand field is a place too (centre of its box) */
+TN.Names.prototype.pickBuildings=function(car){
+  const map=this.scene&&this.scene.map;if(!map||!TN.srcFeat) return [];
+  let fs;try{fs=TN.srcFeat(map,'building');}catch(e){return [];}
+  const out=[];if(!fs) return out;
+  for(const ft of fs){const p=ft.properties||{},nm=p.name;if(!nm||nm.length>30||!(p.shop||p.amenity||p.brand)) continue;
+    if(TN.Names.SKIP.test(nm)) continue;
+    const cls=TN.Names.kindOf(p.shop||p.amenity,nm,p.brand)||'shop';if(!TN.Names.KIND[cls]) continue;
+    const g=ft.geometry;if(!g||(g.type!=='Polygon'&&g.type!=='MultiPolygon')) continue;
+    const ring=(g.type==='Polygon'?g.coordinates:g.coordinates[0])[0];if(!ring||ring.length<4) continue;
+    let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const q of ring){if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<y0)y0=q[1];if(q[1]>y1)y1=q[1];}
+    const q=TN.toLocal((x0+x1)/2,(y0+y1)/2),d=Math.hypot(q[0]-car.x,q[1]-car.z);if(d>TN.Names.FAR||d<10) continue;
+    const K=TN.Names.KIND[cls];
+    out.push({id:'b:'+nm+':'+Math.round(q[0])+':'+Math.round(q[1]),name:nm,cls:cls,x:q[0],z:q[1],d:d,sc:K[0]*30-d,col:K[1]});}
+  return out;
+};
+
 /* ---------- our own places list (Overture Maps places, built into places/<cx>_<cy>.json by the GitHub Action) ---------- */
 TN.Names.GRID=0.02;
 TN.Names.MAX=28;
+/* (Dec 20) draw distance: signs are chosen out to 330 m from the car and fade out between 260 m and 330 m (full strength to 260 m) */
+TN.Names.FAR=330;TN.Names.FADE0=260;
 TN.Names.SKIP=/\b(ATM|guichet|parking|stationnement|borne|charging|supercharger|bus stop|arr[eê]t|western union|insta.?cheques?|money ?mart|cash ?store|payday|siege social|siège social)\b/i;
 TN.Names.kindOf=function(cat,name,brand){
   /* consumer-facing places only (no offices, accountants, contractors, churches, schools, parks, cash machines, chargers) */
@@ -143,7 +166,7 @@ TN.Names.prototype.pickPlaces=function(car){
   if(!this.pl) return null;
   const G=TN.Names.GRID,ll=TN.fromLocal(car.x,car.z),cx=Math.floor(ll[0]/G),cy=Math.floor(ll[1]/G);
   const mid=this.pl.get(cx+'_'+cy);if(!mid) return null;                        /* (the car's own tile not here yet: use the map's own layer meanwhile) */
-  const R=300,out=[];
+  const R=TN.Names.FAR,out=[];
   for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++){const L=this.pl.get((cx+a)+'_'+(cy+b));if(!L) continue;
     for(const p of L){const dx=p.x-car.x,dz=p.z-car.z,d=Math.hypot(dx,dz);if(d>R||d<(p.cls==='fuel'?5:12)) continue;
       const K=TN.Names.KIND[p.cls]||[3,'#6b4fc9'];
@@ -190,6 +213,9 @@ TN.Names.prototype.update=function(){
       try{const mp=this.pick(car,0,true);for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
         lst.push(c);}}catch(e){}}
+    try{for(const c of this.pickBuildings(car)){   /* (building layer: only what the other two lists do not already show) */
+      if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
+      lst.push(c);}}catch(e){}
     lst.sort((a,b)=>(b.sc||0)-(a.sc||0));if(lst.length>TN.Names.MAX) lst.length=TN.Names.MAX;   /* (Dec 20: at most 28 signs at a time) */
     for(const c of lst) want.set(c.id,c);
     try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
@@ -201,7 +227,7 @@ TN.Names.prototype.update=function(){
     if(it&&it.pole&&now-(it.ft||it.t0||0)>3000){it.ft=now;let F=null;try{F=this.facade(c);}catch(e){}
       if(F){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);this.fc.set(id,F);it=null;}}
     if(!it){if((this._nn=(this._nn||0)+1)>4) continue;it=this.make(c,y0);if(!it) continue;it.t0=now;this.items.set(id,it);}
-    it.gone=0;it.target=1;it.s=Math.max(0.8,Math.min(1.8,Math.hypot(c.x-car.x,c.z-car.z)/60));}
+    it.gone=0;it.target=1;it.cx=c.x;it.cz=c.z;it.s=Math.max(0.8,Math.min(2.6,Math.hypot(c.x-car.x,c.z-car.z)/60));}
   for(const [id,it] of this.items){
     if(!want.has(id)){it.gone=(it.gone||0)+1;it.target=0;}
     if(it.gone>3){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);}}
@@ -210,8 +236,11 @@ TN.Names.prototype.update=function(){
 TN.Names.prototype.frame=function(){
   if(!this.items.size) return;
   let b=0;try{b=(this.scene.map.getBearing()||0)*Math.PI/180;}catch(e){}
+  let cam=null;try{const c=this.track.car,l=this.track.last;cam=c&&c.x!=null?{x:c.x,z:c.z}:(l&&l.x!=null?{x:l.x,z:l.z}:null);}catch(e){}   /* (the view camera sits behind the car: the car is the reference) */
   for(const it of this.items.values()){const t=it.target==null?1:it.target;it.a+=(t-it.a)*0.12;
-    for(const m of it.mats) m.opacity=it.a*(m.userData.o||1);it.g.visible=it.a>0.02;if(it.pole) it.g.rotation.y=-b;if(it.pole&&it.s){const k=it.g.scale.x+(it.s-it.g.scale.x)*0.1;it.g.scale.setScalar(k);}}
+    /* (Dec 20) distance fade: full to 260 m, gone at 330 m from the car */
+    let df=1;if(cam&&it.cx!=null){const d=Math.hypot(it.cx-cam.x,it.cz-cam.z);const u=Math.max(0,Math.min(1,(d-TN.Names.FADE0)/(TN.Names.FAR-TN.Names.FADE0)));df=1-u*u*(3-2*u);}
+    for(const m of it.mats) m.opacity=it.a*df*(m.userData.o||1);it.g.visible=it.a*df>0.02;if(it.pole) it.g.rotation.y=-b;if(it.pole&&it.s){const k=it.g.scale.x+(it.s-it.g.scale.x)*0.1;it.g.scale.setScalar(k);}}
 };
 TN.Names.prototype.make=function(c,y0){
   const T=globalThis.THREE;if(!T) return null;
@@ -248,8 +277,15 @@ TN.Names.prototype.make=function(c,y0){
     /* (Dec 8: signs of places with no building drawn showed up floating over roads and medians: only a gas station with no building keeps a pole sign, any other name is simply not put up) */
     if(c.cls!=='fuel'){
       /* (Dec 20) no wall of its own: a sign on a post at the sidewalk edge, 2.8 m high, facing the street (never on the road or in a building) */
-      const B=this.blade(c,ar,m,g,mats,y0);
-      if(!B){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}
+      let B=this.blade(c,ar,m,g,mats,y0);
+      if(!B){   /* (Dec 20) no street spot found: the sign still goes up, on a 2.8 m post at the place itself, unless that is inside a building */
+        let ins=false;try{ins=!!(TN.outOfBuilding&&TN.outOfBuilding(c.x,c.z));}catch(e){}
+        if(ins){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}
+        const H=Math.max(0.5,Math.min(0.9,1.8/ar)),W=H*ar,top=2.8;
+        const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
+        const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
+        const st=new T.Mesh(new T.CylinderGeometry(0.05,0.06,top,8),sm);st.position.set(0,top/2,-0.06);g.add(st);
+        g.position.set(c.x,y0||0,c.z);B={g:g,mats:mats,a:0,target:1,pole:true};}
       g.traverse(o=>{o.frustumCulled=false;});g.renderOrder=9;this.scene.three.scene.add(g);return B;}
     const H=1.3,W=Math.min(4.5,H*ar);const y=(c.cls==='fuel'?5:2.6)+H/2;
     const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,y,0);pl.renderOrder=9;g.add(pl);
@@ -265,15 +301,15 @@ TN.Names.prototype.make=function(c,y0){
 TN.Names.prototype.blade=function(c,ar,m,g,mats,y0){
   const T=globalThis.THREE,net=this.track&&this.track.net;if(!net||!net.near) return null;
   let best=null;
-  net.near(c.x,c.z,22,(w,i)=>{if(w.tun||w.br||w.pa||w.ramp||/motorway|trunk|service|track|path|footway|cycleway|pedestrian/.test(w.cls||'')) return;
+  net.near(c.x,c.z,34,(w,i)=>{if(w.tun||w.br||w.pa||w.ramp||/motorway|trunk|service|track|path|footway|cycleway|pedestrian/.test(w.cls||'')) return;
     const r=TN.seg(w,i,c.x,c.z),e=r.d-TN.width(w)/2;if(!best||e<best.e) best={w:w,r:r,e:e};});
-  if(!best||best.e>18) return null;
+  if(!best||best.e>30) return null;
   const r=best.r,hw=TN.width(best.w)/2;let dx=c.x-r.qx,dz=c.z-r.qz,dl=Math.hypot(dx,dz);
   if(dl<0.05){dx=-r.tz*(r.lat>=0?-1:1);dz=r.tx*(r.lat>=0?-1:1);dl=Math.hypot(dx,dz)||1;}
   dx/=dl;dz/=dl;                                   /* from the road toward the place */
   let W=Math.min(2.4,Math.max(1.2,0.55*ar)),H=Math.max(0.32,W/ar);if(H>0.9){H=0.9;W=H*ar;}
   let spot=null;
-  for(const off of [1.4,2.2,3.0,3.8]){const x=r.qx+dx*(hw+off),z=r.qz+dz*(hw+off);
+  for(const off of [1.4,2.2,3.0,3.8,5.0,6.5]){const x=r.qx+dx*(hw+off),z=r.qz+dz*(hw+off);
     if(net.nearOther&&net.nearOther(null,x,z,0.6)) continue;
     if(TN.outOfBuilding&&TN.outOfBuilding(x,z)) continue;
     spot=[x,z];break;}
@@ -291,16 +327,19 @@ TN.Names.prototype.face=function(name,col,br){
   const key=name+'|'+col+(br?'|'+br[1]:'');if(this.tex.has(key)) return this.tex.get(key);
   const T=globalThis.THREE;if(!T||typeof document==='undefined') return null;
   if(this.tex.size>90){const k=this.tex.keys().next().value;const o=this.tex.get(k);if(o&&o.dispose) o.dispose();this.tex.delete(k);}
-  const H=120,fs=64,c0=document.createElement('canvas').getContext('2d');c0.font='bold '+fs+'px system-ui,sans-serif';
-  const tw=Math.min(900,Math.ceil(c0.measureText(name).width));const W=tw+86;
+  const H=160,fs=84,c0=document.createElement('canvas').getContext('2d');c0.font='bold '+fs+'px system-ui,sans-serif';
+  const tw=Math.min(1100,Math.ceil(c0.measureText(name).width));const W=tw+112;
   const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
   const rr=(x,y,w,h,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();};
+  /* (Dec 20) crisp plaques: a brand-colour pill, a thin dark outline all round, and the lettering outlined in the opposite tone so it reads on any background */
+  const lum=h=>{const m=/^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(h||'');return m?(0.299*parseInt(m[1],16)+0.587*parseInt(m[2],16)+0.114*parseInt(m[3],16))/255:0;};
+  const text=(txt,x,fill,align)=>{g.textAlign=align;g.lineJoin='round';g.lineWidth=9;g.strokeStyle=lum(fill)>0.55?'rgba(0,0,0,.55)':'rgba(255,255,255,.55)';g.strokeText(txt,x,H/2+4,align==='center'?W-80:tw);g.fillStyle=fill;g.fillText(txt,x,H/2+4,align==='center'?W-80:tw);};
   g.textBaseline='middle';
-  if(br){g.fillStyle=br[1];rr(2,2,W-4,H-4,16);g.fill();g.strokeStyle='rgba(255,255,255,.55)';g.lineWidth=5;rr(9,9,W-18,H-18,11);g.stroke();
-    g.fillStyle=br[2];g.font='italic bold '+fs+'px system-ui,sans-serif';g.textAlign='center';g.fillText(name,W/2,H/2+3,W-60);}
-  else{g.fillStyle='rgba(20,24,30,.9)';rr(2,2,W-4,H-4,18);g.fill();
-    g.fillStyle=col;rr(2,2,34,H-4,18);g.fill();g.fillRect(20,2,16,H-4);
-    g.fillStyle='#fff';g.font='bold '+fs+'px system-ui,sans-serif';g.textAlign='left';g.fillText(name,56,H/2+3,tw);}
-  const t=new T.CanvasTexture(c);if(T.SRGBColorSpace) t.colorSpace=T.SRGBColorSpace;t.anisotropy=4;t.userData.ar=W/H;
+  if(br){g.fillStyle='rgba(0,0,0,.7)';rr(0,0,W,H,24);g.fill();g.fillStyle=br[1];rr(5,5,W-10,H-10,20);g.fill();g.strokeStyle=lum(br[1])>0.55?'rgba(0,0,0,.55)':'rgba(255,255,255,.7)';g.lineWidth=5;rr(14,14,W-28,H-28,14);g.stroke();
+    g.font='italic bold '+fs+'px system-ui,sans-serif';text(name,W/2,br[2],'center');}
+  else{g.fillStyle='rgba(255,255,255,.85)';rr(0,0,W,H,26);g.fill();g.fillStyle='rgba(14,18,24,.96)';rr(4,4,W-8,H-8,23);g.fill();
+    g.fillStyle=col;rr(4,4,46,H-8,23);g.fill();g.fillRect(28,4,22,H-8);
+    g.font='bold '+fs+'px system-ui,sans-serif';text(name,74,'#ffffff','left');}
+  const t=new T.CanvasTexture(c);if(T.SRGBColorSpace) t.colorSpace=T.SRGBColorSpace;t.anisotropy=8;t.userData.ar=W/H;
   this.tex.set(key,t);return t;
 };
