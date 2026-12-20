@@ -1822,7 +1822,8 @@ TN.Nav.prototype.place=function(base,L,now,dt){
        it eases back to its own place, and the car rides on it. Blended by how much of a turn this is) */
     /* (only at real turns, not gentle bends of the road: in bends it pulled the car about 1 m sideways onto the route's
        middle and back, trip 22:08 on Rue des Mésanges) */
-    if(TN.railTurns()){const tw0=this.turnWeight(true);if(tw0>0) lc=lc+(lo-lc)*tw0;}
+    let twC=0;
+    if(TN.railTurns()){const tw0=this.turnWeight(false);twC=tw0;if(tw0>0) lc=lc+(lo-lc)*tw0;}   /* (v167: also round the curves with no instruction: the line and the car stay on the route's rounded curve) */
     /* (v3, Nov 18: v2 kept the line still while the car was within 1.3 m of it and slid it over only past that, so the
        car looked like it was chasing the line (trip 13:46). Back to the line following the car smoothly (about 1 s), which
        drove well in the morning (trip 08:22); kept from v2: more than 5 m off is somewhere else (a parking lot, a service
@@ -1831,7 +1832,12 @@ TN.Nav.prototype.place=function(base,L,now,dt){
        the car. Until the car first reaches 15 km/h after a route starts, the line stays on the road, like Tesla's own
        navigation; after that it follows the car again, also when stopped at a light in a turn lane) */
     if(!this.latGo&&L.v>=4.2) this.latGo=true;
-    this._lc=lc-lo;const dd=lc-lo,far=Math.abs(dd)>5||!this.latGo,cur=this.latD==null?lo:this.latD;let nx;
+    this._lc=lc-lo;const dd=lc-lo,cur=this.latD==null?lo:this.latD;let nx;
+    /* (v167) the line leaves its own place only when the car is really in another lane or a turn lane: 2.4 to 5.5 m from it, for
+       more than 1.5 s in a row. Smaller wiggles (road joins, GPS noise) leave it centred, so it never shifts left and right.
+       Mid-corner on rails the car is on the route's curve, so there is nothing to separate from. */
+    {const ad=Math.abs(dd);if(this.latGo&&ad>=2.4&&ad<=5.5&&twC<0.5) this.latSep=(this.latSep||0)+dt;else this.latSep=0;}
+    const far=!(this.latGo&&this.latSep>1.5);
     /* (Nov 18, trip 21:58 report: in turns the line trailed the car by about a second. Small gaps (wobble, under 0.5 m)
        are still followed calmly in about 1 s; bigger gaps (a turn, a lane change) up to 5 times faster) */
     if(!far){const u=Math.min(1,Math.max(0,(Math.abs(lc-cur)-0.5)/1.5));nx=cur+(lc-cur)*Math.min(1,dt*(1+4*u));}
@@ -2400,4 +2406,3 @@ TN.Nav.prototype.roccoArriveShow=function(text,charging){
   document.body.appendChild(el);
   clearTimeout(this.rarrT);this.rarrT=setTimeout(()=>{try{el.remove();}catch(e){}},9400);
 };
-
