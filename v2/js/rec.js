@@ -9,6 +9,15 @@ function capped(rows,row,limit,diag){
   // Preserve the opening trace, then stop growing the encrypted payload.
   if(rows.length<limit)rows.push(row);else diag.dropped++;
 }
+/* (Dec 20) long drives: the display frames are a rolling window of the last 3,600 (about the last minute at 60 frames a second), the
+   snapshots the last 20, and after the first 5 minutes the GPS fixes and the car's path are kept once a second, so a 60-90 minute drive
+   stays a small file. The window is trimmed in steps of 256, and exactly to 3,600 when the drive is saved. */
+const FRAMES_KEEP=3600,SHOTS_KEEP=20,SLOW_AFTER=300000;
+function ringFrames(d,row){d.frames.push(row);if(d.frames.length>FRAMES_KEEP+256){const n=d.frames.length-FRAMES_KEEP;d.frames.splice(0,n);d.framesDropped=(d.framesDropped||0)+n;}}
+function trimRec(R){const d=R&&R.diag;if(d&&d.frames&&d.frames.length>FRAMES_KEEP){const n=d.frames.length-FRAMES_KEEP;d.frames.splice(0,n);d.framesDropped=(d.framesDropped||0)+n;}}
+/* a new snapshot; beyond 20 the oldest goes (a snapshot taken because something looked wrong is the last to go) */
+function pushShot(R,row){R.shots.push(row);
+  while(R.shots.length>SHOTS_KEEP){let i=R.shots.findIndex(q=>!q[2]);if(i<0||i>=R.shots.length-1) i=0;R.shots.splice(i,1);}}
 TN.Rec.prototype.event=function(kind,data){
   const d=this.rec?.diag;if(d)capped(d.events,[this.t(),kind,data],2048,d);
 };
@@ -24,12 +33,12 @@ TN.Rec.prototype.displayFrame=function(frame,gap,track,raw,draw,map,policy,net,f
   if(key===this.displayKey&&t-this.displayAt<500&&gap<=50)return;
   this.displayKey=key;this.displayAt=t;
   const camera=map.getCenter();
-  capped(d.frames,{frame,t,gap:Math.round(gap),engine:track.engine||'V46',owner:track.presentationState??null,
+  ringFrames(d,{frame,t,gap:Math.round(gap),engine:track.engine||'V46',owner:track.presentationState??null,
     raw,draw,camera:[camera.lng,camera.lat,map.getBearing(),map.getPitch(),map.getZoom(),follow],
     road:[s?.candidate??null,s?.predicted??null,s?.confirmed??null,track.car?.s??null,track.car?.lat??null,s?.roadConfidence??null],
     vertical:[s?.vertical??null,track.verticalSurface?.hit?.s??null,!!track.verticalExpired,s?.verticalStatus??null,s?.rejection??null],
     revisions:[net.ver,net.hVer??0,track.revision??null,track.heightRevision??null,worker?.ver??null,worker?.hVer??null],
-    surface:policy??null},4800,d);
+    surface:policy??null});
 };
 TN.Rec.prototype.start=function(){
   this.videoUnavailable=!!this.video||!TN.videoQueue?.enabled()||!TN.up.get('pass');
@@ -87,7 +96,7 @@ TN.Rec.prototype.shoot=function(canvas,map){
   const since=now-(this.shotT||0),why=this.shotWhy;
   /* (Dec 7: a picture every 1.5 s, like a slow video I can read straight from the trip file (the private video goes to a store I cannot open); slower after 600 pictures so a long drive never fills up) */
   const due=since>(R.shots.length>600?4000:1500),ev=why&&since>1000;
-  if(!(due||ev)||R.shots.length>=1100||this.shotPending)return;
+  if(!(due||ev)||this.shotPending)return;
   const w=320,h=Math.max(1,Math.round(320*canvas.height/canvas.width)),stamp=this.t();
   const save=source=>{
     if(this.rec!==R)return;
@@ -96,7 +105,7 @@ TN.Rec.prototype.shoot=function(canvas,map){
     if(this.cv.width!==w||this.cv.height!==h){this.cv.width=w;this.cv.height=h;}
     this.cx.drawImage(source,0,0,w,h);
     try{this.topCheck(map);}catch{}
-    R.shots.push([stamp,this.cv.toDataURL('image/jpeg',0.6),ev?why:'']);
+    pushShot(R,[stamp,this.cv.toDataURL('image/jpeg',0.6),ev?why:'']);
     TN.prof?.('record-snapshot-encode',performance.now()-t);
   };
   this.shotT=now;this.shotWhy=null;
@@ -117,7 +126,7 @@ TN.Rec.prototype.shoot=function(canvas,map){
       clearTimeout(timeout);this.shotPending=false;
       if(this.rec!==R||!data.jpeg)return;
       try{this.topCheck(map,data.signature,data.sum);}catch{}
-      R.shots.push([stamp,data.jpeg,ev?why:'']);
+      pushShot(R,[stamp,data.jpeg,ev?why:'']);
     };
     const t=performance.now();
     try{
@@ -187,11 +196,13 @@ TN.Rec.prototype.videoFrame=function(canvas){
 
 TN.Rec.prototype.gps=function(c){
   if(!this.rec) return;
+  {const t=this.t();if(t>SLOW_AFTER&&t-(this.lastG||0)<1000) return;this.lastG=t;}   /* (after 5 minutes: one fix a second) */
   this.rec.g.push([this.t(),+c.latitude.toFixed(7),+c.longitude.toFixed(7),Math.round((c.accuracy||0)*10)/10,
     c.speed==null?null:Math.round(c.speed*100)/100,c.heading==null||isNaN(c.heading)?null:Math.round(c.heading*10)/10]);
 };
 TN.Rec.prototype.frame=function(car,zoom,follow){
   if(!this.rec||!car) return;
+  {const t=this.t();if(t>SLOW_AFTER&&t-(this.lastF||0)<1000) return;this.lastF=t;}   /* (after 5 minutes: one point a second) */
   const ll=TN.fromLocal(car.x,car.z),r=v=>Math.round(v*10)/10;
   this.rec.f.push([this.t(),+ll[1].toFixed(7),+ll[0].toFixed(7),r(car.hd),car.snapped?1:0,car.snapped?car.cls:'',r(car.lat||0),follow?1:0,
     Math.round(zoom*100)/100,(car.y||0)>0.5?1:0,r(car.y||0),'v2',car.snapped?car.wid:0]);
@@ -205,7 +216,7 @@ TN.Rec.prototype.second=function(fps,worst){
 };
 TN.Rec.prototype.save=function(){
   if(!this.rec) return;
-  this.rec.dur=this.t();
+  this.rec.dur=this.t();trimRec(this.rec);
   /* (snapshots are too big for the browser storage: the crash backup keeps the drive data only) */
   try{localStorage.setItem('tn2_rec',JSON.stringify(Object.assign({},this.rec,{shots:undefined})));}catch(e){
     /* too big for the browser storage: keep the newest part */
@@ -274,13 +285,21 @@ TN.up={
     const token=TN.up.get('token'),pass=TN.up.get('pass'),repo=TN.up.get('repo')||'Tessynav/tessynav-trips';
     if(!token||!pass) throw new Error('Upload is not set up in this browser yet. Your drive is kept here: tap Set up.');
     const body=await TN.up.encrypt(trip,pass);
+    const kb=Math.round(body.length*4/3/1024),say=t=>{try{if(TN.panel) TN.panel(t,[]);}catch(e){}};
+    say('Uploading trip ('+kb+' KB)…');
     let name=TN.up.name(trip);
-    const put=n=>fetch('https://api.github.com/repos/'+repo+'/contents/trips/'+n+'.json',{method:'PUT',
+    const put1=n=>fetch('https://api.github.com/repos/'+repo+'/contents/trips/'+n+'.json',{method:'PUT',
       headers:{'Accept':'application/vnd.github+json','Content-Type':'application/json','Authorization':'Bearer '+token},
       body:JSON.stringify({message:'Trip '+n,content:btoa(body)})});
+    /* (a hiccup of the mobile connection, a timeout or a server error: one more try after 2 s) */
+    const put=async n=>{let r=null;
+      try{r=await put1(n);}catch(e){r=null;}
+      if(!r||r.status>=500||r.status===408||r.status===429){say('Connection hiccup, trying again… ('+kb+' KB)');await new Promise(ok=>setTimeout(ok,2000));r=await put1(n);}
+      return r;};
     let r=await put(name);
     for(let i=0;i<3&&r.status===422;i++){name=TN.up.name(trip)+'-'+Math.random().toString(36).slice(2,5);r=await put(name);}
     if(!r.ok) throw new Error('GitHub '+r.status);
+    say('Uploaded! Ready for Phone QR');
     return name;
   }
 };
