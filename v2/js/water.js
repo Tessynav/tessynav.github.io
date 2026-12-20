@@ -8,8 +8,30 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.Water=function(scene){
+  TN.waterMap=()=>scene.map;
   this.scene=scene;this.cells=new Map();this.t=0;this.night=0;this.mat=null;this.lampT=0;
   this.on=!(typeof location!=='undefined'&&/[?&]water=0/.test(location.search));
+};
+/* (Dec 20) is this spot (local x,z) in the map's water? Used by the roads, so a bridge pier is not put in the middle of a canal.
+   The water shapes are the ones the map has loaded (shared with the trees and the animated water), with a box for each */
+TN.waterAt=function(x,z){
+  const map=TN.waterMap&&TN.waterMap();if(!map) return false;
+  let fs;try{fs=TN.srcFeat(map,'water');}catch(e){return false;}
+  if(!fs||!fs.length) return false;
+  let I=TN._wIdx;
+  if(!I||I.f!==fs){const list=[];
+    for(const f of fs){const g=f.geometry;if(!g) continue;
+      const polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+      for(const rings of polys){const r=rings[0];if(!r||r.length<4) continue;let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;
+        for(const q of r){if(q[0]<a0)a0=q[0];if(q[0]>a1)a1=q[0];if(q[1]<b0)b0=q[1];if(q[1]>b1)b1=q[1];}
+        list.push({rings:rings,bb:[a0,a1,b0,b1]});}}
+    I=TN._wIdx={f:fs,list:list};}
+  const ll=TN.fromLocal(x,z),lo=ll[0],la=ll[1];
+  const inR=(R)=>{let c=false;for(let i=0,j=R.length-1;i<R.length;j=i++){const a=R[i],b=R[j];if((a[1]>la)!==(b[1]>la)&&lo<(b[0]-a[0])*(la-a[1])/(b[1]-a[1])+a[0]) c=!c;}return c;};
+  for(const u of I.list){const b=u.bb;if(lo<b[0]||lo>b[1]||la<b[2]||la>b[3]) continue;
+    if(!inR(u.rings[0])) continue;let hole=false;for(let k=1;k<u.rings.length;k++) if(inR(u.rings[k])){hole=true;break;}
+    if(!hole) return true;}
+  return false;
 };
 TN.Water.prototype.material=function(){
   if(this.mat) return this.mat;
@@ -102,6 +124,8 @@ TN.Water.prototype.build=function(polys){
   g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('aShore',new THREE.Float32BufferAttribute(sh,1));g.setIndex(idx);
   const m=new THREE.Mesh(g,this.material());m.frustumCulled=false;m.renderOrder=-1;return m;
 };
+/* what a cell was built from: how many water shapes and how many points (a new map tile makes both grow) */
+TN.Water.prototype.sig=function(polys){let n=0;for(const rings of polys) for(const r of rings) n+=r.length;return polys.length+':'+n;};
 TN.Water.prototype.free=function(k){const e=this.cells.get(k);if(!e) return;if(e.mesh){this.scene.three.scene.remove(e.mesh);e.mesh.geometry.dispose();}this.cells.delete(k);};
 TN.Water.prototype.update=function(dt,lng,lat,car){
   if(!this.on||!this.scene.three) return;
@@ -120,6 +144,14 @@ TN.Water.prototype.update=function(dt,lng,lat,car){
   }
   const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL),now=performance.now();
   for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number);if(Math.abs(x-cx)>3||Math.abs(y-cy)>3) this.free(k);}
+  /* (Dec 20) every area is looked at again about every 10 s (one area a second): if more water has come in from the map since it was
+     built, the area's water is built again, the new one in place before the old is dropped (no gap, no seam against the map's water) */
+  if(now-(this.rcT||0)>1000){this.rcT=now;
+    for(const [k,e] of this.cells){if(now-(e.ct||e.t)<10000||(!e.n&&e.tries<3)) continue;
+      const polys=this.collect(k);e.ct=now;const sg=this.sig(polys);if(sg===e.sig) break;
+      const mesh=polys.length?this.build(polys):null;if(mesh) S.three.scene.add(mesh);
+      if(e.mesh){S.three.scene.remove(e.mesh);e.mesh.geometry.dispose();}
+      e.mesh=mesh;e.n=polys.length;e.sig=sg;break;}}
   /* one missing area per call (retried later if the map had not loaded its water yet) */
   let best=null;
   for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){
@@ -131,6 +163,6 @@ TN.Water.prototype.update=function(dt,lng,lat,car){
   const t0=performance.now();this.free(best.k);
   const polys=this.collect(best.k),mesh=polys.length?this.build(polys):null;
   if(mesh) S.three.scene.add(mesh);
-  this.cells.set(best.k,{mesh:mesh,n:polys.length,t:now,tries:best.tries});
+  this.cells.set(best.k,{mesh:mesh,n:polys.length,t:now,tries:best.tries,sig:this.sig(polys),ct:now});
   TN.prof('water',performance.now()-t0);
 };

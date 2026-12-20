@@ -2143,7 +2143,16 @@ TN.Net.prototype.roadAt=function(m){
   this.near(m.x,m.z,8,(w,i)=>{if(w.br||w.tun) return;const r=TN.seg(w,i,m.x,m.z);if(r.d<TN.width(w)/2+8&&(!best||r.d<best.d)) best={w:w,i:i,u:r.u,d:r.d};});
   return best;
 };
+/* (Dec 20) things drawn on a street that is climbing (an overpass approach, a ramp): the poles, paint and signs were drawn at ground
+   level and sank into the rising asphalt. Up to 0.35 m they are lifted by the street's height at the junction; above that
+   (a raised street with no real junction at ground level) they are left out. TN.liftNew moves the y of what was just added. */
+TN.liftNew=function(G,from,h){if(!G||!h) return;const p=G.p;for(let k=from+1;k<p.length;k+=3) p[k]+=h;};
 TN.Net.prototype.drawCrosswalk=function(L,m){
+  const r0=this.roadAt(m);const h0=r0&&r0.w&&r0.w.hs?(r0.w.hs[Math.min(r0.i,r0.w.pts.length-1)]||0):0;
+  if(h0>0.35) return;
+  const f=L.mark.p.length;this.drawCrosswalk0(L,m);TN.liftNew(L.mark,f,h0);
+};
+TN.Net.prototype.drawCrosswalk0=function(L,m){
   const r=this.roadAt(m);if(!r||r.w.ramp||TN.width(r.w)>30) return;
   const w=r.w,P=w.pts,i=Math.min(r.i,P.length-2),A=P[Math.max(0,i===r.i?i:i)],B=P[i+1];
   const len=Math.hypot(B[0]-A[0],B[1]-A[1])||1,ux=(B[0]-A[0])/len,uz=(B[1]-A[1])/len,nx=uz,nz=-ux;
@@ -2172,7 +2181,7 @@ TN.Net.prototype.signPlace=function(m){
     const rx=-dz,rz=dx,hw=TN.width(w)/2,bx=r.exact?P[i0][0]:m.x,bz=r.exact?P[i0][1]:m.z;
     for(const [db,ds] of [[0,0],[3,0],[0,1.5],[6,0]]){const x=bx-dx*db+rx*(hw+1.5+ds),z=bz-dz*db+rz*(hw+1.5+ds);
       if(this.nearOther(null,x,z,0.4)) continue;
-      return {x:x,z:z,dx:dx,dz:dz,rx:rx,rz:rz,lx:bx,lz:bz,hw:hw,ow:w.ow,way:w};}
+      return {x:x,z:z,dx:dx,dz:dz,rx:rx,rz:rz,lx:bx,lz:bz,hw:hw,ow:w.ow,way:w,h:(w.hs&&w.hs[Math.min(i0,P.length-1)])||0};}
     return null;
   }
   if(dir) J=findJ(dir);
@@ -2195,7 +2204,7 @@ TN.Net.prototype.approachPlace=function(w,j,dir){
   for(const [db,ds] of [[0,0],[2,0],[0,1],[4,0],[2,1],[6,0.5],[-1.5,0.8]]){
     const bk=back+db,sd=hw+1.2+ds,x=P[j][0]-dx*bk+rx*sd,z=P[j][1]-dz*bk+rz*sd;
     if(inRoad(x,z)) continue;
-    return {x:x,z:z,dx:dx,dz:dz,rx:rx,rz:rz,lx:P[j][0]-dx*(bk-0.8),lz:P[j][1]-dz*(bk-0.8),jx:P[j][0],jz:P[j][1],hw:hw,ow:w.ow,way:w};
+    return {x:x,z:z,dx:dx,dz:dz,rx:rx,rz:rz,lx:P[j][0]-dx*(bk-0.8),lz:P[j][1]-dz*(bk-0.8),jx:P[j][0],jz:P[j][1],hw:hw,ow:w.ow,way:w,h:(w.hs&&w.hs[j])||0};
   }
   return null;
 };
@@ -2238,6 +2247,8 @@ TN.Net.prototype.drawSignal=function(L,m,done){
   for(const S of this.signalPlaces(m)){
     /* the same approach can be reached from two mapped lights: draw it once */
     const key=Math.round(S.x/3)+','+Math.round(S.z/3);if(done.has(key)) continue;done.add(key);
+    const h0=S.h||0;if(h0>0.35) continue;
+    const f0=[G.p.length,L.glow?L.glow.p.length:0,L.mark.p.length];
     const top=6.2,post=TN.C.post;
     TN.box(G,S.x,S.z,S.dx,S.dz,0.22,0.22,0,top+0.2,post);
     /* arm towards the middle of the lanes going into the junction */
@@ -2269,10 +2280,15 @@ TN.Net.prototype.drawSignal=function(L,m,done){
     const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
     const p=(o,a)=>[SL[0]+S.rx*o+S.dx*a,y,SL[1]+S.rz*o+S.dz*a];
     TN.quad(L.mark,p(o0,-0.2),p(o1,-0.2),p(o1,0.2),p(o0,0.2),TN.C.white);
+    if(h0){TN.liftNew(G,f0[0],h0);if(L.glow) TN.liftNew(L.glow,f0[1],h0);TN.liftNew(L.mark,f0[2],h0);}
   }
 };
 /* (Nov 25 pm) the small corner signs are back (the driver preferred them): TN.FLOATSIGNS=true would turn them off again */
 TN.Net.prototype.drawSign=function(L,m){
+  const S0=this.signPlace(m);if(!S0) return;const h0=S0.h||0;if(h0>0.35) return;
+  const f=[L.road.p.length,L.mark.p.length];this.drawSign0(L,m);if(h0){TN.liftNew(L.road,f[0],h0);TN.liftNew(L.mark,f[1],h0);}
+};
+TN.Net.prototype.drawSign0=function(L,m){
   const S=this.signPlace(m);if(!S) return;
   /* (Nov 25) the sign itself now floats above the roadside (floatsigns.js); only the stop line is painted here */
   if(TN.FLOATSIGNS===true){if(m.kind==='s'){const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
@@ -2978,12 +2994,13 @@ TN.Net.prototype.drawWay=function(L,w,runs){
     if(w.br&&(w.hs?Math.max(...w.hs):w.H)>=3){
       const icePier=w.id===164714349&&w.name==='Rue Estacade-du-Pont-Champlain';
       const step=icePier?2280/72:W>=9?36:28;
+      let lastPier=-1e9;
       for(let s=Math.ceil(w.cum[a]/step)*step+step/2;s<w.cum[b];s+=step){
         let i=0;while(i<P.length-2&&w.cum[i+1]<s) i++;
-        const sg=w.cum[i+1]-w.cum[i]||1,t=(s-w.cum[i])/sg;
-        const dh=TN.heightAt(w,s);if(dh<3) continue;
-        const x=P[i][0]+(P[i+1][0]-P[i][0])*t,z=P[i][1]+(P[i+1][1]-P[i][1])*t;
-        const ux=(P[i+1][0]-P[i][0])/sg,uz=(P[i+1][1]-P[i][1])/sg,nx=-uz,nz=ux;
+        let sg=w.cum[i+1]-w.cum[i]||1,t=(s-w.cum[i])/sg;
+        let dh=TN.heightAt(w,s);if(dh<3) continue;
+        let x=P[i][0]+(P[i+1][0]-P[i][0])*t,z=P[i][1]+(P[i+1][1]-P[i][1])*t;
+        let ux=(P[i+1][0]-P[i][0])/sg,uz=(P[i+1][1]-P[i][1])/sg,nx=-uz,nz=ux;
         if(w.name==='Pont Samuel-De Champlain'&&this.champlainUnsupportedSpan(x,z,ux,uz,36))continue;
         if(icePier){
           // Transverse 16 m low ice-control pier. Use a coarse footprint
@@ -2992,6 +3009,16 @@ TN.Net.prototype.drawWay=function(L,w,runs){
             TN.box(L.road,x,z,ux,uz,3.7,16,0,dh-1.2,TN.C.pier);
           continue;
         }
+        /* (Dec 20) not in the middle of a canal or a narrow river */
+        {const pw=this.pierWater(x,z,ux,uz);
+          if(pw&&pw.skip) continue;
+          if(pw&&pw.delta){const s2=s+pw.delta;if(s2<=w.cum[a]+1||s2>=w.cum[b]-1) continue;
+            i=0;while(i<P.length-2&&w.cum[i+1]<s2) i++;sg=w.cum[i+1]-w.cum[i]||1;t=(s2-w.cum[i])/sg;
+            dh=TN.heightAt(w,s2);if(dh<3) continue;
+            x=P[i][0]+(P[i+1][0]-P[i][0])*t;z=P[i][1]+(P[i+1][1]-P[i][1])*t;
+            ux=(P[i+1][0]-P[i][0])/sg;uz=(P[i+1][1]-P[i][1])/sg;nx=-uz;nz=ux;
+            if(Math.abs(s2-lastPier)<8) continue;lastPier=s2;}
+          else lastPier=s;}
         const cols=W>=9?[-W*0.3,W*0.3]:[0];
         let onRoad=false;
         for(const o of cols) if(this.pavementConflict(x+nx*o,z+nz*o,.9,-.25,dh-1.2,w))onRoad=true;
@@ -3081,6 +3108,18 @@ TN.Net.prototype.widthsAlong=function(w){
   return out;
 };
 /* piers under the high part of ramps */
+/* (Dec 20) a pier of a bridge that would stand in water: narrow water (a canal, a small river, under 70 m across along the bridge)
+   gets no pier in the middle: the pier moves along the bridge to the nearest dry ground (up to 40 m), or is left out. Wide water
+   (the big rivers) keeps its piers. Returns null (dry, or no water data), {wide:true}, {delta:metres along the bridge} or {skip:true} */
+TN.Net.prototype.pierWater=function(x,z,ux,uz){
+  if(typeof TN.waterAt!=='function'||!TN.waterAt(x,z)) return null;
+  const run=sg=>{let d=0;while(d<90&&TN.waterAt(x+ux*sg*(d+1),z+uz*sg*(d+1))) d+=2;return d;};
+  const f=run(1),bk=run(-1);if(f+bk>=70) return {wide:true};
+  /* nearest dry ground, with 2 m to spare from the water's edge */
+  const dry=(d)=>!TN.waterAt(x+ux*d,z+uz*d)&&!TN.waterAt(x+ux*(d+2),z+uz*(d+2))&&!TN.waterAt(x+ux*(d-2),z+uz*(d-2));
+  for(let d=2;d<=40;d+=2){const a=f<bk?[d,-d]:[-d,d];for(const q of a) if(dry(q)) return {delta:q};}
+  return {skip:true};
+};
 TN.Net.prototype.rampPiers=function(L,w,a,b){
   const P=w.pts,W=w.w,step=32;
   for(let s=Math.ceil(w.cum[a]/step)*step+step/2;s<w.cum[b];s+=step){
