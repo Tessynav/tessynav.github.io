@@ -656,13 +656,21 @@ TN.Nav.prototype.setRoute=function(rt){
     for(let i=0;i<pts.length-1;i++){const A=pts[i],B=pts[i+1];q.push([A[0]*0.75+B[0]*0.25,A[1]*0.75+B[1]*0.25],[A[0]*0.25+B[0]*0.75,A[1]*0.25+B[1]*0.75]);}
     q.push(pts[pts.length-1]);pts.length=0;for(const p of q) pts.push(p);}
   const cum=[0];for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
+  /* (Dec 20, trip 13:46 at 14:27, a loop ramp: the route's own points were 100-200 m apart there, so the line ran straight
+     across the curve, up to 14.5 m off the road, farther than the 7 m the road snapping looks. For every point: how far it is
+     from the nearest of the route's own points. Over 15 m = inside a sparse stretch, where the snapping looks farther.) */
+  const sp=new Float32Array(pts.length);
+  {let k=0;for(let i=0;i<pts.length;i++){const q=pts[i];while(k<rnd.length-1&&Math.hypot(rnd[k+1][0]-q[0],rnd[k+1][1]-q[1])<=Math.hypot(rnd[k][0]-q[0],rnd[k][1]-q[1])) k++;
+    sp[i]=Math.hypot(rnd[k][0]-q[0],rnd[k][1]-q[1]);}}
+  /* (a point right at one of the route's own points, at the end of a long gap, is as far off the curve as the gap's middle) */
+  {const s0=Float32Array.from(sp);let lo=0,hi=0;for(let i=0;i<pts.length;i++){while(cum[i]-cum[lo]>20) lo++;while(hi<pts.length-1&&cum[hi+1]-cum[i]<=20) hi++;let m=0;for(let j=lo;j<=hi;j++) if(s0[j]>m) m=s0[j];sp[i]=m;}}
   const steps=[];let legN=0;const legCount=rt.legs.length;let annPrev=null;for(const lg of rt.legs){legN++;for(const s of lg.steps){const q=TN.toLocal(s.maneuver.location[0],s.maneuver.location[1]);
     let bi=0,bd=1e18;for(let i=0;i<pts.length;i++){const d=(pts[i][0]-q[0])**2+(pts[i][1]-q[1])**2;if(d<bd){bd=d;bi=i;}}
     steps.push({at:cum[bi],type:s.maneuver.type,mod:s.maneuver.modifier||'',exit:s.maneuver.exit,name:s.name||'',ref:s.ref||'',dest:s.destinations||'',exits:s.exits||'',lanes:(s.intersections&&s.intersections[0]&&s.intersections[0].lanes)||null,stop:s.maneuver.type==='arrive'&&legN<legCount?legN:0,
       ann:annPrev});
     annPrev=(s.voiceInstructions||[]).map(v=>({d:v.distanceAlongGeometry,text:v.announcement})).sort((a,b)=>b.d-a.d);}}
   this.said=new Set();
-  this.route={pts:pts,cum:cum,L:cum[cum.length-1],dur:rt.duration,dist:rt.distance,steps:steps,hy:null,traffic:!!rt.traffic,typ:rt.duration_typical||null};
+  this.route={pts:pts,cum:cum,sp:sp,L:cum[cum.length-1],dur:rt.duration,dist:rt.distance,steps:steps,hy:null,traffic:!!rt.traffic,typ:rt.duration_typical||null};
   /* traffic per stretch (from the route's congestion levels), placed along the line by distance */
   {const cong=[];for(const lg of rt.legs||[]) if(lg.annotation&&lg.annotation.congestion) cong.push(...lg.annotation.congestion);
    const C=rt.geometry.coordinates,D=[0];for(let i=1;i<C.length;i++) D.push(D[i-1]+TN.distLL(C[i-1],C[i]));
@@ -785,11 +793,15 @@ TN.Nav.prototype.fitRange=function(i0,i1){
         ver:net.ver,hVer:net.hVer||0,section:hybrid};
       continue;
     }
-    if(!section)net.near(p[0],p[1],15,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>TN.width(w)/2+7) return;
+    /* inside a sparse stretch of the route (its own points over 30 m apart) the line is a chord that can be 15 m off a curved
+       road: look farther (up to 20 m more than half the road's width), but only at a road that runs the same way as the route */
+    const sparse=!!(R.sp&&R.sp[i]>15);
+    if(!section)net.near(p[0],p[1],sparse?32:15,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>TN.width(w)/2+(sparse?20:7)) return;
+      if(sparse&&r.d>TN.width(w)/2+7&&Math.abs(r.tx*ux+r.tz*uz)<0.85) return;
       if(w.ow&&(r.tx*ux+r.tz*uz)*(w.ow===-1?-1:1)<0.3) return;   /* (the other carriageway of a divided road, or a one-way going the other way) */
       const h0=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);
       const sc=r.d+(1-Math.abs(r.tx*ux+r.tz*uz))*20+(prev==null?0:Math.abs(h0-prev)*4)+(prevW!=null&&w.id!==prevW?6:0);
-      if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,lane:w.ow?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id};});
+      if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,rb:!!(w.ramp||w.br||(h0>1.5)),lane:w.ow?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id};});
     /* turning here (direction changes over 20 degrees within about 10 m): keep the arc, no snapping */
     let turnHere=false;{const a=R.pts[Math.max(0,i-15)],b=R.pts[i],c2=R.pts[Math.min(R.pts.length-1,i+15)];
       const h1=Math.atan2(b[0]-a[0],-(b[1]-a[1])),h2=Math.atan2(c2[0]-b[0],-(c2[1]-b[1]));let dh=Math.abs(h2-h1)*180/Math.PI;if(dh>180) dh=360-dh;turnHere=dh>20;}
@@ -801,10 +813,10 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     /* (Nov 25, trip 14:40: "turning" was judged over about 75 m each way, so on every curvy road the shift faded to
        nothing and the line fell back on Mapbox's own shape, 2-4 m beside our road. A point whose road runs the same way
        as the route (a curve, not a corner across an intersection) now always stays on our road) */
-    const follows=best&&best.dot>0.94&&Math.hypot(best.dx,best.dz)<best.hw+2.5;
+    const follows=best&&((best.dot>0.94&&Math.hypot(best.dx,best.dz)<best.hw+2.5)||(sparse&&best.dot>0.85&&Math.hypot(best.dx,best.dz)<best.hw+20));   /* (in a sparse stretch a loop ramp is the road itself: keep the snap) */
     if(best&&turnHere&&!ring&&!follows){const pp=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1]:null;best.dx=pp?pp.dx*0.5:0;best.dz=pp?pp.dz*0.5:0;}
     const pf=i>0&&R.fit[i-1]&&!turnHere&&R.cum[i]-R.cum[i-1]<25?R.fit[i-1]:null;
-    R.fit[i]=best?{h:best.h,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,ver:net.ver,hVer:net.hVer||0,rg:!!(ring&&turnHere),section:hybrid}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver,hVer:net.hVer||0,section:hybrid};
+    R.fit[i]=best?{h:best.h,rb:!!best.rb,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,ver:net.ver,hVer:net.hVer||0,rg:!!(ring&&turnHere),section:hybrid}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver,hVer:net.hVer||0,section:hybrid};
   }
   /* smoothed values for drawing and placing the car (lane and shift change gradually, over about 40 m) */
   R.sm=R.sm||{};const sm=R.sm;
@@ -902,6 +914,12 @@ TN.Nav.prototype.draw=function(from){
         }
       }catch(e){}
     }
+    /* (Dec 20, trip 13:46: on climbing ramps and bridges the line lay 0.1-0.4 m under the road piece beside it, which hid it
+       ("line under road"). On a ramp or bridge the line is always at least 0.18 m above the road it lies on; a road more than
+       1 m above it is a bridge passing over, and does not count.) */
+    if(fit&&fit.rb&&!fit.ambiguous){try{let top=-1e9;this.api.net.near(cx,cz,4,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,cx,cz);if(r.d>TN.width(w)/2) return;
+        const h=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);if(h>top) top=h;});
+      if(top>-1e8&&top-y<1&&y<top+0.18) y=top+0.18;}catch(e){}}
     const ambiguous=!!fit?.ambiguous||S.requireRibbonSurface&&!surface&&!TN.tunnel?.hasSurface(wayId);
     CL.push([cx,y,cz,R.cum[i],ambiguous]);
     for(const side of [1,-1]){
@@ -2211,7 +2229,11 @@ TN.Nav.prototype.update=function(dt,renderedCar){
      8 m off the line for more than 8 s in a row = off the route: onRoute goes false and a new route is worked out from the
      car's own road. At most once every 30 s, so a line that is badly placed on the map cannot start a loop of new routes.) */
   {const gs=this.api.gps&&this.api.gps(),sp=gs&&gs.v!=null?gs.v:v,snapped=!!(renderedCar&&renderedCar.engine?renderedCar.snapped:(c&&c.snapped));
-   if(fresh&&snapped&&sp>5&&off>8) this.offHiT=(this.offHiT||0)+dt;else{this.offHiT=0;this.offHi=false;}
+   /* (but not when the car is still on the very road the route was laid on: then the 'off' is only the route's own points
+      being far apart, a chord across a curve, not the car having left) */
+   let onFitRoad=false;
+   if(R.fit&&c&&c.snapped){const cw=String(c.w?.id??c.wid);for(let k=Math.max(0,bi-4);k<=Math.min(R.pts.length-1,bi+4);k++){const f=R.fit[k];if(f&&!f.miss&&!f.ambiguous&&String(f.w)===cw){onFitRoad=true;break;}}}
+   if(fresh&&snapped&&sp>5&&off>8&&!onFitRoad) this.offHiT=(this.offHiT||0)+dt;else{this.offHiT=0;this.offHi=false;}
    if(this.offHiT>8&&!this.offHi){this.offHi=true;this.note('off route',{off:+off.toFixed(1),sec:Math.round(this.offHiT)},true);}}
   const forceOff=!!this.offHi&&Date.now()-(this.offForceAt||0)>30000&&!this.rerouting;
   if(forceOff){this.offForceAt=Date.now();this.offT=Math.max(this.offT,3);}
