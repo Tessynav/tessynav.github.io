@@ -191,6 +191,18 @@ TN.Track.prototype.advance=function(h,out){
   const atEnd=(h.dir>0&&bi===n-2&&br.ur>1.2)||(h.dir<0&&bi===0&&br.ur<-0.2);
   return !atEnd;
 };
+/* (Dec 19) is there a tunnel exit within R metres of (x,z)? An exit is a vertex where a tunnel piece meets a road that is not in a
+   tunnel (a portal). Inside a tunnel the streets above it have no such vertex, so they can never take the car. */
+TN.Track.prototype.tunnelExitNear=function(x,z,R){
+  const net=this.net;if(!net||!net.near||!net.keys) return false;
+  let hit=false;
+  net.near(x,z,R,(v,i)=>{
+    if(hit) return true;if(!v.tun) return;
+    for(const j of [i,i+1]){const q=v.pts[j];if(!q||Math.hypot(q[0]-x,q[1]-z)>R) continue;
+      const l=net.keys.get(v.keys[j]);if(l&&l.some(e=>e[0]!==v&&!e[0].tun)){hit=true;return true;}}
+  });
+  return hit;
+};
 TN.Track.prototype.match=function(){
   const L=this.last;
   if(!this.hyps.length){this.acquire();return;}
@@ -214,11 +226,18 @@ TN.Track.prototype.match=function(){
   const by=new Map();
   for(const h of next){const k=h.w.id+':'+h.dir,b=by.get(k);if(!b||h.cost<b.cost) by.set(k,h);}
   let hs=[...by.values()].sort((a,b)=>a.cost-b.cost);
+  /* (Dec 19) in a tunnel the car stays in it: a street above or beside the tunnel can never take it over, whatever fits the GPS
+     better, except within 25 m of a portal (where a tunnel piece meets a road outside it), where it comes out */
+  if(this.cur&&this.cur.w&&this.cur.w.tun){
+    const c=this.cur;let exit=this.tunnelExitNear(L.x,L.z,25)||(c.r&&this.tunnelExitNear(c.r.qx,c.r.qz,25))||(this.car&&this.car.x!=null&&this.tunnelExitNear(this.car.x,this.car.z,25));
+    if(!exit){const keep=hs.filter(h=>h.w&&h.w.tun);if(keep.length) hs=keep;}
+  }
   const best=hs[0];
   const nearJ=h=>h.jx!=null&&Math.hypot(L.x-h.jx,L.z-h.jz)<30;
   /* in a tunnel the car's GPS is its own estimate, often 10 m or more off the tunnel's curves: tunnel roads stay
      candidates further from it */
-  const tunHold=h=>h&&h.w.tun&&L.acc>4.5;
+  /* (Dec 19: from the road's own tunnel flag: the car's dead reckoning in a tunnel reports an accuracy of 4 m or better) */
+  const tunHold=h=>!!(h&&h.w&&h.w.tun);
   hs=hs.filter(h=>(h.cost<best.cost+25||nearJ(h))&&h.r.d<(tunHold(h)?60:35)).slice(0,14);
   this.hyps=hs;
   /* keep the current road unless another clearly fits better for a while */
@@ -393,7 +412,7 @@ TN.Track.prototype.frame=function(now,dt){
   /* in a tunnel (the car's own GPS estimate, a few metres to 10+ m off on the curves) the car stays on the tunnel
      road and follows its curves, instead of leaving it to follow the estimate (the Ville-Marie curve: the car swung
      between the road and the GPS, its heading jumping 40 degrees) */
-  const inTun=!!h&&h.w.tun&&L.acc>4.5;
+  const inTun=!!(h&&h.w&&h.w.tun);   /* (Dec 19: the road's own tunnel flag: no GPS accuracy condition) */
   /* (a ramp in its last 80 m before it joins a wider highway: the map often joins it late, after you've already
      moved over into the highway's lanes, 8-11 m beside the ramp's line; the car stays on the road instead of letting
      go for a second and jumping across: the A-10 onto the Champlain Bridge, Nov 17) */
@@ -415,7 +434,7 @@ TN.Track.prototype.frame=function(now,dt){
      25 degrees): a one-second GPS spike must not knock the car off the road and back. The distance it may drift from the road
      before it lets go is 4 m more (10 m), and it must stay away for 2.2 s instead of 0.9 s before it does */
   const steady=!!h&&!svc&&!inTun&&!h.w.tun&&!this.offRoad&&L.v>3&&this.hd!=null&&h.hd!=null&&TN.angDiff(this.hd,h.hd)<25;
-  const tolOn=inTun?30:(svc?(this.offRoad?2:3):(this.offRoad?(L.v>8?4:2):6))+mergeTol+(steady?4:0);
+  const tolOn=inTun?60:(svc?(this.offRoad?2:3):(this.offRoad?(L.v>8?4:2):6))+mergeTol+(steady?4:0);
   const eligible=!!h&&dRoad<=tolOn&&!svcAway;
   // V44: require sustained fresh GPS evidence for marginal lock transitions.
   // Never hold a missing hypothesis or a clearly departed road.
@@ -546,7 +565,11 @@ TN.Track.prototype.frame=function(now,dt){
   const lv=L.rev?-L.v:L.v;          /* (backwards while reversing) */
   car.v+=(lv-car.v)*(1-Math.exp(-dt*(lv<car.v?6:2.5)));
   let err=(sG-car.s)*dir;          /* + = GPS ahead of the car */
-  if(Math.abs(err)>40){car.s=sG;err=0;car.cv=0;}
+  /* (Dec 19) in a tunnel with a poor or estimated position (accuracy over 3.5 m, or dead reckoning) the place along the road comes
+     from the speed alone: the GPS's jumps along the road are ignored */
+  const tunDR=inTun&&(L.acc>3.5||!!L.dr);
+  if(tunDR){err=0;car.cv*=Math.exp(-dt*4);}
+  else if(Math.abs(err)>40){car.s=sG;err=0;car.cv=0;}
   const wa=2.0;car.cv+=(wa*wa*err-2*wa*car.cv)*dt;
   let ds=(car.v+car.cv)*dt;if(ds<0&&err>-4&&!L.rev) ds=0;
   if(L.v<0.3&&err<0) ds=0;          /* stopped: never roll back */
@@ -575,7 +598,7 @@ TN.Track.prototype.frame=function(now,dt){
   if(L.t!==hold.lastFix){
     hold.lastFix=L.t;
     const reliable=!L.dr&&L.acc<=3&&L.v>2&&!L.rev;
-    if(reliable&&lanes&&lanes.length>1){
+    if(!inTun&&reliable&&lanes&&lanes.length>1){   /* (Dec 19: no lane change from the GPS inside a tunnel: the lane entered stays) */
       const nearest=lanes.reduce((a,b)=>Math.abs(b-gl)<Math.abs(a-gl)?b:a);
       const spacing=Math.abs(lanes[1]-lanes[0]);
       if(Math.abs(nearest-hold.target)>spacing*0.65&&Math.abs(gl-nearest)<spacing*0.28){
@@ -645,14 +668,15 @@ TN.Track.prototype.frame=function(now,dt){
      street's direction at walking-to-city speed, the car turns with you and follows your real position, blended in
      smoothly; it goes back to the street once you drive along it again */
   {const L2=this.last,gh=this.hd;let mw=0;
-   if(L2&&gh!=null&&L2.v>0.8&&L2.v<5&&now-L2.t<2500){const a=TN.angDiff(gh,p.hd);mw=Math.max(0,Math.min(1,(a-30)/30));}
+   if(inTun) mw=0;   /* (Dec 19: in a tunnel the heading is the tunnel's own direction) */
+   else if(L2&&gh!=null&&L2.v>0.8&&L2.v<5&&now-L2.t<2500){const a=TN.angDiff(gh,p.hd);mw=Math.max(0,Math.min(1,(a-30)/30));}
    else if(L2&&L2.v<=0.8) mw=car.mw||0;   /* (stopped halfway through: stay as it is) */
    car.mw=(car.mw||0)+(mw-(car.mw||0))*Math.min(1,dt*(mw>(car.mw||0)?3:1.5));
    if(car.mw>0.01){const m=car.mw;car.hd=(car.hd+TN.angDiff2(gh!=null?gh:car.hd,car.hd)*Math.min(1,dt*4)*m+360)%360;
      car.x+=(L2.x-car.x)*Math.min(1,dt*3)*m;car.z+=(L2.z-car.z)*Math.min(1,dt*3)*m;}}
   const yT=TN.heightAt(w,car.s);
   car.y+=(yT-car.y)*Math.min(1,dt*8);
-  car.snapped=true;car.offT=0;car.cls=w.cls;car.br=w.br;car.wid=w.id;
+  car.snapped=true;car.offT=0;car.cls=w.cls;car.br=w.br;car.wid=w.id;car.tun=inTun;   /* (car.tun: callers can skip the building push-out in a tunnel) */
   this.car=car;
   return car;
 };
