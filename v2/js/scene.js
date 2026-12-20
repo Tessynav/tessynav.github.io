@@ -35,6 +35,7 @@ TN.Scene.prototype.layer=function(){
         const inv=T.camera.projectionMatrix.clone().invert();
         TN.CUTU.cutCam.value.set(0,0,-1).applyMatrix4(inv);
         S.updateSky(TN.CUTU.cutCam.value);
+        if(S.xmasHat){const xv=!!(TN.settings&&TN.settings.xmas);if(S.xmasHat.visible!==xv) S.xmasHat.visible=xv;}   /* (Christmas mode: the hat follows the setting at once, every drawn frame) */
         const c=S.car3d;
         if(c&&TN.LIFTCAR) TN.LIFTCAR.value.set(c.position.x,c.position.y,c.position.z);   /* (the blue line keeps off the car: nav.js liftPatch) */
         if(c&&c.visible!==false&&S.cutOn!==false){TN.CUTU.cutCar.value.set(c.position.x,c.position.y+1.2,c.position.z);TN.CUTU.cutR.value=4.5;
@@ -422,7 +423,7 @@ TN.Scene.prototype.addSantaHat=function(body){
   const pom=new THREE.Mesh(new THREE.IcosahedronGeometry(R*0.28,0),white);pom.position.y=R*0.32+H;hat.add(pom);
   for(const o of hat.children) o.frustumCulled=false;
   /* sits on the middle of the roof, a little behind the centre, leaning toward the back */
-  hat.position.set(c.x,box.max.y-0.02,c.z+back*sz.z*0.04);
+  hat.position.set(c.x,box.max.y+0.10,c.z+back*sz.z*0.04);   /* (0.12 m higher than first: it sits on the roof's snow layer, not in the roof) */
   hat.rotation.x=back*0.32;
   hat.visible=!!(TN.settings&&TN.settings.xmas);
   body.add(hat);this.xmasHat=hat;

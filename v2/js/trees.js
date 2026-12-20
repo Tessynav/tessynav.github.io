@@ -49,6 +49,9 @@ TN.Trees.prototype.setup=function(){
   this.mats={crown:new THREE.MeshLambertMaterial({vertexColors:true}),cone:new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),
     trunk:new THREE.MeshLambertMaterial({color:0x5b4636}),crownLo:new THREE.MeshLambertMaterial({flatShading:true}),coneLo:new THREE.MeshLambertMaterial({flatShading:true})};
   if(TN.cutPatch) for(const k in this.mats) TN.cutPatch(this.mats[k],{fade:true});
+  /* (Christmas mode) the ornaments and stars fade away with their tree: they get the same cut as the tree materials (a tree
+     near the camera or over the car is cut away; before, its ornaments stayed behind, floating in the air) */
+  if(TN.cutPatch) for(const k in this.xmats) TN.cutPatch(this.xmats[k],{fade:true});
   /* seasons (Montreal): spring Apr-May, summer Jun-mid Sep, autumn mid Sep-Nov, winter Dec-Mar */
   const d=new Date(),m=d.getMonth()+1,day=d.getDate();
   this.season=(m===12||m<=3)?'winter':(m<=5)?'spring':(m<9||(m===9&&day<15))?'summer':'autumn';
