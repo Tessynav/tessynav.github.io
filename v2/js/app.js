@@ -722,15 +722,22 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
          const r=await fetch('https://api.github.com/repos/Tessynav/tessynav-trips/contents/trips/'+encodeURIComponent(dl)+'.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',Authorization:'Bearer '+tk}});
          if(!r.ok) throw new Error('not found ('+r.status+')');
          const trip=await TN.up.decrypt(await r.text(),pw);
-         /* (v203) a very small file for the phone: no screenshots, no per-frame samples, no fix log and no x; the GPS (g) and
-            tracked-car (f) rows are cut to one every 2 s (the first, the last, and any row 2 s or more after the one kept);
-            the notes (n), events, gaps, the starting state, start and duration stay whole */
-         const thin=rows=>{if(!Array.isArray(rows)||rows.length<3) return rows;const out=[rows[0]];let last=rows[0][0];
-           for(let i=1;i<rows.length-1;i++){const r=rows[i];if(r&&r[0]-last>=2000){out.push(r);last=r[0];}}
-           out.push(rows[rows.length-1]);return out;};
-         const dg=trip.diag||{},diag=trip.diag?{v:dg.v,session:dg.session,build:dg.build,revision:dg.revision,initial:dg.initial,events:dg.events,gaps:dg.gaps}:undefined;
-         const data={v:trip.v,start:trip.start,dur:trip.dur,g:thin(trip.g),f:thin(trip.f),p:trip.p,e:trip.e,n:trip.n,diag:diag,video:trip.info?.video};
-         const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
+         /* (v204) a small file for the phone, always under 90 000 bytes however long the trip: the last 300 notes (not the route
+            line) and events, and the GPS (g) and tracked-car (f) rows one every 5 s with coordinates to 5 decimals. If that is still
+            over 85 000 characters, the rows get coarser and the lists shorter until it fits. */
+         const thin=(rows,step)=>{if(!Array.isArray(rows)||!rows.length) return [];
+           const rd=r=>Array.isArray(r)?r.map((v,k)=>(k===1||k===2)&&typeof v==='number'?Math.round(v*1e5)/1e5:v):r;
+           const out=[rd(rows[0])];let last=rows[0][0];
+           for(let k=1;k<rows.length-1;k++){const r=rows[k];if(r&&r[0]-last>=step){out.push(rd(r));last=r[0];}}
+           if(rows.length>1) out.push(rd(rows[rows.length-1]));return out;};
+         const build=(step,nn,ne)=>({start:trip.start,dur:trip.dur,info:{app:trip.app,date:trip.info?.date,w:trip.info?.w,h:trip.info?.h},
+           n:nn>0?(trip.n||[]).filter(e=>e[1]!=='route line').slice(-nn):[],events:ne>0?(trip.diag?.events||[]).slice(-ne):[],g:thin(trip.g,step),f:thin(trip.f,step)});
+         let step=5000,nn=300,ne=300,json='';
+         for(let k=0;k<60;k++){json=JSON.stringify(build(step,nn,ne));if(json.length<=85000) break;
+           step=Math.round(step*1.5);if(k>=2){nn=Math.floor(nn*0.7);ne=Math.floor(ne*0.7);}}
+         const blob=new Blob([json],{type:'application/json'});
+         if(blob.size>=90000) throw new Error('the file is still too big ('+blob.size+' bytes)');
+         const url=URL.createObjectURL(blob);
          const go=()=>{const a=document.createElement('a');a.href=url;a.download=dl+'-diagnostics.json';document.body.appendChild(a);a.click();a.remove();};
          go();
          panel('Downloaded! You can now share this file.<br><small>It holds private location data.</small>',[['Download again',go],['Close',hide]]);
