@@ -719,9 +719,13 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        if(!tk||!pw){panel('This link is missing its access. Make a new Phone QR.',[['Close',hide]]);return;}
        panel('Downloading '+dl+'…',[]);
        try{
-         const r=await fetch('https://api.github.com/repos/Tessynav/tessynav-trips/contents/trips/'+encodeURIComponent(dl)+'.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',Authorization:'Bearer '+tk}});
+         const r=await fetch('https://api.github.com/repos/Tessynav/tessynav-trips/contents/trips/'+encodeURIComponent(dl)+'.json',{cache:'no-store',headers:{'Accept':'application/vnd.github.raw',Authorization:'Bearer '+tk}});   /* (v205) raw file: the contents API's 1 MB limit applies only to the base64 form */
          if(!r.ok) throw new Error('not found ('+r.status+')');
-         const trip=await TN.up.decrypt(await r.text(),pw);
+         let rawText=await r.text();
+         /* a long trip comes back as the file itself; if GitHub sent the base64 wrapper instead, unwrap it first */
+         try{const w=JSON.parse(rawText);if(w&&typeof w.content==='string'&&w.encoding==='base64') rawText=new TextDecoder().decode(Uint8Array.from(atob(w.content.replace(/\s/g,'')),c=>c.charCodeAt(0)));
+           else if(w&&w.encoding==='none'&&!w.content) throw new Error('too large for GitHub');}catch(e){if(/too large/.test(String(e&&e.message))) throw e;}
+         const trip=await TN.up.decrypt(rawText,pw);   /* decrypt reads the JSON text itself */
          /* (v204) a small file for the phone, always under 90 000 bytes however long the trip: the last 300 notes (not the route
             line) and events, and the GPS (g) and tracked-car (f) rows one every 5 s with coordinates to 5 decimals. If that is still
             over 85 000 characters, the rows get coarser and the lists shorter until it fits. */
