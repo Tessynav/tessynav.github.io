@@ -2586,6 +2586,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
       const u0=k/n,u1=(k+1)/n,um=(u0+u1)/2,of=oi+(oj-oi)*um,sg=Math.sign(of)||1,hm=H(i)+(H(i+1)-H(i))*um;
       const q1=at(um,of+sg*1.5),q2=at(um,of);
       if(net.onOther(w,q1[0],q1[1],hm,1.8)||net.onOther(w,q2[0],q2[1],hm,1.8)) continue;   /* (walls: up to 1.8 m apart counts as joining) */
+      {const q3=at(um,of+sg*0.3);if(net.onMajorSurface(w,q2[0],q2[1],hm)||net.onMajorSurface(w,q3[0],q3[1],hm)) continue;}   /* (Dec 19: not over a neighbouring carriageway or an exit split) */
       const pt=(u,h)=>{const q=at(u,oi+(oj-oi)*u);return [q[0],h,q[1]];};
       const T0=t0+(t1-t0)*u0,T1=t0+(t1-t0)*u1,B0=b0+(b1-b0)*u0,B1=b0+(b1-b0)*u1;
       TN.quad(G,pt(u0,B0),pt(u1,B1),pt(u1,T1),pt(u0,T0),col);
@@ -2604,6 +2605,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         const u0=k/n,u1=(k+1)/n,um=(u0+u1)/2,of=oi+(oj-oi)*um,sg=Math.sign(of)||1,hm=H(i)+(H(i+1)-H(i))*um;
         const q1=at(um,of+sg*1.5),q2=at(um,of);
         if(net.onOther(w,q1[0],q1[1],hm,1.8)||net.onOther(w,q2[0],q2[1],hm,1.8)) continue;
+        {const q3=at(um,of+sg*0.3);if(net.onMajorSurface(w,q2[0],q2[1],hm)||net.onMajorSurface(w,q3[0],q3[1],hm)) continue;}
         const hA=H(i)+(H(i+1)-H(i))*u0,hB=H(i)+(H(i+1)-H(i))*u1;
         const pt=(u,h)=>{const q=at(u,oi+(oj-oi)*u);return [q[0],h,q[1]];};
         /* two rails (thin bands), the top one at 2 m above the deck */
@@ -2671,7 +2673,12 @@ TN.Net.prototype.drawWay=function(L,w,runs){
     if(!w.br){let i0=-1;const flush=e=>{if(i0>=0&&e>i0) strip(L.curb,i0,e,j=>hwJ(j)+0.3,j=>-hwJ(j)-0.3,0.02,TN.C.curb);i0=-1;};
       for(let i=a;i<b;i++){const hh=w.hs?Math.max(w.hs[i],w.hs[i+1]):0;
         const mx=(P[i][0]+P[i+1][0])/2,mz=(P[i][1]+P[i+1][1])/2,nx=(N[i][0]+N[i+1][0])/2,nz=(N[i][1]+N[i+1][1])/2,o=(hwJ(i)+hwJ(i+1))/2+0.15;
-        const ok=hh<0.3&&!net.onOther(w,mx+nx*o,mz+nz*o,0)&&!net.onOther(w,mx-nx*o,mz-nz*o,0);
+        let ok=hh<0.3&&!net.onOther(w,mx+nx*o,mz+nz*o,0)&&!net.onOther(w,mx-nx*o,mz-nz*o,0);
+        /* (Dec 19) and not where a neighbouring carriageway or an exit split lies over the edge itself or the curb's width */
+        if(ok){const e0=(hwJ(i)+hwJ(i+1))/2,hl=w.hs?(w.hs[i]+w.hs[i+1])/2:0;
+          for(const u of [0.25,0.5,0.75]){const px=P[i][0]+(P[i+1][0]-P[i][0])*u,pz=P[i][1]+(P[i+1][1]-P[i][1])*u,qx=N[i][0]+(N[i+1][0]-N[i][0])*u,qz=N[i][1]+(N[i+1][1]-N[i][1])*u;
+            for(const oo of [e0,e0+0.3]) for(const sd of [1,-1]) if(net.onMajorSurface(w,px+qx*oo*sd,pz+qz*oo*sd,hl)){ok=false;break;}
+            if(!ok) break;}}
         if(ok){if(i0<0) i0=i;}else flush(i);}
       flush(b);}
     /* where two road surfaces overlap (joins, merges), the more important one is always drawn on top */
@@ -2685,7 +2692,14 @@ TN.Net.prototype.drawWay=function(L,w,runs){
     if(w.ow){
       const n=w.lanes||Math.max(1,Math.round(W/3.4));
       /* drawing direction = driving direction for ow=1; ow=-1 roads are drawn the other way */
-      for(let k=1;k<n;k++) line(L.mark,a,b,j=>-hwJ(j)+k*WJ[j]/n,3,6,TN.C.white,0.16,0,true);
+      /* (Dec 19) the lane lines are counted from the driver's LEFT edge with one lane width, and that width is the same on both
+         sides of a joint with the next piece (the road's width over the lane count of the wider piece): when a lane is added
+         or dropped on the right, the lines of the lanes that go on stay where they are instead of all moving to re-centre.
+         Along the body of a piece the lane width is the road's width over its lanes, as before. */
+      const nb=net.laneNeighbours(w),lw0=W/n,Tn=Math.min(60,w.L/2),lwS=nb[0]?WJ[0]/Math.max(n,nb[0]):lw0,lwE=nb[1]?WJ[P.length-1]/Math.max(n,nb[1]):lw0;
+      const lwJ=j=>{const s=w.cum[j],e=w.L-s;let v=lw0;if(s<Tn) v+=(lwS-lw0)*(1-s/Tn);if(e<Tn) v+=(lwE-lw0)*(1-e/Tn);return v;};
+      const lside=w.ow===-1?1:-1;   /* (the driver's left is the - side for ow=1 and the + side for ow=-1) */
+      for(let k=1;k<n;k++) line(L.mark,a,b,j=>lside*(hwJ(j)-Math.min(k*lwJ(j),WJ[j]-0.6)),3,6,TN.C.white,0.16,0,true);
       if(major){
         const lft=w.ow===-1?-1:1;
         /* (edge lines a little wider, 20 cm, so they read clearly from the higher camera) */
@@ -2807,6 +2821,46 @@ TN.Net.prototype.drawWay=function(L,w,runs){
   }
 };
 /* width at every point of a road piece: equal to its neighbour's at a join, tapering over up to 60 m */
+/* (Dec 19) the lane count of the piece that continues this one at its start and at its end (0 = none): the same
+   continuation test as widthsAlong, so lane lines can be drawn from the left edge with the same lane width on both sides
+   of a joint (a lane added or dropped on the right never moves the lanes that go on) */
+TN.Net.prototype.laneNeighbours=function(w){
+  const out=[0,0],n=w.pts.length;
+  const tan=(v,i,dir)=>{const a=v.pts[i],b=v.pts[Math.max(0,Math.min(v.pts.length-1,i+dir))];const l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [(b[0]-a[0])/l,(b[1]-a[1])/l];};
+  [[0,1],[n-1,-1]].forEach((e,idx)=>{
+    const l=this.keys.get(w.keys[e[0]]);if(!l||l.length<2) return;
+    const t=tan(w,e[0],e[1]);let best=null,bd=0.85;
+    for(const [v,vi] of l){
+      if(v===w||v.tun||(v.ow|0)!==(w.ow|0)) continue;
+      const vd=vi===0?1:(vi===v.pts.length-1?-1:0);if(!vd) continue;
+      const tv=tan(v,vi,vd),dot=-(t[0]*tv[0]+t[1]*tv[1]);
+      if(dot>bd){bd=dot;best=v;}
+    }
+    if(best) out[idx]=best.lanes||Math.max(1,Math.round(TN.width(best)/3.4));
+  });
+  return out;
+};
+/* (Dec 19) is this point inside the asphalt of another motorway, trunk or link road at the same level? Used so that a curb
+   or barrier along one carriageway's edge is left out where a neighbouring carriageway or an exit split lies over it (it
+   used to stick into the middle of the road). The road that simply continues this one is not counted. */
+TN.Net.prototype.onMajorSurface=function(way,x,z,h){
+  let hit=false;
+  const tan=(v,i,dir)=>{const a=v.pts[i],b=v.pts[Math.max(0,Math.min(v.pts.length-1,i+dir))];const l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [(b[0]-a[0])/l,(b[1]-a[1])/l];};
+  const continues=v=>{
+    for(const ja of [0,way.pts.length-1]){
+      const k=way.keys[ja],jb=v.keys[0]===k?0:(v.keys[v.keys.length-1]===k?v.keys.length-1:-1);if(jb<0) continue;
+      const ta=tan(way,ja,ja===0?1:-1),tb=tan(v,jb,jb===0?1:-1);
+      if(-(ta[0]*tb[0]+ta[1]*tb[1])>0.85) return true;
+    }
+    return false;};
+  this.near(x,z,0,(v,i)=>{
+    if(v===way||v.tun||!/^(motorway|trunk)$|_link$/.test(v.cls||'')) return;
+    const r=TN.seg(v,i,x,z);if(r.d>=TN.width(v)/2-0.05) return;
+    const vh=v.hs?v.hs[i]+(v.hs[i+1]-v.hs[i])*r.u:(v.br?v.H:0);if(Math.abs(vh-h)>=1.2) return;
+    if(continues(v)) return;
+    hit=true;return true;});
+  return hit;
+};
 TN.Net.prototype.widthsAlong=function(w){
   const W=TN.width(w),P=w.pts,n=P.length,out=new Array(n).fill(W);
   const tan=(v,i,dir)=>{const a=v.pts[i],b=v.pts[Math.max(0,Math.min(v.pts.length-1,i+dir))];const l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [(b[0]-a[0])/l,(b[1]-a[1])/l];};
