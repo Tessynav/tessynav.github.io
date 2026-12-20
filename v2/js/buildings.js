@@ -46,6 +46,9 @@ TN.Buildings.prototype.material=function(){
          distance so it never shimmers, and is a little stronger in the Clean view so the lighter walls don't wash it out */
       '  float lod=1.0-smoothstep(70.0,260.0,length(cameraPosition-vCutW));float fd=lod*(1.0+0.3*clean);',
       '  vec3 nn=normalize(vN);',
+      /* (Dec 20) tall buildings keep their facade detail out to 450 m (full to 350 m, gone by 480 m): seen from the Champlain Bridge the
+         towers of Nuns' Island must not turn into plain blocks. Lines get a little wider with the distance so they never shimmer. */
+      '  float dcam=length(cameraPosition-vCutW);float lodT=1.0-smoothstep(350.0,480.0,dcam);float pw=dcam*0.0012;',
       /* roofs and plain faces (z < 0): z < -1.5 is a sloped roof, -1.5 and up a flat roof, and the sides of a parapet or rooftop box */
       '  if(vUv.z<0.0){',
       '    vec3 rc=wall;',
@@ -84,23 +87,27 @@ TN.Buildings.prototype.material=function(){
       /* (the seed is rounded: it arrives slightly off from the graphics card's interpolation, and the random numbers below
          amplify that into flickering speckles) */
       '  float zr=floor(vUv.z+0.5);float band=floor(zr/1000.0);float off=step(0.5,band)*step(band,1.5);float pan=step(1.5,band);',
+      '  float tall=max(off,pan*step(17.5,(vUv.z-zr)/0.015));float fdT=mix(fd,lodT*(1.0+0.3*clean),tall);float lodW=mix(lod,lodT,tall);',
       '  float sd=zr-band*1000.0;',
       '  float cwl=0.0;',
       '  if(off>0.5){',
       /* tower: glass curtain wall, mullions every 1.6 m and a darker band at each floor, and a soft sky reflection that
          brightens with height and toward grazing views */
       '    float mu=fract(vUv.x/1.6);float fl=fract(vUv.y/3.0);',
-      '    cwl=max(step(mu,0.035),max(step(fl,0.03),step(fl,0.12)*0.55));',
+      '    float mw=max(0.035,pw*1.2/1.6),fw=max(0.03,pw*1.2/3.0);',
+      '    cwl=max(step(mu,mw),max(step(fl,fw),step(fl,max(0.12,fw*3.0))*0.55));',
       '    vec3 vw=normalize(cameraPosition-vCutW);float fr=pow(1.0-abs(dot(vw,nn)),2.5);',
-      '    float gh=clamp(vUv.y/160.0,0.0,1.0);',
+      '    float gh=clamp(vUv.y/250.0,0.0,1.0);',
       '    vec3 sky=mix(vec3(0.55,0.66,0.80),vec3(0.82,0.90,0.98),gh)*sh;',
       '    wall=mix(wall,sky,(0.10+0.22*fr+0.12*gh)*(1.0-night));',
+      /* a glass tower never reads as brick: whatever colour the map data gave the wall, it is pulled toward glass blue-grey */
+      '    wall=mix(wall,vec3(0.40,0.50,0.62)*sh*(1.0-0.62*night),0.45);',
       '  }else if(pan>0.5){',
       /* mid-rise: concrete or stone panels, joints between the window bays and at each floor, each panel a touch different */
       '    float jx=fract(vUv.x/3.2);float jy=fract(vUv.y/3.0);',
-      '    float jt=max(step(jx,0.012),max(step(0.988,jx),step(jy,0.014)));',
-      '    wall*=1.0+(hh(cell+vec2(sd*0.13,9.0))-0.5)*0.10*fd+(hh(floor(vec2(vUv.x,vUv.y)/0.45)+sd)-0.5)*0.05*fd;',
-      '    wall*=1.0-0.30*jt*fd;',
+      '    float jw=max(0.012,pw*1.2/3.2*tall);float jt=max(step(jx,jw),max(step(1.0-jw,jx),step(jy,max(0.014,pw*1.2/3.0*tall))));',
+      '    wall*=1.0+(hh(cell+vec2(sd*0.13,9.0))-0.5)*0.10*fdT+(hh(floor(vec2(vUv.x,vUv.y)/0.45)+sd)-0.5)*0.05*fdT;',
+      '    wall*=1.0-0.30*jt*fdT;',
       '  }else{',
       /* houses and low-rise: brick courses (75 mm rows, joints staggered), each brick its own tone, a little mortar, large patches */
       '    float row=floor(vUv.y/0.0765);float fy=fract(vUv.y/0.0765);',
@@ -133,9 +140,9 @@ TN.Buildings.prototype.material=function(){
       '  vec3 fcol=off>0.5?vec3(0.12,0.13,0.15):(lw>0.5?vec3(0.92,0.91,0.88):vec3(0.17,0.16,0.16));fcol*=1.0-0.55*night;',
       '  vec3 scol=vec3(0.80,0.78,0.74)*sh*(1.0-0.62*night);',
       '  vec3 res=mix(wall,wc,inner);',
-      '  res=mix(res,fcol,max(ring,bar)*(0.35+0.65*lod));',
-      '  res=mix(res,scol,sill*(0.4+0.6*lod));',
-      '  res=mix(res,res*0.42,cwl*fd*0.85);',
+      '  res=mix(res,fcol,max(ring,bar)*(0.35+0.65*lodW));',
+      '  res=mix(res,scol,sill*(0.4+0.6*lodW));',
+      '  res=mix(res,res*0.42,cwl*fdT*0.85);',
       /* (Christmas mode) holiday string lights along the roofline of ALL buildings (houses, plexes, apartments, glass towers, commercial panels), at night: a thin
          dark wire in gentle swags (one every 2.4 m) right under the roofline, with a round bulb every 0.5 m that goes red, emerald
          green, ice blue, gold, round and round, each twinkling on its own, so they cannot be mistaken for the yellow windows. The
@@ -352,13 +359,15 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
      (glass curtain wall), +2000 concrete or stone panels (mid-rise, big low shops and warehouses, offices and civic
      buildings), nothing: brick (houses, plexes and low apartment blocks; mid-rise too when the wall colour is brick-red) */
   const wallH=top-bot,mcls=M?M.cls:0,reddish=col[0]>col[1]*1.15&&col[0]>col[2]*1.25;
-  const panelWall=wallH>=25?false:(wallH>=14?!reddish:(wholeArea>900||mcls===3||mcls===4||mcls===7||mcls===8));
+  const panelWall=wallH>=25?false:(wallH>=18?true:(wallH>=14?!reddish:(wholeArea>900||mcls===3||mcls===4||mcls===7||mcls===8)));   /* (Dec 20) from 18 m up never brick: 18-25 m concrete panels, 25 m and up glass curtain wall */
   /* (Christmas mode) the fraction of the seed carries the wall's height (0.015 per metre, at most 0.4), so the lights can hang from the eave; the whole part is the seed as before */
   const wallS=tiny?-1:seed+(wallH>=25?1000:panelWall?2000:0)+Math.min(0.4,wallH*0.015);
+  /* (a tall building the map data coloured brick red is not painted brick red: its wall colour is turned to concrete grey) */
+  const wcol=(wallH>=18&&reddish)?(()=>{const m=Math.max(0.6,(col[0]+col[1]+col[2])/3);return [m*1.04,m*1.02,m*0.98];})():col;
   let run=0;
   for(let i=0;i<n;i++){
     const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
-    quadWall(a,c,bot,top,run,len,wallS,col);run+=len;
+    quadWall(a,c,bot,top,run,len,wallS,wcol);run+=len;
   }
   /* a roof's middle point must see every wall (the roof is a fan from it): a bay-window or L-shaped house, whose middle can
      be outside the footprint or behind a corner, gets another point inside it, or none (then it stays flat). The first

@@ -97,6 +97,16 @@ button.hud{border:0;cursor:pointer}
 #ver{bottom:24px;left:50%;transform:translateX(-50%);font-size:13px;opacity:.85}
 #panel{display:none;top:50%;left:50%;transform:translate(-50%,-50%);font-size:17px;text-align:center;max-width:80vw;max-height:92vh;overflow:auto;box-sizing:border-box;z-index:30}
 .pbtn{font-size:16px;padding:10px 18px;border:0;border-radius:10px;background:var(--tn-accent);color:var(--tn-on-accent);cursor:pointer}
+/* (Dec 20) portrait / narrow screens: tidy overlaps. The search box text ends with "..." before the T Sync button instead of being cut. */
+#tn-search input{text-overflow:ellipsis;overflow:hidden;white-space:nowrap;padding-right:8px!important}
+#tn-search input::placeholder{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+@media (orientation:portrait),(max-width:700px){
+  /* the music card sits above the Trips / Record buttons and hides them completely (no see-through) */
+  #tn-mus{z-index:8!important;background:rgba(255,255,255,.94)!important;color:#1b1f24!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important}
+  #tn-mus *{color:inherit}
+  /* the map credit (bottom-left) rides above the speed pill instead of behind it */
+  .maplibregl-ctrl-bottom-left{bottom:88px!important;z-index:4}
+}
 </style>
 </head>
 <body>
@@ -166,7 +176,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/scene.js?v=95"></script>
 <script src="js/shadows.js?v=6"></script>
 <script src="js/trees.js?v=20"></script>
-<script src="js/buildings.js?v=42"></script>
+<script src="js/buildings.js?v=43"></script>
 <script src="js/premium.js?v=4"></script>
 <script src="js/landmarks.js?v=8"></script>
 <script src="js/garage.js?v=6"></script>
