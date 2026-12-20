@@ -63,6 +63,42 @@ TN.Weather.prototype.buildRain=function(){
   this.lines=new THREE.LineSegments(g,this.rmat);this.lines.frustumCulled=false;this.lines.renderOrder=6;
   this.scene.three.scene.add(this.lines);
 };
+/* (v10) falling snow: 450 soft white flakes around the car, drifting down slowly with a gentle sway, blown by the wind and
+   the car's own motion. One Points object, one small canvas texture. */
+TN.Weather.prototype.buildSnow=function(){
+  const N=450,pos=new Float32Array(N*3);this.flakes=[];
+  for(let i=0;i<N;i++) this.flakes.push({x:(Math.random()-0.5)*60,y:Math.random()*28,z:(Math.random()-0.5)*60,v:1.6+Math.random()*1.6,ph:Math.random()*6.283,sw:0.4+Math.random()*0.8,fr:0.6+Math.random()*0.9});
+  const cv=document.createElement('canvas');cv.width=cv.height=32;const g=cv.getContext('2d');
+  const gr=g.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(0.45,'rgba(255,255,255,0.7)');gr.addColorStop(1,'rgba(255,255,255,0)');
+  g.fillStyle=gr;g.fillRect(0,0,32,32);
+  const tex=new THREE.CanvasTexture(cv);
+  const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));
+  this.smat=new THREE.PointsMaterial({color:0xffffff,map:tex,size:7,sizeAttenuation:false,transparent:true,opacity:0.9,depthWrite:false,alphaTest:0.01});
+  this.flakePts=new THREE.Points(geo,this.smat);this.flakePts.frustumCulled=false;this.flakePts.renderOrder=6;
+  this.scene.three.scene.add(this.flakePts);
+};
+TN.Weather.prototype.updateSnow=function(dt,cx,cy,cz){
+  const inTun=TN.tunnel&&TN.tunnel.k>0.3;
+  if(!(this.on&&this.snow>0)||inTun){if(this.flakePts) this.flakePts.visible=false;return;}
+  if(!this.flakePts) this.buildSnow();
+  this.flakePts.visible=true;
+  const P=this.flakePts.geometry.attributes.position.array,n=Math.floor(this.flakes.length*Math.min(1,0.4+this.snow*0.6));
+  let wx=0,wz=0;{const wd=(this.windDir||0)*TN.R,ws=Math.min(15,this.wind||0);wx=-Math.sin(wd)*ws*0.5;wz=Math.cos(wd)*ws*0.5;}
+  /* the car's own motion: the flakes seem to stream toward you (the field moves back, relative to the car) */
+  let mx=0,mz=0;{const ch=(this.carHd||0)*TN.R,cv=Math.min(30,this.carV||0);mx=-Math.sin(ch)*cv*0.25;mz=Math.cos(ch)*cv*0.25;}
+  this.smat.opacity=0.9-0.25*(this.scene.night||0);
+  this.t=(this.t||0)+dt;
+  for(let i=0;i<this.flakes.length;i++){
+    const d=this.flakes[i],o=i*3;
+    if(i>=n){P[o]=cx;P[o+1]=(cy||0)-1000;P[o+2]=cz;continue;}   /* (unused flakes parked far below, not at the map's origin) */
+    d.y-=d.v*dt;
+    d.x+=(wx-mx+Math.sin(this.t*d.fr+d.ph)*d.sw)*dt;d.z+=(wz-mz+Math.cos(this.t*d.fr*0.8+d.ph)*d.sw)*dt;
+    if(d.x>30) d.x-=60;else if(d.x<-30) d.x+=60;if(d.z>30) d.z-=60;else if(d.z<-30) d.z+=60;
+    if(d.y<0){d.y=24+Math.random()*4;d.x=(Math.random()-0.5)*60;d.z=(Math.random()-0.5)*60;}
+    P[o]=cx+d.x;P[o+1]=(cy||0)+d.y;P[o+2]=cz+d.z;
+  }
+  this.flakePts.geometry.attributes.position.needsUpdate=true;
+};
 TN.Weather.prototype.update=function(dt,lat,lng,cx,cy,cz){
   if(!this.scene.three) return;
   /* (Premium: rain, snow and fog on the map; switched off without it, back on with it if the setting is on) */
@@ -78,6 +114,7 @@ TN.Weather.prototype.update=function(dt,lat,lng,cx,cy,cz){
   if(TN.WETU){const wt=this.on?Math.min(1,r*1.3):0,W=TN.WETU.wet;W.value+=(wt-W.value)*Math.min(1,dt*(wt>W.value?0.05:0.008));if(this.test) W.value=wt;
     const nt=this.scene.night||0;TN.WETU.wetSky.value.setRGB(0.6+(0.5-0.6)*nt,0.65+(0.44-0.65)*nt,0.7+(0.36-0.7)*nt);}
   try{this.splash(dt,cx,cy||0,cz);}catch(e){}
+  try{this.updateSnow(dt,cx,cy||0,cz);}catch(e){}
   if(r<=0){if(this.lines) this.lines.visible=false;return;}
   if(!this.lines) this.buildRain();
   this.lines.visible=true;
