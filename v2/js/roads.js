@@ -1154,14 +1154,37 @@ TN.Net.prototype.otherAt=function(way,x,z,h,tol){
 // the V2 width taper, miter and grade. Cache only per loaded network revision.
 TN.asphaltLift=function(w){
   const rank={motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[w.cls]||0;
-  return .04+(w.ramp?rank*.004-.002:rank*.004)+(Math.abs(w.id|0)%2)*.001;
+  return .04+(w.ramp?rank*.004-.002:rank*.004);   /* (v95: no per-id jitter: connected pieces of one class sit at the same height, so no seam line) */
+};
+/* (v95) edge normals of a road piece. Where the start or the end meets exactly one other piece that carries on in the same
+   direction (same one-way flag, same layer, within about 30 degrees), both pieces use the same averaged direction at that
+   vertex, so the two edges meet at identical coordinates: no gap or overlapping line across the seam, in the asphalt or the sidewalks. */
+TN.Net.prototype.wayNormals=function(w){
+  const P=w.pts,n=P.length,N=TN.normals(P);if(n<2||!this.keys||!w.keys) return N;
+  const unit=(x,z)=>{const l=Math.hypot(x,z)||1;return [x/l,z/l];};
+  for(const j of (n>2?[0,n-1]:[0,n-1])){
+    const l=this.keys.get(w.keys[j]);if(!l) continue;
+    const o=l.filter(e=>e[0]!==w);if(o.length!==1) continue;
+    const [v,vi]=o[0],m=v.pts.length;if(m<2||(vi!==0&&vi!==m-1)) continue;
+    if(v.ow!==w.ow||(v.layer||0)!==(w.layer||0)||!!v.br!==!!w.br) continue;
+    /* tw: this piece's direction through the node; tv: the other piece's direction away from the node (or into it) */
+    const tw=j===0?unit(P[1][0]-P[0][0],P[1][1]-P[0][1]):unit(P[n-1][0]-P[n-2][0],P[n-1][1]-P[n-2][1]);
+    const tv=vi===0?unit(v.pts[1][0]-v.pts[0][0],v.pts[1][1]-v.pts[0][1]):unit(v.pts[m-2][0]-v.pts[m-1][0],v.pts[m-2][1]-v.pts[m-1][1]);
+    /* travel through the node, in this piece's drawing direction: at the end, in then out; at the start, out of the other then this one */
+    const tin=j===0?[-tv[0],-tv[1]]:tw,tout=j===0?tw:tv;
+    if(tin[0]*tout[0]+tin[1]*tout[1]<=0.85) continue;
+    const a=unit(tin[0]+tout[0],tin[1]+tout[1]);
+    const sc=1/Math.max(0.6,Math.min(Math.abs(tin[0]*a[0]+tin[1]*a[1]),Math.abs(tout[0]*a[0]+tout[1]*a[1])));
+    N[j]=[a[1]*sc,-a[0]*sc];
+  }
+  return N;
 };
 TN.Net.prototype.pavementQuad=function(w,i){
   const epoch=this.ver+':'+(this.hVer||0);
   if(this._clearanceEpoch!==epoch){this._clearanceEpoch=epoch;this._clearanceProfiles=new WeakMap();}
   let profile=this._clearanceProfiles.get(w);
   if(!profile){
-    profile={normals:TN.normals(w.pts),widths:this.widthsAlong(w)};
+    profile={normals:this.wayNormals(w),widths:this.widthsAlong(w)};
     this._clearanceProfiles.set(w,profile);
   }
   const point=(j,side)=>{
@@ -1515,7 +1538,7 @@ TN.WALK={primary:1,secondary:1,tertiary:1,minor:1};
    bridges, parking aisles and raised roads */
 TN.Net.prototype.drawWalks=function(L,w,runs){
   if(!TN.WALK[w.cls]||w.ramp||w.br||w.pa||(w.hs&&w.hs.some(h=>h>0.3))) return;
-  const P=w.pts,N=TN.normals(P),WJ=this.widthsAlong(w),y=0.15,ww=2.0;
+  const P=w.pts,N=this.wayNormals(w),WJ=this.widthsAlong(w),y=0.15,ww=2.0;
   for(const [a,b] of runs) for(let i=a;i<b;i++){
     const A=P[i],B=P[i+1],len=Math.hypot(B[0]-A[0],B[1]-A[1]);if(len<0.2) continue;
     const n=Math.max(1,Math.ceil(len/5));
@@ -2561,7 +2584,7 @@ TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
   }
 };
 TN.Net.prototype.drawWay=function(L,w,runs){
-  const net=this,P=w.pts,N=TN.normals(P),W=TN.width(w),hw=W/2;
+  const net=this,P=w.pts,N=this.wayNormals(w),W=TN.width(w),hw=W/2;
   const H=j=>w.hs?w.hs[j]:(w.br?w.H:0);
   /* where this road piece joins the next one and their widths differ (lanes added/dropped), both pieces meet
      at the same width and taper over up to 60 m, so the edges and lane lines flow without a step */
