@@ -23,7 +23,7 @@ TN.Buildings.prototype.material=function(){
      (set by shadows.js every 30 s; softer when cloudy, off at night). Settings -> 3D world -> Sun-lit walls */
   if(!TN.SUNU) TN.SUNU={sunDir:{value:new THREE.Vector3(0,1,0)},sunK:{value:0}};
   this.mat=new THREE.ShaderMaterial({
-    uniforms:Object.assign({night:{value:this.night},clean:{value:0},softN:{value:TN.SOFTNIGHT?1:0}},TN.CUTU||{},TN.SUNU),
+    uniforms:Object.assign({night:{value:this.night},clean:{value:0},softN:{value:TN.SOFTNIGHT?1:0},xmas:{value:0},xt:{value:0}},TN.CUTU||{},TN.SUNU),
     vertexColors:true,side:THREE.DoubleSide,
     vertexShader:[
       'attribute vec3 wuv;',
@@ -36,7 +36,7 @@ TN.Buildings.prototype.material=function(){
       '  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}'].join('\n'),
     fragmentShader:[
       (TN.CUTGLSL||'varying vec3 vCutW;float tnCutK(){return 0.0;}'),
-      'uniform float night;uniform float clean;uniform float softN;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;',
+      'uniform float night;uniform float clean;uniform float softN;uniform float xmas;uniform float xt;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;',
       'float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
       'void main(){',
       '  float tnK=tnCutK();if(tnK>0.97) discard;float al=1.0-tnK;',
@@ -136,6 +136,23 @@ TN.Buildings.prototype.material=function(){
       '  res=mix(res,fcol,max(ring,bar)*(0.35+0.65*lod));',
       '  res=mix(res,scol,sill*(0.4+0.6*lod));',
       '  res=mix(res,res*0.42,cwl*fd*0.85);',
+      /* (Christmas mode) holiday string lights along the eaves of houses and plexes (the first kind, brick), at night: a swag every
+         2.4 m below the roofline with a bulb every 0.6 m, red, green and gold, each twinkling on its own. The eave height of the
+         wall rides in the fraction of the seed (see wallS). */
+      '  if(xmas>0.5&&night>0.2&&band<0.5&&off<0.5){',
+      '    float eh=(vUv.z-zr)/0.015;',
+      '    if(eh>2.4){',
+      '      float sw=fract(vUv.x/2.4);float sag=0.30*(1.0-pow(2.0*sw-1.0,2.0));',
+      '      float ly=eh-0.2-sag;float bu=vUv.x/0.6;float bid=floor(bu);',
+      '      vec2 dl=vec2((fract(bu)-0.5)*0.6,vUv.y-ly);float dd=length(dl);',
+      '      float tw=0.55+0.45*sin(xt*3.1+hh(vec2(bid,floor(vUv.x/2.4)+sd))*40.0);',
+      '      float cr=hh(vec2(bid+sd*0.11,2.0));',
+      '      vec3 bc=cr<0.34?vec3(1.0,0.16,0.14):(cr<0.67?vec3(0.20,1.0,0.35):vec3(1.0,0.78,0.25));',
+      '      float core=1.0-smoothstep(0.045,0.09,dd);float halo=1.0-smoothstep(0.06,0.30,dd);',
+      '      float xk=smoothstep(0.2,0.5,night)*(1.0-smoothstep(90.0,260.0,length(cameraPosition-vCutW)))*al;',
+      '      res+=bc*(core*1.1+halo*0.35)*tw*xk;res=mix(res,bc,core*0.6*xk);',
+      '    }',
+      '  }',
       '  gl_FragColor=vec4(res,al);}'].join('\n'),transparent:true
   });
   return this.mat;
@@ -331,7 +348,8 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
      buildings), nothing: brick (houses, plexes and low apartment blocks; mid-rise too when the wall colour is brick-red) */
   const wallH=top-bot,mcls=M?M.cls:0,reddish=col[0]>col[1]*1.15&&col[0]>col[2]*1.25;
   const panelWall=wallH>=25?false:(wallH>=14?!reddish:(wholeArea>900||mcls===3||mcls===4||mcls===7||mcls===8));
-  const wallS=tiny?-1:seed+(wallH>=25?1000:panelWall?2000:0);
+  /* (Christmas mode) the fraction of the seed carries the wall's height (0.015 per metre, at most 0.4), so the lights can hang from the eave; the whole part is the seed as before */
+  const wallS=tiny?-1:seed+(wallH>=25?1000:panelWall?2000:0)+Math.min(0.4,wallH*0.015);
   let run=0;
   for(let i=0;i<n;i++){
     const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
@@ -538,6 +556,7 @@ TN.Buildings.prototype.syncPlain=function(){
 };
 TN.Buildings.prototype.update=function(lng,lat,fps){
   try{this.setClean();}catch(e){}
+  try{const U=this.mat&&this.mat.uniforms;if(U&&U.xmas){const xm=TN.settings&&TN.settings.xmas?1:0;if(U.xmas.value!==xm) U.xmas.value=xm;if(xm) U.xt.value=(performance.now()/1000)%1000;}}catch(e){}   /* (Christmas mode) */
   try{TN.lodTick(fps);if(performance.now()-(this.lodT||0)>500){this.lodT=performance.now();TN.lodApply(this.cells,lng,lat,TN.lodFar,e=>e&&e.mesh);}}catch(e){}
   try{this.syncPlain();}catch(e){}
   if(!this.on||!this.scene.three) return;

@@ -403,7 +403,29 @@ TN.Scene.prototype.loadCar=async function(){
     root.remove(tmp);root.add(body);root.add(wheelsG);
     this.addBrakeGlow(body);
     this.addSilhouette(body);
+    try{this.addSantaHat(body);}catch(e){}   /* (Christmas mode) */
   }catch(e){console.warn('car model',e.message);}
+};
+/* (Christmas mode) a small low-poly Santa hat on the roof, red with a white band and pom-pom, leaning back a little. It is part of the
+   car's body (it leans with it) and only shown while Settings -> Christmas mode is on (see placeCar). */
+TN.Scene.prototype.addSantaHat=function(body){
+  const box=new THREE.Box3();body.updateMatrixWorld(true);box.setFromObject(body);
+  if(box.isEmpty()) return;
+  const c=new THREE.Vector3(),sz=new THREE.Vector3();box.getCenter(c);box.getSize(sz);
+  /* which way is the back: where the tail lights are (as for the brake glow); no tail lights found: the hat stands straight */
+  let back=0;{const tb=new THREE.Box3();let f=false;body.traverse(o=>{if(o.isMesh&&this.tails&&this.tails.indexOf(o.material)>=0){tb.expandByObject(o);f=true;}});if(f){const tc=new THREE.Vector3();tb.getCenter(tc);back=Math.sign(tc.z-c.z);}}
+  const R=Math.min(0.34,sz.x*0.18),H=R*2.3;
+  const red=new THREE.MeshLambertMaterial({color:0xd32f2f,flatShading:true}),white=new THREE.MeshLambertMaterial({color:0xf7f7f2,flatShading:true});
+  const hat=new THREE.Group();
+  const brim=new THREE.Mesh(new THREE.CylinderGeometry(R*1.08,R*1.08,R*0.32,10),white);brim.position.y=R*0.16;hat.add(brim);
+  const cone=new THREE.Mesh(new THREE.ConeGeometry(R*0.95,H,10),red);cone.position.y=R*0.32+H/2;hat.add(cone);
+  const pom=new THREE.Mesh(new THREE.IcosahedronGeometry(R*0.28,0),white);pom.position.y=R*0.32+H;hat.add(pom);
+  for(const o of hat.children) o.frustumCulled=false;
+  /* sits on the middle of the roof, a little behind the centre, leaning toward the back */
+  hat.position.set(c.x,box.max.y-0.02,c.z+back*sz.z*0.04);
+  hat.rotation.x=back*0.32;
+  hat.visible=!!(TN.settings&&TN.settings.xmas);
+  body.add(hat);this.xmasHat=hat;
 };
 TN.Scene.prototype.carMat=function(md){
   const m=this.carMat0(md),name=md.name||'';
@@ -596,6 +618,7 @@ TN.Scene.prototype.blinkTick=function(now){
 };
 TN.Scene.prototype.placeCar=function(x,z,y,hd,v,dt){
   if(!this.car3d) return;
+  if(this.xmasHat){const xv=!!(TN.settings&&TN.settings.xmas);if(this.xmasHat.visible!==xv) this.xmasHat.visible=xv;}   /* (Christmas mode) */
   this.car3d.position.set(x,y,z);this.car3d.rotation.y=-hd*TN.R;
   if(!this.car3d.parent)this.three.scene.add(this.car3d);
   if(v!=null&&dt>0) try{this.carPhysics(hd,v,dt);}catch(e){}

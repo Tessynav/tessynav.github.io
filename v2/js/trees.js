@@ -42,6 +42,10 @@ TN.Trees.prototype.setup=function(){
   const crownLo=new THREE.IcosahedronGeometry(1,0);crownLo.translate(0,1,0);
   const coneLo=new THREE.ConeGeometry(1,1,6);coneLo.translate(0,0.5,0);
   this.geo={crown:crown,cone:cone,trunk:trunk,crownLo:crownLo,coneLo:coneLo};
+  /* (Christmas mode) ornaments and a star for the conifers: two small shared shapes, drawn as instances */
+  this.xgeo={orn:new THREE.IcosahedronGeometry(1,0),star:new THREE.OctahedronGeometry(1,0)};
+  this.xmats={orn:new THREE.MeshBasicMaterial({color:0xffffff}),star:new THREE.MeshBasicMaterial({color:0xffd24a})};
+  this.xcols=['#e5333f','#f4c430','#3a86ff','#2ecc71'].map(c=>new THREE.Color(c));
   this.mats={crown:new THREE.MeshLambertMaterial({vertexColors:true}),cone:new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),
     trunk:new THREE.MeshLambertMaterial({color:0x5b4636}),crownLo:new THREE.MeshLambertMaterial({flatShading:true}),coneLo:new THREE.MeshLambertMaterial({flatShading:true})};
   if(TN.cutPatch) for(const k in this.mats) TN.cutPatch(this.mats[k],{fade:true});
@@ -203,6 +207,21 @@ TN.Trees.prototype.build=function(ck){
   }
   const grp=new THREE.Group();
   for(const o of [trunks,crowns,cones]) if(o){o.frustumCulled=false;grp.add(o);}
+  /* (Christmas mode) on each conifer: 8 round ornaments (red, gold, blue, green) spiralling up its cone, and a warm gold star
+     at the tip. The same cone the trees are drawn with, so the ornaments sit on its surface; one instanced mesh for all of them. */
+  if(nc&&TN.settings&&TN.settings.xmas&&this.xgeo){
+    const NO=8,orn=new THREE.InstancedMesh(this.xgeo.orn,this.xmats.orn,nc*NO),star=new THREE.InstancedMesh(this.xgeo.star,this.xmats.star,nc);
+    const qi=new THREE.Quaternion(),mo=new THREE.Matrix4(),po=new THREE.Vector3(),so=new THREE.Vector3();let io=0,is=0;
+    for(let i=0;i<n;i++){
+      const seed=keep[i*4+3];if(seed%4!==0) continue;
+      const x=keep[i*4],z=keep[i*4+1],s=keep[i*4+2],r=1.6*s,h=6.5*s,y0=0.8*s;
+      for(let k=0;k<NO;k++){
+        const t=0.14+0.62*(k+0.5)/NO,a=(seed%360)*TN.R+k*2.4,rr=(1-t)*r*0.93;
+        po.set(x+Math.cos(a)*rr,y0+t*h,z+Math.sin(a)*rr);so.setScalar(0.26);mo.compose(po,qi,so);orn.setMatrixAt(io,mo);orn.setColorAt(io,this.xcols[(seed+k)&3]);io++;}
+      po.set(x,y0+h+0.12,z);so.set(0.34,0.5,0.34);mo.compose(po,qi,so);star.setMatrixAt(is++,mo);
+    }
+    orn.count=io;star.count=is;orn.frustumCulled=false;star.frustumCulled=false;grp.add(orn);grp.add(star);
+  }
   grp.userData.trees={D:D,lo:{crown:crowns,cone:cones},b:[bx0,bx1,bz0,bz1],NB:NB,hi:new Map()};
   if(TN.shadows&&TN.shadows.treeMesh){try{const sh=TN.shadows.treeMesh(shade);if(sh) grp.add(sh);}catch(e){}}   /* (their shadows) */
   return grp;
