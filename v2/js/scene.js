@@ -35,7 +35,7 @@ TN.Scene.prototype.layer=function(){
         const inv=T.camera.projectionMatrix.clone().invert();
         TN.CUTU.cutCam.value.set(0,0,-1).applyMatrix4(inv);
         S.updateSky(TN.CUTU.cutCam.value);
-        if(S.xmasHat){const xv=!!(TN.settings&&TN.settings.xmas);if(S.xmasHat.visible!==xv) S.xmasHat.visible=xv;}   /* (Christmas mode: the hat follows the setting at once, every drawn frame) */
+        try{S.updateXmas();}catch(e){if(!S.xmasErr){S.xmasErr=1;console.warn('xmas',e);}}   /* (Christmas mode: the hat follows the setting at once, every drawn frame) */
         const c=S.car3d;
         if(c&&TN.LIFTCAR) TN.LIFTCAR.value.set(c.position.x,c.position.y,c.position.z);   /* (the blue line keeps off the car: nav.js liftPatch) */
         if(c&&c.visible!==false&&S.cutOn!==false){TN.CUTU.cutCar.value.set(c.position.x,c.position.y+1.2,c.position.z);TN.CUTU.cutR.value=4.5;
@@ -404,19 +404,23 @@ TN.Scene.prototype.loadCar=async function(){
     root.remove(tmp);root.add(body);root.add(wheelsG);
     this.addBrakeGlow(body);
     this.addSilhouette(body);
-    try{this.addSantaHat(root);}catch(e){}   /* (Christmas mode) */
   }catch(e){console.warn('car model',e.message);}
 };
 /* (Christmas mode) a small low-poly Santa hat on the roof, red with a white band and pom-pom, leaning back a little. It is part of the
    car's body (it leans with it) and only shown while Settings -> Christmas mode is on (see placeCar). */
 TN.Scene.prototype.addSantaHat=function(car){
   const body=this.body3d||car;   /* (the tail lights are looked for in the body) */
-  const box=new THREE.Box3();car.updateMatrixWorld(true);box.setFromObject(car);   /* the exact box of the whole car (car3d) */
-  if(box.isEmpty()) return;
+  /* the exact box of the whole car (car3d), measured with the car standing still at the origin (no heading, no lean), so the width is
+     the car's own width wherever it is driving; built lazily from render() once the real model is in (not the grey stand-in box) */
+  if(!body.parent||!body.children.length) return null;
+  const box=new THREE.Box3(),sp=car.position.clone(),sq=car.quaternion.clone(),brx=body.rotation.x,brz=body.rotation.z;
+  car.position.set(0,0,0);car.quaternion.identity();body.rotation.x=0;body.rotation.z=0;car.updateMatrixWorld(true);box.setFromObject(car);
+  car.position.copy(sp);car.quaternion.copy(sq);body.rotation.x=brx;body.rotation.z=brz;car.updateMatrixWorld(true);
+  if(box.isEmpty()||!(box.max.y>0.3)) return null;
   const c=new THREE.Vector3(),sz=new THREE.Vector3();box.getCenter(c);box.getSize(sz);
   /* which way is the back: where the tail lights are (as for the brake glow); no tail lights found: the hat stands straight */
   let back=0;{const tb=new THREE.Box3();let f=false;body.traverse(o=>{if(o.isMesh&&this.tails&&this.tails.indexOf(o.material)>=0){tb.expandByObject(o);f=true;}});if(f){const tc=new THREE.Vector3();tb.getCenter(tc);back=Math.sign(tc.z-c.z);}}
-  const R=sz.x*0.45/2/1.08,H=R*2.3;   /* the brim is 45% of the car's width */
+  const R=(box.max.x-box.min.x)*0.45/2/1.08,H=R*2.3;   /* the brim is 45% of the car's width */
   const red=new THREE.MeshLambertMaterial({color:0xd32f2f,flatShading:true}),white=new THREE.MeshLambertMaterial({color:0xf7f7f2,flatShading:true});
   const hat=new THREE.Group();
   const brim=new THREE.Mesh(new THREE.CylinderGeometry(R*1.08,R*1.08,R*0.32,10),white);brim.position.y=R*0.16;hat.add(brim);
@@ -424,10 +428,91 @@ TN.Scene.prototype.addSantaHat=function(car){
   const pom=new THREE.Mesh(new THREE.IcosahedronGeometry(R*0.28,0),white);pom.position.y=R*0.32+H;hat.add(pom);
   for(const o of hat.children) o.frustumCulled=false;
   /* sits on the middle of the roof, a little behind the centre, leaning toward the back */
-  hat.position.set(c.x,box.max.y+0.10,c.z+back*sz.z*0.04);   /* (0.12 m higher than first: it sits on the roof's snow layer, not in the roof) */
+  hat.position.set(c.x,box.max.y+0.04,c.z+back*sz.z*0.04);   /* (just above the roof's top, over the snow layer) */
   hat.rotation.x=back*0.32;
   hat.visible=!!(TN.settings&&TN.settings.xmas);
   car.add(hat);this.xmasHat=hat;   /* (parented to car3d itself) */
+  return hat;
+};
+/* (Christmas mode) the hat is built here, the first time the real car model is in (box.max.y > 0.3), and follows the setting every
+   frame; Santa's sleigh flies in a wide slow circle high in the sky while the setting is on. */
+TN.Scene.prototype.updateXmas=function(){
+  const on=!!(TN.settings&&TN.settings.xmas),T=this.three;if(!T) return;
+  const now=performance.now();
+  if(!this.xmasHat&&this.car3d&&now-(this.hatT||0)>400){this.hatT=now;try{this.addSantaHat(this.car3d);}catch(e){}}
+  if(this.xmasHat){const hv=on&&!!this.car3d;if(this.xmasHat.visible!==hv) this.xmasHat.visible=hv;}
+  if(!on){if(this.sleigh&&this.sleigh.g.visible){this.sleigh.g.visible=false;this.sleigh.trail.visible=false;}return;}
+  if(!this.car3d) return;
+  if(!this.sleigh) this.sleigh=this.buildSleigh();
+  const Z=this.sleigh,t=now/1000,dt=Math.min(0.1,Math.max(0.001,t-(Z.t||t)));Z.t=t;
+  const cp=this.car3d.position;
+  if(!Z.c){Z.c=cp.clone();}
+  Z.c.lerp(cp,Math.min(1,dt*0.6));   /* the circle follows the car a little late */
+  Z.a+=dt*0.07;   /* about 90 s a lap */
+  const rad=115,alt=55+10*(1+Math.sin(t*0.21)),x=Z.c.x+Math.cos(Z.a)*rad,z=Z.c.z+Math.sin(Z.a)*rad,y=cp.y+alt+Math.sin(t*1.3)*1.2;
+  const g=Z.g;
+  if(!g.visible){g.visible=true;Z.trail.visible=true;g.position.set(x,y,z);}
+  const dx=x-g.position.x,dz=z-g.position.z;g.position.set(x,y,z);
+  const tx=-Math.sin(Z.a),tz=Math.cos(Z.a);   /* the way round the circle (the car's own drift is left out of the heading) */
+  g.rotation.y=-Math.atan2(tz,tx);g.rotation.z=Math.sin(t*1.3)*0.04;
+  /* stardust: a new golden speck every 0.1 s a little behind the sleigh, fading with age, twinkling */
+  const N=Z.n,P=Z.pos,C=Z.col;
+  if(t-Z.ts>0.1){Z.ts=t;Z.h=(Z.h+1)%N;const k=Z.h*3,bx=-(1.6+Math.random()*0.8)*1.7;
+    P[k]=x+tx*bx+(Math.random()-0.5)*1.4;P[k+1]=y+0.5+(Math.random()-0.5)*1.2;P[k+2]=z+tz*bx+(Math.random()-0.5)*1.4;}
+  for(let i=0;i<N;i++){const age=((Z.h-i+N)%N)/N,f=Math.pow(1-age,1.6)*(0.65+0.35*Math.sin(t*9+i*1.9));
+    C[i*3]=1.0*f;C[i*3+1]=0.78*f;C[i*3+2]=0.28*f;}
+  Z.trail.geometry.attributes.position.needsUpdate=true;Z.trail.geometry.attributes.color.needsUpdate=true;
+  Z.halo.material.opacity=0.28+0.12*Math.sin(t*5);
+};
+TN.Scene.prototype.buildSleigh=function(){
+  const geo={box:new THREE.BoxGeometry(1,1,1).toNonIndexed(),sph:new THREE.SphereGeometry(1,8,6).toNonIndexed(),oct:new THREE.OctahedronGeometry(1,0)};
+  const cn=new THREE.ConeGeometry(1,1,8);cn.translate(0,0.5,0);geo.cone=cn.toNonIndexed();
+  const cy=new THREE.CylinderGeometry(1,1,1,6);cy.translate(0,0.5,0);geo.cyl=cy.toNonIndexed();
+  const lit=[],glow=[],cols={};
+  const col=c=>cols[c]||(cols[c]=new THREE.Color(c));
+  const add=(L,shape,x,y,z,sx,sy,sz,c,rx,ry,rz)=>L.push([shape,x,y,z,sx,sy,sz,c,rx||0,ry||0,rz||0]);
+  const merge=(L,mat)=>{const P=[],N=[],C=[],m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),nm=new THREE.Matrix3(),v=new THREE.Vector3();
+    for(const a of L){const g=geo[a[0]],pa=g.attributes.position,na=g.attributes.normal,c=col(a[7]);e.set(a[8],a[9],a[10]);q.setFromEuler(e);ps.set(a[1],a[2],a[3]);sc.set(a[4],a[5],a[6]);m.compose(ps,q,sc);nm.getNormalMatrix(m);
+      for(let i=0;i<pa.count;i++){v.set(pa.getX(i),pa.getY(i),pa.getZ(i)).applyMatrix4(m);P.push(v.x,v.y,v.z);v.set(na.getX(i),na.getY(i),na.getZ(i)).applyMatrix3(nm).normalize();N.push(v.x,v.y,v.z);C.push(c.r,c.g,c.b);}}
+    const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(new Float32Array(P),3));G.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(N),3));G.setAttribute('color',new THREE.BufferAttribute(new Float32Array(C),3));
+    const o=new THREE.Mesh(G,mat);o.frustumCulled=false;return o;};
+  /* the sleigh (faces +x): red body, a curled front, a tall back, gold runners and trim */
+  add(lit,'box',0,0.55,0,2.2,0.5,1.0,'#c7242f');add(lit,'box',1.2,0.72,0,0.55,0.5,1.0,'#c7242f',0,0,0.55);add(lit,'box',-1.1,1.0,0,0.15,0.9,1.0,'#b01f29');
+  add(glow,'box',0,0.82,0,2.3,0.08,1.06,'#f4c430');add(glow,'box',0,0.14,0.48,2.8,0.08,0.08,'#f4c430');add(glow,'box',0,0.14,-0.48,2.8,0.08,0.08,'#f4c430');
+  add(glow,'box',1.5,0.32,0.48,0.5,0.08,0.08,'#f4c430',0,0,0.9);add(glow,'box',1.5,0.32,-0.48,0.5,0.08,0.08,'#f4c430',0,0,0.9);
+  add(glow,'box',0,0.35,0.48,0.06,0.3,0.06,'#f4c430');add(glow,'box',0,0.35,-0.48,0.06,0.3,0.06,'#f4c430');
+  add(glow,'sph',1.55,0.95,0,0.1,0.1,0.1,'#ffd34a');   /* a lantern */
+  /* Santa */
+  add(lit,'sph',-0.15,1.1,0,0.42,0.46,0.42,'#d6283a');add(lit,'cyl',-0.15,0.98,0,0.43,0.08,0.43,'#15151a');add(glow,'box',-0.15,1.0,0,0.45,0.1,0.45,'#f4c430');
+  add(lit,'sph',-0.02,1.68,0,0.21,0.21,0.21,'#f3c9a0');add(lit,'sph',0.1,1.52,0,0.19,0.22,0.22,'#f6f6f2');
+  add(lit,'cone',-0.04,1.82,0,0.2,0.46,0.2,'#d6283a',0,0,0.3);add(lit,'sph',-0.2,2.3,0,0.07,0.07,0.07,'#f6f6f2');add(lit,'box',-0.02,1.82,0,0.4,0.07,0.4,'#f6f6f2');
+  add(lit,'box',0.35,1.2,-0.3,0.45,0.12,0.12,'#d6283a',0,0,-0.4);add(lit,'box',0.35,1.2,0.3,0.45,0.12,0.12,'#d6283a',0,0,-0.4);   /* arms holding the reins */
+  /* the sack of gifts behind him */
+  add(lit,'sph',-1.45,1.0,0.1,0.65,0.7,0.6,'#8a5a32');add(lit,'box',-1.3,1.7,0.15,0.35,0.3,0.35,'#2f6fe4',0,0.5,0);add(lit,'box',-1.55,1.65,-0.15,0.3,0.28,0.3,'#1f9d55',0,0.2,0.2);add(glow,'box',-1.3,1.7,0.15,0.37,0.05,0.37,'#f4c430',0,0.5,0);
+  /* reins and harness */
+  for(const zz of [-0.7,0,0.7]) add(glow,'box',6.0,0.9,zz,11.2,0.04,0.04,'#f4c430');
+  /* the reindeer: two pairs and Rudolph in front */
+  const deer=(x,z,lead)=>{
+    add(lit,'box',x,0.95,z,1.3,0.5,0.5,'#8b5a2b');add(lit,'box',x+0.62,1.3,z,0.3,0.6,0.3,'#8b5a2b',0,0,-0.45);add(lit,'box',x+0.95,1.62,z,0.45,0.3,0.28,'#9b6a38');
+    for(const dx of [-0.5,0.5]) for(const dz of [-0.17,0.17]) add(lit,'box',x+dx,0.38,z+dz,0.1,0.76,0.1,'#6b4423');
+    add(lit,'sph',x-0.68,1.05,z,0.14,0.14,0.14,'#f6f6f2');
+    for(const dz of [-0.1,0.1]){add(lit,'cyl',x+0.88,1.74,z+dz,0.03,0.55,0.03,'#d9c9a3',0,0,dz*3);add(lit,'cyl',x+0.9,2.1,z+dz*2.4,0.025,0.3,0.025,'#d9c9a3',0.5*Math.sign(dz),0,0.5);}
+    if(lead) add(glow,'sph',x+1.2,1.58,z,0.14,0.14,0.14,'#ff2a2a');else add(lit,'sph',x+1.2,1.58,z,0.08,0.08,0.08,'#3a2415');};
+  deer(3.4,-0.7);deer(3.4,0.7);deer(6.6,-0.7);deer(6.6,0.7);deer(9.8,0,true);
+  const g=new THREE.Group(),sl=new THREE.MeshLambertMaterial({vertexColors:true}),sg=new THREE.MeshBasicMaterial({vertexColors:true});
+  g.add(merge(lit,sl));g.add(merge(glow,sg));
+  /* Rudolph's nose glows: a soft red halo (the lantern and nose are unlit shapes) */
+  const halo=new THREE.Mesh(new THREE.SphereGeometry(0.55,10,8),new THREE.MeshBasicMaterial({color:0xff2a2a,transparent:true,opacity:0.3,blending:THREE.AdditiveBlending,depthWrite:false}));
+  halo.position.set(11.0,1.58,0);halo.frustumCulled=false;g.add(halo);
+  g.scale.setScalar(1.7);g.visible=false;
+  /* the stardust trail (positions are in the world, not in the sleigh) */
+  const N=72,pos=new Float32Array(N*3),cl=new Float32Array(N*3);
+  const tg=new THREE.BufferGeometry();tg.setAttribute('position',new THREE.BufferAttribute(pos,3));tg.setAttribute('color',new THREE.BufferAttribute(cl,3));
+  const cv=document.createElement('canvas');cv.width=cv.height=32;const cx2=cv.getContext('2d'),gr=cx2.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(0.35,'rgba(255,255,255,0.55)');gr.addColorStop(1,'rgba(255,255,255,0)');cx2.fillStyle=gr;cx2.fillRect(0,0,32,32);
+  const trail=new THREE.Points(tg,new THREE.PointsMaterial({size:2.4,map:new THREE.CanvasTexture(cv),vertexColors:true,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true}));
+  trail.frustumCulled=false;trail.visible=false;pos.fill(-99999);
+  this.three.scene.add(g);this.three.scene.add(trail);
+  return {g:g,trail:trail,halo:halo,n:N,pos:pos,col:cl,h:0,ts:0,a:Math.random()*6.28,c:null,t:0};
 };
 TN.Scene.prototype.carMat=function(md){
   const m=this.carMat0(md),name=md.name||'';
