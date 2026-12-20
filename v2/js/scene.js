@@ -420,7 +420,7 @@ TN.Scene.prototype.addSantaHat=function(car){
   const c=new THREE.Vector3(),sz=new THREE.Vector3();box.getCenter(c);box.getSize(sz);
   /* which way is the back: where the tail lights are (as for the brake glow); no tail lights found: the hat stands straight */
   let back=0;{const tb=new THREE.Box3();let f=false;body.traverse(o=>{if(o.isMesh&&this.tails&&this.tails.indexOf(o.material)>=0){tb.expandByObject(o);f=true;}});if(f){const tc=new THREE.Vector3();tb.getCenter(tc);back=Math.sign(tc.z-c.z);}}
-  const R=(box.max.x-box.min.x)*0.45/2/1.08,H=R*2.3;   /* the brim is 45% of the car's width */
+  const R=0.65/2/1.08,H=0.85;   /* a small hat: the brim 0.65 m wide, 0.85 m tall in all */
   const red=new THREE.MeshLambertMaterial({color:0xd32f2f,flatShading:true}),white=new THREE.MeshLambertMaterial({color:0xf7f7f2,flatShading:true});
   const hat=new THREE.Group();
   const brim=new THREE.Mesh(new THREE.CylinderGeometry(R*1.08,R*1.08,R*0.32,10),white);brim.position.y=R*0.16;hat.add(brim);
@@ -428,8 +428,8 @@ TN.Scene.prototype.addSantaHat=function(car){
   const pom=new THREE.Mesh(new THREE.IcosahedronGeometry(R*0.28,0),white);pom.position.y=R*0.32+H;hat.add(pom);
   for(const o of hat.children) o.frustumCulled=false;
   /* sits on the middle of the roof, a little behind the centre, leaning toward the back */
-  hat.position.set(c.x,box.max.y+0.04,c.z+back*sz.z*0.04);   /* (just above the roof's top, over the snow layer) */
-  hat.rotation.x=back*0.32;
+  hat.position.set(c.x,box.max.y+0.04,c.z);   /* (just above the roof's top, over the snow layer) */
+  hat.rotation.x=back*0.12;   /* (leans back only a little: it must not cover the rear window) */
   hat.visible=!!(TN.settings&&TN.settings.xmas);
   car.add(hat);this.xmasHat=hat;   /* (parented to car3d itself) */
   return hat;
@@ -447,9 +447,13 @@ TN.Scene.prototype.updateXmas=function(){
   const Z=this.sleigh,t=now/1000,dt=Math.min(0.1,Math.max(0.001,t-(Z.t||t)));Z.t=t;
   const cp=this.car3d.position;
   if(!Z.c){Z.c=cp.clone();}
-  Z.c.lerp(cp,Math.min(1,dt*0.6));   /* the circle follows the car a little late */
-  Z.a+=dt*0.07;   /* about 90 s a lap */
-  const rad=115,alt=55+10*(1+Math.sin(t*0.21)),x=Z.c.x+Math.cos(Z.a)*rad,z=Z.c.z+Math.sin(Z.a)*rad,y=cp.y+alt+Math.sin(t*1.3)*1.2;
+  Z.c.lerp(cp,Math.min(1,dt*1.5));   /* the circle follows the car a little late */
+  /* the circle is ahead of the car (the car's front is toward -z at heading 0), so the sleigh is in front of the driving camera */
+  const th=this.car3d.rotation.y,fx=-Math.sin(th),fz=-Math.cos(th);
+  if(Z.fx===undefined){Z.fx=fx;Z.fz=fz;}Z.fx+=(fx-Z.fx)*Math.min(1,dt*0.8);Z.fz+=(fz-Z.fz)*Math.min(1,dt*0.8);
+  const fl=Math.hypot(Z.fx,Z.fz)||1,ux=Z.fx/fl,uz=Z.fz/fl;
+  Z.a+=dt*0.12;   /* about 50 s a lap */
+  const rad=28,ahead=72,alt=28+2*Math.sin(t*0.21),x=Z.c.x+ux*ahead+Math.cos(Z.a)*rad,z=Z.c.z+uz*ahead+Math.sin(Z.a)*rad,y=cp.y+alt+Math.sin(t*1.3)*0.8;   /* 28 m up, 44-100 m ahead */
   const g=Z.g;
   if(!g.visible){g.visible=true;Z.trail.visible=true;g.position.set(x,y,z);}
   const dx=x-g.position.x,dz=z-g.position.z;g.position.set(x,y,z);

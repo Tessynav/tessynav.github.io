@@ -140,6 +140,7 @@ TN.Buildings.prototype.material=function(){
          dark wire in gentle swags (one every 2.4 m) right under the roofline, with a round bulb every 0.5 m that goes red, emerald
          green, ice blue, gold, round and round, each twinkling on its own, so they cannot be mistaken for the yellow windows. The
          eave height of the wall rides in the fraction of the seed (see wallS). */
+      '  vec3 xl=vec3(0.0);',
       '  if(xmas>0.5&&night>0.2){',
       '    float eh=(vUv.z-zr)/0.015;',
       '    if(eh>2.4){',
@@ -149,15 +150,15 @@ TN.Buildings.prototype.material=function(){
       '      float wire=1.0-smoothstep(0.014,0.030,abs(vUv.y-ly));',
       '      res=mix(res,vec3(0.02,0.02,0.025),wire*0.9*xk);',
       '      float bu=vUv.x/0.5;float bid=floor(bu);',
-      '      vec2 dl=vec2((fract(bu)-0.5)*0.5,vUv.y-(ly-0.085));float dd=length(dl);',
-      '      float tw=0.70+0.30*sin(xt*3.1+hh(vec2(bid,floor(vUv.x/2.4)+sd))*40.0);',
+      '      vec2 dl=vec2((fract(bu)-0.5)*0.5,vUv.y-(ly-0.10));float dd=length(dl);',
+      '      float tw=0.75+0.25*sin(xt*3.1+hh(vec2(bid,floor(vUv.x/2.4)+sd))*40.0);',
       '      float ci=mod(bid+floor(sd*7.0),4.0);',
-      '      vec3 bc=ci<0.5?vec3(1.0,0.06,0.08):(ci<1.5?vec3(0.0,0.95,0.38):(ci<2.5?vec3(0.45,0.88,1.0):vec3(1.0,0.74,0.16)));',
-      '      float core=1.0-smoothstep(0.070,0.100,dd);float halo=1.0-smoothstep(0.08,0.26,dd);',
-      '      res=mix(res,bc*1.84,core*xk);res+=bc*halo*0.64*tw*xk;',
+      '      vec3 bc=ci<0.5?vec3(1.0,0.04,0.06):(ci<1.5?vec3(0.0,0.95,0.30):(ci<2.5?vec3(0.35,0.85,1.0):vec3(1.0,0.72,0.10)));',
+      '      float core=1.0-smoothstep(0.085,0.12,dd);float halo=1.0-smoothstep(0.09,0.32,dd);',
+      '      xl+=bc*(core*2.2+halo*0.75*tw)*xk;',
       '    }',
       '  }',
-      '  gl_FragColor=vec4(res,al);}'].join('\n'),transparent:true
+      '  gl_FragColor=vec4(res+xl,al);}'].join('\n'),transparent:true
   });
   return this.mat;
 };
