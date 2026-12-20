@@ -1424,6 +1424,13 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
   const L={lot:TN.geo(),curb:TN.geo(),road:TN.geo(),mark:TN.geo(),glow:TN.geo(),trk:TN.geo(),lamps:[],
     drivable:{schema:TN.DRIVABLE_SCHEMA,revision:this.ver,spans:[]},paint:{strokes:[],phases:new Map()}};
   const net=this;let nn=0,SG=null;
+  /* (Dec 20) the white lane dashes drawn so far, for the whole network (4 m grid, see drawWay): a cell's own entries are dropped when it is built
+     again, and the oldest cells' entries when more than 400 cells are kept, so a dash is judged against every other cell's dashes too (two roads
+     overlapping across a cell border, e.g. on a bridge approach, no longer give two sets) */
+  {const dg=this._dg||(this._dg=new Map()),dc=this._dgc||(this._dgc=new Map()),ck=tx+','+ty;
+   const purge=key=>{const old=dc.get(key);if(old) for(const [kk,e] of old){const l=dg.get(kk);if(l){const ix=l.indexOf(e);if(ix>=0) l.splice(ix,1);}}dc.delete(key);};
+   purge(ck);dc.set(ck,[]);L.dashCell=ck;
+   while(dc.size>400) purge(dc.keys().next().value);}
   /* pause point: the fast road lookup belongs to this job only, so it is switched off while paused */
   const pause=function*(){net._sg=null;yield;net._sg=SG;};
   const x0=TN.toLocal(tx*TN.CELL,(ty+1)*TN.CELL),x1=TN.toLocal((tx+1)*TN.CELL,ty*TN.CELL);
@@ -3055,11 +3062,12 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         /* (Dec 20) one white lane dash at a place, whatever the roads: a dash whose middle lies within 2.2 m of a dash that another road
            piece drew (same cell build, about the same height) is left out. Grid of 4 m squares, filled as the dashes are drawn. */
         if(dash===3&&gap===6){
-          const dg=L.dashGrid||(L.dashGrid=new Map()),dy=hh(um),gx=Math.floor(mx/4),gz=Math.floor(mz/4);let dup=false;
+          const dg=net._dg||(net._dg=new Map()),dy=hh(um),gx=Math.floor(mx/4),gz=Math.floor(mz/4);let dup=false;
           for(let ax=gx-1;ax<=gx+1&&!dup;ax++) for(let az=gz-1;az<=gz+1&&!dup;az++){const l=dg.get(ax*1e6+az);if(!l) continue;
-            for(const e of l) if(e.w!==w&&Math.abs(e.y-dy)<1.2&&Math.hypot(e.x-mx,e.z-mz)<2.2){dup=true;break;}}
+            for(const e of l) if(e.id!==w.id&&Math.abs(e.y-dy)<1.2&&Math.hypot(e.x-mx,e.z-mz)<2.2){dup=true;break;}}
           if(dup) continue;
-          const kk=gx*1e6+gz;let l=dg.get(kk);if(!l){l=[];dg.set(kk,l);}l.push({w:w,x:mx,z:mz,y:dy});
+          const kk=gx*1e6+gz;let l=dg.get(kk);if(!l){l=[];dg.set(kk,l);}const ent={id:w.id,x:mx,z:mz,y:dy};l.push(ent);
+          const own=net._dgc&&net._dgc.get(L.dashCell);if(own) own.push([kk,ent]);
         }
         const o0=oo(u0),o1=oo(u1);
         /* Interpolate the same mitered endpoint rails as the asphalt strip. */

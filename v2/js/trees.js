@@ -157,6 +157,18 @@ TN.Trees.prototype.sideFor=function(ck){
           if(out.length>=160*4) return out;}}}}
   return out;
 };
+/* (Dec 20) is an elevated road (a bridge, a ramp, anything with a deck above 0.5 m) within half its width + 4.5 m of the point, with its deck lower
+   than 9 m? A crown 5 to 8 m tall there would stand in or through the deck, so no tree is planted. */
+TN.Trees.prototype.elevClose=function(x,z){
+  let hit=false;
+  this.net.near(x,z,5,(v,k)=>{
+    if(v.tun) return;
+    const el=v.br||v.ramp||(v.hs&&v.hs.some(h=>h>0.5));if(!el) return;
+    const r=TN.seg(v,k,x,z);if(r.d>=TN.width(v)/2+4.5) return;
+    const h=v.hs?v.hs[k]+(v.hs[k+1]-v.hs[k])*r.u:(v.br?v.H:0);
+    if(h>0.5&&h<9){hit=true;return true;}});
+  return hit;
+};
 TN.Trees.prototype.buildTrees=function(ck){
   const green=this.greenFor(ck);this.lastGreen=green.length;
   let side=[];try{if(!(TN.settings&&TN.settings.roadsideTrees===false)) side=this.sideFor(ck);}catch(e){side=[];}
@@ -173,7 +185,7 @@ TN.Trees.prototype.buildTrees=function(ck){
       // Keep non-conflicting mapped vegetation in its source position.
       // Occupied pavement is omitted visually; source data is kept intact.
     }
-    if(!conflict) keep.push(x,z,scale,seed);
+    if(!conflict&&!this.elevClose(x,z)) keep.push(x,z,scale,seed);
   }
   const n=keep.length/4;if(!n) return null;
   /* about one tree in four is a conifer; in winter leafy trees are bare (trunk and a thin brown crown) */
