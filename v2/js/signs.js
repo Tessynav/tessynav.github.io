@@ -65,6 +65,35 @@ TN.Signs.prototype.place=function(path,dd){
     const q=this.at(path,d2);if(q&&!q.w.tun){q.reloc=true;q.d=d2;return q;}}
   return null;
 };
+/* (Dec 20) where the gantry's right-hand post stands: beyond the right edge of the road, but never on the asphalt of another road at about
+   the same height (an exit ramp or a diverging lane there). Tries a little further out each time; returns the distance from the road's
+   centre line, or null when nothing within 12 m is clear */
+TN.Signs.prototype.postRight=function(pt){
+  const net=this.net,w=pt.w,hw=TN.width(w)/2,base=hw+(w.br?0.4:1.6);
+  const rx=-pt.uz,rz=pt.ux;
+  for(const extra of [0,1,2,3.5,5,7,9,12]){
+    const R=base+extra,px=pt.x+rx*R,pz=pt.z+rz*R;let hit=false;
+    net.near(px,pz,3,(v,i)=>{
+      if(v===w||v.tun) return;
+      const r=TN.seg(v,i,px,pz);if(r.d>=TN.width(v)/2+0.8) return;
+      const hv=v.hs?v.hs[i]+(v.hs[i+1]-v.hs[i])*r.u:(v.br?v.H:0);
+      if(Math.abs(hv-pt.h)<3){hit=true;return true;}});
+    if(!hit) return R;
+  }
+  return null;
+};
+/* the sign point (place), moved back along the road in 15 m steps (up to 60 m) when its right-hand post would stand in an exit lane;
+   if no clear spot is found it stays where it was, with the post as before */
+TN.Signs.prototype.placeClear=function(path,dd){
+  let first=null;
+  for(const back of [0,15,30,45,60]){
+    const d2=dd-back;if(back&&d2<40) break;
+    const pt=this.place(path,d2);if(!pt) continue;
+    let R=null;try{R=this.postRight(pt);}catch(e){R=null;}
+    if(R!=null){pt.R=R;return pt;}
+    if(!first) first=pt;}
+  return first;
+};
 TN.Signs.prototype.update=function(){
   const now=Date.now();if(now-this.t<500) return;this.t=now;
   const S=this.scene;if(!S||!S.three||!this.track) return;
@@ -79,7 +108,7 @@ TN.Signs.prototype.update=function(){
       for(const kind of ['adv','at']){
         const id=e.id+':'+kind;want.add(id);if(this.items.has(id)){const it=this.items.get(id);it.hot=routeExit===e.id;this.frame(it);continue;}
         const dd=kind==='adv'?p.d-1000:p.d-70;if(dd<40) continue;
-        const pt=this.place(path,dd);if(!pt) continue;
+        const pt=this.placeClear(path,dd);if(!pt) continue;
         if(kind==='at'){const av=this.items.get(e.id+':adv');if(pt.reloc&&av&&av.reloc&&Math.hypot(av.x-pt.x,av.z-pt.z)<40) continue;}   /* (both moved to the same portal: one is enough) */
         const it=this.make(e,kind,pt);if(!it) continue;it.reloc=!!pt.reloc;it.hot=routeExit===e.id;this.frame(it);this.items.set(id,it);
       }
@@ -117,19 +146,34 @@ TN.Signs.prototype.face=function(e,kind){
   g.strokeStyle='#ffffff';g.lineWidth=8;rr(10,10,W-20,H-20,16);g.stroke();
   let y=34;
   /* exit number tab */
-  if(e.ref){g.font='600 34px sans-serif';const tw=g.measureText('Sortie '+e.ref).width+36;rr(W-30-tw,y-4,tw,52,8);g.fillStyle='#ffffff';g.fill();
+  let tabL=W-20;   /* (the left edge of the exit number tab: the shields and their directions stay clear of it) */
+  if(e.ref){g.font='600 34px sans-serif';const tw=g.measureText('Sortie '+e.ref).width+36;tabL=W-30-tw;rr(W-30-tw,y-4,tw,52,8);g.fillStyle='#ffffff';g.fill();
     g.fillStyle='#0b6b3a';g.textBaseline='middle';g.fillText('Sortie '+e.ref,W-30-tw+18,y+22);}
-  /* route shields: "A 10 Est" -> [10] Est */
+  /* (Dec 20) route shields, like Quebec's own: an Autoroute is a royal-blue shield with a red crown across the top and the number in
+     bold white; any other route (132, 138, 112, 116 ...) is an emerald-green shield with a white number. "A 10 Est" -> [10] Est */
   let x=34;const refs=(e.refs||'').split(';').filter(Boolean).slice(0,2);
+  const AUTO=['10','13','15','19','20','25','30','31','35','40','50','55','70','73','410','440','520','540','640','720','930'];
+  const shield=(sx,sy,sw,sh,num,auto)=>{
+    g.save();g.beginPath();g.moveTo(sx+5,sy);g.lineTo(sx+sw-5,sy);g.quadraticCurveTo(sx+sw,sy,sx+sw,sy+9);g.lineTo(sx+sw,sy+sh*0.56);
+    g.quadraticCurveTo(sx+sw,sy+sh*0.86,sx+sw/2,sy+sh);g.quadraticCurveTo(sx,sy+sh*0.86,sx,sy+sh*0.56);g.lineTo(sx,sy+9);g.quadraticCurveTo(sx,sy,sx+5,sy);g.closePath();
+    g.fillStyle=auto?'#1f4fa3':'#0f8a4f';g.fill();
+    if(auto){g.clip();g.fillStyle='#d3202a';g.beginPath();   /* the crown: a red cap with three points */
+      g.moveTo(sx,sy+sh*0.30);g.lineTo(sx,sy);g.lineTo(sx+sw*0.25,sy+sh*0.13);g.lineTo(sx+sw*0.5,sy);g.lineTo(sx+sw*0.75,sy+sh*0.13);g.lineTo(sx+sw,sy);g.lineTo(sx+sw,sy+sh*0.30);g.closePath();g.fill();}
+    g.restore();
+    g.beginPath();g.moveTo(sx+5,sy);g.lineTo(sx+sw-5,sy);g.quadraticCurveTo(sx+sw,sy,sx+sw,sy+9);g.lineTo(sx+sw,sy+sh*0.56);
+    g.quadraticCurveTo(sx+sw,sy+sh*0.86,sx+sw/2,sy+sh);g.quadraticCurveTo(sx,sy+sh*0.86,sx,sy+sh*0.56);g.lineTo(sx,sy+9);g.quadraticCurveTo(sx,sy,sx+5,sy);g.closePath();
+    g.strokeStyle='#ffffff';g.lineWidth=3;g.stroke();
+    let fs=num.length>2?30:40;g.font='800 '+fs+'px sans-serif';while(g.measureText(num).width>sw-12&&fs>18){fs-=2;g.font='800 '+fs+'px sans-serif';}
+    g.fillStyle='#ffffff';g.textBaseline='middle';g.fillText(num,sx+(sw-g.measureText(num).width)/2,sy+sh*(auto?0.62:0.5));};
   for(const r of refs){const m=r.match(/(\d+[A-Z]?)\s*(.*)$/);const num=m?m[1]:r.slice(0,6),dirTxt=m?m[2]:'';
-    const auto=/^A\b|autoroute/i.test(r);g.font='700 38px sans-serif';const nw=Math.max(64,g.measureText(num).width+28);
-    rr(x,y,nw,52,8);g.fillStyle=auto?'#1f4fa3':'#ffffff';g.fill();if(!auto){g.strokeStyle='#111';g.lineWidth=3;g.stroke();}
-    g.fillStyle=auto?'#ffffff':'#111111';g.textBaseline='middle';g.fillText(num,x+(nw-g.measureText(num).width)/2,y+27);x+=nw+10;
-    if(dirTxt){g.font='600 32px sans-serif';g.fillStyle='#ffffff';g.fillText(dirTxt,x,y+27);x+=g.measureText(dirTxt).width+22;}
-    if(x>W-200) break;}
+    const auto=/^A\b|autoroute/i.test(r)||(!/^(R|N|route)\b/i.test(r)&&AUTO.includes(num.replace(/\D/g,'')));
+    const nw=num.length>2?84:68;g.font='600 32px sans-serif';const need=nw+10+(dirTxt?g.measureText(dirTxt).width+22:0);
+    if(x>34&&x+need>tabL-10) break;   /* (a second shield only if it fits beside the tab) */
+    shield(x,y-4,nw,70,num,auto);x+=nw+10;
+    if(dirTxt){g.font='600 32px sans-serif';g.fillStyle='#ffffff';g.textBaseline='middle';g.fillText(dirTxt,x,y+27);x+=g.measureText(dirTxt).width+22;}}
   /* destinations (up to two lines, shrunk to fit) */
   let lines=(e.dest||'').split(';').filter(Boolean);if(!lines.length&&e.name) lines=[e.name];lines=lines.slice(0,2);
-  y=refs.length||e.ref?132:80;g.fillStyle='#ffffff';g.textBaseline='middle';
+  y=refs.length||e.ref?142:80;g.fillStyle='#ffffff';g.textBaseline='middle';
   for(const L of lines){let fs=48;g.font='600 '+fs+'px sans-serif';while(g.measureText(L).width>W-90&&fs>26){fs-=2;g.font='600 '+fs+'px sans-serif';}g.fillText(L,36,y);y+=fs+12;}
   /* bottom: "1 km" on the advance sign, an exit arrow at the exit */
   if(kind==='adv'){g.font='600 36px sans-serif';g.fillText('1 km',W-120,H-50);}
@@ -151,7 +195,7 @@ TN.Signs.prototype.make=function(e,kind,pt){
   const frameMat=new T.MeshBasicMaterial({color:0x3b82f6,transparent:true,opacity:0});
   const fr=new T.Mesh(new T.PlaneGeometry(PW+0.7,PH+0.7),frameMat);fr.position.set(bx,clear+PH/2,-0.03);grp.add(fr);
   const postMat=new T.MeshLambertMaterial({color:0x9aa0a6});
-  const L0=-hw-(onBridge?0.4:1.6),R0=hw+(onBridge?0.4:1.6),top=clear+PH+0.4;
+  const L0=-hw-(onBridge?0.4:1.6),R0=pt.R!=null?pt.R:hw+(onBridge?0.4:1.6),top=clear+PH+0.4;
   for(const px of [L0,R0]){const p=new T.Mesh(new T.BoxGeometry(0.3,top,0.3),postMat);p.position.set(px,top/2,-0.25);grp.add(p);}
   for(const by of [clear+0.5,clear+PH-0.5]){const b=new T.Mesh(new T.BoxGeometry(R0-L0,0.28,0.28),postMat);b.position.set((L0+R0)/2,by,-0.25);grp.add(b);}
   /* (turned to face the drivers, the group's x axis points to the right of the driving direction) */

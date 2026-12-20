@@ -21,7 +21,7 @@ TN.frameT0=0;TN.WORK_MS=7;TN.workLeft=()=>TN.frameT0?Math.max(0,TN.WORK_MS-(perf
 TN.ROAD_W1={motorway:10.5,trunk:9.5,primary:8,secondary:7.5,tertiary:6.5,minor:5.5,service:4};
 TN.ROAD_W2={motorway:11,trunk:10,primary:13,secondary:12,tertiary:11,minor:9.5,service:5.5};
 /* Codriver-like palette: dark asphalt, light concrete edges, crisp bright markings */
-TN.COL={tunwall:'#8a8c90',tunlow:'#5f6266',tunlight:'#ffd27a',ballast:'#5c5852',sigbox:'#1d1f22',sigred:'#b3302a',sigyel:'#c9a227',siggrn:'#2f9a4e',remdeck:'#d4d7da',remside:'#bcc0c4',rail:'#55595e',lamp:'#d9dde2',girder:'#8e9297',cap:'#a3a7ab',tower:'#d3d6d9',cable:'#e6e8ea',glowc:'#ffa64a',walk:'#c9c6bf',curbtop:'#a3a6aa',stopred:'#8a0404',signw:'#e9e9e6',post:'#8f9397',park:'#5a5e64',road:'#45494f',curb:'#9a9ea3',white:'#f4f4f2',yellow:'#efc23a',side:'#a7abb0',barrier:'#c9ccd0',pier:'#b0b4b8'};
+TN.COL={tunwall:'#8a8c90',tunlow:'#5f6266',tunlight:'#ffd27a',ballast:'#5c5852',sigbox:'#1d1f22',sigred:'#b3302a',sigyel:'#c9a227',siggrn:'#2f9a4e',remdeck:'#d4d7da',remside:'#bcc0c4',rail:'#55595e',lamp:'#d9dde2',girder:'#8e9297',cap:'#a3a7ab',tower:'#d3d6d9',cable:'#e6e8ea',glowc:'#ffa64a',walk:'#c9c6bf',curbtop:'#a3a6aa',stopred:'#8a0404',signw:'#e9e9e6',post:'#8f9397',park:'#5a5e64',road:'#45494f',curb:'#9a9ea3',white:'#f4f4f2',yellow:'#efc23a',side:'#a7abb0',barrier:'#c9ccd0',pier:'#b0b4b8',galv:'#a2a7ac',ink:'#16181b',blade:'#146b3a'};
 
 /* ---------------- network ---------------- */
 TN.Net=function(){
@@ -1463,7 +1463,7 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
     for(const r of runs){const one=[r];
       this.drawWay(L,w,one);yield* pause();
       this.drawWalks(L,w,one);if(w.pa&&!w.dw) this.drawStalls(L,w,one);yield* pause();
-      this.drawLights(L,w,one);yield* pause();}
+      this.drawLights(L,w,one);try{this.drawRoadSigns(L,w,one);this.drawBlades(L,w,one,inCell);}catch(e){}yield* pause();}
   }
   /* Draw mapped driveways without adding them to the legacy road graph. */
   for(const w of this.visualDriveways.values()){
@@ -2299,8 +2299,8 @@ TN.Net.prototype.drawSign0=function(L,m){
   TN.box(G,S.x,S.z,S.dx,S.dz,0.08,0.08,0,m.kind==='s'?1.62:1.5,post);
   /* plate faces the traffic coming towards it (facing -d), both sides drawn */
   const cx=S.x-S.dx*0.06,cz=S.z-S.dz*0.06,cy=2.05;
-  const plate=(pts,col)=>{const c=[cx,cy,cz];for(let k=0;k<pts.length;k++){const a=pts[k],b=pts[(k+1)%pts.length];
-      const A=[cx+S.rx*a[0],cy+a[1],cz+S.rz*a[0]],B=[cx+S.rx*b[0],cy+b[1],cz+S.rz*b[0]];
+  const plate=(pts,col,off)=>{const ox=cx+S.dx*(off||0),oz=cz+S.dz*(off||0),c=[ox,cy,oz];for(let k=0;k<pts.length;k++){const a=pts[k],b=pts[(k+1)%pts.length];
+      const A=[ox+S.rx*a[0],cy+a[1],oz+S.rz*a[0]],B=[ox+S.rx*b[0],cy+b[1],oz+S.rz*b[0]];
       for(const tri of [[c,A,B],[c,B,A]]){const base=G.n;for(const v of tri){G.p.push(v[0],v[1],v[2]);G.c.push(col[0],col[1],col[2]);}G.i.push(base,base+1,base+2);G.n+=3;}}};
   if(m.kind==='s'){
     const oct=[];for(let k=0;k<8;k++){const a=Math.PI/8+k*Math.PI/4;oct.push([Math.cos(a)*0.4,Math.sin(a)*0.4]);}
@@ -2332,6 +2332,9 @@ TN.Net.prototype.drawSign0=function(L,m){
         seg(ox+a[0]*lw,v0+a[1]/1.4*lh,ox+b[0]*lw,v0+b[1]/1.4*lh);}
       if(c===3){seg(ox+0.15*lw,v0+lh+0.025,ox+0.5*lw,v0+lh+0.05);seg(ox+0.5*lw,v0+lh+0.05,ox+0.85*lw,v0+lh+0.025);}
     }
+    /* (Dec 20) the back of the sign: plain galvanized grey, no mirrored lettering (2.5 cm behind the red face, so from behind it hides
+       the face and the letters, from the front it is hidden by them) */
+    {const bk=[];for(let k=0;k<8;k++){const a=Math.PI/8+k*Math.PI/4;bk.push([Math.cos(a)*0.43,Math.sin(a)*0.43]);}plate(bk,TN.C.galv,0.025);}
     /* stop line across the lanes going into the junction */
     const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
     const p=(o,a)=>[SL[0]+S.rx*o+S.dx*a,y,SL[1]+S.rz*o+S.dz*a];
@@ -2342,6 +2345,190 @@ TN.Net.prototype.drawSign0=function(L,m){
     const inner=[[-0.3,0.17],[0.3,0.17],[0,-0.35]];
     const G2=G;const col=TN.C.signw;
     for(const tri of [[0,1,2],[0,2,1]]){const base=G2.n;for(const k of tri){const a=inner[k];G2.p.push(c[0]+S.rx*a[0]-S.dx*0.03,cy+a[1],c[1]+S.rz*a[0]-S.dz*0.03);G2.c.push(col[0],col[1],col[2]);}G2.i.push(base,base+1,base+2);G2.n+=3;}
+    /* (Dec 20) "CÉDEZ" in red on the white triangle (read from the front, in front of the white), and a plain galvanized grey back */
+    TN.strokeText(G,'CÉDEZ',cx,cy+0.03,cz,S.rx,S.rz,-S.dx,-S.dz,0.075,0.011,TN.C.stopred,0.062,0.36);
+    plate([[-0.45,0.26],[0.45,0.26],[0,-0.52]],TN.C.galv,0.025);
+  }
+};
+/* ---- (Dec 20) signs with lettering: a plain stroke alphabet (capitals, digits, accents) drawn as thin quads, so the signs need no
+   pictures and are built with the rest of the road geometry. Letters are 1 wide (some more or less) and 1.4 tall. ---- */
+TN.FONT=(function(){
+  const O=[[0.25,0],[0,0.25],[0,1.15],[0.25,1.4],[0.75,1.4],[1,1.15],[1,0.25],[0.75,0],[0.25,0]];
+  const P=[[0,0],[0,1.4],[0.75,1.4],[1,1.2],[1,0.9],[0.75,0.7],[0,0.7]];
+  const F={
+    A:{w:1,s:[[[0,0],[0.5,1.4],[1,0]],[[0.2,0.55],[0.8,0.55]]]},
+    B:{w:1,s:[[[0,0],[0,1.4],[0.7,1.4],[0.95,1.2],[0.95,0.95],[0.7,0.72],[0,0.72]],[[0.7,0.72],[1,0.5],[1,0.2],[0.75,0],[0,0]]]},
+    C:{w:1,s:[[[1,1.15],[0.75,1.4],[0.25,1.4],[0,1.15],[0,0.25],[0.25,0],[0.75,0],[1,0.25]]]},
+    D:{w:1,s:[[[0,0],[0,1.4],[0.6,1.4],[1,1.05],[1,0.35],[0.6,0],[0,0]]]},
+    E:{w:1,s:[[[1,1.4],[0,1.4],[0,0],[1,0]],[[0,0.72],[0.8,0.72]]]},
+    F:{w:1,s:[[[1,1.4],[0,1.4],[0,0]],[[0,0.72],[0.8,0.72]]]},
+    G:{w:1,s:[[[1,1.15],[0.75,1.4],[0.25,1.4],[0,1.15],[0,0.25],[0.25,0],[0.75,0],[1,0.25],[1,0.65],[0.55,0.65]]]},
+    H:{w:1,s:[[[0,0],[0,1.4]],[[1,0],[1,1.4]],[[0,0.7],[1,0.7]]]},
+    I:{w:0.3,s:[[[0.15,0],[0.15,1.4]]]},
+    J:{w:0.8,s:[[[0.8,1.4],[0.8,0.25],[0.55,0],[0.25,0],[0,0.25]]]},
+    K:{w:1,s:[[[0,0],[0,1.4]],[[1,1.4],[0,0.6]],[[0.3,0.85],[1,0]]]},
+    L:{w:0.85,s:[[[0,1.4],[0,0],[0.85,0]]]},
+    M:{w:1.1,s:[[[0,0],[0,1.4],[0.55,0.6],[1.1,1.4],[1.1,0]]]},
+    N:{w:1,s:[[[0,0],[0,1.4],[1,0],[1,1.4]]]},
+    O:{w:1,s:[O]},
+    P:{w:1,s:[P]},
+    Q:{w:1,s:[O,[[0.6,0.35],[1,-0.05]]]},
+    R:{w:1,s:[P,[[0.45,0.7],[1,0]]]},
+    S:{w:1,s:[[[1,1.2],[0.75,1.4],[0.25,1.4],[0,1.2],[0,0.95],[0.25,0.72],[0.75,0.68],[1,0.45],[1,0.2],[0.75,0],[0.25,0],[0,0.2]]]},
+    T:{w:1,s:[[[0,1.4],[1,1.4]],[[0.5,1.4],[0.5,0]]]},
+    U:{w:1,s:[[[0,1.4],[0,0.25],[0.25,0],[0.75,0],[1,0.25],[1,1.4]]]},
+    V:{w:1,s:[[[0,1.4],[0.5,0],[1,1.4]]]},
+    W:{w:1.2,s:[[[0,1.4],[0.3,0],[0.6,1.0],[0.9,0],[1.2,1.4]]]},
+    X:{w:1,s:[[[0,0],[1,1.4]],[[0,1.4],[1,0]]]},
+    Y:{w:1,s:[[[0,1.4],[0.5,0.7],[1,1.4]],[[0.5,0.7],[0.5,0]]]},
+    Z:{w:1,s:[[[0,1.4],[1,1.4],[0,0],[1,0]]]},
+    '0':{w:1,s:[O]},
+    '1':{w:0.7,s:[[[0.1,1.15],[0.45,1.4],[0.45,0]]]},
+    '2':{w:1,s:[[[0,1.15],[0.25,1.4],[0.75,1.4],[1,1.15],[1,0.9],[0,0],[1,0]]]},
+    '3':{w:1,s:[[[0,1.2],[0.25,1.4],[0.75,1.4],[1,1.2],[1,0.95],[0.75,0.72],[0.35,0.72]],[[0.75,0.72],[1,0.5],[1,0.2],[0.75,0],[0.25,0],[0,0.2]]]},
+    '4':{w:1,s:[[[0.8,0],[0.8,1.4],[0,0.4],[1,0.4]]]},
+    '5':{w:1,s:[[[1,1.4],[0.05,1.4],[0,0.75],[0.7,0.8],[1,0.55],[1,0.2],[0.75,0],[0.25,0],[0,0.2]]]},
+    '6':{w:1,s:[[[0.9,1.4],[0.3,1.4],[0,1.0],[0,0.2],[0.25,0],[0.75,0],[1,0.2],[1,0.55],[0.75,0.75],[0.25,0.75],[0,0.55]]]},
+    '7':{w:1,s:[[[0,1.4],[1,1.4],[0.35,0]]]},
+    '8':{w:1,s:[[[0.25,0.72],[0,0.95],[0,1.2],[0.25,1.4],[0.75,1.4],[1,1.2],[1,0.95],[0.75,0.72],[0.25,0.72],[0,0.5],[0,0.2],[0.25,0],[0.75,0],[1,0.2],[1,0.5],[0.75,0.72]]]},
+    '9':{w:1,s:[[[1,0.85],[0.75,0.65],[0.25,0.65],[0,0.85],[0,1.2],[0.25,1.4],[0.75,1.4],[1,1.2],[1,0.4],[0.7,0],[0.1,0]]]},
+    '-':{w:0.7,s:[[[0.1,0.7],[0.6,0.7]]]},
+    '.':{w:0.3,s:[[[0.1,0],[0.1,0.1]]]},
+    "'":{w:0.3,s:[[[0.15,1.4],[0.1,1.1]]]},
+    ' ':{w:0.6,s:[]}
+  };
+  F.MARK={'\u0301':[[[0.3,1.62],[0.7,1.84]]],'\u0300':[[[0.3,1.84],[0.7,1.62]]],'\u0302':[[[0.2,1.62],[0.5,1.86],[0.8,1.62]]],
+    '\u0308':[[[0.25,1.7],[0.3,1.7]],[[0.7,1.7],[0.75,1.7]]],'\u0327':[[[0.5,0],[0.42,-0.22]]]};
+  return F;
+})();
+/* the letters of a text, with their positions, and its total width in letter units */
+TN.textLay=function(str){
+  const out=[];let x=0;const gap=0.28;
+  for(const ch of String(str).toUpperCase().normalize('NFD')){
+    if(TN.FONT.MARK[ch]){const l=out[out.length-1];if(l) l.m=ch;continue;}
+    const g=TN.FONT[ch]||TN.FONT[' '];out.push({g:g,x:x,m:null});x+=g.w+gap;}
+  return {l:out,w:Math.max(0,x-gap)};
+};
+/* the width in metres of a text whose capitals are lh metres tall */
+TN.textW=function(str,lh){return TN.textLay(str).w*lh/1.4;};
+/* a quad on a vertical sign face: its winding is chosen so the face looks along (nx,nz), whatever order the corners were given in */
+TN.fq=function(G,A,B,C,D,col,nx,nz){
+  const ux=B[0]-A[0],uy=B[1]-A[1],uz=B[2]-A[2],vx=C[0]-A[0],vy=C[1]-A[1],vz=C[2]-A[2];
+  const cx=uy*vz-uz*vy,cz=ux*vy-uy*vx;
+  if(cx*nx+cz*nz<0) TN.quad(G,A,D,C,B,col);else TN.quad(G,A,B,C,D,col);
+};
+/* lettering on a sign face: centred on (cx,cz) along the face's right vector (rx,rz), the baseline at height cy, capitals lh tall, strokes th
+   thick, lifted off the face by off towards the viewer (nx,nz); squeezed to maxW metres if wider. Returns the width. */
+TN.strokeText=function(G,str,cx,cy,cz,rx,rz,nx,nz,lh,th,col,off,maxW){
+  const lay=TN.textLay(str);let f=1;const u0=lh/1.4;
+  if(maxW&&lay.w*u0>maxW) f=maxW/(lay.w*u0);
+  const u=u0*f,t=th*f,x0=-lay.w*u/2,ox=cx+nx*off,oz=cz+nz*off;
+  const P=(uu,vv)=>[ox+rx*uu,cy+vv,oz+rz*uu];
+  const seg=(ua,va,ub,vb)=>{const du=ub-ua,dv=vb-va,l=Math.hypot(du,dv);
+    const eu=l>1e-6?du/l*t/2:t/2,ev=l>1e-6?dv/l*t/2:0,pu=l>1e-6?-dv/l*t/2:0,pv=l>1e-6?du/l*t/2:t/2;
+    TN.fq(G,P(ua-eu+pu,va-ev+pv),P(ub+eu+pu,vb+ev+pv),P(ub+eu-pu,vb+ev-pv),P(ua-eu-pu,va-ev-pv),col,nx,nz);};
+  for(const it of lay.l){
+    const strokes=it.g.s.slice();if(it.m) for(const m of TN.FONT.MARK[it.m]) strokes.push(m);
+    for(const line of strokes) for(let k=0;k<line.length-1;k++){const a=line[k],b=line[k+1];
+      seg(x0+(it.x+a[0])*u,a[1]*u,x0+(it.x+b[0])*u,b[1]*u);}
+  }
+  return lay.w*u;
+};
+/* ---- (Dec 20) Quebec MAXIMUM speed-limit signs along arterials and highways, and green street-name blades at junctions ---- */
+/* a MAXIMUM sign (white, black border, "MAXIMUM" over the number) on a post 2.4 m tall, at (x,z), facing the traffic coming towards it
+   (the traffic moves along (dx,dz)) */
+TN.Net.prototype.speedSign=function(G,x,z,dx,dz,lim){
+  const rx=-dz,rz=dx,nx=-dx,nz=-dz,cx=x-dx*0.05,cz=z-dz*0.05,hwp=0.31,y0=1.58,y1=2.4,ink=TN.C.ink,wh=TN.C.signw;
+  TN.box(G,x,z,dx,dz,0.08,0.08,0,y1-0.02,TN.C.post);
+  const Q=(a,b,y,yy,col,off,n1x,n1z)=>TN.fq(G,[cx+rx*a+nx*off,y,cz+rz*a+nz*off],[cx+rx*b+nx*off,y,cz+rz*b+nz*off],[cx+rx*b+nx*off,yy,cz+rz*b+nz*off],[cx+rx*a+nx*off,yy,cz+rz*a+nz*off],col,n1x,n1z);
+  Q(-hwp,hwp,y0,y1,wh,0,nx,nz);                 /* the white face */
+  Q(-hwp,hwp,y0,y1,TN.C.galv,-0.012,-nx,-nz);   /* the plain grey back */
+  const bw=0.028;                               /* the black border, in front of the white */
+  Q(-hwp,hwp,y0,y0+bw,ink,0.006,nx,nz);Q(-hwp,hwp,y1-bw,y1,ink,0.006,nx,nz);Q(-hwp,-hwp+bw,y0,y1,ink,0.006,nx,nz);Q(hwp-bw,hwp,y0,y1,ink,0.006,nx,nz);
+  TN.strokeText(G,'MAXIMUM',cx,2.2,cz,rx,rz,nx,nz,0.085,0.011,ink,0.012,0.46);
+  TN.strokeText(G,String(lim),cx,1.7,cz,rx,rz,nx,nz,0.32,0.05,ink,0.012,0.44);
+};
+/* signs of one road piece (the part of it in this cell): speed limits at every change of the posted limit, and about every 400 m
+   on arterials and highways; the right-hand roadside (1.35 m past the road's edge) of each direction, facing the oncoming traffic;
+   never on bridges, ramps or tunnels, within 14 m of a junction, on another road or inside a building. The limit is the road's
+   recorded one; where none is recorded only a motorway gets one (100). */
+TN.Net.prototype.drawRoadSigns=function(L,w,runs){
+  if(w.tun||w.br||w.ramp||w.pa||w.dw||/service|_link|ramp/.test(w.cls||'')) return;
+  if(w.hs&&w.hs.some(h=>h>0.3)||!w.cum||w.L<60) return;
+  const lim=w.lim||(w.cls==='motorway'?100:0);if(!(lim>=20&&lim<=130)) return;
+  const arterial=/^(motorway|trunk|primary|secondary)$/.test(w.cls||''),keys=this.keys,P=w.pts,n=P.length,hw=TN.width(w)/2;
+  const want=[];   /* [s, direction (+1 along the piece, -1 against it)] */
+  if(w.lim>0) for(const end of [0,1]){
+    const j=end?n-1:0,hit=(keys.get(w.keys[j])||[]).filter(h=>h[0]!==w&&!h[0].ramp&&!h[0].br&&!h[0].tun&&h[0].lim>0&&h[0].lim!==w.lim);
+    if(!hit.length) continue;
+    const dir=end?-1:1;if(dir>0&&w.ow===-1||dir<0&&w.ow===1) continue;
+    const a=TN.wayPt(w,end?w.L:0,0),b=TN.wayPt(w,end?w.L-3:3,0);if(!a||!b) continue;
+    let tx=b[0]-a[0],tz=b[1]-a[1];const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;   /* away from the joint */
+    let straight=false;
+    for(const [v,vi] of hit){const vj=vi===0?1:vi===v.pts.length-1?vi-1:-1;if(vj<0) continue;
+      const ux=v.pts[vj][0]-v.pts[vi][0],uz=v.pts[vj][1]-v.pts[vi][1],ul=Math.hypot(ux,uz)||1;
+      if((ux*tx+uz*tz)/ul<-0.6){straight=true;break;}}
+    if(straight) want.push([end?w.L-18:18,dir]);
+  }
+  /* (the changes come first, so a regular sign close to one gives way) */
+  if(arterial) for(let s=40+(w.id%7)*6;s<w.L-40;s+=400) for(const dir of [1,-1]) want.push([s,dir]);
+  const used=[];
+  for(const [s0,dir] of want){
+    if((dir>0&&w.ow===-1)||(dir<0&&w.ow===1)) continue;
+    for(const sh of [0,10,20,30]){
+      const s=s0+(s0<w.L/2?sh:-sh);if(s<8||s>w.L-8) continue;
+      let inRun=false;for(const [a,b] of runs){if(w.cum[a]<=s&&s<w.cum[b]){inRun=true;break;}}
+      if(!inRun) break;   /* (in another cell: drawn there) */
+      let nearJ=false;for(let q=0;q<n&&!nearJ;q++){if(Math.abs(w.cum[q]-s)<14){const l=keys.get(w.keys[q]);if(l&&l.length>1) nearJ=true;}}
+      if(nearJ) continue;
+      const p0=TN.wayPt(w,s,0),pa=TN.wayPt(w,s-1.5,0),pb=TN.wayPt(w,s+1.5,0);if(!p0||!pa||!pb) break;
+      const tx=pb[0]-pa[0],tz=pb[1]-pa[1],tl=Math.hypot(tx,tz)||1,dx=tx/tl*dir,dz=tz/tl*dir;
+      const x=p0[0]+(-dz)*(hw+1.35),z=p0[1]+dx*(hw+1.35);
+      if(this.nearOther(w,x,z,0.6)) continue;
+      if(typeof TN.outOfBuilding==='function'&&TN.outOfBuilding(x,z)) continue;
+      if(this.pavementConflict&&this.pavementConflict(x,z,.6,-.25,.4)) continue;
+      if(used.some(u=>u[2]===dir&&Math.hypot(u[0]-x,u[1]-z)<60)) break;   /* (no two for the same direction within 60 m) */
+      used.push([x,z,dir]);this.speedSign(L.road,x,z,dx,dz,lim);break;
+    }
+  }
+};
+/* street-name blades: where two differently named streets (trunk, primary, secondary, tertiary or residential, on the ground) meet,
+   one post on a free corner, 2.8 m tall, with a green blade (white lettering, both faces) for each street, lying along its own street
+   so the drivers on the other street read it. Drawn once, by the street with the smaller id. */
+TN.Net.prototype.drawBlades=function(L,w,runs,inCell){
+  const ok=v=>v.name&&!v.ramp&&!v.br&&!v.tun&&!v.pa&&!v.dw&&/^(trunk|primary|secondary|tertiary|minor)$/.test(v.cls||'')&&!(v.hs&&v.hs.some(h=>h>0.3));
+  if(!ok(w)) return;
+  const ab=nm=>String(nm).replace(/^Rue\s+/i,'').replace(/^Avenue\s+/i,'Av. ').replace(/^Boulevard\s+/i,'Boul. ').replace(/^Chemin\s+/i,'Ch. ')
+    .replace(/\s+Ouest$/i,' O.').replace(/\s+Est$/i,' E.').replace(/\s+Nord$/i,' N.').replace(/\s+Sud$/i,' S.');
+  const dirAt=(v,j)=>{const P=v.pts,a=P[Math.max(0,j-1)],b=P[Math.min(P.length-1,j+1)];const x=b[0]-a[0],z=b[1]-a[1],l=Math.hypot(x,z)||1;return [x/l,z/l];};
+  for(const [a,b] of runs) for(let j=a;j<=b;j++){
+    const J=w.pts[j];if(!inCell(J[0],J[1])) continue;
+    const hits=(this.keys.get(w.keys[j])||[]).filter(h=>ok(h[0]));
+    if(hits.length<2||hits.length>4) continue;
+    let own=w.id;for(const h of hits) if(h[0].id<own) own=h[0].id;if(own!==w.id) continue;
+    const B=hits.find(h=>h[0].name!==w.name);if(!B) continue;
+    const v=B[0],vj=B[1],hwA=TN.width(w)/2,hwB=TN.width(v)/2,uA=dirAt(w,j),uB=dirAt(v,vj);
+    if(Math.abs(uA[0]*uB[1]-uA[1]*uB[0])<0.45) continue;
+    let spot=null;
+    for(const [sA,sB] of [[1,1],[-1,1],[-1,-1],[1,-1]]){
+      const x=J[0]+uA[0]*sA*(hwB+1.5)+uB[0]*sB*(hwA+1.5),z=J[1]+uA[1]*sA*(hwB+1.5)+uB[1]*sB*(hwA+1.5);
+      if(this.nearOther(null,x,z,0.6)) continue;
+      if(typeof TN.outOfBuilding==='function'&&TN.outOfBuilding(x,z)) continue;
+      if(this.pavementConflict&&this.pavementConflict(x,z,.6,-.25,.4)) continue;
+      spot=[x,z,sA,sB];break;}
+    if(!spot) continue;
+    const G=L.road,px=spot[0],pz=spot[1];
+    TN.box(G,px,pz,1,0,0.08,0.08,0,2.8,TN.C.post);
+    [[w.name,[uA[0]*spot[2],uA[1]*spot[2]],2.8],[v.name,[uB[0]*spot[3],uB[1]*spot[3]],2.52]].forEach(([nm,u,top])=>{
+      const txt=ab(nm),tw=Math.min(1.5,TN.textW(txt,0.1)),bw=tw+0.16,bh=0.2,rx=u[0],rz=u[1],nx=-rz,nz=rx;
+      /* the blade hangs out sideways from the post, away from the junction, so the post never stands in front of its lettering */
+      const cx=px+rx*(bw/2+0.06),cz=pz+rz*(bw/2+0.06),y0=top-bh;
+      const Q=(n1x,n1z)=>TN.fq(G,[cx-rx*bw/2,y0,cz-rz*bw/2],[cx+rx*bw/2,y0,cz+rz*bw/2],[cx+rx*bw/2,top,cz+rz*bw/2],[cx-rx*bw/2,top,cz-rz*bw/2],TN.C.blade,n1x,n1z);
+      Q(nx,nz);Q(-nx,-nz);
+      /* the face looking along +n reads left to right along r; the other face reads along -r */
+      TN.strokeText(G,txt,cx,y0+0.045,cz,rx,rz,nx,nz,0.1,0.014,TN.C.signw,0.012,1.5);
+      TN.strokeText(G,txt,cx,y0+0.045,cz,-rx,-rz,-nx,-nz,0.1,0.014,TN.C.signw,0.012,1.5);
+    });
   }
 };
 /* a point on a road piece: s metres from its start (along it), off metres to the side (+ = left of its direction) */
