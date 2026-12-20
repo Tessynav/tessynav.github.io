@@ -40,6 +40,23 @@ TN.Net.prototype.makeWay=function(r,isBridge){
   const flat=r[8],pts=[],keys=[];
   for(let i=0;i<flat.length;i+=2){pts.push(TN.toLocal(flat[i],flat[i+1]));keys.push(TN.vkey(flat[i],flat[i+1]));}
   if(pts.length<2) return null;
+  if(pts.length>=3&&(!!r[9]||/_link$/.test(r[1]||''))){
+    const P=[pts[0]],K=[keys[0]];
+    for(let i=1;i<pts.length-1;i++){
+      const a=pts[i-1],b=pts[i],c=pts[i+1];
+      const d1=Math.hypot(a[0]-b[0],a[1]-b[1]),d2=Math.hypot(c[0]-b[0],c[1]-b[1]);
+      if(d1<1e-6||d2<1e-6){P.push(b);K.push(keys[i]);continue;}
+      const cos=((a[0]-b[0])*(c[0]-b[0])+(a[1]-b[1])*(c[1]-b[1]))/(d1*d2);
+      const cut=Math.min(14,d1*0.35,d2*0.35);
+      if(cos<-0.9986||cut<0.5){P.push(b);K.push(keys[i]);continue;}
+      const p0=[b[0]+(a[0]-b[0])*cut/d1,b[1]+(a[1]-b[1])*cut/d1],p2=[b[0]+(c[0]-b[0])*cut/d2,b[1]+(c[1]-b[1])*cut/d2];
+      const n=Math.max(2,Math.ceil(2*cut/4));
+      for(let k=0;k<=n;k++){const t=k/n,u=1-t;
+        P.push([u*u*p0[0]+2*u*t*b[0]+t*t*p2[0],u*u*p0[1]+2*u*t*b[1]+t*t*p2[1]]);K.push(r[0]+':f'+i+':'+k);}
+    }
+    P.push(pts[pts.length-1]);K.push(keys[keys.length-1]);
+    pts.length=0;keys.length=0;for(let i=0;i<P.length;i++){pts.push(P[i]);keys.push(K[i]);}
+  } 
   /* bridges get a point every ~20 m (their deck height changes along them); added points have their own keys so
      they never look like junctions */
   if(isBridge&&r[12]!=='t'){
