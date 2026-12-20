@@ -68,7 +68,9 @@ TN.Ground.prototype.update=function(car,dt){
   if(!car||car.x==null) return;
   const on=this.on(),S=this.scene,w=S.weather||{};
   /* snow lying on the ground (from the weather's snow depth: full at about 3 cm) */
-  const target=on?Math.max(0,Math.min(1,(w.snowDepth||0)/0.03)):0;
+  /* (v5) a snowfall in progress whitens everything even while the measured depth is still 0 at its start */
+  const rawSnow=Math.max((w.snowDepth||0)/0.03,(TN.wx&&TN.wx.on?(TN.wx.snow||0)*0.85:0));
+  const target=on?Math.max(0,Math.min(1,rawSnow)):0;
   this.snow+=(target-this.snow)*Math.min(1,dt*0.5);
   const nt=S.night||0;TN.SNOWU.snowAmt.value=this.snow;TN.SNOWU.snowCol.value.setRGB(0.92-0.62*nt,0.94-0.62*nt,0.96-0.58*nt);
   /* (tire tracks show through the snow on the roads) */
