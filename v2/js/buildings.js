@@ -254,6 +254,39 @@ TN.Buildings.prototype.crossesRoad=function(ring){
   net.near(cx,cz,r,test);
   return hit;
 };
+/* (Dec 20) pull a footprint back from the streets beside it: any point of its outline closer than half the road's width + 0.3 m to
+   the street's centreline is pushed straight away from the line to exactly that distance (edges are checked every 3 m, and a
+   point added where an edge is too close). Ramps, raised roads, bridges, tunnels, parking aisles and driveways are left out.
+   Returns the new ring, or null when nothing was too close, or when pulling back would cost more than 60% of the building
+   (then the map data is probably wrong and the building is left as it was). */
+TN.Buildings.prototype.insetFromRoads=function(ring){
+  const net=this.net;if(!net||!net.near||ring.length<3) return null;
+  const MARGIN=0.3,MAXPUSH=6;let bad=false;
+  const fix=(x,z)=>{   /* -> [x,z] moved, or null */
+    let px=x,pz=z,moved=false;
+    for(let it=0;it<2;it++){   /* a second pass for a corner between two streets */
+      let best=null;
+      net.near(px,pz,0,(w,i)=>{
+        if(w.tun||w.br||w.pa||w.dw||w.ramp||w.cls==='service') return;
+        if(w.hs&&Math.max(w.hs[i],w.hs[i+1])>1.5) return;
+        const need=TN.width(w)/2+MARGIN,q=TN.seg(w,i,px,pz);
+        if(q.d<need&&q.d>0.05&&(!best||need-q.d>best.gap)) best={need:need,gap:need-q.d,dx:(px-q.qx)/q.d,dz:(pz-q.qz)/q.d};});
+      if(!best) break;
+      if(best.gap>MAXPUSH||best.gap>best.need*0.65){bad=true;return null;}   /* (almost on the street's line: the map data is wrong, leave the building alone) */
+      px+=best.dx*best.gap;pz+=best.dz*best.gap;moved=true;}
+    return moved?[px,pz]:null;};
+  const out=[];let any=false,A0=0,A1=0;
+  const area=R=>{let a=0;for(let i=0;i<R.length;i++){const p=R[i],q=R[(i+1)%R.length];a+=p[0]*q[1]-q[0]*p[1];}return Math.abs(a)/2;};
+  for(let i=0;i<ring.length;i++){
+    const a=ring[i],c=ring[(i+1)%ring.length];
+    const f=fix(a[0],a[1]);if(f){any=true;out.push(f);}else out.push(a);
+    const L=Math.hypot(c[0]-a[0],c[1]-a[1]),k=Math.floor(L/3);
+    for(let j=1;j<=k;j++){const t=j*3/L;if(t>=1) break;const x=a[0]+(c[0]-a[0])*t,z=a[1]+(c[1]-a[1])*t;
+      const g=fix(x,z);if(g){any=true;out.push(g);}}}
+  if(!any||bad) return null;
+  A0=area(ring);A1=area(out);if(!(A1>=A0*0.4)) return null;
+  return out;
+};
 /* is this footprint in the water? (the map's rivers and lakes, read again every 30 s): its middle and 4 points
    halfway to its corners are checked, and at least 4 of the 5 must be in water, so buildings on a pier or the shore stay */
 TN.Buildings.prototype.inWater=function(ring){
@@ -278,9 +311,15 @@ TN.Buildings.prototype.overRem=function(ring){
   let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of ring){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
   const inside=(x,z)=>{let c=false;for(let k=0,j=ring.length-1;k<ring.length;j=k++){const A=ring[k],B=ring[j];
     if(((A[1]>z)!==(B[1]>z))&&(x<(B[0]-A[0])*(z-A[1])/((B[1]-A[1])||1e-9)+A[0])) c=!c;}return c;};
-  for(const w of net.rem.values()){const b=w.bb;if(b[1]<x0||b[0]>x1||b[3]<z0||b[2]>z1) continue;
+  /* (Dec 20) every 3.5 m along each track piece, on the line and 3.5 m to each side (the deck is 5 m wide, the pier caps 4.6 m) */
+  const PAD=4;
+  for(const w of net.rem.values()){const b=w.bb;if(b[1]+PAD<x0||b[0]-PAD>x1||b[3]+PAD<z0||b[2]-PAD>z1) continue;
     for(let i=0;i<w.pts.length-1;i++){const a=w.pts[i],c=w.pts[i+1];
-      for(const t of [0.25,0.5,0.75]) if(inside(a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t)) return true;}}
+      const dx=c[0]-a[0],dz=c[1]-a[1],L=Math.hypot(dx,dz);if(L<1e-6) continue;
+      if(Math.max(a[0],c[0])+PAD<x0||Math.min(a[0],c[0])-PAD>x1||Math.max(a[1],c[1])+PAD<z0||Math.min(a[1],c[1])-PAD>z1) continue;
+      const nx=-dz/L,nz=dx/L,k=Math.max(1,Math.ceil(L/3.5));
+      for(let j=0;j<=k;j++){const t=j/k,x=a[0]+dx*t,z=a[1]+dz*t;
+        if(inside(x,z)||inside(x+nx*3.5,z+nz*3.5)||inside(x-nx*3.5,z-nz*3.5)) return true;}}}
   return false;
 };
 /* building details from our building tiles (v2 packs: "m", one entry per building, 0 when none):
@@ -307,7 +346,7 @@ TN.Buildings.prototype.palette=function(H,seed,area,cls){
 };
 TN.inRing=TN.inRing||function(x,z,R){let c=false;for(let i=0,j=R.length-1;i<R.length;j=i++){const a=R[i],b=R[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/((b[1]-a[1])||1e-9)+a[0]) c=!c;}return c;};
 TN.Buildings.prototype.addBuilding=function(G,b,J){
-  let ring=b.ring;const n=ring.length;if(n<3) return;
+  let ring=b.ring;let n=ring.length;if(n<3) return;
   const map=this.scene.map,fs=b.id!=null?{source:'openmaptiles',sourceLayer:'building',id:b.id}:null;
   /* a building where one of our landmark models stands (the stadium's stands, for example): left out */
   if(TN.landmarkHide&&TN.landmarkHide.length){let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1];}cx/=n;cz/=n;
@@ -321,6 +360,9 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   /* a building whose footprint crosses a street (a skybridge, a building over a road): room to drive underneath */
   if(this.crossesRoad(ring)){const Bx=Math.max(b.B,b.H>=8?5.5:b.H*0.55);b={ring:ring,H:Math.max(b.H,Bx+2),B:Bx,id:b.id};
     if(fs){try{map.setFeatureState(fs,{lift:Bx});}catch(e){}}}
+  /* (Dec 20) a footprint that does not sit over a street but reaches onto its asphalt or sidewalk strip: the wall is pulled back
+     to half the road width + 0.3 m from the street's line, the building stays on the ground (no legs) */
+  else{const ir=this.insetFromRoads(ring);if(ir){ring=ir;n=ring.length;}}
   /* clockwise rings in local x/z (z points south) give outward walls with this winding */
   let area=0;for(let i=0;i<n;i++){const a=ring[i],c=ring[(i+1)%n];area+=a[0]*c[1]-c[0]*a[1];}
   if(area<0) ring=ring.slice().reverse();area=Math.abs(area)/2;
