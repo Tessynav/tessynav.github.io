@@ -9,7 +9,7 @@
    - the lists of road and building packs: the newest one is kept, so the packs already saved on the car (by
      store.js) can be found offline
    Not kept (they need internet anyway): searching places, routes, traffic, roadwork, weather, Spotify, uploads. */
-const V='tn-v2-first-dev-2',APP=V+'-app',MAP=V+'-map',IDX=V+'-idx',MAPMAX=1500,APPMAX=250;
+const V='tn-v2-first-dev-3',APP=V+'-app',MAP=V+'-map',IDX=V+'-idx',MAPMAX=1500,APPMAX=250;
 const LIBS=['maplibre-gl.js','maplibre-gl.css','three.min.js'].map(f=>new URL('../vendor/'+f,self.registration.scope).href);
 const SCOPE=self.registration.scope;   /* (…/v2/) */
 
@@ -24,13 +24,17 @@ async function saveApp(html){
   const c=await caches.open(APP),want=filesOf(html).concat(LIBS,assets.map(path=>new URL(path,SCOPE).href));
   for(const u of want){try{if(await c.match(u)) continue;const r=await fetch(u,{mode:/^https:\/\/cdn\./.test(u)?'no-cors':'cors'});if(r.ok||r.type==='opaque') await c.put(u,r);}catch(e){}}
 }
-self.addEventListener('install',e=>{e.waitUntil((async()=>{
+self.addEventListener('install',e=>{self.skipWaiting();   /* (Dec 20) the new worker takes over at once, never waiting for the old page to close) */
+  e.waitUntil((async()=>{
   /* the road and building pack lists too, so the packs already on the car can be found offline */
   try{const c=await caches.open(IDX);for(const u of ['https://tessynav.github.io/tessynav-roads/index.json','https://tessynav.github.io/tessynav-buildings/index.json']){
     try{const r=await fetch(u,{cache:'no-store'});if(r.ok) await c.put(u,r);}catch(x){}}}catch(x){}
   try{const r=await fetch(SCOPE,{cache:'no-store'});if(r.ok){const h=await r.clone().text();await (await caches.open(APP)).put(SCOPE,r);await saveApp(h);}}catch(x){}
   await self.skipWaiting();})());});
-self.addEventListener('activate',e=>{e.waitUntil(self.clients.claim());});
+/* (Dec 20) on activation: caches of older versions are deleted (only ours, "tn-..."), and the open pages are taken over at once */
+self.addEventListener('activate',e=>{e.waitUntil((async()=>{
+  try{for(const k of await caches.keys()) if(k.startsWith('tn-')&&k!==APP&&k!==MAP&&k!==IDX) await caches.delete(k);}catch(x){}
+  await self.clients.claim();})());});
 
 /* a cache key without the one-off "fresh copy" marks (b= and bust=), so a reload after an update doesn't pile up copies */
 const keyOf=u=>{const x=new URL(u);x.searchParams.delete('b');x.searchParams.delete('bust');return x.href;};
@@ -42,10 +46,11 @@ self.addEventListener('fetch',e=>{
   const req=e.request;if(req.method!=='GET') return;
   const u=new URL(req.url);
   if(u.origin===location.origin&&u.href.startsWith(SCOPE)&&u.searchParams.has('check'))return;
-  /* the page: internet first (4 s), the saved copy otherwise */
+  /* the page: always the internet, never the browser's own saved copy (cache: 'no-store'), however slow; the saved copy only when the
+     internet cannot be reached at all */
   if(req.mode==='navigate'&&u.href.startsWith(SCOPE)&&/\/v2\/(index\.html)?$/.test(u.pathname)){
     e.respondWith((async()=>{
-      try{const r=await timeout(fetch(req),4000);if(r.ok){const c=r.clone();e.waitUntil((async()=>{const h=await c.clone().text();await (await caches.open(APP)).put(SCOPE,c);await saveApp(h);})());}return r;}
+      try{const r=await fetch(req.url,{cache:'no-store',credentials:'same-origin'});if(r.ok){const c=r.clone();e.waitUntil((async()=>{const h=await c.clone().text();await (await caches.open(APP)).put(SCOPE,c);await saveApp(h);})());}return r;}
       catch(x){const hit=await caches.match(SCOPE);return hit||Response.error();}})());
     return;}
   /* the road / building / tree pack lists: internet first, the newest saved one otherwise */
