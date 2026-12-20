@@ -1,9 +1,12 @@
-/* TessyNav v2 — buildings.js (v36 Nov 25: fix, buildings were not drawn at all in v35)
+/* TessyNav v2 — buildings.js (v38 Dec 19: textured walls and roofs, sloped roofs on more houses, rooftop penthouses; v36 Nov 25: fix, buildings were not drawn at all in v35)
    Detailed buildings around the car (about 1.1 km each way; steps back to 600 m if the screen gets slow), on top of the map's
    plain buildings further away. A building cut in pieces by the map tiles is styled as the whole building:
    - houses and small buildings get a pitched (hip) roof; larger buildings a flat roof with a low parapet
    - colours by type: brick for houses and plexes, concrete/beige for mid-rise, glassy grey-blue for towers
-   - windows drawn by a small graphics program (no images to download), in rows and floors
+   - windows drawn by a small graphics program (no images to download), in rows and floors, with frames and sills
+   - (Dec 19) walls and roofs get a light texture from the same small graphics program (no images): brick courses on houses,
+     concrete panel seams on mid-rise, glass mullions and a sky reflection on towers; shingles on sloped roofs, tar and gravel
+     on flat ones; fine detail fades out with distance so nothing shimmers
    - at night about a third of the windows light up (more in office towers), in a mix of warm yellow, soft white,
      cool white and dim orange, each at its own brightness (always the same ones per building)
    Built to stay light: each area is ONE drawing job, built a few hundred buildings per frame, kept while near.
@@ -25,26 +28,100 @@ TN.Buildings.prototype.material=function(){
     vertexShader:[
       'attribute vec3 wuv;',
       'uniform vec3 sunDir;uniform float sunK;',
-      'varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vCutW;',
-      'void main(){vCol=color;vUv=wuv;vCutW=(modelMatrix*vec4(position,1.0)).xyz;',
+      'varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vCutW;varying vec3 vP;varying vec3 vN;',
+      'void main(){vCol=color;vUv=wuv;vP=position;vN=normal;vCutW=(modelMatrix*vec4(position,1.0)).xyz;',
       '  vec3 n=normalize(normal);vShade=0.80+0.20*abs(n.x)+0.10*max(n.y,0.0);',
       /* sun-lit walls: up to 22% brighter facing the sun, at most 16% darker facing away */
       '  float ds=dot(normalize(mat3(modelMatrix)*normal),sunDir);vShade*=1.0+sunK*(ds>0.0?0.22*ds:-0.16*min(1.0,0.4-ds));',
       '  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}'].join('\n'),
     fragmentShader:[
       (TN.CUTGLSL||'varying vec3 vCutW;float tnCutK(){return 0.0;}'),
-      'uniform float night;uniform float clean;uniform float softN;varying vec3 vCol;varying vec3 vUv;varying float vShade;',
+      'uniform float night;uniform float clean;uniform float softN;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;',
       'float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
       'void main(){',
       '  float tnK=tnCutK();if(tnK>0.97) discard;float al=1.0-tnK;',
       /* Clean view (Codriver-like): flatter, lighter walls (less shading) and soft daytime windows */
       '  float sh=mix(vShade,0.82+0.18*vShade,clean);vec3 wall=mix(vCol,mix(vCol,vec3(0.93,0.92,0.89),0.18),clean)*sh*(1.0-0.62*night);wall=mix(wall,wall*vec3(0.86,0.9,1.25)+vec3(0.03,0.03,0.07),night*softN);',
-      '  if(vUv.z<0.0){gl_FragColor=vec4(wall,al);return;}',
+      /* (Dec 19) surface texture, all from this program: the fine detail (bricks, shingles, gravel, frames) fades out with the
+         distance so it never shimmers, and is a little stronger in the Clean view so the lighter walls don't wash it out */
+      '  float lod=1.0-smoothstep(70.0,260.0,length(cameraPosition-vCutW));float fd=lod*(1.0+0.3*clean);',
+      '  vec3 nn=normalize(vN);',
+      /* roofs and plain faces (z < 0): z < -1.5 is a sloped roof, -1.5 and up a flat roof, and the sides of a parapet or rooftop box */
+      '  if(vUv.z<0.0){',
+      '    vec3 rc=wall;',
+      '    if(nn.y>0.5){',
+      '      if(vUv.z<-1.5){',
+      /* sloped roof: shingle courses are rows of equal height, the joints are staggered row by row */
+      '        vec2 tg=normalize(vec2(nn.z,-nn.x)+vec2(0.0001,0.0));',
+      '        float row=floor(vP.y/0.13);float fy=fract(vP.y/0.13);',
+      '        float ac=dot(vP.xz,tg)+0.17*mod(row,2.0)+hh(vec2(row,3.0))*0.34;',
+      '        float sx=fract(ac/0.34);float sid=floor(ac/0.34);',
+      '        float gap=max(step(fy,0.14),step(sx,0.05));',
+      '        rc*=1.0+fd*(hh(vec2(sid,row))-0.5)*0.20;',
+      '        rc*=1.0-fd*0.30*gap-fd*0.08*fy;',
+      '        rc*=0.94+0.12*hh(floor(vP.xz/4.0));',
+      '      }else{',
+      /* flat roof: tar and gravel, patchy, with roll seams */
+      '        vec2 q=vP.xz;',
+      '        float pa=hh(floor(q/5.0));float gr=hh(floor(q/0.22));',
+      '        float seam=max(step(fract(q.x/1.05),0.022),step(fract(q.y/6.0),0.01));',
+      '        rc*=0.90+0.20*pa;',
+      '        rc=mix(rc,rc*vec3(0.80,0.82,0.86),step(0.84,pa)*0.55);',
+      '        rc*=1.0+fd*(gr-0.5)*0.24;',
+      '        rc*=1.0-fd*0.10*seam;',
+      '      }',
+      '    }else{',
+      /* the sides of a parapet, a rooftop penthouse or a shed: concrete with horizontal louvre slats and panel joints */
+      '      float us=dot(vP.xz,vec2(nn.z,-nn.x));',
+      '      float slat=step(fract(vP.y/0.3),0.40);',
+      '      float jn=step(fract(us/2.4),0.02);',
+      '      rc*=1.0-fd*0.14*slat-fd*0.14*jn;',
+      '      rc*=1.0+fd*(hh(floor(vec2(us/0.8,vP.y/0.6)))-0.5)*0.10;',
+      '    }',
+      '    gl_FragColor=vec4(rc,al);return;}',
       '  vec2 cell=vec2(floor(vUv.x/3.2),floor(vUv.y/3.0));vec2 f=vec2(fract(vUv.x/3.2),fract(vUv.y/3.0));',
-      '  float win=step(0.22,f.x)*step(f.x,0.78)*step(0.28,f.y)*step(f.y,0.80)*step(1.0,vUv.y);',
+      /* the kind of wall is in the seed: 0-999 brick, 1000s a tower (glass), 2000s concrete or stone panels */
+      /* (the seed is rounded: it arrives slightly off from the graphics card's interpolation, and the random numbers below
+         amplify that into flickering speckles) */
+      '  float zr=floor(vUv.z+0.5);float band=floor(zr/1000.0);float off=step(0.5,band)*step(band,1.5);float pan=step(1.5,band);',
+      '  float sd=zr-band*1000.0;',
+      '  float cwl=0.0;',
+      '  if(off>0.5){',
+      /* tower: glass curtain wall, mullions every 1.6 m and a darker band at each floor, and a soft sky reflection that
+         brightens with height and toward grazing views */
+      '    float mu=fract(vUv.x/1.6);float fl=fract(vUv.y/3.0);',
+      '    cwl=max(step(mu,0.035),max(step(fl,0.03),step(fl,0.12)*0.55));',
+      '    vec3 vw=normalize(cameraPosition-vCutW);float fr=pow(1.0-abs(dot(vw,nn)),2.5);',
+      '    float gh=clamp(vUv.y/160.0,0.0,1.0);',
+      '    vec3 sky=mix(vec3(0.55,0.66,0.80),vec3(0.82,0.90,0.98),gh)*sh;',
+      '    wall=mix(wall,sky,(0.10+0.22*fr+0.12*gh)*(1.0-night));',
+      '  }else if(pan>0.5){',
+      /* mid-rise: concrete or stone panels, joints between the window bays and at each floor, each panel a touch different */
+      '    float jx=fract(vUv.x/3.2);float jy=fract(vUv.y/3.0);',
+      '    float jt=max(step(jx,0.012),max(step(0.988,jx),step(jy,0.014)));',
+      '    wall*=1.0+(hh(cell+vec2(sd*0.13,9.0))-0.5)*0.10*fd+(hh(floor(vec2(vUv.x,vUv.y)/0.45)+sd)-0.5)*0.05*fd;',
+      '    wall*=1.0-0.30*jt*fd;',
+      '  }else{',
+      /* houses and low-rise: brick courses (75 mm rows, joints staggered), each brick its own tone, a little mortar, large patches */
+      '    float row=floor(vUv.y/0.0765);float fy=fract(vUv.y/0.0765);',
+      '    float bu=vUv.x/0.215+0.5*mod(row,2.0);float bx=fract(bu);float bid=floor(bu);',
+      '    float mort=max(step(fy,0.14),step(bx,0.045));',
+      '    float bt=hh(vec2(bid+sd*0.37,row));',
+      '    vec3 mc=mix(wall,vec3(0.78,0.75,0.70)*sh*(1.0-0.62*night),0.5);',
+      '    wall*=1.0+(bt-0.5)*0.30*fd;',
+      '    wall*=0.95+0.10*hh(floor(vec2(vUv.x/1.6,vUv.y/1.2))+sd);',
+      '    wall=mix(wall,mc,mort*fd*0.85);',
+      '  }',
+      '  float inX=step(0.22,f.x)*step(f.x,0.78),inY=step(0.28,f.y)*step(f.y,0.80),fl1=step(1.0,vUv.y);',
+      '  float win=inX*inY*fl1;',
+      /* crisp frames: a thin ring round each window, a sill under it, and a middle bar on houses */
+      '  float fx=0.028,fyy=0.032;',
+      '  float inner=step(0.22+fx,f.x)*step(f.x,0.78-fx)*step(0.28+fyy,f.y)*step(f.y,0.80-fyy)*fl1;',
+      '  float ring=win-inner;',
+      '  float sill=step(0.20,f.x)*step(f.x,0.80)*step(0.235,f.y)*step(f.y,0.28)*fl1*(1.0-off);',
+      '  float bar=step(abs(f.x-0.5),0.010)*inner*(1.0-off)*(1.0-pan);',
       /* night windows: homes mostly warm yellow with soft white, some cool white and a few dim orange; offices (tall
          buildings) more lit windows, whiter and cooler; each window its own brightness. Always the same per window. */
-      '  float off=step(999.5,vUv.z);float sd=mod(vUv.z,1000.0);',
       '  float lit=step(hh(cell+vec2(sd,sd*1.7)),mix(0.33,0.55,off));',
       '  float r=hh(cell*1.37+vec2(sd*0.31,sd*2.3));',
       '  vec3 warm=vec3(1.0,0.77,0.36);vec3 soft=vec3(1.0,0.93,0.78);vec3 cool=vec3(0.84,0.90,1.0);vec3 dimo=vec3(0.89,0.55,0.25);',
@@ -52,7 +129,14 @@ TN.Buildings.prototype.material=function(){
       '  lc*=0.7+0.3*hh(cell+vec2(sd*3.1,5.0));',
       '  vec3 day=mix(vec3(0.30,0.37,0.45),mix(wall,vec3(0.55,0.66,0.76),0.55),clean);vec3 dark=vec3(0.07,0.08,0.11);',
       '  vec3 wc=mix(day,mix(dark,lc,lit),night);',
-      '  gl_FragColor=vec4(mix(wall,wc,win),al);}'].join('\n'),transparent:true
+      '  float lw=hh(vec2(sd,7.0));',
+      '  vec3 fcol=off>0.5?vec3(0.12,0.13,0.15):(lw>0.5?vec3(0.92,0.91,0.88):vec3(0.17,0.16,0.16));fcol*=1.0-0.55*night;',
+      '  vec3 scol=vec3(0.80,0.78,0.74)*sh*(1.0-0.62*night);',
+      '  vec3 res=mix(wall,wc,inner);',
+      '  res=mix(res,fcol,max(ring,bar)*(0.35+0.65*lod));',
+      '  res=mix(res,scol,sill*(0.4+0.6*lod));',
+      '  res=mix(res,res*0.42,cwl*fd*0.85);',
+      '  gl_FragColor=vec4(res,al);}'].join('\n'),transparent:true
   });
   return this.mat;
 };
@@ -242,13 +326,34 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     const i2=V(c[0],y1,c[1],nx,0,nz,u0+len,y1-bot,s,cc),i3=V(a[0],y1,a[1],nx,0,nz,u0,y1-bot,s,cc);
     G.i.push(i0,i2,i1,i0,i3,i2);
   };
+  /* (Dec 19) what the walls are made of, told to the graphics program through the seed: +1000 an office-height building
+     (glass curtain wall), +2000 concrete or stone panels (mid-rise, big low shops and warehouses, offices and civic
+     buildings), nothing: brick (houses, plexes and low apartment blocks; mid-rise too when the wall colour is brick-red) */
+  const wallH=top-bot,mcls=M?M.cls:0,reddish=col[0]>col[1]*1.15&&col[0]>col[2]*1.25;
+  const panelWall=wallH>=25?false:(wallH>=14?!reddish:(wholeArea>900||mcls===3||mcls===4||mcls===7||mcls===8));
+  const wallS=tiny?-1:seed+(wallH>=25?1000:panelWall?2000:0);
   let run=0;
   for(let i=0;i<n;i++){
     const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
-    quadWall(a,c,bot,top,run,len,tiny?-1:seed+(top-bot>=25?1000:0),col);run+=len;   /* (+1000: an office-height building) */
+    quadWall(a,c,bot,top,run,len,wallS,col);run+=len;
   }
+  /* a roof's middle point must see every wall (the roof is a fan from it): a bay-window or L-shaped house, whose middle can
+     be outside the footprint or behind a corner, gets another point inside it, or none (then it stays flat). The first
+     choice is the old one (the average of the corners), so every shape that worked before is built exactly as before. */
+  const seesAll=(x,z)=>{for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n];if((c[0]-a[0])*(z-a[1])-(c[1]-a[1])*(x-a[0])<=0.05) return false;}return true;};
+  const roofMid=()=>{
+    if(seesAll(cx,cz)) return [cx,cz];
+    let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of out){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
+    let ax=0,az=0,A2=0;for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n],w=a[0]*c[1]-c[0]*a[1];A2+=w;ax+=(a[0]+c[0])*w;az+=(a[1]+c[1])*w;}
+    const cand=[];if(Math.abs(A2)>1e-6) cand.push([ax/(3*A2),az/(3*A2)]);
+    for(let gi=0;gi<7;gi++) for(let gj=0;gj<7;gj++) cand.push([x0+(x1-x0)*(gi+0.5)/7,z0+(z1-z0)*(gj+0.5)/7]);
+    let best=null,bd=1e18;for(const q of cand){if(!seesAll(q[0],q[1])) continue;const d=(q[0]-cx)*(q[0]-cx)+(q[1]-cz)*(q[1]-cz);if(d<bd){bd=d;best=q;}}
+    return best;};
   /* pitched roof: a shape from the data, or (no data) a whole small house in one piece */
-  const pitched=dataRoof||(!tiny&&b.H<=13&&wholeArea<260&&pieces===1&&n<=10&&bot<1);
+  /* (Dec 19) houses and plexes up to 14 m, 420 m2 and 12 corners (bay windows, L shapes) get a sloped roof; shops, warehouses and garages don't */
+  const mid=roofMid();
+  const pitched=dataRoof||(!tiny&&b.H<=14&&wholeArea<420&&pieces===1&&n<=12&&bot<1&&!(M&&(M.cls===3||M.cls===4||M.cls===8))&&!!mid);
+  const rm=mid||[cx,cz];
   const rcol=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):['#4b4542','#5a3f36','#3f4448'][seed%3]);
   /* a gable roof (two slopes and a ridge) on a four-cornered building: from the data, or the guess for a house */
   const gable=pitched&&out.length===4&&(M&&(M.roof===1||M.roof===9));
@@ -259,24 +364,24 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     const s0=L(0)+L(2)<L(1)+L(3)?0:1;   /* edges s0 and s0+2 are the short ones (the gable ends) */
     const A=out[s0],B2=out[(s0+1)%4],C=out[(s0+2)%4],D=out[(s0+3)%4];
     const m1=[(A[0]+B2[0])/2,(A[1]+B2[1])/2],m2=[(C[0]+D[0])/2,(C[1]+D[1])/2];
-    const face=(p,q,r,cc)=>{const ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=r[0]-p[0],vy=r[1]-p[1],vz=r[2]-p[2];
+    const face=(p,q,r,cc,ss)=>{const ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=r[0]-p[0],vy=r[1]-p[1],vz=r[2]-p[2];
       let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;
-      const i0=V(p[0],p[1],p[2],nx,ny,nz,0,0,-1,cc),i1=V(q[0],q[1],q[2],nx,ny,nz,0,0,-1,cc),i2=V(r[0],r[1],r[2],nx,ny,nz,0,0,-1,cc);G.i.push(i0,i1,i2,i0,i2,i1);};
+      const i0=V(p[0],p[1],p[2],nx,ny,nz,0,0,ss,cc),i1=V(q[0],q[1],q[2],nx,ny,nz,0,0,ss,cc),i2=V(r[0],r[1],r[2],nx,ny,nz,0,0,ss,cc);G.i.push(i0,i1,i2,i0,i2,i1);};
     const P3=(p,y)=>[p[0],y,p[1]],R1=P3(m1,top+rise),R2=P3(m2,top+rise);
     /* the two slopes (each a long side up to the ridge) and the two gable-end triangles (wall colour) */
-    face(P3(B2,top),P3(C,top),R2,rcol);face(P3(B2,top),R2,R1,rcol);
-    face(P3(D,top),P3(A,top),R1,rcol);face(P3(D,top),R1,R2,rcol);
-    face(P3(A,top),P3(B2,top),R1,col);face(P3(C,top),P3(D,top),R2,col);
+    face(P3(B2,top),P3(C,top),R2,rcol,-2);face(P3(B2,top),R2,R1,rcol,-2);
+    face(P3(D,top),P3(A,top),R1,rcol,-2);face(P3(D,top),R1,R2,rcol,-2);
+    face(P3(A,top),P3(B2,top),R1,col,-1);face(P3(C,top),P3(D,top),R2,col,-1);
   }else if(pitched){
     /* low-poly hip roof up to the middle (hipped, pyramidal and dome roofs, and other house shapes) */
     const rise=dataRoof?(M.roof===4?Math.max(rise0,0.5*Math.sqrt(area/Math.PI)):rise0):Math.min(3.2,0.32*Math.sqrt(area)),rc=rcol;
     for(let i=0;i<n;i++){
       const a=out[i],c=out[(i+1)%n];
-      const ux=c[0]-a[0],uz=c[1]-a[1],vx=cx-a[0],vy=rise,vz=cz-a[1];
+      const ux=c[0]-a[0],uz=c[1]-a[1],vx=rm[0]-a[0],vy=rise,vz=rm[1]-a[1];
       /* face normal = u x v */
       let nx=-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy;
       const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;if(ny<0){nx=-nx;ny=-ny;nz=-nz;}
-      const i0=V(a[0],top,a[1],nx,ny,nz,0,0,-1,rc),i1=V(c[0],top,c[1],nx,ny,nz,0,0,-1,rc),i2=V(cx,top+rise,cz,nx,ny,nz,0,0,-1,rc);
+      const i0=V(a[0],top,a[1],nx,ny,nz,0,0,-2,rc),i1=V(c[0],top,c[1],nx,ny,nz,0,0,-2,rc),i2=V(rm[0],top+rise,rm[1],nx,ny,nz,0,0,-2,rc);
       G.i.push(i0,i2,i1);
     }
   }else{
@@ -289,6 +394,17 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     let r2=0;
     for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
       quadWall(a,c,top,top+0.5,r2,len,-1,rc);r2+=len;}
+    /* (Dec 19) big and tall flat-roofed buildings: a clean rooftop mechanical penthouse (elevator core), the footprint pulled
+       0.28 of the way in to the middle, with concrete louvered sides (-1) and its own flat roof (-3): a stepped skyline */
+    if(area>350&&b.H>=18&&!tiny&&seesAll(cx,cz)){
+      const ph=Math.min(4.2,Math.max(2.4,b.H*0.08)),k=0.28,y0=top+0.05,y1=y0+ph;
+      const pin=out.map(p=>[p[0]+(cx-p[0])*k,p[1]+(cz-p[1])*k]);
+      const pc=TN.hex(['#aeaca6','#a09e98','#b8b5ae'][seed%3]),pr=TN.hex(['#5c5a57','#66645f','#55585c'][seed%3]);
+      let u2=0;for(let i=0;i<n;i++){const a=pin[i],c=pin[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;quadWall(a,c,y0,y1,u2,len,-1,pc);u2+=len;}
+      let tri2=[];try{tri2=THREE.ShapeUtils.triangulateShape(pin.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri2=[];}
+      const base2=G.cnt;for(const p of pin) V(p[0],y1+0.05,p[1],0,1,0,0,0,-3,pr);
+      for(const t of tri2) G.i.push(base2+t[0],base2+t[2],base2+t[1]);
+    }
   }
 };
 TN.Buildings.prototype.finish=function(G){
