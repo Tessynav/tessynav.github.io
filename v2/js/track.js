@@ -519,8 +519,17 @@ TN.Track.prototype.frame=function(now,dt){
   const clamp=v=>Math.max(lo,Math.min(hi,v));
   const lanes=this.lanesOf(w);
   let hold=this.lateralHold;
-  if(!hold||hold.w!==w||hold.dir!==dir){
-    hold=this.lateralHold={w,dir,target:clamp(car.lat),candidate:null,since:L.t,lastFix:0,count:0};
+    if(!hold||hold.w!==w||hold.dir!==dir){
+    const ends=q=>q.keys&&q.keys.length?[q.keys[0],q.keys[q.keys.length-1]]:[];
+    const joined=(p,q)=>{const a=ends(p),b=ends(q);return a.length>0&&b.length>0&&(a[0]===b[0]||a[0]===b[1]||a[1]===b[0]||a[1]===b[1]);};
+    const prev=hold;
+    if(prev&&prev.laneIdx!=null&&lanes&&lanes.length&&prev.dir===dir&&prev.w&&prev.w.cls===w.cls&&joined(prev.w,w)){
+      hold=this.lateralHold={w,dir,laneIdx:prev.laneIdx,target:clamp(lanes[Math.min(lanes.length-1,prev.laneIdx)]),candidate:null,since:L.t,lastFix:0,count:0};
+    }else{
+      let li=null;
+      if(lanes&&lanes.length){li=0;const c0=clamp(car.lat);for(let i=1;i<lanes.length;i++) if(Math.abs(lanes[i]-c0)<Math.abs(lanes[li]-c0)) li=i;}
+      hold=this.lateralHold={w,dir,laneIdx:li,target:clamp(car.lat),candidate:null,since:L.t,lastFix:0,count:0};
+    }
   }
   if(L.t!==hold.lastFix){
     hold.lastFix=L.t;
@@ -531,7 +540,7 @@ TN.Track.prototype.frame=function(now,dt){
       if(Math.abs(nearest-hold.target)>spacing*0.65&&Math.abs(gl-nearest)<spacing*0.28){
         if(hold.candidate!==nearest){hold.candidate=nearest;hold.since=L.t;hold.count=1;}
         else hold.count++;
-        if(hold.count>=4&&L.t-hold.since>=3000){hold.target=clamp(nearest);hold.candidate=null;hold.count=0;}
+        if(hold.count>=5&&L.t-hold.since>=4000){hold.laneIdx=lanes.indexOf(nearest);hold.target=clamp(nearest);hold.candidate=null;hold.count=0;}
       }else{hold.candidate=null;hold.count=0;}
     }else{hold.candidate=null;hold.count=0;}
   }
