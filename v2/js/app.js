@@ -722,10 +722,14 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
          const r=await fetch('https://api.github.com/repos/Tessynav/tessynav-trips/contents/trips/'+encodeURIComponent(dl)+'.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',Authorization:'Bearer '+tk}});
          if(!r.ok) throw new Error('not found ('+r.status+')');
          const trip=await TN.up.decrypt(await r.text(),pw);
-         /* (v202) a compact file for the phone: no screenshots and none of the per-frame samples; the events, fixes, gaps and the
-            starting state stay, with the small header fields */
-         const dg=trip.diag||{},diag=trip.diag?{v:dg.v,session:dg.session,build:dg.build,revision:dg.revision,initial:dg.initial,fixes:dg.fixes,events:dg.events,gaps:dg.gaps,dropped:dg.dropped}:undefined;
-         const data={v:trip.v,start:trip.start,dur:trip.dur,g:trip.g,f:trip.f,p:trip.p,e:trip.e,x:trip.x,n:trip.n,diag:diag,video:trip.info?.video};
+         /* (v203) a very small file for the phone: no screenshots, no per-frame samples, no fix log and no x; the GPS (g) and
+            tracked-car (f) rows are cut to one every 2 s (the first, the last, and any row 2 s or more after the one kept);
+            the notes (n), events, gaps, the starting state, start and duration stay whole */
+         const thin=rows=>{if(!Array.isArray(rows)||rows.length<3) return rows;const out=[rows[0]];let last=rows[0][0];
+           for(let i=1;i<rows.length-1;i++){const r=rows[i];if(r&&r[0]-last>=2000){out.push(r);last=r[0];}}
+           out.push(rows[rows.length-1]);return out;};
+         const dg=trip.diag||{},diag=trip.diag?{v:dg.v,session:dg.session,build:dg.build,revision:dg.revision,initial:dg.initial,events:dg.events,gaps:dg.gaps}:undefined;
+         const data={v:trip.v,start:trip.start,dur:trip.dur,g:thin(trip.g),f:thin(trip.f),p:trip.p,e:trip.e,n:trip.n,diag:diag,video:trip.info?.video};
          const url=URL.createObjectURL(new Blob([JSON.stringify(data)],{type:'application/json'}));
          const go=()=>{const a=document.createElement('a');a.href=url;a.download=dl+'-diagnostics.json';document.body.appendChild(a);a.click();a.remove();};
          go();
