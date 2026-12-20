@@ -3015,11 +3015,22 @@ TN.Net.prototype.drawWay=function(L,w,runs){
     for(const [v] of sib){const q=TN.wayPt(v,v.ow===1?20:v.L-20,0);if(!q) continue;if((q[0]-b[0])*rx+(q[1]-b[1])*rz<-0.5) left=true;}
     if(!left) return null;
     return w.ow===1?[0,Math.min(14,w.L)]:[Math.max(0,w.L-14),w.L];})();
+  /* (Dec 20) every one-way road that starts at a vertex of this piece (a branch leaving it, a Y-split, an exit): where this piece's yellow left
+     edge lies within 3.5 m of that branch's asphalt, in the 140 m after the split, the edge is painted white (a gore line) */
+  const gSibs=[];
+  if(w.ow&&!w.tun) for(let j=0;j<P.length;j++) for(const [v,vi] of (this.keys.get(w.keys[j])||[]))
+    if(v!==w&&v.ow&&!v.tun&&v.L>=20&&vi===(v.ow===1?0:v.pts.length-1)) gSibs.push({v:v,s:w.cum[j]});
+  const goreNear=gSibs.length?((mx,mz,y,sm)=>{
+    for(const g of gSibs){const ds=w.ow===1?sm-g.s:g.s-sm;if(ds<-2||ds>140) continue;
+      let hit=false;net.near(mx,mz,3.5,(vv,i)=>{if(vv!==g.v) return;const q=TN.seg(vv,i,mx,mz);if(q.d>=TN.width(vv)/2+3.5) return;
+        const hv=vv.hs?vv.hs[i]+(vv.hs[i+1]-vv.hs[i])*q.u:(vv.br?vv.H:0);if(Math.abs(hv-y)<1.5){hit=true;return true;}});
+      if(hit) return true;}
+    return false;}):null;
   const clipIv=(d0,d1,z,inside)=>{const out=[];
     if(inside){const a=Math.max(d0,z[0]),b=Math.min(d1,z[1]);if(b-a>=0.1) out.push([a,b]);}
     else{const a=Math.min(d1,z[0]);if(a-d0>=0.1) out.push([d0,a]);const b=Math.max(d0,z[1]);if(d1-b>=0.1) out.push([b,d1]);}
     return out;};
-  const line=(G,a,b,of,dash,gap,col,half,edgeOut,ovl,zone,zin)=>{
+  const line=(G,a,b,of,dash,gap,col,half,edgeOut,ovl,zone,zin,swap)=>{
     const phase=dash===3&&gap===6&&L.paint?net.paintPhase(w,L.paint.phases):0;
     for(let i=a;i<b;i++){
       const s0=w.cum[i],s1=w.cum[i+1],len=s1-s0;if(len<0.05) continue;
@@ -3041,6 +3052,15 @@ TN.Net.prototype.drawWay=function(L,w,runs){
           if(!o_&&splitEnds.length){const sm=(d0+d1)/2;for(const e of splitEnds){if((e===0?sm:w.L-sm)<=45){o_=net.otherAt(w,mx,mz,hh(um)-0.06,1,1.3);if(o_) break;}}}
           if(o_){const ro=({motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[o_.cls]||0)-(o_.ramp?0.5:0),rm=rank-(w.ramp?0.5:0);
             if(ro>rm||(ro===rm&&(o_.id|0)<(w.id|0))) continue;}}
+        /* (Dec 20) one white lane dash at a place, whatever the roads: a dash whose middle lies within 2.2 m of a dash that another road
+           piece drew (same cell build, about the same height) is left out. Grid of 4 m squares, filled as the dashes are drawn. */
+        if(dash===3&&gap===6){
+          const dg=L.dashGrid||(L.dashGrid=new Map()),dy=hh(um),gx=Math.floor(mx/4),gz=Math.floor(mz/4);let dup=false;
+          for(let ax=gx-1;ax<=gx+1&&!dup;ax++) for(let az=gz-1;az<=gz+1&&!dup;az++){const l=dg.get(ax*1e6+az);if(!l) continue;
+            for(const e of l) if(e.w!==w&&Math.abs(e.y-dy)<1.2&&Math.hypot(e.x-mx,e.z-mz)<2.2){dup=true;break;}}
+          if(dup) continue;
+          const kk=gx*1e6+gz;let l=dg.get(kk);if(!l){l=[];dg.set(kk,l);}l.push({w:w,x:mx,z:mz,y:dy});
+        }
         const o0=oo(u0),o1=oo(u1);
         /* Interpolate the same mitered endpoint rails as the asphalt strip. */
         const rail=(u,side)=>{const a=oa+side*half,b=ob+side*half;
@@ -3049,7 +3069,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         const nodes=paintNodes.filter(j=>Math.abs((d0+d1)*.5-w.cum[j])<=24).map(j=>w.keys[j]);
         if(nodes.length)L.paint.strokes.push({way:w,nodes,quad,offset:G.i.length,height:hh(um),
           priority:(w.ramp?0:10)+rank+(edgeOut?2:0)+(hasContinuation?1:0)});
-        TN.quad(G,...quad,col);
+        TN.quad(G,...quad,(swap&&swap(mx,mz,hh(um)-0.06,(d0+d1)/2))?TN.C.white:col);
         }
       }
     }
@@ -3098,9 +3118,9 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         /* (edge lines a little wider, 20 cm, so they read clearly from the higher camera) */
         line(L.mark,a,b,j=>-lft*(hwJ(j)-0.35),1e6,0.001,TN.C.white,0.2,-lft*1.5);
         if(goreZone){   /* (the first 14 m beside the split: a white gore edge instead of the yellow one) */
-          line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5,false,goreZone,false);
+          line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5,false,goreZone,false,goreNear);
           line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.white,0.2,lft*1.5,false,goreZone,true);
-        }else line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5);
+        }else line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5,false,null,false,goreNear);
       }
     }else if(w.cls!=='service'){
       line(L.mark,a,b,()=>0,1e6,0.001,TN.C.yellow,0.14);

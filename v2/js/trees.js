@@ -318,11 +318,11 @@ TN.Trees.prototype.xmasProps=function(ck){
   const xcl=[];   /* the sidewalk clusters drawn: [x,z,tx,tz], to be checked again when the buildings are in */
   const get=(x,z,cat)=>{const k=blk(x,z)+cat;let b=S.get(k);if(!b){b={lit:this.xb(),glow:this.xb(),halo:this.xb(),blk:blk(x,z),lim:cat==='B'?420:190};S.set(k,b);}return b;};
   const inCell=(x,z)=>x>=bx0&&x<bx1&&z>=bz0&&z<bz1;
-  /* (Dec 20) Christmas props belong to ordinary streets only. A street counts if it is primary, secondary, tertiary or a residential-type
-     street (residential, unclassified, living_street, which the road tiles call "minor") with a sidewalk, and is not a ramp or a link.
+  /* (Dec 20) Christmas props belong to ordinary streets only. Only quiet residential streets count (residential and living_street, which the road tiles
+     call "minor"), with a sidewalk, not a ramp or a link.
      Motorways, trunk roads, their links and every ramp never get props, nor does any spot within 4 m of their asphalt (frontage roads,
      the verge beside an exit lane). */
-  const xStreet=w=>/^(primary|secondary|tertiary|minor|residential|unclassified|living_street)$/.test(w.cls||'')&&(TN.WALK[w.cls]||/^(residential|unclassified|living_street)$/.test(w.cls))&&!w.ramp&&!/motorway|trunk|_link|ramp/.test(w.cls||'');
+  const xStreet=w=>/^(minor|residential|living_street)$/.test(w.cls||'')&&(TN.WALK[w.cls]||/^(residential|living_street)$/.test(w.cls))&&!w.ramp;   /* (the road tiles call residential and living streets "minor"; no primary, secondary or tertiary any more) */
   const xHwy=(x,z,pad)=>{let bad=false;net.near(x,z,12,(v,k)=>{if(v.br||v.tun) return;if(!(v.ramp||/motorway|trunk|_link|ramp/.test(v.cls||''))) return;
       const q=TN.seg(v,k,x,z);if(q.d<TN.width(v)/2+pad){bad=true;return true;}});return bad;};
   let nB=0;
