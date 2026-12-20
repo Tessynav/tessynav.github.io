@@ -70,9 +70,9 @@ TN.Names.prototype.facade=function(c){
   for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
     const dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz);if(L<4) continue;
     const nx=sgn*dz/L,nz=-sgn*dx/L,mx=(a[0]+b[0])/2+nx*5,mz=(a[1]+b[1])/2+nz*5;
-    let dr=60;try{net.near(mx,mz,60,(v,kk)=>{const r=TN.seg(v,kk,mx,mz);const e=r.d-TN.width(v)/2;if(e<dr) dr=e;});}catch(e){}
+    let dr=150;try{net.near(mx,mz,150,(v,kk)=>{const r=TN.seg(v,kk,mx,mz);const e=r.d-TN.width(v)/2;if(e<dr) dr=e;});}catch(e){}
     const sc=dr-Math.min(L,20)*0.2;if(!pick||sc<pick.sc) pick={sc:sc,a:a,b:b,L:L,nx:nx,nz:nz,dr:dr};}
-  if(!pick||pick.dr>45) return null;
+  if(!pick||pick.dr>140) return null;   /* (Dec 20: 140 m, not 45: a plaza set back behind its parking lot still gets its front wall; service roads and aisles count as roads here) */
   /* where along that wall: the closest point to the place, kept inside its middle part */
   const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];
   let u=((c.x-pick.a[0])*dx+(c.z-pick.a[1])*dz)/(pick.L*pick.L);{const mg=Math.min(0.45,(Math.min(pick.L*0.85,8)/2+0.4)/pick.L);u=Math.max(mg,Math.min(1-mg,u));}
@@ -298,12 +298,15 @@ TN.Names.prototype.make=function(c,y0){
   const mats=[m];let it;
   if(F){
     /* on the wall facing the street, just under the roofline */
-    let H=Math.min(2.4,Math.max(1.4,F.H*0.3)),W=H*ar;const mw=Math.min(F.L*0.85,9);if(W>mw){W=mw;H=W/ar;}
+    let H=Math.min(3.0,Math.max(1.8,F.H*0.35)),W=H*ar;const mw=Math.min(F.L*0.85,12);   /* (Dec 20: bigger plaques, 1.8-3.0 m high) */if(W>mw){W=mw;H=W/ar;}
     /* (Dec 7 picture: on a low building with a pitched roof the sign sat where the roof begins and was cut off by it:
        F.H includes the roof, so the sign goes lower, about the middle of the building, and a little further out) */
     /* (Dec 8: like on the Codriver pictures, up on the band above the shop windows and not over them) */
-    const yc=Math.max(2.6,Math.min(F.H*0.62,4.2));
+    const yc=Math.max(2.8,Math.min(F.H*0.62,4.8));
     const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,yc,0);pl.renderOrder=9;g.add(pl);
+    /* (Dec 20) seen from the other side or at a low angle: a second plane on the back with the same picture, so the lettering is never mirrored
+       (a DoubleSide plane would show it backwards) */
+    const pb=new T.Mesh(new T.PlaneGeometry(W,H),m);pb.position.set(0,yc,-0.03);pb.rotation.y=Math.PI;pb.renderOrder=9;g.add(pb);
     /* (Dec 8 pictures: two businesses on one building put their signs in the same place, one over the other: "Circle K" under
        "Tim Hortons", "Promenades" under "Provigo". A new sign now moves along the wall to the nearest free place, or is not
        put up if there is no room) */
@@ -324,7 +327,8 @@ TN.Names.prototype.make=function(c,y0){
       if(!B){   /* (Dec 20) no street spot found: the sign still goes up, on a 2.8 m post at the place itself, unless that is inside a building */
         let ins=false;try{ins=!!(TN.outOfBuilding&&TN.outOfBuilding(c.x,c.z));}catch(e){}
         if(ins){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}
-        const H=Math.max(0.5,Math.min(0.9,1.8/ar)),W=H*ar,top=2.8;
+        /* (Dec 20) a post 3.6 m high and a plaque about 3.2 m wide, turned to face the screen every frame (pole: true, see frame()) */
+        let W=Math.min(3.2,Math.max(1.6,0.8*ar)),H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.2,H*ar);}const top=3.6;
         const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
         const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
         const st=new T.Mesh(new T.CylinderGeometry(0.05,0.06,top,8),sm);st.position.set(0,top/2,-0.06);g.add(st);
