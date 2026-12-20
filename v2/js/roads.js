@@ -1,4 +1,4 @@
-/* TessyNav v2 — roads.js (v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
+/* TessyNav v2 — roads.js (v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
    One road network for everything: drawing, the car's road matching and the car's height all use the same data
    (our own road tiles, from OpenStreetMap). No map-tile roads, no patches.
    - TN.net: roads and bridges with their real width/lanes, joined at every shared point (junctions)
@@ -2594,9 +2594,11 @@ TN.Net.prototype.drawWay=function(L,w,runs){
   /* the railing along one edge (o: offset from the centre line), same places as the barrier walls */
   /* (Jacques-Cartier: its tall green safety fence, about 2.6 m, with close vertical bars - Nov 17) */
   const jcF=/^Pont Jacques-Cartier$/.test(w.name||'');
+  /* (Dec 19) unnamed bridges get a lighter railing: posts every 8 m, one face each (named ones keep 4 m and crossed faces) */
+  const lite=!(jcF||/(^|\s)pont\b|bridge/i.test(w.name||''));
   const fence=(G,a,b,o)=>{const col=jcF?(TN.C.jcSteel||TN.JC.col):(TN.C.rail||[0.40,0.43,0.47]);
     for(let i=a;i<b;i++){if(Math.max(H(i),H(i+1))<0.5) continue;
-      const len=Math.hypot(P[i+1][0]-P[i][0],P[i+1][1]-P[i][1]),n=Math.max(1,Math.ceil(len/4));if(len<0.05) continue;
+      const len=Math.hypot(P[i+1][0]-P[i][0],P[i+1][1]-P[i][1]),n=Math.max(1,Math.ceil(len/(lite?8:4)));if(len<0.05) continue;
       const tx=(P[i+1][0]-P[i][0])/len,tz=(P[i+1][1]-P[i][1])/len;
       const at=(u,off)=>{const nx=N[i][0]+(N[i+1][0]-N[i][0])*u,nz=N[i][1]+(N[i+1][1]-N[i][1])*u;
         return [P[i][0]+(P[i+1][0]-P[i][0])*u+nx*off,P[i][1]+(P[i+1][1]-P[i][1])*u+nz*off];};
@@ -2613,12 +2615,139 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         /* a post at the start of each piece: two crossed thin faces, seen from any side */
         const c=at(u0,oi+(oj-oi)*u0),nl=Math.hypot(N[i][0],N[i][1])||1,nx=N[i][0]/nl,nz=N[i][1]/nl,r=0.045;
         TN.quad(G,[c[0]-nx*r,hA+1.0,c[1]-nz*r],[c[0]+nx*r,hA+1.0,c[1]+nz*r],[c[0]+nx*r,hA+2.0,c[1]+nz*r],[c[0]-nx*r,hA+2.0,c[1]-nz*r],col);
-        TN.quad(G,[c[0]-tx*r,hA+1.0,c[1]-tz*r],[c[0]+tx*r,hA+1.0,c[1]+tz*r],[c[0]+tx*r,hA+2.0,c[1]+tz*r],[c[0]-tx*r,hA+2.0,c[1]-tz*r],col);
+        if(!lite) TN.quad(G,[c[0]-tx*r,hA+1.0,c[1]-tz*r],[c[0]+tx*r,hA+1.0,c[1]+tz*r],[c[0]+tx*r,hA+2.0,c[1]+tz*r],[c[0]-tx*r,hA+2.0,c[1]-tz*r],col);
         if(jcF){/* the close bars: three more in each 4 m piece, deck to top, and the posts taller */
           TN.quad(G,[c[0]-nx*0.06,hA+0.25,c[1]-nz*0.06],[c[0]+nx*0.06,hA+0.25,c[1]+nz*0.06],[c[0]+nx*0.06,hA+2.62,c[1]+nz*0.06],[c[0]-nx*0.06,hA+2.62,c[1]-nz*0.06],col);
           for(const f of [0.25,0.5,0.75]){const uu=u0+(u1-u0)*f,q=at(uu,oi+(oj-oi)*uu),hq=H(i)+(H(i+1)-H(i))*uu;
             TN.quad(G,[q[0]-tx*0.03,hq+0.3,q[1]-tz*0.03],[q[0]+tx*0.03,hq+0.3,q[1]+tz*0.03],[q[0]+tx*0.03,hq+2.5,q[1]+tz*0.03],[q[0]-tx*0.03,hq+2.5,q[1]-tz*0.03],col);}}
       }}};
+  /* ---- (Dec 19) bridges and overpasses: sloped concrete Jersey parapets, truss frames, haunched ribs, box and I-girder
+     undersides, abutments. All built from the same vertex-coloured quads in L.road (no textures, no models). ---- */
+  const shade=(c,f)=>[Math.min(1,c[0]*f),Math.min(1,c[1]*f),Math.min(1,c[2]*f)];
+  /* the point at distance s along this piece: position, forward and side directions, deck height and half width */
+  const frameAt=s=>{let i=0;while(i<P.length-2&&w.cum[i+1]<s) i++;
+    const sg=w.cum[i+1]-w.cum[i]||1,t=Math.max(0,Math.min(1,(s-w.cum[i])/sg));
+    const ux=(P[i+1][0]-P[i][0])/sg,uz=(P[i+1][1]-P[i][1])/sg;
+    return {x:P[i][0]+(P[i+1][0]-P[i][0])*t,z:P[i][1]+(P[i+1][1]-P[i][1])*t,ux:ux,uz:uz,nx:-uz,nz:ux,
+      y:H(i)+(H(i+1)-H(i))*t,hw:hwJ(i)+(hwJ(i+1)-hwJ(i))*t};};
+  /* a Jersey-barrier parapet along one deck edge (sd +1 right, -1 left): wide sloped foot, a steeper upper face, a top cap,
+     and a square pilaster (expansion joint) every 12 m. Left out in the same places as the plain barrier wall was. */
+  const jersey=(G,a,b,sd)=>{
+    const c0=TN.C.barrier,cLow=shade(c0,0.80),cUp=shade(c0,0.94),cTop=shade(c0,1.05),cOut=shade(c0,0.88),cPil=shade(c0,0.97);
+    for(let i=a;i<b;i++){
+      if(Math.max(H(i),H(i+1))<0.5) continue;
+      const len=Math.hypot(P[i+1][0]-P[i][0],P[i+1][1]-P[i][1]);if(len<0.05) continue;
+      const n=Math.max(1,Math.ceil(len/12)),tx=(P[i+1][0]-P[i][0])/len,tz=(P[i+1][1]-P[i][1])/len;
+      const at=(u,off)=>{const nx=N[i][0]+(N[i+1][0]-N[i][0])*u,nz=N[i][1]+(N[i+1][1]-N[i][1])*u;
+        return [P[i][0]+(P[i+1][0]-P[i][0])*u+nx*off,P[i][1]+(P[i+1][1]-P[i][1])*u+nz*off];};
+      const eo=u=>sd*(hwJ(i)+(hwJ(i+1)-hwJ(i))*u);
+      for(let k=0;k<n;k++){
+        const u0=k/n,u1=(k+1)/n,um=(u0+u1)/2,of=eo(um),sg=Math.sign(of)||1,hm=H(i)+(H(i+1)-H(i))*um;
+        const q1=at(um,of+sg*1.5),q2=at(um,of);
+        if(net.onOther(w,q1[0],q1[1],hm,1.8)||net.onOther(w,q2[0],q2[1],hm,1.8)) continue;
+        {const q3=at(um,of+sg*0.3);if(net.onMajorSurface(w,q2[0],q2[1],hm)||net.onMajorSurface(w,q3[0],q3[1],hm)) continue;}
+        const hA=H(i)+(H(i+1)-H(i))*u0+0.04,hB=H(i)+(H(i+1)-H(i))*u1+0.04;
+        const pt=(u,hd,e,h)=>{const q=at(u,eo(u)-sd*e);return [q[0],hd+h,q[1]];};
+        const face=(e1,h1,e2,h2,col)=>TN.quad(G,pt(u0,hA,e1,h1),pt(u1,hB,e1,h1),pt(u1,hB,e2,h2),pt(u0,hA,e2,h2),col);
+        face(0.52,0,0.30,0.32,cLow);face(0.30,0.32,0.22,1.02,cUp);face(0.22,1.02,0,1.02,cTop);face(0,1.02,0,0,cOut);
+        const sA=w.cum[i]+u0*len,sB=w.cum[i]+u1*len;
+        for(let sm=Math.ceil(sA/12)*12;sm<sB;sm+=12){
+          const t=(sm-w.cum[i])/len,c=at(t,eo(t)-sd*0.36),hd=H(i)+(H(i+1)-H(i))*t+0.04,A=0.35,B=0.43,vx=-tz,vz=tx,y1=hd+1.14;
+          TN.box(G,c[0],c[1],tx,tz,0.7,0.86,hd,y1,cPil);
+          TN.quad(G,[c[0]+tx*A+vx*B,y1,c[1]+tz*A+vz*B],[c[0]+tx*A-vx*B,y1,c[1]+tz*A-vz*B],[c[0]-tx*A-vx*B,y1,c[1]-tz*A-vz*B],[c[0]-tx*A+vx*B,y1,c[1]-tz*A+vz*B],cTop);
+        }
+      }
+    }
+  };
+  /* a steel Warren through-truss along both deck edges (outside the parapet), with an overhead cross-beam at each 12 m panel
+     point: for long bridges without a structure of their own */
+  const truss=(s0,s1)=>{
+    const G=L.road,PAN=12,HT=5.6,steel=[0.42,0.45,0.47],dk=shade(steel,0.74);
+    for(let k=Math.ceil(s0/PAN);(k+1)*PAN<=s1;k++){
+      const sa=k*PAN,sb=sa+PAN,fa=frameAt(sa),fb=frameAt(sb),fm=frameAt(sa+PAN/2);
+      if(Math.min(fa.y,fb.y)<3) continue;
+      const Pn=(f,o,y,dl)=>[f.x+f.nx*o+f.ux*(dl||0),y,f.z+f.nz*o+f.uz*(dl||0)];
+      for(const sd of [1,-1]){
+        const oa=sd*(fa.hw+0.6),ob=sd*(fb.hw+0.6),om=sd*(fm.hw+0.6);
+        TN.quad(G,Pn(fa,oa,fa.y+0.1),Pn(fb,ob,fb.y+0.1),Pn(fb,ob,fb.y+0.7),Pn(fa,oa,fa.y+0.7),steel);                       /* lower chord */
+        TN.quad(G,Pn(fa,oa,fa.y+HT),Pn(fb,ob,fb.y+HT),Pn(fb,ob,fb.y+HT+0.6),Pn(fa,oa,fa.y+HT+0.6),steel);                  /* upper chord */
+        const dia=(f0,o0,y0,f1,o1,y1)=>TN.quad(G,Pn(f0,o0,y0,-0.22),Pn(f1,o1,y1,-0.22),Pn(f1,o1,y1,0.22),Pn(f0,o0,y0,0.22),dk);
+        dia(fa,oa,fa.y+0.5,fm,om,fm.y+HT+0.3);dia(fm,om,fm.y+HT+0.3,fb,ob,fb.y+0.5);                                      /* the Warren "V" */
+        TN.quad(G,Pn(fa,oa,fa.y+0.7,-0.2),Pn(fa,oa,fa.y+0.7,0.2),Pn(fa,oa,fa.y+HT,0.2),Pn(fa,oa,fa.y+HT,-0.2),steel);     /* post at the panel point */
+      }
+      /* overhead cross-beam (underside and the two faces) */
+      const o=fa.hw+0.6,yb=fa.y+HT;
+      TN.quad(G,Pn(fa,-o,yb,-0.3),Pn(fa,o,yb,-0.3),Pn(fa,o,yb,0.3),Pn(fa,-o,yb,0.3),dk);
+      TN.quad(G,Pn(fa,-o,yb,0.3),Pn(fa,o,yb,0.3),Pn(fa,o,yb+0.55,0.3),Pn(fa,-o,yb+0.55,0.3),steel);
+      TN.quad(G,Pn(fa,o,yb,-0.3),Pn(fa,-o,yb,-0.3),Pn(fa,-o,yb+0.55,-0.3),Pn(fa,o,yb+0.55,-0.3),steel);
+    }
+  };
+  /* deep haunched box ribs under the deck: shallow at mid-span and deepest at each pier */
+  const haunch=(s0,s1)=>{
+    const G=L.road,step=W>=9?36:28,col=TN.C.girder,SUB=6;
+    for(let s=Math.ceil(s0/SUB)*SUB;s+SUB<=s1;s+=SUB){
+      const fa=frameAt(s),fb=frameAt(s+SUB);if(Math.min(fa.y,fb.y)<3) continue;
+      const depth=ss=>{const q=Math.abs((((ss%step)+step)%step)/step-0.5);return 1.0+1.2*Math.pow(1-2*q,2);};
+      const da=depth(s),db=depth(s+SUB);
+      for(const o of [fa.hw*0.55,-fa.hw*0.55]){
+        const Q=(f,off,y)=>[f.x+f.nx*off,y,f.z+f.nz*off];
+        const yA=fa.y-1.2,yB=fb.y-1.2,l=o-0.7,r=o+0.7;
+        TN.quad(G,Q(fa,l,yA-da),Q(fb,l,yB-db),Q(fb,r,yB-db),Q(fa,r,yA-da),shade(col,0.7));          /* soffit */
+        TN.quad(G,Q(fa,l,yA),Q(fb,l,yB),Q(fb,l,yB-db),Q(fa,l,yA-da),shade(col,0.82));                /* sides */
+        TN.quad(G,Q(fa,r,yA-da),Q(fb,r,yB-db),Q(fb,r,yB),Q(fa,r,yA),shade(col,0.96));
+      }
+    }
+  };
+  /* highway viaducts and wide bridges: a trapezoidal box girder, its angled webs shaded one lighter and one darker, with a
+     cross-beam under the soffit every 12 m */
+  const boxProfile=i=>{
+    const G=L.road,col=TN.C.girder,[A,B,C,D]=net.pavementQuad(w,i);
+    const lerp=(p,q,t)=>[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t,p[2]+(q[2]-p[2])*t];
+    const dn=(p,d)=>[p[0],p[1]-d,p[2]];
+    const a0=dn(A,1.2),a1=dn(D,1.2),b0=dn(B,1.2),b1=dn(C,1.2);
+    const LA=dn(lerp(a0,a1,.18),.85),RA=dn(lerp(a0,a1,.82),.85),LB=dn(lerp(b0,b1,.18),.85),RB=dn(lerp(b0,b1,.82),.85);
+    TN.quad(G,a0,b0,LB,LA,shade(col,0.78));TN.quad(G,LA,LB,RB,RA,shade(col,0.68));TN.quad(G,RA,RB,b1,a1,shade(col,0.96));
+    const c0=w.cum[i],c1=w.cum[i+1],sg=c1-c0;if(sg<1) return;
+    const fx=b0[0]-a0[0],fz=b0[2]-a0[2],fl=Math.hypot(fx,fz)||1,ux=fx/fl,uz=fz/fl;
+    for(let sm=Math.ceil(c0/12)*12;sm<c1;sm+=12){
+      const t=(sm-c0)/sg,l=lerp(LA,LB,t),r=lerp(RA,RB,t),e=0.25,hgt=0.3,dk=shade(col,0.62);
+      const P4=(p,dl,dy)=>[p[0]+ux*dl,p[1]-dy,p[2]+uz*dl];
+      TN.quad(G,P4(l,-e,hgt),P4(r,-e,hgt),P4(r,e,hgt),P4(l,e,hgt),dk);
+      TN.quad(G,P4(l,e,0),P4(r,e,0),P4(r,e,hgt),P4(l,e,hgt),shade(col,0.85));
+      TN.quad(G,P4(r,-e,0),P4(l,-e,0),P4(l,-e,hgt),P4(r,-e,hgt),shade(col,0.85));
+    }
+  };
+  /* standard overpasses: steel I-girders, each a web with a wider bottom flange (and its edge), braced across every 12 m */
+  const iGirder=i=>{
+    const G=L.road,[A,B,C,D]=net.pavementQuad(w,i);
+    const rail=(l,r,t,drop)=>l.map((f,k)=>f+(r[k]-f)*t-(k===1?drop:0));
+    const steel=[.36,.39,.40],dk=shade(steel,0.74),lt=shade(steel,1.12);
+    const ts=W<5?[.3,.7]:[.2,.5,.8];
+    for(const t of ts){
+      TN.quad(G,rail(A,D,t,1.0),rail(B,C,t,1.0),rail(B,C,t,2.2),rail(A,D,t,2.2),steel);                                 /* web */
+      TN.quad(G,rail(A,D,t-.05,2.35),rail(B,C,t-.05,2.35),rail(B,C,t+.05,2.35),rail(A,D,t+.05,2.35),lt);                 /* bottom flange */
+      TN.quad(G,rail(A,D,t-.05,2.2),rail(B,C,t-.05,2.2),rail(B,C,t-.05,2.35),rail(A,D,t-.05,2.35),dk);                   /* flange edges */
+      TN.quad(G,rail(B,C,t+.05,2.2),rail(A,D,t+.05,2.2),rail(A,D,t+.05,2.35),rail(B,C,t+.05,2.35),dk);
+    }
+    const c0=w.cum[i],c1=w.cum[i+1],sg=c1-c0;if(sg<1) return;
+    const t0=ts[0],t1=ts[ts.length-1];
+    for(let sm=Math.ceil(c0/12)*12;sm<c1;sm+=12){
+      const u=(sm-c0)/sg,mixp=(p,q)=>p.map((f,k)=>f+(q[k]-f)*u);
+      const l=mixp(rail(A,D,t0,1.0),rail(B,C,t0,1.0)),r=mixp(rail(A,D,t1,1.0),rail(B,C,t1,1.0));
+      TN.quad(G,l,r,[r[0],r[1]-0.9,r[2]],[l[0],l[1]-0.9,l[2]],dk);                                                      /* cross-bracing between the girders */
+    }
+  };
+  /* concrete abutment wall under an end of the deck where it is 2.5 m or more above the ground, unless another bridge piece
+     carries on from there or a road passes underneath */
+  const abutment=j=>{
+    const y=H(j);if(y<2.5) return;
+    for(const e of (net.keys.get(w.keys[j])||[])){const v=e[0],vi=e[1];if(v===w||v.tun||!v.br) continue;
+      const vh=v.hs?v.hs[vi]:v.H;if(Math.abs(vh-y)<2) return;}
+    const k=j===0?1:j-1,dx=P[k][0]-P[j][0],dz=P[k][1]-P[j][1],dl=Math.hypot(dx,dz)||1,ux=dx/dl,uz=dz/dl;
+    const cx=P[j][0]+ux*0.7,cz=P[j][1]+uz*0.7,nx=-uz,nz=ux,hwj=hwJ(j);
+    for(const o of [-hwj*0.7,0,hwj*0.7]) if(net.pavementConflict(cx+nx*o,cz+nz*o,1.0,-.25,y-1.2,w)) return;
+    TN.box(L.road,cx,cz,ux,uz,1.4,hwj*2+0.8,0,y-0.3,TN.C.cap);
+  };
   /* ---- painted exits: where a ramp leaves (or joins) a highway, the narrow wedge between the two roads is paved and
      painted, like the real ones (white edges and diagonal stripes): from the split point out to where the roads are
      about 9 m apart, at most 120 m. Drawn with the ramp. ---- */
@@ -2718,11 +2847,13 @@ TN.Net.prototype.drawWay=function(L,w,runs){
          passing underneath stay visible) */
       const bot=j=>w.br?Math.max(0,H(j)-1.2):Math.min(Math.max(0,H(j)-1.2),Math.max(0,(H(j)-3)*2));
       wall(L.road,a,b,j=>hwJ(j),0.04,bot,TN.C.side);wall(L.road,a,b,j=>-hwJ(j),0.04,bot,TN.C.side);
-      wall(L.road,a,b,j=>hwJ(j),1.0,j=>H(j)+0.04,TN.C.barrier);wall(L.road,a,b,j=>-hwJ(j),1.0,j=>H(j)+0.04,TN.C.barrier);
+      if(w.br){jersey(L.road,a,b,1);jersey(L.road,a,b,-1);}   /* (Dec 19: bridges get sloped Jersey parapets with pilasters) */
+      else{wall(L.road,a,b,j=>hwJ(j),1.0,j=>H(j)+0.04,TN.C.barrier);wall(L.road,a,b,j=>-hwJ(j),1.0,j=>H(j)+0.04,TN.C.barrier);}
       /* real bridges (named "Pont ..." / "... Bridge", not every overpass): a metal railing on top of the barrier,
          posts about every 4 m and two rails, like the Champlain and Jacques-Cartier bridges. Built into the same road
          shape, so it costs no extra drawing */
-      if(w.br&&TN.RAILINGS!==false&&/(^|\s)pont\b|bridge/i.test(w.name||'')){fence(L.road,a,b,j=>hwJ(j));fence(L.road,a,b,j=>-hwJ(j));}
+      /* (Dec 19: every bridge gets the top railing, not only the named ones) */
+      if(w.br&&TN.RAILINGS!==false){fence(L.road,a,b,j=>hwJ(j));fence(L.road,a,b,j=>-hwJ(j));}
     }
     /* tunnels: concrete walls on both sides (about 5 m, a darker band at the bottom) with a row of warm lights that
        glow at night; open wherever another road crosses at the surface (streets above the Ville-Marie tunnel); no
@@ -2763,7 +2894,24 @@ TN.Net.prototype.drawWay=function(L,w,runs){
     if(w.br&&pair?.br&&boxIndex===0)this.drawConcordeBox(L.road,w,a,b,pair);
     /* girders: classified sections and the existing beam fallback */
     const section=TN.BRIDGE_SECTION.get(w.id)||w.structure;
-    if(w.br&&!pair?.br) for(let i=a;i<b;i++){
+    /* (Dec 19) the bridges with a structure of their own keep the older undersides below; every other bridge gets the new ones */
+    const special=/Samuel-De Champlain/.test(w.name||'')||TN.CHAMPLAIN.northDeck.has(w.id)||/^Pont (Victoria|Jacques-Cartier)$/.test(w.name||'')||TN.CONCORDE_BOX.indexOf(w.id)>=0;
+    if(w.br&&!pair?.br&&!special){
+      const wide=W>=9||/^(motorway|trunk)$/.test(w.cls||'');
+      const kind=section==='box_girder'||section==='slab'||section==='steel_beam'?section:(wide?'box_girder':'steel_beam');
+      for(let i=a;i<b;i++){
+        if(Math.min(H(i),H(i+1))<3) continue;
+        if(kind==='slab'){const [A,B,C,D]=this.pavementQuad(w,i);const soffit=([x,y,z])=>[x,y-1.20,z];
+          this.drawBoxSection(L.road,[soffit(A),soffit(D)],[soffit(B),soffit(C)],.35,TN.C.girder);}
+        else if(kind==='box_girder') boxProfile(i);
+        else iGirder(i);
+      }
+      /* long bridges with no structure of their own: a truss frame (260 m and up) or haunched ribs (180 to 260 m) */
+      if(w.L>=180&&!section&&!w.ramp){if(w.L>=260) truss(w.cum[a],w.cum[b]);else haunch(w.cum[a],w.cum[b]);}
+      if(a===0) abutment(0);
+      if(b===P.length-1) abutment(P.length-1);
+    }
+    if(w.br&&!pair?.br&&special) for(let i=a;i<b;i++){
       if(Math.min(H(i),H(i+1))<3) continue;
       if(section==='box_girder'||section==='slab'){
         const [A,B,C,D]=this.pavementQuad(w,i);
@@ -2813,9 +2961,13 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         let onRoad=false;
         for(const o of cols) if(this.pavementConflict(x+nx*o,z+nz*o,.9,-.25,dh-1.2,w))onRoad=true;
         if(onRoad) continue;
-        /* T-shaped piers: column(s) with a cap beam under the deck */
-        for(const o of cols) TN.box(L.road,x+nx*o,z+nz*o,ux,uz,1.2,1.2,0,dh-2.1,TN.C.pier);
-        TN.box(L.road,x,z,nx,nz,Math.max(3,W*0.82),1.6,dh-2.1,dh-1.2,TN.C.cap);
+        /* (Dec 19) hammerhead piers: a flared foot, a square shaft that flares out under a wide tapered cap beam */
+        const top=dh-1.2,capB=Math.max(0.3,top-1.5),flare=Math.min(1.0,capB*0.4),foot=Math.min(2.2,Math.max(0,(capB-flare)*0.5));
+        for(const o of cols){const cx=x+nx*o,cz=z+nz*o;
+          if(foot>0.5) TN.frus(L.road,cx,cz,ux,uz,2.0,2.0,0,1.2,1.2,foot,TN.C.pier);   /* (tapered base) */
+          TN.box(L.road,cx,cz,ux,uz,1.2,1.2,foot>0.5?foot:0,capB-flare,TN.C.pier);
+          TN.frus(L.road,cx,cz,ux,uz,1.2,1.2,capB-flare,1.7,2.6,capB,TN.C.pier);}
+        TN.hammerCap(L.road,x,z,nx,nz,Math.max(3,W*0.82)/2,top,0.9,cols.length>1?Math.max(...cols.map(Math.abs))+1.3:1.3,TN.C.cap);
       }
     }
   }
@@ -2933,6 +3085,31 @@ TN.earcut=function(P){
   }
   if(idx.length===3) out.push([idx[0],idx[1],idx[2]]);
   return out;
+};
+/* (Dec 19) a tapering block: the rectangle a0 x c0 (along u, across) at y0 up to a1 x c1 at y1, four sloped sides */
+TN.frus=function(G,x,z,ux,uz,a0,c0,y0,a1,c1,y1,col){
+  const vx=-uz,vz=ux,P=(sa,sb,a,c,y)=>[x+ux*a/2*sa+vx*c/2*sb,y,z+uz*a/2*sa+vz*c/2*sb],dk=[col[0]*0.85,col[1]*0.85,col[2]*0.85];
+  TN.quad(G,P(1,1,a0,c0,y0),P(1,-1,a0,c0,y0),P(1,-1,a1,c1,y1),P(1,1,a1,c1,y1),col);
+  TN.quad(G,P(-1,-1,a0,c0,y0),P(-1,1,a0,c0,y0),P(-1,1,a1,c1,y1),P(-1,-1,a1,c1,y1),col);
+  TN.quad(G,P(-1,1,a0,c0,y0),P(1,1,a0,c0,y0),P(1,1,a1,c1,y1),P(-1,1,a1,c1,y1),dk);
+  TN.quad(G,P(1,-1,a0,c0,y0),P(-1,-1,a0,c0,y0),P(-1,-1,a1,c1,y1),P(1,-1,a1,c1,y1),dk);
+};
+/* (Dec 19) the cap beam of a hammerhead pier, across the road (direction nx,nz): hw half its length, its top at y 'top', a deep
+   middle (half length c, 1.5 m) and ends that taper to 0.6 m; d half its depth along the road */
+TN.hammerCap=function(G,x,z,nx,nz,hw,top,d,c,col){
+  const ux=nz,uz=-nx,dk=[col[0]*0.82,col[1]*0.82,col[2]*0.82],un=[col[0]*0.68,col[1]*0.68,col[2]*0.68];
+  if(c>hw-0.2) c=hw*0.6;
+  const Q=(l,dd,y)=>[x+nx*l+ux*dd,y,z+nz*l+uz*dd],yt=top,ye=top-0.6,yc=top-1.5;
+  for(const dd of [d,-d]){const f=dd>0?col:dk;
+    TN.quad(G,Q(-hw,dd,ye),Q(hw,dd,ye),Q(hw,dd,yt),Q(-hw,dd,yt),f);
+    TN.quad(G,Q(-c,dd,yc),Q(c,dd,yc),Q(c,dd,ye),Q(-c,dd,ye),f);
+    TN.quad(G,Q(-hw,dd,ye),Q(-c,dd,ye),Q(-c,dd,yc),Q(-hw,dd,ye),f);
+    TN.quad(G,Q(c,dd,ye),Q(hw,dd,ye),Q(hw,dd,ye),Q(c,dd,yc),f);}
+  TN.quad(G,Q(-c,-d,yc),Q(c,-d,yc),Q(c,d,yc),Q(-c,d,yc),un);
+  TN.quad(G,Q(-hw,-d,ye),Q(-c,-d,yc),Q(-c,d,yc),Q(-hw,d,ye),un);
+  TN.quad(G,Q(c,-d,yc),Q(hw,-d,ye),Q(hw,d,ye),Q(c,d,yc),un);
+  TN.quad(G,Q(-hw,d,ye),Q(-hw,-d,ye),Q(-hw,-d,yt),Q(-hw,d,yt),dk);
+  TN.quad(G,Q(hw,-d,ye),Q(hw,d,ye),Q(hw,d,yt),Q(hw,-d,yt),dk);
 };
 TN.box=function(G,x,z,ux,uz,a,c,y0,y1,col){
   const vx=-uz,vz=ux,A=a/2,B=c/2,P=(sa,sb,y)=>[x+ux*A*sa+vx*B*sb,y,z+uz*A*sa+vz*B*sb];
