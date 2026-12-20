@@ -323,6 +323,41 @@ TN.Track.prototype.onRoad=function(x,z,hd){
   if(bp&&bd>0&&bd<8){const k2=bd/bp[2];return [x+(bp[0]-x)*k2,z+(bp[1]-z)*k2];}
   return null;
 };
+/* (Dec 19) off the roads at low speed, inside or within 4 m of a mapped parking lot (its outline, not its holes): the point
+   moved to at least 1.2 m inside the lot's outer edge, so a wobbling GPS never puts the car on the grass or curb around it.
+   Returns the new [x,z], or null when nothing needs to change. */
+TN.Track.prototype.lotStep=function(x,z){
+  const pks=this.net&&this.net.parkings;if(!pks) return null;
+  const IN=1.2,NEAR=4;let best=null,bd=1e18;
+  for(const pk of pks.values()){
+    const b=pk.bb;if(x<b[0]-NEAR||x>b[1]+NEAR||z<b[2]-NEAR||z>b[3]+NEAR) continue;
+    const R=pk.pts,n=R.length;if(n<3) continue;
+    const inside=TN.pip(x,z,R)&&!(pk.holes&&pk.holes.some(h=>h.length>=3&&TN.pip(x,z,h)));
+    /* nearest point on the outer edge */
+    let qd=1e18,qx=0,qz=0;
+    for(let i=0,j=n-1;i<n;j=i++){const a=R[j],c=R[i],dx=c[0]-a[0],dz=c[1]-a[1],l2=dx*dx+dz*dz;
+      let u=l2>1e-9?((x-a[0])*dx+(z-a[1])*dz)/l2:0;u=Math.max(0,Math.min(1,u));
+      const px=a[0]+dx*u,pz=a[1]+dz*u,d=Math.hypot(x-px,z-pz);if(d<qd){qd=d;qx=px;qz=pz;}}
+    if(!inside&&qd>NEAR) continue;
+    if(inside&&qd>=IN-0.02) return null;          /* already well inside a lot: leave it */
+    if(qd<bd){bd=qd;best={pk:pk,inside:inside,qd:qd,qx:qx,qz:qz};}
+  }
+  if(!best) return null;
+  /* inward = from the car to the edge reversed when inside; from the edge toward the lot when the car is outside it */
+  let vx=x-best.qx,vz=z-best.qz;const vl=Math.hypot(vx,vz);
+  if(vl<1e-6){vx=best.pk.c[0]-best.qx;vz=best.pk.c[1]-best.qz;}else if(!best.inside){vx=-vx;vz=-vz;}
+  const l=Math.hypot(vx,vz)||1;vx/=l;vz/=l;
+  const nx=best.qx+vx*IN,nz=best.qz+vz*IN,R=best.pk.pts;
+  /* a lot too thin for 1.2 m on each side, or a spot inside a hole: leave it as it is */
+  if(!TN.pip(nx,nz,R)||(best.pk.holes&&best.pk.holes.some(h=>h.length>=3&&TN.pip(nx,nz,h)))) return null;
+  return [nx,nz];
+};
+/* a corner needs the push from each of its two edges: repeated up to 3 times; a lot too thin to hold the car 1.2 m from every edge leaves it as it is */
+TN.Track.prototype.lotClamp=function(x,z){
+  let moved=false;
+  for(let k=0;k<3;k++){const q=this.lotStep(x,z);if(!q) return moved?[x,z]:null;x=q[0];z=q[1];moved=true;}
+  return this.lotStep(x,z)?null:[x,z];
+};
 TN.Track.prototype.frame=function(now,dt){
   const L=this.last;if(!L) return null;
   /* (a quiet GPS, e.g. in a tunnel, keeps the car moving along its road at the last speed, as before) */
@@ -441,6 +476,8 @@ TN.Track.prototype.frame=function(now,dt){
     if(!car||Math.hypot(car.x-tx,car.z-tz)>30) car={x:tx,z:tz,hd:hd,v:L.v,y:0};
     const k=1-Math.exp(-dt*4);car.x+=(tx-car.x)*k;car.z+=(tz-car.z)*k;
     car.hd=(car.hd+TN.angDiff2(hd,car.hd)*Math.min(1,dt*3)+360)%360;
+    /* (Dec 19) slowly, in or at a parking lot: kept at least 1.2 m inside its edge (not on the grass or the curb around it) */
+    if(L.v<12){const q=this.lotClamp(car.x,car.z);if(q){car.x=q[0];car.z=q[1];}}
     /* off the network: keep the height a few seconds (short gaps at junctions on overpasses), then go down */
     if(!car.offT) car.offT=now;
     {const yT=this.heightNear(car.x,car.z,h,car.y);
@@ -515,7 +552,7 @@ TN.Track.prototype.frame=function(now,dt){
   car.gl=car.gl==null?gl:car.gl+(gl-car.gl)*(1-Math.exp(-dt/1.5));
   /* One lateral policy, regardless of route guidance. Preserve physical lateral
      position at road joins; accept lane changes only from sustained fresh GPS. */
-  const edge=Math.max(0,W/2-1.15),lo=w.ow?-edge:Math.min(edge,0.6),hi=edge;
+  const edge=Math.max(0,W/2-((w.cls==='minor'||w.cls==='service')?1.45:1.15)),lo=w.ow?-edge:Math.min(edge,0.6),hi=edge;
   const clamp=v=>Math.max(lo,Math.min(hi,v));
   const lanes=this.lanesOf(w);
   let hold=this.lateralHold;
