@@ -362,7 +362,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     if(fs){try{map.setFeatureState(fs,{lift:Bx});}catch(e){}}}
   /* (Dec 20) a footprint that does not sit over a street but reaches onto its asphalt or sidewalk strip: the wall is pulled back
      to half the road width + 0.3 m from the street's line, the building stays on the ground (no legs) */
-  else{const ir=this.insetFromRoads(ring);if(ir){ring=ir;n=ring.length;}}
+  else{const ir=TN.Buildings.prototype.insetFromRoads.call(this,ring);   /* (called through the prototype: the road worker builds its own small 'this' without it) */if(ir){ring=ir;n=ring.length;}}
   /* clockwise rings in local x/z (z points south) give outward walls with this winding */
   let area=0;for(let i=0;i<n;i++){const a=ring[i],c=ring[(i+1)%n];area+=a[0]*c[1]-c[0]*a[1];}
   if(area<0) ring=ring.slice().reverse();area=Math.abs(area)/2;

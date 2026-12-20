@@ -1854,7 +1854,11 @@ TN.Nav.prototype.place=function(base,L,now,dt){
     /* (v167) the line leaves its own place only when the car is really in another lane or a turn lane: 2.4 to 5.5 m from it, for
        more than 1.5 s in a row. Smaller wiggles (road joins, GPS noise) leave it centred, so it never shifts left and right.
        Mid-corner on rails the car is on the route's curve, so there is nothing to separate from. */
-    {const ad=Math.abs(dd);if(this.latGo&&ad>=2.4&&ad<=5.5&&twC<0.5) this.latSep=(this.latSep||0)+dt;else this.latSep=0;}
+    /* (v170, trip 20:44 on the Samuel-De Champlain Bridge: in the right lane of a 3+ lane carriageway the car is 6.6-10 m from the route's
+       middle, past the 5.5 m limit, so the line stayed in the middle and the car was not glued. On such a road, and on the same deck
+       (under 1.5 m up or down), the line may follow the car's lane up to 9 m.) */
+    const fW=R.fit&&R.fit[j],multi=!!(fW&&!fW.miss&&2*fW.hw>=10.4),dyS=base.y!=null?Math.abs(mi(3)-base.y):0,mxA=(multi&&dyS<1.5)?9:5.5;
+    {const ad=Math.abs(dd);if(this.latGo&&ad>=2.4&&ad<=mxA&&twC<0.5) this.latSep=(this.latSep||0)+dt;else this.latSep=0;}
     const far=!(this.latGo&&this.latSep>1.5);
     /* (Nov 18, trip 21:58 report: in turns the line trailed the car by about a second. Small gaps (wobble, under 0.5 m)
        are still followed calmly in about 1 s; bigger gaps (a turn, a lane change) up to 5 times faster) */
@@ -1881,7 +1885,9 @@ TN.Nav.prototype.place=function(base,L,now,dt){
      on its own road. It is glued again once the line is back within 5.5 m and 3 m.) */
   if(base.x!=null){
     const latG=Math.abs((base.x-ox)*(-uz)+(base.z-oz)*ux),dyG=base.y!=null?Math.abs(mi(3)-base.y):0;
-    const lim=this.glueSkip?[5.5,3.0]:[6.5,3.5];
+    /* (v170) the sideways limit grows with the road: at least 11.5 m, or the road's half width + 2.5 m (a wide bridge deck); the height limit stays */
+    const fG=R.fit&&R.fit[j],rhw=Math.max((fG&&!fG.miss&&fG.hw)||0,base.w?TN.width(base.w)/2:0),latLim=Math.max(11.5,rhw+2.5);
+    const lim=this.glueSkip?[latLim-1,3.0]:[latLim,3.5];
     if(latG>lim[0]||dyG>lim[1]){
       if(!this.glueSkip||now-(this.gsT||0)>3000){this.gsT=now;this.note('glue skipped',{lat:+latG.toFixed(1),dy:+dyG.toFixed(1),v:+(L.v||0).toFixed(1)});}
       this.glueSkip=true;this.latD=null;this.turnW=0;return null;}
