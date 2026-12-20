@@ -76,7 +76,7 @@ TN.Scene.prototype.mat=function(k){
     polygonOffsetFactor:-off,polygonOffsetUnits:-off*2,depthWrite:k!=='mark'});
   if(k==='mark') this.beamPatch(m);   /* lane markings light up in the headlights */
   TN.cutPatch(m,{high:true});   /* a bridge or overpass right above the car is cut away so the car stays visible */
-  if(k==='road') TN.texPatch(m,k);   /* slightly darker asphalt with soft patches; markings stay crisp */
+  if(k==='road'||k==='curb') TN.texPatch(m,k);   /* slightly darker asphalt with soft patches and fine grain; sidewalks get concrete slabs; markings stay crisp */
   if(TN.snowPatch&&(k==='road'||k==='curb')) TN.snowPatch(m,k==='road'?0.55:0.85);   /* (roads whiter than before, so the tire tracks show) */
   if(k==='road'||k==='mark') TN.wetPatch(m);   /* (rain: the road shines) */   /* (snow on the ground: sidewalks white, roads lighter) */
   this.tintMat(k,m);this.mats[k]=m;return m;
@@ -483,14 +483,30 @@ TN.asphaltCanvas=function(doc){
 };
 TN.asphaltTex=null;
 TN.texPatch=function(mat,kind){
-  if(typeof document==='undefined'||kind!=='road') return;
+  if(typeof document==='undefined'||(kind!=='road'&&kind!=='curb')) return;
+  if(kind==='curb'){
+    /* (Dec 19) sidewalks: concrete slabs with a thin expansion joint every 1.8 m and fine grain, both fading out from 15 m to 55 m */
+    const prevC=mat.onBeforeCompile,pkC=mat.customProgramCacheKey?mat.customProgramCacheKey.bind(mat):null;
+    mat.onBeforeCompile=(sh,r)=>{if(prevC) prevC(sh,r);
+      sh.fragmentShader=sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+
+        '  {float tnD=distance(cameraPosition.xz,vCutW.xz),tnG=1.0-smoothstep(15.0,55.0,tnD);\n'+
+        '   vec2 tnS=vCutW.xz/1.8;vec2 tnJ=abs(fract(tnS+0.5)-0.5)*1.8;\n'+
+        '   float tnLine=1.0-smoothstep(0.012,0.05,min(tnJ.x,tnJ.y));\n'+
+        '   float tnSl=fract(sin(dot(floor(tnS),vec2(127.1,311.7)))*43758.5453);\n'+
+        '   float tnN=fract(sin(dot(floor(vCutW.xz*7.0),vec2(127.1,311.7)))*43758.5453);\n'+
+        '   diffuseColor.rgb*=1.0+tnG*((tnSl-0.5)*0.05+(tnN-0.5)*0.10-tnLine*0.16);}\n');};
+    mat.customProgramCacheKey=()=>(pkC?pkC():'')+'|conc1';mat.needsUpdate=true;return;
+  }
   try{if(!TN.asphaltTex){const t=new THREE.CanvasTexture(TN.asphaltCanvas(document));t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;TN.asphaltTex=t;}}catch(e){return;}
   const prev=mat.onBeforeCompile,pk=mat.customProgramCacheKey?mat.customProgramCacheKey.bind(mat):null;
   mat.onBeforeCompile=(sh,r)=>{if(prev) prev(sh,r);sh.uniforms.tnAsph={value:TN.asphaltTex};
     sh.fragmentShader='uniform sampler2D tnAsph;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+
       '  {float tnD=distance(cameraPosition.xz,vCutW.xz),tnF=1.0-smoothstep(90.0,220.0,tnD);\n'+
-      '   float tnL=texture2D(tnAsph,vCutW.xz/24.0).r/0.784;diffuseColor.rgb*=0.82*mix(1.0,tnL,tnF);}\n');};
-  mat.customProgramCacheKey=()=>(pk?pk():'')+'|asph2';mat.needsUpdate=true;
+      '   float tnL=texture2D(tnAsph,vCutW.xz/24.0).r/0.784;diffuseColor.rgb*=0.82*mix(1.0,tnL,tnF);\n'+
+      '   float tnGr=1.0-smoothstep(15.0,65.0,tnD);\n'+   /* (Dec 19) fine mineral grain, only up close so it never shimmers in the distance */
+      '   float tnN=fract(sin(dot(floor(vCutW.xz*7.0),vec2(127.1,311.7)))*43758.5453);\n'+
+      '   diffuseColor.rgb*=1.0+tnGr*(tnN-0.5)*0.22;}\n');};
+  mat.customProgramCacheKey=()=>(pk?pk():'')+'|asph3';mat.needsUpdate=true;
 };
 /* (Nov 22) wet roads in the rain: the asphalt gets a little darker, with puddles here and there, and shines toward
    the horizon (the sky by day, the warm street lights at night), like a real wet road. Fake but light: no reflections
