@@ -254,6 +254,15 @@ TN.Track.prototype.match=function(){
   /* (in a tunnel, a street above it or beside it has to fit much better: the car stays in the tunnel) */
   else if(best!==cur&&best.cost<cur.cost-(tunHold(cur)&&!best.w.tun?14:2.5)){this.cur=best;}
   else this.cur=cur;
+  /* (v55) a ramp that merges into a wider motorway or trunk within 60 m: the car moves onto the main road as soon as it is
+     within that road's own width, rather than riding on the shoulder until the ramp's end makes it snap over */
+  if(this.cur&&this.cur.w&&this.cur.w.ramp&&this.mergeAhead&&this.mergeAhead(this.cur)>0){
+    const c=this.cur,rem=c.dir>0?c.w.L-(c.r.s||0):(c.r.s||0);
+    if(rem<=60){let mh=null;
+      for(const h of hs){if(h.w===c.w||!/^(motorway|trunk)/.test(h.w.cls||'')||h.w.tun!==c.w.tun) continue;
+        const sd=h.side!=null?h.side:h.r.d;if(sd>TN.width(h.w)/2||TN.angDiff(h.hd,c.hd)>35) continue;
+        if(!mh||h.cost<mh.cost) mh=h;}
+      if(mh) this.cur=mh;}}
   /* turning at a junction: once the driving direction clearly leaves the current road and another road nearby
      matches it, follow that road right away (no driving on past the corner, then jumping) */
   if(this.cur&&this.hd!=null&&L.v>2&&TN.angDiff(this.cur.hd,this.hd)>35&&!tunHold(this.cur)){
@@ -288,7 +297,7 @@ TN.Track.prototype.pointOn=function(w,s,lat,dir){
   const p0=at(s),x=p0[0],z=p0[1];
   /* (the direction over 8 m, but over 40 m on highways: the map's highway lines bend a few degrees at every join, and
      the car, then the whole view turned with each bend, so the screen swung left and right) */
-  const hwd=/^(motorway|trunk)/.test(w.cls||'')&&L>12?20:4;
+  const hwd=/^(motorway|trunk)/.test(w.cls||'')?20:8;   /* (v55: 8 m everywhere else, whatever the piece's length: a short merge or transition connector gave sharp 90-degree direction spikes) */
   const a=at(s-hwd),b=at(s+hwd);let tx=b[0]-a[0],tz=b[1]-a[1];const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;
   /* right of driving direction */
   const rx=-tz*dir,rz=tx*dir;
@@ -648,7 +657,11 @@ TN.Track.prototype.frame=function(now,dt){
   /* (on highways at speed the direction follows gently, over about half a second: heading jumps at road-piece joins
      turned the car, and the whole view with it, in a quick swing) */
   const hrate=/^(motorway|trunk)/.test(w.cls||'')&&L.v>12?2:8;
-  car.hd=(car.hd+TN.angDiff2(p.hd,car.hd)*Math.min(1,dt*hrate)*(1-(car.mw||0))+360)%360;   /* (no pull from the street during a manoeuvre) */
+  let dH=TN.angDiff2(p.hd,car.hd)*Math.min(1,dt*hrate)*(1-(car.mw||0));
+  /* (v55) at highway speed the heading changes by at most 35 degrees a second, so a brief kink in the map at a bridge merge
+     (the Champlain Bridge approach) can never swing the car 90 degrees one way and back */
+  if(L.v>12){const mxH=35*dt;dH=Math.max(-mxH,Math.min(mxH,dH));}
+  car.hd=(car.hd+dH+360)%360;   /* (no pull from the street during a manoeuvre) */
   /* corners of the road drawing (and turns from one road piece onto another) are rounded: the shown car follows
      the road point fully along its direction, and smoothly (about 0.2 s) sideways */
   if(car.x==null){car.x=p.x;car.z=p.z;}
