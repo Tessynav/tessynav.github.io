@@ -18,7 +18,7 @@ const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>
 async function saveApp(html){
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
   const assets=['../model3.glb',
-    'js/roadworker.js?v=10&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+    'js/roadworker.js?v=11&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10',
     'js/record-snapshot-worker.js?v=1'];
   const c=await caches.open(APP),want=filesOf(html).concat(LIBS,assets.map(path=>new URL(path,SCOPE).href));
