@@ -15,7 +15,7 @@ var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.Buildings=function(scene,net){
   this.scene=scene;this.net=net||null;this.on=!(typeof location!=='undefined'&&/[?&]buildings=0/.test(location.search));
-  this.cells=new Map();this.job=null;this.mat=null;this.night=0;this.slowT=0;this.range=2;
+  this.cells=new Map();this.vsup=new Map();this.job=null;this.mat=null;this.night=0;this.slowT=0;this.range=2;
 };
 TN.Buildings.prototype.material=function(){
   if(this.mat) return this.mat;
@@ -284,6 +284,7 @@ TN.Buildings.prototype.crossesRoad=function(ring){
    Returns the new ring, or null when nothing was too close, or when pulling back would cost more than 60% of the building
    (then the map data is probably wrong and the building is left as it was). */
 TN.Buildings.prototype.insetFromRoads=function(ring){
+  return null;   /* (Dec 20) no pulling back, shrinking or dropping: every building keeps its full footprint */
   const net=this.net;if(!net||!net.near||ring.length<3) return null;
   const MARGIN=0.3,MAXPUSH=6;let bad=false;
   /* (Dec 20) a large building (over 600 m2: supermarket, shopping centre, plaza) is never pulled back: its edges run beside the plaza's own
@@ -534,6 +535,7 @@ TN.Buildings.prototype.finishTyped=function(R){
   return m;
 };
 TN.Buildings.prototype.free=function(k){
+  {const v=this.vsup&&this.vsup.get(k);if(v){if(v.mesh){this.scene.three.scene.remove(v.mesh);v.mesh.geometry.dispose();for(const ch of v.mesh.children){if(ch.geometry) ch.geometry.dispose();}}this.vsup.delete(k);}}
   const e=this.cells.get(k);if(!e) return;
   if(e.mesh){this.scene.three.scene.remove(e.mesh);e.mesh.geometry.dispose();
     for(const ch of e.mesh.children){if(ch.geometry) ch.geometry.dispose();if(TN.shadows) TN.shadows.forget(ch);}}
@@ -550,9 +552,10 @@ TN.Buildings.prototype.tilesIndex=function(){
 };
 TN.Buildings.prototype.covered=function(lng,lat){const I=this.tilesIndex();return !!(I&&I.regions.some(r=>lng>=r.bbox[0]&&lng<r.bbox[2]&&lat>=r.bbox[1]&&lat<r.bbox[3]));};
 /* the buildings of one area from the tiles: undefined = not covered (use the map), null = still loading, [] = none */
-TN.Buildings.prototype.tileList=function(ck,lng,lat){
+TN.Buildings.prototype.tileList=function(ck,lng,lat,clng,clat){
   if(!this.covered(lng,lat)){if(this.tileMode){this.tileMode=false;try{this.scene.map.setLayoutProperty('tn-buildings','visibility','visible');}catch(e){}}return undefined;}
   if(!this.tileMode){this.tileMode=true;try{this.scene.map.setLayoutProperty('tn-buildings','visibility','none');}catch(e){}}   /* (the map's plain copies would double ours) */
+  if(clng!=null&&!this.covered(clng,clat)) return undefined;   /* (Dec 20: a camera-side area outside our tiles: from the map) */
   const [cx,cy]=ck.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4);
   const P=(this.tp||(this.tp=new Map())).get(key);
   if(!P){this.loadPack(key);return null;}
@@ -568,6 +571,46 @@ TN.Buildings.prototype.tileList=function(ck,lng,lat){
       out.push({ring:ring,H:r[0]/10,B:r[1]/10,id:null,wa:Math.abs(A)/2,parts:1,m:raw.ms?TN.bMeta(raw.ms[ri]):null});}
     raw.list=out;raw.recs=null;raw.ms=null;raw.done=true;}
   return raw.list;
+};
+/* ---------- (Dec 20) the map's buildings that our tiles lack ---------- */
+/* an area of our tiles that is built, whose map-only buildings were not yet added: around the car (1 area) and around the camera's centre (1 area) */
+TN.Buildings.prototype.nextSupplement=function(cx,cy,R,camCell){
+  if(!this.tileMode||!this.vsup) return null;const now=performance.now();
+  const spots=[[cx,cy]];if(camCell) spots.push(camCell);
+  for(const sp of spots) for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){
+    const k=(sp[0]+dx)+','+(sp[1]+dy);if(!this.cells.has(k)) continue;
+    const v=this.vsup.get(k);if(v){if(v.n===0&&!v.mesh&&now-v.t>30000){this.vsup.delete(k);}else continue;}
+    return k;}
+  return null;
+};
+TN.Buildings.prototype.packRings=function(k){
+  const [cx,cy]=k.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4),P=this.tp&&this.tp.get(key);
+  if(!P||P.st!=='ok') return null;const raw=P.raw.get(k);if(!raw) return [];
+  if(raw.rings) return raw.rings;
+  const out=[];
+  if(raw.list){for(const b of raw.list) out.push(b.ring);}
+  else if(raw.recs){const ox=P.o[0],oy=P.o[1];
+    for(const r of raw.recs){let x=r[2],y=r[3];const ring=[TN.toLocal(ox+x/1e6,oy+y/1e6)];for(let q=4;q<r.length;q+=2){x+=r[q];y+=r[q+1];ring.push(TN.toLocal(ox+x/1e6,oy+y/1e6));}out.push(ring);}}
+  else return null;
+  raw.rings=out.map(rg=>{let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9,sx=0,sz=0;for(const p of rg){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];sx+=p[0];sz+=p[1];}
+    rg.bb=[x0,x1,z0,z1];rg.c=[sx/rg.length,sz/rg.length];return rg;});
+  return raw.rings;
+};
+TN.Buildings.prototype.startSupplement=function(k,lng,lat){
+  const now=performance.now();this.lastStart=now;
+  const pr=this.packRings(k);if(pr===null){return;}
+  let vl=[];try{vl=this.collect(k);}catch(e){vl=[];}
+  const keep=[];
+  for(const b of vl){const rg=b.ring;if(!rg||rg.length<3) continue;
+    let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9,sx=0,sz=0;for(const p of rg){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];sx+=p[0];sz+=p[1];}
+    const cxv=sx/rg.length,czv=sz/rg.length;let hit=false;
+    for(const q of pr){const bb=q.bb;if(bb[1]<x0||bb[0]>x1||bb[3]<z0||bb[2]>z1) continue;
+      if((cxv>=bb[0]&&cxv<=bb[1]&&czv>=bb[2]&&czv<=bb[3]&&TN.inRing(cxv,czv,q))||(q.c[0]>=x0&&q.c[0]<=x1&&q.c[1]>=z0&&q.c[1]<=z1&&TN.inRing(q.c[0],q.c[1],rg))){hit=true;break;}}
+    if(!hit) keep.push(b);}
+  if(!keep.length){this.vsup.set(k,{mesh:null,n:0,t:now});return;}
+  let sg=null;if(this.net){const [x,y]=k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
+    sg=this.net.segGrid([Math.min(a[0],b[0])-20,Math.max(a[0],b[0])+20,Math.min(a[1],b[1])-20,Math.max(a[1],b[1])+20]);}
+  this.job={k:k,list:keep,i:0,tries:0,sup:true,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0}},ids:[],sg:sg};
 };
 TN.Buildings.prototype.packWaiting=function(ck){
   const [cx,cy]=ck.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4),P=(this.tp||(this.tp=new Map())).get(key);
@@ -599,13 +642,15 @@ TN.lodTick=function(fps){
   if(TN._lodFast>=8){TN.lodFar=Math.min(1000,TN.lodFar+100);TN._lodFast=0;}
 };
 /* show or hide whole areas by their distance (nearest edge of the area) from the point (lng, lat) */
-TN.lodApply=function(cells,lng,lat,far,getObj){
-  const q=TN.toLocal(lng,lat),C=TN.CELL;let shown=0,hidden=0;
+TN.lodApply=function(cells,lng,lat,far,getObj,lng2,lat2){
+  const q=TN.toLocal(lng,lat),C=TN.CELL,q2=lng2!=null?TN.toLocal(lng2,lat2):null;let shown=0,hidden=0;
   for(const [k,e] of cells){const o=getObj(e);if(!o) continue;const [cx,cy]=k.split(',').map(Number);
     const a=TN.toLocal(cx*C,cy*C),b=TN.toLocal(cx*C+C,cy*C+C);
     const x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),z0=Math.min(a[1],b[1]),z1=Math.max(a[1],b[1]);
     const dx=q[0]<x0?x0-q[0]:q[0]>x1?q[0]-x1:0,dz=q[1]<z0?z0-q[1]:q[1]>z1?q[1]-z1:0;
-    const vis=Math.hypot(dx,dz)<far;if(o.visible!==vis) o.visible=vis;if(vis) shown++;else hidden++;}
+    let vis=Math.hypot(dx,dz)<far;
+    if(!vis&&q2){const ex=q2[0]<x0?x0-q2[0]:q2[0]>x1?q2[0]-x1:0,ez=q2[1]<z0?z0-q2[1]:q2[1]>z1?q2[1]-z1:0;vis=Math.hypot(ex,ez)<Math.min(far,700);}   /* (Dec 20: also what lies around the camera's centre) */
+    if(o.visible!==vis) o.visible=vis;if(vis) shown++;else hidden++;}
   return [shown,hidden];
 };
 /* (Nov 22, trip 20:42: "half of the building has lights and windows") the map's plain copy of a building stayed on under
@@ -642,7 +687,9 @@ TN.Buildings.prototype.syncPlain=function(){
 TN.Buildings.prototype.update=function(lng,lat,fps){
   try{this.setClean();}catch(e){}
   try{const U=this.mat&&this.mat.uniforms;if(U&&U.xmas){const xm=TN.settings&&TN.settings.xmas?1:0;if(U.xmas.value!==xm) U.xmas.value=xm;if(xm) U.xt.value=(performance.now()/1000)%1000;}}catch(e){}   /* (Christmas mode) */
-  try{TN.lodTick(fps);if(performance.now()-(this.lodT||0)>500){this.lodT=performance.now();TN.lodApply(this.cells,lng,lat,TN.lodFar,e=>e&&e.mesh);}}catch(e){}
+  let cam=null;try{const mc=this.scene.map.getCenter();cam=[mc.lng,mc.lat];}catch(e){}   /* (Dec 20) where the camera looks: buildings are built around it too */
+  this.camC=cam;
+  try{TN.lodTick(fps);if(performance.now()-(this.lodT||0)>500){this.lodT=performance.now();TN.lodApply(this.cells,lng,lat,TN.lodFar,e=>e&&e.mesh,cam?cam[0]:null,cam?cam[1]:null);TN.lodApply(this.vsup,lng,lat,TN.lodFar,e=>e&&e.mesh,cam?cam[0]:null,cam?cam[1]:null);}}catch(e){}
   try{this.syncPlain();}catch(e){}
   if(!this.on||!this.scene.three) return;
   if(fps){
@@ -676,7 +723,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number),dx=x-cx,dy=y-cy,m=Math.max(Math.abs(dx),Math.abs(dy));
     /* (dropped only when well out of range: at highway speed, areas up to 3 away are kept, so a change of direction
        never drops something just built) */
-    if(m>R+1&&!(fast&&m<=R+3)) this.free(k);}
+    if(m>R+1&&!(fast&&m<=R+3)){if(cam){const mc=Math.max(Math.abs(x-Math.floor(cam[0]/TN.CELL)),Math.abs(y-Math.floor(cam[1]/TN.CELL)));if(mc<=2) continue;}this.free(k);}}
   /* an area being built in the background: when it's back it goes on screen at once (the shapes arrive ready); if it
      doesn't come back, it's built here as before */
   if(this.job&&this.job.wait){
@@ -700,7 +747,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     this.net&&(this.net._sg=null);
     if(J.i>=J.list.length){
       const mesh=this.finish(J.G);if(mesh) this.scene.three.scene.add(mesh);
-      this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids});this.job=null;
+      if(J.sup) this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});else this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids});this.job=null;
     }
     TN.prof('buildings',performance.now()-t0);
     return;
@@ -720,12 +767,22 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
       if(e.n||now-e.t<wait) continue;this.free(k);if(!best||d<best.d) best={k:k,d:d,tries:e.tries+1};continue;}
     if(!best||d<best.d){if(tileHere&&this.packWaiting(k)) continue;best={k:k,d:d,tries:0};}   /* (tile still on its way: build the ready areas meanwhile) */
   }
+  /* (Dec 20) the cells around the camera's centre (when it is not on the car): after the car's own, same rules */
+  const camCell=cam?[Math.floor(cam[0]/TN.CELL),Math.floor(cam[1]/TN.CELL)]:null;
+  if(camCell&&Math.max(Math.abs(camCell[0]-cx),Math.abs(camCell[1]-cy))>R){
+    for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){
+      const kx=camCell[0]+dx,ky=camCell[1]+dy;if(Math.max(Math.abs(kx-cx),Math.abs(ky-cy))<=R) continue;
+      const k=kx+','+ky,e=this.cells.get(k),d=60+dx*dx+dy*dy;
+      if(e){const wait=Math.min(30000,4000*Math.pow(2,Math.min(e.tries,3)));if(e.n||now-e.t<wait) continue;this.free(k);if(!best||d<best.d) best={k:k,d:d,tries:e.tries+1};continue;}
+      if(!best||d<best.d){if(this.covered(lng,lat)&&this.covered((kx+0.5)*TN.CELL,(ky+0.5)*TN.CELL)&&this.packWaiting(k)) continue;best={k:k,d:d,tries:0};}}}
+  /* (Dec 20) every area is built: now the buildings of the map that our tiles lack are added, as a second layer of the same area */
+  if(!best||best.d>=30){const sk=this.nextSupplement(cx,cy,R,camCell);if(sk){this.startSupplement(sk,lng,lat);return;}}
   if(!best) return;
   /* inside the area covered by our own building tiles (Overture), the buildings come from there; elsewhere (or if
      the tiles can't be reached) from the map, as before */
   /* our building tiles, with the background builder running: the area is decoded and built there */
   if(this.bgOff&&now-(this.bgOffT||0)>120000) this.bgOff=false;   /* (tries the background builder again after 2 minutes) */
-  {const RW=TN.RW;if(RW&&RW.ready&&!RW.failed&&!this.bgOff&&this.covered(lng,lat)){
+  {const RW=TN.RW;if(RW&&RW.ready&&!RW.failed&&!this.bgOff&&this.covered(lng,lat)&&this.covered((+best.k.split(',')[0]+0.5)*TN.CELL,(+best.k.split(',')[1]+0.5)*TN.CELL)){
     const [cx,cy]=best.k.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4),P=(this.tp||(this.tp=new Map())).get(key);
     if(!P){this.loadPack(key);this.lastStart=now;return;}
     if(P.st==='loading'){this.lastStart=now;return;}
@@ -736,7 +793,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
         /* (Nov 21: the areas to leave out (landmark models, gas station canopies) go along: the background builder has its own copy of everything and was building them anyway) */
         try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside}))});}catch(e){J.fail=true;}
         return;}}}}
-  const tl=this.tileList(best.k,lng,lat);
+  const tl=this.tileList(best.k,lng,lat,(+best.k.split(',')[0]+0.5)*TN.CELL,(+best.k.split(',')[1]+0.5)*TN.CELL);
   if(tl===null){this.lastStart=now;return;}   /* (that tile is still on its way: try again shortly) */
   this.lastStart=now;const t0=performance.now(),list=tl||this.collect(best.k);
   if(!this.noIdMode&&(this.idSeen||0)>200&&(this.idMissing||0)>this.idSeen*0.5){

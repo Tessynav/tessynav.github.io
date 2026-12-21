@@ -83,6 +83,7 @@ TN.Names.prototype.facade=function(c){
     const nx=sgn*dz/L,nz=-sgn*dx/L,cx0=(a[0]+b[0])/2,cz0=(a[1]+b[1])/2,mx=cx0+nx*5,mz=cz0+nz*5;
     let dr=150;try{net.near(mx,mz,150,(v,kk)=>{const r=TN.seg(v,kk,mx,mz);const e=r.d-TN.width(v)/2;if(e<dr) dr=e;});}catch(e){}
     const sc0=dr-Math.min(L,20)*0.2;if(!loose||sc0<loose.sc) loose={sc:sc0,a:a,b:b,L:L,nx:nx,nz:nz,dr:dr};   /* (the old rule, kept only if no wall passes the strict test) */
+    if(TN.pip(cx0+nx*2,cz0+nz*2,ring)) continue;   /* (Dec 20: 2 m out along the normal still inside the building: not an outer wall (a notch, a courtyard), never a sign wall) */
     let bs=1e9,bd=150;try{net.near(cx0+nx*0.3,cz0+nz*0.3,150,(v,kk)=>{const r=TN.seg(v,kk,cx0,cz0);if(r.qx==null) return;
       const vx=r.qx-cx0,vz=r.qz-cz0,vl=Math.hypot(vx,vz);if(vl<0.5) return;
       if((vx*nx+vz*nz)/vl<=0.35) return;
