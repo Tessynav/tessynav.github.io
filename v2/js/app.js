@@ -1285,6 +1285,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       if(landmarks){try{landmarks.update(c.lng,c.lat);}catch(e){}}
       if(rem){try{const q=TN.toLocal(c.lng,c.lat);rem.update(dt,q[0],q[1]);}catch(e){}}
       if(buses){try{const q=TN.toLocal(c.lng,c.lat);buses.update(dt,q[0],q[1]);}catch(e){}}
+      /* (Dec 21) no car yet (a computer without GPS, or before the first fix): the shop signs still run, around the map's centre */
+      if(names){try{names.update();names.frame();}catch(e){}}
       if(fuel){try{const q=TN.toLocal(c.lng,c.lat);fuel.update(dt,q[0],q[1]);}catch(e){}}
       if(chg3d){try{const q=TN.toLocal(c.lng,c.lat);chg3d.update(dt,q[0],q[1]);}catch(e){}}
       if(season){try{const q=TN.toLocal(c.lng,c.lat);season.update(dt,q[0],0,q[1],lastFps);}catch(e){}}
