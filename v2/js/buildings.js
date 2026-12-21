@@ -25,6 +25,10 @@ TN.Buildings.prototype.material=function(){
   this.mat=new THREE.ShaderMaterial({
     uniforms:Object.assign({night:{value:this.night},clean:{value:0},softN:{value:TN.SOFTNIGHT?1:0},xmas:{value:0},xt:{value:0}},TN.CUTU||{},TN.SUNU),
     vertexColors:true,side:THREE.DoubleSide,
+    /* (Dec 21) the map's plain copy of a building can still stand under ours (a merged map shape is hidden only once all its pieces' areas are built), its
+       top 2 to 5 cm under our flat roof: past ~150 m the depth buffer could not tell them apart and the two fought, a diagonal checkerboard of our solid
+       roof and the plain one (its window tile, or its lid) on the strip malls by the Esso, Place du Commerce. Our buildings now always win that tie. */
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4,
     vertexShader:[
       'attribute vec3 wuv;',
       'uniform vec3 sunDir;uniform float sunK;',

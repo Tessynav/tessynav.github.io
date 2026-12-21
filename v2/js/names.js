@@ -42,11 +42,13 @@ TN.Names.BRAND=[
 TN.Names.prototype.facade=function(c){
   const S=this.scene,map=S&&S.map,net=this.track&&this.track.net;if(!net) return null;
   let best=null;
-  /* a building (ring in local x,z, height H): kept when the place stands in it or is within 65 m of a wall */
+  /* a building (ring in local x,z, height H): kept when the place stands in it or is within 12 m of a wall */
   const consider=(ring,H)=>{
     const inside=TN.pip(c.x,c.z,ring);let d=0;
-    let A0=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A0+=a[0]*b[1]-b[0]*a[1];}
-    const LIM=Math.abs(A0)/2>450?75:35;   /* (Dec 21) a plaza or supermarket (over 450 m2) is looked for out to 75 m, any other building only to 35 m */
+    /* (Dec 21) a sign goes only on the building the place stands in, or one whose wall is within 12 m of it. It was 75 m for a building over 450 m2
+       and 35 m otherwise: at Place du Commerce, Dollarama (35 m) and SAQ Selection (38 m), mapped out in the lot, were put on the strip mall across it.
+       Nothing that close: the sign stands on its own post (blade() / the post at the place) instead. */
+    const LIM=12;
     if(!inside){d=1e9;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
       const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz,u=L?Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/L)):0;
       d=Math.min(d,Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz));}
