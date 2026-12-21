@@ -48,7 +48,7 @@ TN.Names.prototype.facade=function(c){
     if(!inside){d=1e9;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
       const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz,u=L?Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/L)):0;
       d=Math.min(d,Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz));}
-      if(d>65) return;}
+      if(d>35) return;}   /* (Dec 21) 35 m, not 65: a pin a little off never snaps across a road onto the next building; a shop inside the footprint (inside) always keeps it */
     let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
     if(Math.abs(A)/2<25) return;
     const sc=(inside?0:d+3)+(Math.abs(A)/2<120?25:0);   /* (a small house or shed is a worse match than a plaza of the same distance) */
@@ -59,14 +59,14 @@ TN.Names.prototype.facade=function(c){
     for(let gx=Math.floor((c.x-75)/25);gx<=Math.floor((c.x+75)/25);gx++) for(let gz=Math.floor((c.z-75)/25);gz<=Math.floor((c.z+75)/25);gz++){
       const L=FT.get(gx+','+gz);if(!L) continue;
       for(const e of L){if(seenE.has(e)) continue;seenE.add(e);
-        if(c.x<e.x0-65||c.x>e.x1+65||c.z<e.z0-65||c.z>e.z1+65) continue;
+        if(c.x<e.x0-35||c.x>e.x1+35||c.z<e.z0-35||c.z>e.z1+35) continue;
         consider(e.r,e.H||6);}}}
   /* then, only when none of them is within 65 m, the map's own building layer */
   if(!best&&map){
   let fs;try{fs=TN.srcFeat(map,'building');}catch(e){fs=null;}
   if(fs&&fs.length){
   let bb=this.bbc;if(!bb||bb.fs!==fs){bb={fs:fs,box:new Array(fs.length)};this.bbc=bb;}
-  const ll=TN.fromLocal(c.x,c.z),pad=0.0011;   /* (Dec 20) 65 m is about 0.0006 deg north-south and 0.0009 deg east-west here: look at every building box that close */
+  const ll=TN.fromLocal(c.x,c.z),pad=0.0006;   /* (Dec 21) 35 m is about 0.0003 deg north-south and 0.0005 deg east-west here: look at every building box that close */
   for(let i=0;i<fs.length;i++){
     let B=bb.box[i];
     if(B===undefined){B=null;const g=fs[i].geometry;
@@ -109,6 +109,16 @@ TN.Names.prototype.facade=function(c){
   const near=walls.filter(w=>w.d<=minD+26);
   const mk=(w,sc,dr)=>({sc:sc,a:w.a,b:w.b,L:w.L,nx:w.nx,nz:w.nz,dr:dr});
   const shopIn=TN.pip(c.x,c.z,ring);
+  /* (Dec 21) a wall that looks onto a parking lot is the shop's front: 9-27 m out along its normal lands inside a mapped lot (landuse / park / poi shapes with class parking),
+     or within 18 m of a parking aisle. Walls with a lot in front get -35; a big building's (over 450 m2) wall that only has a service lane, track or footway in front, +55 */
+  const pk=this.parkRings(map);
+  const inPark=(px,pz)=>{for(const q of pk){if(px<q.x0||px>q.x1||pz<q.z0||pz>q.z1) continue;if(TN.pip(px,pz,q.r)) return true;}return false;};
+  const parkFront=w=>{
+    for(const t of [9,14,20,27]) if(inPark(w.cx0+w.nx*t,w.cz0+w.nz*t)) return true;
+    let f=false;try{const px=w.cx0+w.nx*14,pz=w.cz0+w.nz*14;
+      net.near(px,pz,18,(v,kk)=>{if(f||!/parking|aisle/.test(String(v.cls||''))) return;const r=TN.seg(v,kk,px,pz);if(r.qx!=null&&r.d<=18) f=true;});}catch(e){}
+    return f;};
+  const bigB=Math.abs(best.A)/2>450;
   const cpen2=v=>{const cl=String(v.cls||''),nm=!!v.name;
     if(/parking|aisle/.test(cl)) return 0;
     if(/^(primary|secondary|tertiary)/.test(cl)) return 0;
@@ -117,20 +127,42 @@ TN.Names.prototype.facade=function(c){
     if(/service|driveway|alley/.test(cl)) return nm?25:45;
     return nm?15:30;};
   for(const w of near){
-    let fp=null,bd=0;const {cx0,cz0,nx,nz}=w;
+    let fp=null,bd=0,bcl='';const {cx0,cz0,nx,nz}=w;
     try{net.near(cx0+nx*0.3,cz0+nz*0.3,150,(v,kk)=>{const r=TN.seg(v,kk,cx0,cz0);if(r.qx==null) return;
       const vx=r.qx-cx0,vz=r.qz-cz0,vl=Math.hypot(vx,vz);if(vl<0.5) return;
       if((vx*nx+vz*nz)/vl<=0.35) return;
       if(crosses(cx0+nx*0.3,cz0+nz*0.3,r.qx,r.qz)) return;
-      const e=Math.max(0,r.d-TN.width(v)/2),q=cpen2(v)+e*0.1;if(fp===null||q<fp){fp=q;bd=e;}});}catch(e){}
+      const e=Math.max(0,r.d-TN.width(v)/2),q=cpen2(v)+e*0.1;if(fp===null||q<fp){fp=q;bd=e;bcl=String(v.cls||'');}});}catch(e){}
     if(fp===null) fp=20;
-    const sc=w.d-Math.min(w.L,45)*0.45+fp+((!shopIn&&w.dot<=-0.2)?12:0);
+    let sc=w.d-Math.min(w.L,45)*0.45+fp+((!shopIn&&w.dot<=-0.2)?12:0);
+    const pf=parkFront(w);if(pf) sc-=35;
+    else if(bigB&&/service|track|footway|path|driveway|alley/.test(bcl)&&!/parking|aisle/.test(bcl)) sc+=55;
     if(!pick||sc<pick.sc) pick=mk(w,sc,bd);}
   if(!pick||pick.dr>140) return null;   /* (Dec 20: 140 m, not 45: a plaza set back behind its parking lot still gets its front wall; service roads and aisles count as roads here) */
   /* where along that wall: the closest point to the place, kept inside its middle part */
   const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];
   let u=((c.x-pick.a[0])*dx+(c.z-pick.a[1])*dz)/(pick.L*pick.L);{const mg=Math.min(0.45,(Math.min(pick.L*0.85,8)/2+0.4)/pick.L);u=Math.max(mg,Math.min(1-mg,u));}
   return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H,area:Math.abs(best.A)/2};
+};
+/* (Dec 21) the map's parking lots (polygons with class / subclass / amenity parking) in local x,z, rebuilt only when the map's shapes change */
+TN.Names.prototype.parkRings=function(map){
+  let A=[],B=[],C=[];try{A=TN.srcFeat(map,'landuse')||[];B=TN.srcFeat(map,'poi')||[];C=TN.srcFeat(map,'park')||[];}catch(e){}
+  const k=this.pkc;if(k&&k.a===A&&k.b===B&&k.c===C) return k.r;
+  const out=[];
+  for(const fs of [A,B,C]) for(const ft of fs){const p=ft.properties||{};
+    if(!(p.class==='parking'||p.subclass==='parking'||p.amenity==='parking'||p.landuse==='parking')) continue;
+    const g=ft.geometry;if(!g||(g.type!=='Polygon'&&g.type!=='MultiPolygon')) continue;
+    for(const rg of (g.type==='Polygon'?[g.coordinates]:g.coordinates)){const r0=rg[0];if(!r0||r0.length<4) continue;
+      const r=r0.map(q=>TN.toLocal(q[0],q[1]));let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+      for(const q of r){if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<z0)z0=q[1];if(q[1]>z1)z1=q[1];}
+      out.push({r:r,x0:x0,x1:x1,z0:z0,z1:z1});}}
+  this.pkc={a:A,b:B,c:C,r:out};return out;
+};
+/* (Dec 21) chains with an English and a French name: on one building (within 40 m) only the French one stays (Quebec) */
+TN.Names.BILING=[[/shoppers drug mart/i,/pharmaprix/i],[/bank of montreal/i,/banque de montr[eé]al/i],[/national bank/i,/banque nationale/i],[/royal bank/i,/banque royale/i],[/bank of nova scotia/i,/banque scotia/i],[/^staples\b/i,/bureau en gros/i]];
+TN.Names.dedupeBiling=function(lst){
+  return lst.filter(c=>{for(const [en,fr] of TN.Names.BILING){if(!en.test(c.name)) continue;
+    if(lst.some(k=>k!==c&&fr.test(k.name)&&(k.x-c.x)**2+(k.z-c.z)**2<40*40)) return false;}return true;});
 };
 TN.Names.prototype.pick=function(car,v,wide){
   const S=this.scene,map=S&&S.map;if(!map||!car||car.x==null) return [];
@@ -337,9 +369,9 @@ TN.Names.prototype.update=function(){
     else{ /* (Dec 7: our Overture list is thin in some places, e.g. a gas station missing: add the map's own business layer for anything Overture does not already show within 30 m or by name within 80 m) */
       try{const mp=this.pick(pos,0,true);
         /* (Dec 20) the same shop is in the map's own business layer: its position is the surveyed one, so our list's point (sometimes the address or the middle of the lot,
-           which put IGA in the grass across the street) is moved onto it when the two are within 150 m and have the same name */
+           which put IGA in the grass across the street) is moved onto it when the two are within 260 m and have the same name (Dec 21: 260 m, the OSM point always wins) */
         const nn=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
-        for(const k of lst){const kn=nn(k.name);let bd=150*150,bm=null;
+        for(const k of lst){const kn=nn(k.name);let bd=260*260,bm=null;
           for(const c of mp){const dd=(c.x-k.x)**2+(c.z-k.z)**2;if(dd<bd&&nn(c.name)===kn){bd=dd;bm=c;}}
           if(bm&&bd>1){k.x=bm.x;k.z=bm.z;k.id='o:'+k.name+':'+Math.round(k.x)+':'+Math.round(k.z);k.snap=1;}}
         for(const c of mp){
@@ -360,6 +392,7 @@ TN.Names.prototype.update=function(){
       try{l2=gather(this.cc,0);}catch(e){l2=[];}
       lst.length=Math.min(lst.length,Math.ceil(TN.Names.MAX/2));l2.length=Math.min(l2.length,Math.ceil(TN.Names.MAX/2));
       for(const c of l2){if(lst.some(k=>k.id===c.id||(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;lst.push(c);}}
+    try{lst=TN.Names.dedupeBiling(lst);}catch(e){}   /* (Dec 21) */
     if(lst.length>TN.Names.MAX) lst.length=TN.Names.MAX;   /* (Dec 20: at most 28 signs at a time) */
     for(const c of lst) want.set(c.id,c);
     try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
