@@ -246,7 +246,7 @@ TN.Names.prototype.update=function(){
       try{const mp=this.pick(car,0,true);for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
         lst.push(c);}}catch(e){}}
-    try{if(this.thinTile(car)||lst.length<3) this.loadOverpass(car);}catch(e){}
+    try{if(!this.plOk&&lst.length===0) this.loadOverpass(car);   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
     try{for(const c of this.pickOverpass(car)){
       if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
       lst.push(c);}}catch(e){}
@@ -282,7 +282,7 @@ TN.Names.prototype.frame=function(){
   for(const it of this.items.values()){const t=it.target==null?1:it.target;it.a+=(t-it.a)*0.12;
     /* (Dec 20) distance fade: full to 260 m, gone at 330 m from the car */
     let df=1;if(cam&&it.cx!=null){const d=Math.hypot(it.cx-cam.x,it.cz-cam.z);const u=Math.max(0,Math.min(1,(d-TN.Names.FADE0)/(TN.Names.FAR-TN.Names.FADE0)));df=1-u*u*(3-2*u);}
-    for(const m of it.mats) m.opacity=it.a*df*(m.userData.o||1);it.g.visible=it.a*df>0.02;if(it.pole) it.g.rotation.y=-b;if(it.pole&&it.s){const k=it.g.scale.x+(it.s-it.g.scale.x)*0.1;it.g.scale.setScalar(k);}}
+    for(const m of it.mats) m.opacity=it.a*df*(m.userData.o||1);it.g.visible=it.a*df>0.02;if(it.pole||it.roof) it.g.rotation.y=-b;if(it.pole&&it.s){const k=it.g.scale.x+(it.s-it.g.scale.x)*0.1;it.g.scale.setScalar(k);}}
 };
 TN.Names.prototype.make=function(c,y0){
   const T=globalThis.THREE;if(!T) return null;
@@ -302,11 +302,15 @@ TN.Names.prototype.make=function(c,y0){
     /* (Dec 7 picture: on a low building with a pitched roof the sign sat where the roof begins and was cut off by it:
        F.H includes the roof, so the sign goes lower, about the middle of the building, and a little further out) */
     /* (Dec 8: like on the Codriver pictures, up on the band above the shop windows and not over them) */
-    const yc=Math.max(2.8,Math.min(F.H*0.62,4.8));
+    /* (Dec 20) street trees, hedges and parked cars hid the signs on the low wall: on a building up to 18 m the sign now stands just above the roofline,
+       1.4 m over it, on a thin stem, and turns to face the screen (it.roof, see frame()); a taller building keeps a wall plaque, but above the tree tops */
+    const roof=F.H<=18,yc=roof?F.H+1.4+H/2:Math.max(6,Math.min(F.H*0.35,12));
     const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,yc,0);pl.renderOrder=9;g.add(pl);
+    if(roof){const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
+      const st=new T.Mesh(new T.CylinderGeometry(0.06,0.06,1.5,6),sm);st.position.set(0,F.H+0.65,-0.05);g.add(st);}
     /* (Dec 20) seen from the other side or at a low angle: a second plane on the back with the same picture, so the lettering is never mirrored
        (a DoubleSide plane would show it backwards) */
-    const pb=new T.Mesh(new T.PlaneGeometry(W,H),m);pb.position.set(0,yc,-0.03);pb.rotation.y=Math.PI;pb.renderOrder=9;g.add(pb);
+    if(!roof){const pb=new T.Mesh(new T.PlaneGeometry(W,H),m);pb.position.set(0,yc,-0.03);pb.rotation.y=Math.PI;pb.renderOrder=9;g.add(pb);}
     /* (Dec 8 pictures: two businesses on one building put their signs in the same place, one over the other: "Circle K" under
        "Tim Hortons", "Promenades" under "Provigo". A new sign now moves along the wall to the nearest free place, or is not
        put up if there is no room) */
@@ -317,7 +321,7 @@ TN.Names.prototype.make=function(c,y0){
       if(!hit&&Math.abs(o)<=Math.max(0,F.L*0.5-W*0.5)+0.01){sx=o;ok=true;break;}}
     if(!ok){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}
     g.position.set(F.x+F.nx*0.55+tx_*sx,y0,F.z+F.nz*0.55+tz_*sx);g.rotation.y=Math.atan2(F.nx,F.nz);
-    it={g:g,mats:mats,a:0,target:1,pole:false,wall:true,px:g.position.x,pz:g.position.z,W:W,nx:F.nx,nz:F.nz};
+    it={g:g,mats:mats,a:0,target:1,pole:false,roof:roof,wall:true,px:g.position.x,pz:g.position.z,W:W,nx:F.nx,nz:F.nz};
   }else{
     /* no building of its own: a small sign on a pole, facing the screen */
     /* (Dec 8: signs of places with no building drawn showed up floating over roads and medians: only a gas station with no building keeps a pole sign, any other name is simply not put up) */
@@ -327,8 +331,8 @@ TN.Names.prototype.make=function(c,y0){
       if(!B){   /* (Dec 20) no street spot found: the sign still goes up, on a 2.8 m post at the place itself, unless that is inside a building */
         let ins=false;try{ins=!!(TN.outOfBuilding&&TN.outOfBuilding(c.x,c.z));}catch(e){}
         if(ins){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}
-        /* (Dec 20) a post 3.6 m high and a plaque about 3.2 m wide, turned to face the screen every frame (pole: true, see frame()) */
-        let W=Math.min(3.2,Math.max(1.6,0.8*ar)),H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.2,H*ar);}const top=3.6;
+        /* (Dec 20) a post 4.6 m high and a plaque about 3.4 m wide, turned to face the screen every frame (pole: true, see frame()) */
+        let W=Math.min(3.4,Math.max(1.8,0.8*ar)),H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.4,H*ar);}const top=4.6;
         const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
         const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
         const st=new T.Mesh(new T.CylinderGeometry(0.05,0.06,top,8),sm);st.position.set(0,top/2,-0.06);g.add(st);
@@ -354,7 +358,8 @@ TN.Names.prototype.blade=function(c,ar,m,g,mats,y0){
   const r=best.r,hw=TN.width(best.w)/2;let dx=c.x-r.qx,dz=c.z-r.qz,dl=Math.hypot(dx,dz);
   if(dl<0.05){dx=-r.tz*(r.lat>=0?-1:1);dz=r.tx*(r.lat>=0?-1:1);dl=Math.hypot(dx,dz)||1;}
   dx/=dl;dz/=dl;                                   /* from the road toward the place */
-  let W=Math.min(2.4,Math.max(1.2,0.55*ar)),H=Math.max(0.32,W/ar);if(H>0.9){H=0.9;W=H*ar;}
+  /* (Dec 20) a 4.6 m post and a plaque about 3.4 m wide: above parked cars, hedges and bushes */
+  let W=Math.min(3.4,Math.max(1.8,0.8*ar)),H=Math.max(0.5,W/ar);if(H>1.1){H=1.1;W=H*ar;}
   let spot=null;
   for(const off of [1.4,2.2,3.0,3.8,5.0,6.5]){const x=r.qx+dx*(hw+off),z=r.qz+dz*(hw+off);
     if(net.nearOther&&net.nearOther(null,x,z,0.6)) continue;
@@ -363,7 +368,7 @@ TN.Names.prototype.blade=function(c,ar,m,g,mats,y0){
   if(!spot) return null;
   if(this.items) for(const it2 of this.items.values()){if(!it2.wall) continue;if(Math.hypot(spot[0]-it2.px,spot[1]-it2.pz)<(W+it2.W)/2+0.25) return null;}
   const nx=-dx,nz=-dz;                              /* the face looks back at the road */
-  const top=2.8,pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
+  const top=4.6,pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
   const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
   const st=new T.Mesh(new T.CylinderGeometry(0.05,0.06,top,8),sm);st.position.set(0,top/2,-0.06);g.add(st);
   g.position.set(spot[0],y0||0,spot[1]);g.rotation.y=Math.atan2(nx,nz);
