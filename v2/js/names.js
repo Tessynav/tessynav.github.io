@@ -91,7 +91,15 @@ TN.Names.prototype.facade=function(c){
       const e=Math.max(0,r.d-TN.width(v)/2),s=e+cpen(v);if(s<bs){bs=s;bd=e;}});}catch(e){}
     if(bs>=1e9) continue;
     const sc=bs-Math.min(L,20)*0.2;if(!pick||sc<pick.sc) pick={sc:sc,a:a,b:b,L:L,nx:nx,nz:nz,dr:bd};}
-  if(!pick) pick=loose;
+  if(!pick){   /* (Dec 20) no road in front of any wall (a plaza facing its parking lot, whose aisles are not in the road net): the outer wall closest to the shop's own point, never a rear wall picked by a street behind */
+    let ccx=0,ccz=0;for(const q of ring){ccx+=q[0];ccz+=q[1];}ccx/=ring.length;ccz/=ring.length;
+    for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
+      const dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz);if(L<4) continue;
+      const nx=sgn*dz/L,nz=-sgn*dx/L,cx0=(a[0]+b[0])/2,cz0=(a[1]+b[1])/2;
+      if((cx0-ccx)*nx+(cz0-ccz)*nz<=0) continue;
+      if(TN.pip(cx0+nx*2,cz0+nz*2,ring)) continue;
+      const u=Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/(L*L))),d=Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz)-Math.min(L,20)*0.05;
+      if(!pick||d<pick.sc) pick={sc:d,a:a,b:b,L:L,nx:nx,nz:nz,dr:0};}}
   if(!pick||pick.dr>140) return null;   /* (Dec 20: 140 m, not 45: a plaza set back behind its parking lot still gets its front wall; service roads and aisles count as roads here) */
   /* where along that wall: the closest point to the place, kept inside its middle part */
   const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];
@@ -203,7 +211,6 @@ TN.Names.kindOf=function(cat,name,brand){
   return null;
 };
 TN.Names.prototype.loadPlaces=function(car){
-  return;   /* (Dec 20) switched off: no /places/ tile is fetched */
   const G=TN.Names.GRID,ll=TN.fromLocal(car.x,car.z);if(!ll) return;
   this.pl=this.pl||new Map();const cx=Math.floor(ll[0]/G),cy=Math.floor(ll[1]/G);
   for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++){
@@ -217,7 +224,6 @@ TN.Names.prototype.loadPlaces=function(car){
     for(const k of this.pl.keys()) if(!keep.has(k)) this.pl.delete(k);}
 };
 TN.Names.prototype.pickPlaces=function(car){
-  return null;   /* (Dec 20) our /places/ tiles are switched off: the signs come only from the map's own poi and building layers */
   if(!this.pl) return null;
   const G=TN.Names.GRID,ll=TN.fromLocal(car.x,car.z),cx=Math.floor(ll[0]/G),cy=Math.floor(ll[1]/G);
   const mid=this.pl.get(cx+'_'+cy);if(!mid) return null;                        /* (the car's own tile not here yet: use the map's own layer meanwhile) */
@@ -276,7 +282,7 @@ TN.Names.prototype.update=function(){
         for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
         lst.push(c);}}catch(e){}}
-    try{if(false&&!this.plOk&&lst.length===0) this.loadOverpass(pos);   /* (Dec 20: the Overpass fallback is off too) */   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
+    try{if(!this.plOk&&lst.length===0) this.loadOverpass(pos);   /* (Dec 20: back on, with the places tiles) */   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
     try{for(const c of this.pickOverpass(pos)){
       if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
       lst.push(c);}}catch(e){}
@@ -376,8 +382,7 @@ TN.Names.prototype.make0=function(c,y0){
         /* (Dec 20) inside a building footprint (a shop in a plaza or a mall): the post stands on the spot and its plaque is above the roof, at 7.5 m, so it shows over the plaza */
         let ins=false;try{ins=!!(TN.outOfBuilding&&TN.outOfBuilding(c.x,c.z));}catch(e){}
         /* (Dec 20) a post 4.6 m high and a plaque about 3.4 m wide, turned to face the screen every frame (pole: true, see frame()) */
-        let W=Math.min(3.4,Math.max(1.8,0.8*ar)),H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.4,H*ar);}if(!ins){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}   /* (Dec 20) no building within 65 m and no sidewalk within 25 m of a street: empty grass or a park, so no sign is put up (a place inside a building footprint keeps its 7.5 m post) */
-        const top=7.5;
+        let W=3.4,H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.4,H*ar);}const top=5.2;   /* (Dec 20) no wall and no sidewalk spot: never dropped, a camera-facing plaque on a 5.2 m post at the place itself */
         const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
         const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
         const st=new T.Mesh(new T.CylinderGeometry(0.05,0.06,top,8),sm);st.position.set(0,top/2,-0.06);g.add(st);
