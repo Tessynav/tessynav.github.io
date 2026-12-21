@@ -15,7 +15,7 @@ var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.Buildings=function(scene,net){
   this.scene=scene;this.net=net||null;this.on=!(typeof location!=='undefined'&&/[?&]buildings=0/.test(location.search));
-  this.cells=new Map();this.vsup=new Map();this.job=null;this.mat=null;this.night=0;this.slowT=0;this.range=2;
+  this.cells=new Map();this.vsup=new Map();this.vdone=new Set();this.job=null;this.mat=null;this.night=0;this.slowT=0;this.range=2;
 };
 TN.Buildings.prototype.material=function(){
   if(this.mat) return this.mat;
@@ -565,6 +565,7 @@ TN.Buildings.prototype.finishTyped=function(R){
   return m;
 };
 TN.Buildings.prototype.free=function(k){
+  if(this.vdone) this.vdone.delete(k);
   {const v=this.vsup&&this.vsup.get(k);if(v){if(v.mesh){this.scene.three.scene.remove(v.mesh);v.mesh.geometry.dispose();for(const ch of v.mesh.children){if(ch.geometry) ch.geometry.dispose();}}this.vsup.delete(k);}}
   const e=this.cells.get(k);if(!e) return;
   if(e.mesh){this.scene.three.scene.remove(e.mesh);e.mesh.geometry.dispose();
@@ -583,8 +584,9 @@ TN.Buildings.prototype.tilesIndex=function(){
 TN.Buildings.prototype.covered=function(lng,lat){const I=this.tilesIndex();return !!(I&&I.regions.some(r=>lng>=r.bbox[0]&&lng<r.bbox[2]&&lat>=r.bbox[1]&&lat<r.bbox[3]));};
 /* the buildings of one area from the tiles: undefined = not covered (use the map), null = still loading, [] = none */
 TN.Buildings.prototype.tileList=function(ck,lng,lat,clng,clat){
-  if(!this.covered(lng,lat)){if(this.tileMode){this.tileMode=false;try{this.scene.map.setLayoutProperty('tn-buildings','visibility','visible');}catch(e){}}return undefined;}
-  if(!this.tileMode){this.tileMode=true;try{this.scene.map.setLayoutProperty('tn-buildings','visibility','none');}catch(e){}}   /* (the map's plain copies would double ours) */
+  if(!this.covered(lng,lat)){if(this.tileMode){this.tileMode=false;if(!this.noIdMode){try{this.scene.map.setLayoutProperty('tn-buildings','visibility','visible');}catch(e){}}}return undefined;}
+  /* (Dec 21) the map's plain buildings are no longer all hidden here: syncPlain hides one only when our mesh for it is on screen (and its area's map-only buildings are in) */
+  if(!this.tileMode){this.tileMode=true;if(this.noIdMode){try{this.scene.map.setLayoutProperty('tn-buildings','visibility','none');}catch(e){}}}
   if(clng!=null&&!this.covered(clng,clat)) return undefined;   /* (Dec 20: a camera-side area outside our tiles: from the map) */
   const [cx,cy]=ck.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4);
   const P=(this.tp||(this.tp=new Map())).get(key);
@@ -606,8 +608,8 @@ TN.Buildings.prototype.tileList=function(ck,lng,lat,clng,clat){
 /* an area of our tiles that is built, whose map-only buildings were not yet added: around the car (1 area) and around the camera's centre (1 area) */
 TN.Buildings.prototype.nextSupplement=function(cx,cy,R,camCell){
   if(!this.tileMode||!this.vsup) return null;const now=performance.now();
-  const spots=[[cx,cy]];if(camCell) spots.push(camCell);
-  for(const sp of spots) for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){
+  const spots=[[cx,cy,1]];if(camCell) spots.push([camCell[0],camCell[1],2]);
+  for(const sp of spots) for(let dx=-sp[2];dx<=sp[2];dx++) for(let dy=-sp[2];dy<=sp[2];dy++){
     const k=(sp[0]+dx)+','+(sp[1]+dy);if(!this.cells.has(k)) continue;
     const v=this.vsup.get(k);if(v){if(v.n===0&&!v.mesh&&now-v.t>30000){this.vsup.delete(k);}else continue;}
     return k;}
@@ -637,7 +639,7 @@ TN.Buildings.prototype.startSupplement=function(k,lng,lat){
     for(const q of pr){const bb=q.bb;if(bb[1]<x0||bb[0]>x1||bb[3]<z0||bb[2]>z1) continue;
       if((cxv>=bb[0]&&cxv<=bb[1]&&czv>=bb[2]&&czv<=bb[3]&&TN.inRing(cxv,czv,q))||(q.c[0]>=x0&&q.c[0]<=x1&&q.c[1]>=z0&&q.c[1]<=z1&&TN.inRing(q.c[0],q.c[1],rg))){hit=true;break;}}
     if(!hit) keep.push(b);}
-  if(!keep.length){this.vsup.set(k,{mesh:null,n:0,t:now});return;}
+  if(!keep.length){this.vsup.set(k,{mesh:null,n:0,t:now});this.vdone.add(k);return;}
   let sg=null;if(this.net){const [x,y]=k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
     sg=this.net.segGrid([Math.min(a[0],b[0])-20,Math.max(a[0],b[0])+20,Math.min(a[1],b[1])-20,Math.max(a[1],b[1])+20]);}
   this.job={k:k,list:keep,i:0,tries:0,sup:true,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0}},ids:[],sg:sg};
@@ -709,7 +711,7 @@ TN.Buildings.prototype.syncPlain=function(){
   if(!P.it) P.it=P.keys.entries();
   for(let n=0;n<4000&&performance.now()-t0<2;n++){const nx=P.it.next();if(nx.done){P.it=null;P.keys=null;P.f=P.f.slice(0,0);P.i=0;P.t=now;P.f=[];break;}
     const id=nx.value[0],ks=nx.value[1];if(!ks.size) continue;
-    let want=true,first=null;for(const k of ks){const e=this.cells.get(k);if(!(e&&e.mesh&&e.mesh.visible)){want=false;break;}if(first===null) first=k;}
+    let want=true,first=null;for(const k of ks){const e=this.cells.get(k);if(!(e&&e.mesh&&e.mesh.visible)||(this.tileMode&&!this.vdone.has(k))){want=false;break;}if(first===null) first=k;}
     const kk=[...ks].sort().join('|'),cur=this.plainHid.get(id);
     if(want&&cur!==kk){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:true});}catch(x){}this.plainHid.set(id,kk);const e=this.cells.get(first);if(e) (e.ids||(e.ids=[])).push(id);}
     else if(!want&&cur){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:false});}catch(x){}this.plainHid.delete(id);}}
@@ -777,7 +779,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     this.net&&(this.net._sg=null);
     if(J.i>=J.list.length){
       const mesh=this.finish(J.G);if(mesh) this.scene.three.scene.add(mesh);
-      if(J.sup) this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});else this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids});this.job=null;
+      if(J.sup){this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});this.vdone.add(J.k);}else this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids});this.job=null;
     }
     TN.prof('buildings',performance.now()-t0);
     return;
@@ -800,7 +802,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   /* (Dec 20) the cells around the camera's centre (when it is not on the car): after the car's own, same rules */
   const camCell=cam?[Math.floor(cam[0]/TN.CELL),Math.floor(cam[1]/TN.CELL)]:null;
   if(camCell&&Math.max(Math.abs(camCell[0]-cx),Math.abs(camCell[1]-cy))>R){
-    for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){
+    for(let dx=-2;dx<=2;dx++) for(let dy=-2;dy<=2;dy++){   /* (Dec 21: 5 x 5 areas around the camera's centre) */
       const kx=camCell[0]+dx,ky=camCell[1]+dy;if(Math.max(Math.abs(kx-cx),Math.abs(ky-cy))<=R) continue;
       const k=kx+','+ky,e=this.cells.get(k),d=60+dx*dx+dy*dy;
       if(e){const wait=Math.min(30000,4000*Math.pow(2,Math.min(e.tries,3)));if(e.n||now-e.t<wait) continue;this.free(k);if(!best||d<best.d) best={k:k,d:d,tries:e.tries+1};continue;}

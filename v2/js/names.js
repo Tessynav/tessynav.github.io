@@ -292,6 +292,9 @@ TN.Names.prototype.update=function(){
   if((!car||car.x==null)&&lv&&lv.x!=null) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:this.track.hd,y:0};
   /* (Dec 7 pictures: "Finding the road..." but the car still held an old place far away, so only 1 name was chosen around that old place: when the car and the GPS are more than 40 m apart, the GPS wins) */
   if(car&&car.x!=null&&lv&&lv.x!=null&&Math.hypot(car.x-lv.x,car.z-lv.z)>40) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:car.hd,y:car.y};
+  /* (Dec 21) a computer without GPS, or before it has a fix: the map's centre stands in for the car, so panning anywhere loads and shows the signs */
+  this.fb=null;
+  if(!car||car.x==null){try{const mc=S.map.getCenter(),q=TN.toLocal(mc.lng,mc.lat);car={x:q[0],z:q[1],hd:0,y:0};this.fb=car;}catch(e){}}
   if(this.on&&!(TN.settings&&TN.settings.names===false)&&car&&car.x!=null){
     const gather=(pos,v)=>{
     try{this.loadPlaces(pos);}catch(e){this.perr='load '+String(e&&e.message||e).slice(0,40);}
@@ -348,7 +351,7 @@ TN.Names.prototype.update=function(){
 TN.Names.prototype.frame=function(){
   if(!this.items.size) return;
   let b=0;try{b=(this.scene.map.getBearing()||0)*Math.PI/180;}catch(e){}
-  let cam=null;try{const c=this.track.car,l=this.track.last;cam=c&&c.x!=null?{x:c.x,z:c.z}:(l&&l.x!=null?{x:l.x,z:l.z}:null);}catch(e){}   /* (the view camera sits behind the car: the car is the reference) */
+  let cam=null;try{const c=this.track.car,l=this.track.last;cam=c&&c.x!=null?{x:c.x,z:c.z}:(l&&l.x!=null?{x:l.x,z:l.z}:(this.fb?{x:this.fb.x,z:this.fb.z}:null));}catch(e){}   /* (the view camera sits behind the car: the car is the reference) */
   for(const it of this.items.values()){const t=it.target==null?1:it.target;it.a+=(t-it.a)*0.12;
     /* (Dec 20) distance fade: full to 260 m, gone at 330 m from the car */
     let df=1;if(cam&&it.cx!=null){let d=Math.hypot(it.cx-cam.x,it.cz-cam.z);if(this.cc) d=Math.min(d,Math.hypot(it.cx-this.cc.x,it.cz-this.cc.z));const u=Math.max(0,Math.min(1,(d-TN.Names.FADE0)/(TN.Names.FAR-TN.Names.FADE0)));df=1-u*u*(3-2*u);}
