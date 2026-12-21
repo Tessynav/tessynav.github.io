@@ -87,7 +87,30 @@ TN.Layout=function(){
   'body.tn-l1t2 #tn-mus .prev,body.tn-l1t2 #tn-mus [aria-label=Previous]{display:none!important}'+
   'body.tn-l1 .maplibregl-ctrl-bottom-right,body.tn-l1 .maplibregl-ctrl-bottom-left{bottom:88px!important}'+   /* (the map credits stay visible, above the bar) */
   '}'+
-  'body.tn-film.tnh-ui :is(#tn-bbar,#tn-rcol,#tn-beta){visibility:hidden!important}';
+  'body.tn-film.tnh-ui :is(#tn-bbar,#tn-rcol,#tn-beta){visibility:hidden!important}'+
+  /* (Dec 20) Tesla landscape screen (768 px and wider, landscape): a driver-side column on the left, 340 px wide, 14 px from the edge, 10 px between its cards:
+     the street name or the turn card, the search box and the music card. The rest of the map stays open. tick() sets body.tn-lcol and the tops. */
+  '@media (min-width:768px) and (orientation:landscape){'+
+  'body.tn-l1.tn-lcol :is(#status,#tn-bar,#tn-search,#tn-mus){position:absolute!important;left:14px!important;right:auto!important;bottom:auto!important;width:340px!important;min-width:0!important;max-width:340px!important;box-sizing:border-box!important;margin:0!important;transform:none!important}'+
+  'body.tn-l1.tn-lcol #status{border-radius:16px!important;padding:11px 16px!important;font-size:17px!important;background:'+P+'!important;box-shadow:0 2px 10px rgba(0,0,0,.25)}'+
+  'body.tn-l1.tn-lcol #tn-search{border-radius:16px!important;height:54px;box-shadow:0 2px 10px rgba(0,0,0,.25)}body.tn-l1.tn-lcol #tn-search input{font-size:17px}'+
+  'body.tn-l1.tn-lcol #tn-res{left:14px!important;right:auto!important;width:340px!important;max-height:calc(100vh - 230px)!important}'+
+  'body.tn-l1.tn-lcol #tn-bar{border-radius:16px!important;box-shadow:0 2px 10px rgba(0,0,0,.25)}'+
+  'body.tn-l1.tn-lcol #tn-mus{height:auto!important;padding:8px 12px!important;border-radius:16px!important;background:'+P+'!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:0 2px 10px rgba(0,0,0,.25)!important;color:var(--tn-text)!important}'+
+  'html[data-theme="teslaDay"] body.tn-l1.tn-lcol #tn-mus{border-color:rgba(0,0,0,.1)!important}body.tn-l1.tn-lcol #tn-mus::before{display:none}'+
+  /* Record / Trips: bottom left, above the bar, 48 px high */
+  'body.tn-l1.tn-lcol :is(#rec,#trips){top:auto!important;bottom:100px!important;height:48px;min-height:48px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 18px!important;font-size:16px!important;font-weight:700;border-radius:24px!important}'+
+  'body.tn-l1.tn-lcol #rec{left:14px!important;min-width:120px}body.tn-l1.tn-lcol #trips{left:148px!important;min-width:84px}'+
+  /* the speed: big, bold, readable at a glance */
+  'body.tn-l1.tn-lcol #speed{font-size:52px!important;font-weight:800!important;letter-spacing:-1px;min-width:150px!important;padding:6px 8px!important}'+
+  'body.tn-l1.tn-lcol #speed small{font-size:19px!important;font-weight:700!important;opacity:.85!important;letter-spacing:0}'+
+  /* touch targets: 60 px round buttons (the +/- as well), a clear edge on dark and light maps */
+  'body.tn-l1.tn-lcol :is(#zin,#zout){width:60px!important;height:60px!important;min-width:0!important;padding:0!important;right:16px!important;left:auto!important;bottom:auto!important;border-radius:50%!important;font-size:30px!important;font-weight:600;line-height:1;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.2)!important;box-shadow:0 4px 14px rgba(0,0,0,.4)!important;background:rgb(var(--tn-panel-rgb) / var(--tn-gA,.94))!important}'+
+  'body.tn-l1.tn-lcol .tn-incol{border-color:rgba(255,255,255,.22)!important}html[data-theme="teslaDay"] body.tn-l1.tn-lcol :is(.tn-incol,#zin,#zout){border-color:rgba(0,0,0,.14)!important}'+
+  'body.tn-l1.tn-lcol .tn-incol[data-lbl]::after{font-size:11px;font-weight:700;color:var(--tn-text);opacity:.9}'+
+  /* the map credit: in the far bottom right corner, above the bar */
+  'body.tn-l1.tn-lcol .maplibregl-ctrl-bottom-right{right:0!important;left:auto!important}body.tn-l1.tn-lcol .maplibregl-ctrl-attrib{max-width:46vw;text-align:right;margin:0!important}'+
+  '}';
   document.head.appendChild(st);
   const mk=(id)=>{let e=document.getElementById(id);if(!e){e=document.createElement('div');e.id=id;document.body.appendChild(e);}return e;};
   this.bbar=mk('tn-bbar');this.rcol=mk('tn-rcol');this.beta=mk('tn-beta');this.quick=mk('tn-quick');this.quick.onclick=ev=>this.quickTap(ev);this.wxr=mk('tn-wxr');this.wxr.onclick=ev=>{ev.stopPropagation();this.wxCard();};
@@ -99,6 +122,8 @@ TN.Layout.COL=[['tn-viewbtn',''],['tn-compass',''],['btn','Me'],['tn-mute',''],[
 TN.Layout.prototype.tick=function(){
   if(!this.on) return;
   const wide=innerWidth>=760;
+  const col=wide&&!!(window.matchMedia&&matchMedia('(min-width:768px) and (orientation:landscape)').matches);
+  document.body.classList.toggle('tn-lcol',col);
   /* the arrival time, copied from the turn banner (which keeps doing the work) */
   try{const e=document.querySelector('#tn-bar .eta'),d=document.querySelector('#tn-bar .dst');
     let eh=e?e.innerHTML:'';
@@ -107,7 +132,7 @@ TN.Layout.prototype.tick=function(){
   /* the speed limit right after the speed (76 km/h is wider than 0 km/h), the music after them */
   if(wide){const k1=window.TN_UIK||1,sp=document.getElementById('speed'),lim=document.getElementById('tn-limit'),mus=document.getElementById('tn-mus');
     let x=sp?sp.getBoundingClientRect().right/k1+10:112;if(lim){lim.style.setProperty('left',x+'px','important');if(getComputedStyle(lim).display!=='none') x=lim.getBoundingClientRect().right/k1;}
-    if(mus) mus.style.setProperty('left',(x+26)+'px','important');}
+    if(mus&&!col) mus.style.setProperty('left',(x+26)+'px','important');}
   /* "Faster?" just left of "End" */
   if(wide){const en=document.getElementById('tn-end'),al=document.getElementById('tn-alt'),k0=window.TN_UIK||1;
     if(en&&al){const r=en.getBoundingClientRect(),on=getComputedStyle(en).display!=='none'&&r.width;al.style.setProperty('right',(on?(innerWidth-r.left)/k0+10:16)+'px','important');}}
@@ -116,12 +141,12 @@ TN.Layout.prototype.tick=function(){
     /* (Nov 24) while navigating: the weather (icon + temperature) just left of the arrival time; the music ends before it */
     let bl=this.beta.getBoundingClientRect();
     const mus=document.getElementById('tn-mus');
-    if(mus) mus.style.setProperty('max-width',Math.max(160,((document.body.classList.contains('tn-routing')&&bl.width?bl.left:Math.min(innerWidth-24,(196+44+460)*k))/k)-196-44)+'px','important');}
+    if(mus&&!col) mus.style.setProperty('max-width',Math.max(160,((document.body.classList.contains('tn-routing')&&bl.width?bl.left:Math.min(innerWidth-24,(196+44+460)*k))/k)-196-44)+'px','important');}
   /* not enough room (the car's browser beside the Tesla's own screen): the album cover, then the "previous" button and the
      destination name are left out, so the music never covers the arrival time */
   if(wide){const mus=document.getElementById('tn-mus'),B=document.body;
     const over=()=>{if(!mus||!B.classList.contains('tn-routing')) return false;const a=mus.getBoundingClientRect(),w0=this.wxr&&this.wxr.getBoundingClientRect(),b=w0&&w0.width?w0:this.beta.getBoundingClientRect();return a.width&&b.width&&a.right>b.left-8;};
-    B.classList.remove('tn-l1t1','tn-l1t2');if(over()){B.classList.add('tn-l1t1');if(over()) B.classList.add('tn-l1t2');}}
+    B.classList.remove('tn-l1t1','tn-l1t2');if(!col&&over()){B.classList.add('tn-l1t1');if(over()) B.classList.add('tn-l1t2');}}
   /* long song names: the name (and the artist) slowly scroll instead of being cut off; Arabic/Hebrew scroll the other way */
   try{document.querySelectorAll('#tn-mus .t b,#tn-mus .t span').forEach(el=>{
     const w=el.querySelector('i.mq');
@@ -153,6 +178,20 @@ TN.Layout.prototype.tick=function(){
     if(!wide){if(b.classList.contains('tn-incol')){b.classList.remove('tn-incol');b.style.top='';b.removeAttribute('data-lbl');}continue;}
     if(!shown){continue;}
     b.classList.add('tn-incol');if(lbl) b.setAttribute('data-lbl',lbl);b.style.top=(y+(id==='tn-end'?6:0))+'px';y+=70;n++;}
+  /* (Dec 20) the driver-side column: each card under the one before it, 10 px apart (see the tn-lcol rules above) */
+  try{const k=window.TN_UIK||1,ids=['status','tn-bar','tn-search','tn-mus'],S=['left','top','right','bottom','width','max-width'];
+    if(col){let yy=14;
+      for(const id of ids){const e=document.getElementById(id);if(!e) continue;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden') continue;
+        e.style.setProperty('top',yy+'px','important');const h=e.getBoundingClientRect().height/k;if(h) yy+=h+10;
+        if(id==='tn-search'){const rs=document.getElementById('tn-res');if(rs) rs.style.setProperty('top',(yy-10+6)+'px','important');}}
+      /* the zoom buttons just under the round buttons, or beside them when the column is long */
+      const zi=document.getElementById('zin'),zo=document.getElementById('zout');
+      if(zi&&zo){const bar=document.getElementById('tn-bbar'),lim=((bar&&bar.getBoundingClientRect().top)||innerHeight-88)/k-8;let zy=y;let zr=20;
+        if(zy+130>lim){zy=96;zr=90;}
+        zi.style.setProperty('top',zy+'px','important');zo.style.setProperty('top',(zy+68)+'px','important');zi.style.setProperty('right',zr+'px','important');zo.style.setProperty('right',zr+'px','important');}
+      this.colWas=true;}
+    else if(this.colWas){this.colWas=false;   /* (rotated to portrait, or a narrow window: the cards go back to their own places) */
+      for(const id of ids.concat(['tn-res','zin','zout'])){const e=document.getElementById(id);if(e) for(const p of S.concat(['top'])) e.style.removeProperty(p);}}}catch(e){}
   this.rcol.style.display='none';   /* (v22: round buttons, no panel behind them) */
   try{this.radarPos();}catch(e){}
   this.bbar.style.display=wide?'block':'none';
@@ -173,9 +212,9 @@ TN.Layout.prototype.quickFill=function(){
   /* too narrow: the weather goes first, then Work; never over the music */
   const q=this.quick,mus=document.getElementById('tn-mus'),B0=document.body;q.classList.remove('c0','c1','c2','c3','c4');
   /* the buttons come first: the music gets narrower (its title scrolls) to leave them room, down to a minimum */
-  if(mus&&!B0.classList.contains('tn-routing')){const k=window.TN_UIK||1,ml=mus.getBoundingClientRect().left,ql=q.getBoundingClientRect().left;
+  if(mus&&!B0.classList.contains('tn-routing')&&!B0.classList.contains('tn-lcol')){const k=window.TN_UIK||1,ml=mus.getBoundingClientRect().left,ql=q.getBoundingClientRect().left;
     if(ml&&ql) mus.style.setProperty('max-width',Math.max(230,(ql-ml)/k-22)+'px','important');}
-  const musR=()=>{let r=0;if(mus) for(const c of mus.children){const b=c.getBoundingClientRect();if(b.width&&getComputedStyle(c).display!=='none') r=Math.max(r,b.right);}return r;};
+  const musR=()=>{let r=0;if(mus&&!B0.classList.contains('tn-lcol')) for(const c of mus.children){const b=c.getBoundingClientRect();if(b.width&&getComputedStyle(c).display!=='none') r=Math.max(r,b.right);}return r;};
   const hit=()=>{const r=musR(),b=q.getBoundingClientRect();return r&&b.width&&r>b.left-14;};
   /* not enough room: first a "Tap to set" button, then tighter buttons, then Work, then the weather */
   if(hit()) q.classList.add('c3');if(hit()) q.classList.add('c4');if(hit()) q.classList.add('c0');if(hit()) q.classList.add('c2');if(hit()) q.classList.add('c1');
