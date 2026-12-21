@@ -139,12 +139,20 @@ TN.Fuel.prototype.pylon=function(b,st,x,z,rd,h){
 TN.Fuel.prototype.hideMap=function(){
   const map=this.scene.map,H=(TN.landmarkHide||[]).filter(h=>String(h.id).startsWith('fuel:'));if(!map||!H.length||!TN.srcFeat) return;
   for(const f of TN.srcFeat(map,'building')){if(f.id==null) continue;const g=f.geometry;if(!g) continue;
+    /* (Dec 21) not a merged shape: at its lower zooms the map joins all the buildings of one height in a tile into ONE feature (335 pieces around the Esso
+       at Place du Commerce); hiding it would hide them all. Those are hidden by the detailed buildings (syncPlain) once their areas are built. */
+    if(g.type==='MultiPolygon'&&g.coordinates.length>2) continue;
     const r=g.type==='Polygon'?g.coordinates[0]:g.type==='MultiPolygon'?g.coordinates[0][0]:null;if(!r||!r.length) continue;
     let x=0,y=0;for(const q of r){x+=q[0];y+=q[1];}const c=TN.toLocal(x/r.length,y/r.length);
     const L=H.some(h=>Math.hypot(c[0]-h.x,c[1]-h.z)<40)?r.map(p=>TN.toLocal(p[0],p[1])):null;
-    if(H.some(h=>Math.hypot(c[0]-h.x,c[1]-h.z)<h.r||(L&&Math.hypot(c[0]-h.x,c[1]-h.z)<40&&TN.inRing&&TN.inRing(h.x,h.z,L)))) try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:f.id},{hide:true});}catch(e){}}
+    /* (Dec 21) the same test as the detailed buildings (TN.hideHit: the canopy's whole rectangle), and with the 'landmarkHide' flag, not 'hide': an area of detailed
+       buildings that is dropped or redone sets 'hide' back to false on its buildings, and the canopy's plain block came back under it until the next pass */
+    const hh=H.find(h=>TN.hideHit?TN.hideHit(h,c[0],c[1],L):Math.hypot(c[0]-h.x,c[1]-h.z)<h.r);
+    if(hh&&!(this.mapHid&&this.mapHid.has(f.id))) try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:f.id},{landmarkHide:true});(this.mapHid||(this.mapHid=new Map())).set(f.id,hh.id);}catch(e){}}
 };
 TN.Fuel.prototype.drop=function(key){const g=this.built.get(key);if(!g) return;this.scene.three.scene.remove(g);g.traverse(o=>{if(o.geometry) o.geometry.dispose();});
+  /* (the map's plain blocks this canopy hid come back) */
+  if(this.mapHid&&this.scene.map) for(const [id,hk] of [...this.mapHid]) if(hk==='fuel:'+key){try{this.scene.map.removeFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},'landmarkHide');}catch(e){}this.mapHid.delete(id);}
   for(const e of (g.userData.extra||[])){this.scene.three.scene.remove(e);e.traverse(o=>{if(o.geometry) o.geometry.dispose();});for(const t of (e.userData.tex||[])) t.dispose();for(const m of (e.userData.mats||[])) m.dispose();}
   this.built.delete(key);
   if(TN.landmarkHide) TN.landmarkHide=TN.landmarkHide.filter(h=>h.id!=='fuel:'+key);};
@@ -178,13 +186,19 @@ TN.Fuel.prototype.update=function(dt,cx,cz){
       const hd=s[4]!=null?s[4]*Math.PI/180:rd.hd;   /* (OSM's canopy direction, or along the road) */
       this.built.set(i,this.make(s,q[0],q[1],hd,rd.h,bi.brand,rd,night));
       /* the map's plain block where OpenStreetMap draws the canopy: left out */
-      if(s[2]&&TN.landmarkHide){TN.landmarkHide.push({id:'fuel:'+i,x:q[0],z:q[1],r:Math.min(s[2],s[3])/2,inside:true});
+      /* (Dec 21) with the canopy's own rectangle (half sizes, long side along the canopy as make() turns it), not only a circle of half its short side */
+      if(s[2]&&TN.landmarkHide&&!TN.landmarkHide.some(h=>h.id==='fuel:'+i)){const h={id:'fuel:'+i,x:q[0],z:q[1],r:Math.min(s[2],s[3])/2,inside:true,hw:s[2]/2,hl:s[3]/2,ux:-Math.sin(hd),uz:Math.cos(hd)};
+        TN.landmarkHide.push(h);
         /* (v1.2: the detailed buildings already drawn there are redrawn without it, and the map's plain box is hidden:
            the canopy was standing on a brick block) */
-        if(TN.CELL) redo.add(Math.floor(s[1]/TN.CELL)+','+Math.floor(s[0]/TN.CELL));hideMap=true;}}
+        redo.add(h);hideMap=true;}}
     const g=this.built.get(i),u=g&&g.userData.under,m=night?M.glow:M.day;if(u&&u.material!==m) u.material=m;
     if(g&&g.userData.nightObjs) for(const o of g.userData.nightObjs) if(o.visible!==night) o.visible=night;
   }
-  const B=TN.buildings;if(B&&B.cells) for(const k of redo) if(B.cells.has(k)){try{if(B.job&&B.job.k===k) B.job=null;B.free(k);}catch(e){}}
+  /* (Dec 21) only the areas that really hold a building under the canopy, whichever area that building is filed in (see Buildings.redoHide) */
+  const B=TN.buildings;if(B&&B.redoHide) for(const h of redo){try{B.redoHide(h);}catch(e){}}
+  /* (the map's plain buildings arrive tile by tile: the ones under a canopy are hidden as soon as their tile is in, not up to 5 s later) */
+  if(!this.srcHook&&this.scene.map){const map=this.scene.map;this.srcHook=true;
+    map.on('sourcedata',e=>{if(e.sourceId!=='openmaptiles'||!e.tile||!this.built.size) return;clearTimeout(this.hmT);this.hmT=setTimeout(()=>{try{this.hideMap();}catch(x){}},120);});}
   if(hideMap||(this.built.size&&performance.now()-(this.hideT||0)>5000)){this.hideT=performance.now();try{this.hideMap();}catch(e){}}
 };

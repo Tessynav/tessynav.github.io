@@ -53,6 +53,8 @@ TN.Names.prototype.facade=function(c){
       if(d>LIM) return;}   /* (Dec 21) a pin a little off never snaps across a road onto a small neighbour; a shop inside the footprint always keeps its building */
     let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
     if(Math.abs(A)/2<25) return;
+    /* (Dec 21) a building that is not drawn (a gas station canopy mapped as a building, a block where a landmark model stands): never a wall for a sign */
+    if(TN.hiddenRing&&TN.hiddenRing(ring)) return;
     const sc=(inside?0:d+3)+(Math.abs(A)/2<120?25:0);   /* (a small house or shed is a worse match than a plaza of the same distance) */
     if(!best||sc<best.sc) best={sc:sc,ring:ring,A:A,H:H};};
   /* (Dec 20) first the buildings our own 3D buildings were drawn from (TN.FOOT: exact polygon and height, 25 m squares, 75 m around the place) */
@@ -145,7 +147,7 @@ TN.Names.prototype.facade=function(c){
   /* where along that wall: the closest point to the place, kept inside its middle part */
   const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];
   let u=((c.x-pick.a[0])*dx+(c.z-pick.a[1])*dz)/(pick.L*pick.L);{const mg=Math.min(0.45,(Math.min(pick.L*0.85,8)/2+0.4)/pick.L);u=Math.max(mg,Math.min(1-mg,u));}
-  return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H,area:Math.abs(best.A)/2};
+  return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H,area:Math.abs(best.A)/2,ring:ring};
 };
 /* (Dec 21) the map's parking lots (polygons with class / subclass / amenity parking) in local x,z, rebuilt only when the map's shapes change */
 TN.Names.prototype.parkRings=function(map){
@@ -402,6 +404,10 @@ TN.Names.prototype.update=function(){
       this.dbg('names v13 | '+this.qpTxt()+' | car '+(this.fb?'map centre (no GPS)':TR.car&&TR.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(()=>{const n=[];for(const k of this.items.values()){if(k.nm) n.push(k.nm);if(n.length>=2) break;}return n.length?' ('+n.join(', ')+')':'';})()+(()=>{try{const B=TN.buildings,lg=TN.fromLocal?TN.fromLocal(car.x,car.z):null;if(!B||!lg) return '';const ck=Math.floor(lg[0]/TN.CELL)+','+Math.floor(lg[1]/TN.CELL),key=Math.floor(Math.floor(lg[0]/TN.CELL)/4)+'_'+Math.floor(Math.floor(lg[1]/TN.CELL)/4),P=B.tp&&B.tp.get(key),e=B.cells&&B.cells.get(ck);return ' | bld pack '+key+' '+(P?(P.st||'ok'):'none')+' cell '+(e?(e.mesh?(e.mesh.visible?'drawn':'hidden'):'nomesh'):'absent')+' n '+(P&&P.raw&&P.raw.get(ck)?(P.raw.get(ck).list?P.raw.get(ck).list.length:(P.raw.get(ck).recs||[]).length):'-');}catch(e){return ' | bld ?';}})()+(this.perr?' | err '+this.perr:''));}catch(e){}}
   else this.dbg('names '+(this.on&&!(TN.settings&&TN.settings.names===false)?'no position':'off')+' | '+this.qpTxt()+(this.perr?' | err '+this.perr:''));
   const y0=car&&car.y!=null?car.y:0;this._nn=0;this._na=0;
+  /* (Dec 21) when the areas left out change (a canopy arrives after the signs went up), a sign on the wall of a building now left out is taken down and placed again */
+  {const hs=TN.hideSig?TN.hideSig():'';if(hs!==this.hsig){this.hsig=hs;
+    for(const [id,F] of [...(this.fc||[])]){if(!F||!F.ring||!TN.hiddenRing(F.ring)) continue;this.fc.delete(id);const it=this.items.get(id);
+      if(it){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);}}}}
   for(const [id,c] of want){let it=this.items.get(id);
     /* (a pole sign chosen while the map's buildings were still arriving: look again for its wall every few seconds) */
     if(it&&it.pole&&now-(it.ft||it.t0||0)>3000){it.ft=now;let F=null;try{F=this.facade(c);}catch(e){}

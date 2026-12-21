@@ -812,7 +812,20 @@ TN.Scene.prototype.styleMap=function(){
       paint:{'fill-extrusion-color':TN.farBuildingColor(0),'fill-extrusion-height':['case',hidden,0,['max',['coalesce',['get','render_height'],8],['+',['coalesce',['feature-state','lift'],0],2]]],
         'fill-extrusion-base':['case',hidden,0,['max',['coalesce',['get','render_min_height'],0],['coalesce',['feature-state','lift'],0]]],'fill-extrusion-opacity':1}});
   }
-  for(const l of map.getStyle().layers) if(l.type==='fill-extrusion'&&l.id!=='tn-buildings') map.setLayoutProperty(l.id,'visibility','none');
+  /* (Dec 21) the map's own window tile (fill-extrusion-pattern, below) is painted on the TOPS of the plain buildings too: their roofs were a checkerboard of
+     windows (the strip malls beside the Esso at Place du Commerce, while the detailed buildings were on their way). A thin solid lid, 3 cm over each plain
+     roof, in the detailed buildings' roof colour, covers it; it is only 4 cm tall, so it never shows as a band on the walls. Same buildings, same hiding. */
+  if(!map.getLayer('tn-buildings-roof')){
+    const hidden=['any',['boolean',['feature-state','hide'],false],['boolean',['feature-state','landmarkHide'],false]];
+    const top=['max',['coalesce',['get','render_height'],8],['+',['coalesce',['feature-state','lift'],0],2]];
+    map.addLayer({id:'tn-buildings-roof',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,
+      paint:{'fill-extrusion-color':TN.farRoofColor(0),'fill-extrusion-height':['case',hidden,0,['+',top,0.03]],'fill-extrusion-base':['case',hidden,0,['-',top,0.01]],'fill-extrusion-opacity':1}});
+    /* (it is shown and hidden with tn-buildings, wherever that is switched: buildings.js, intro.js, settings.js) */
+    try{map.setLayoutProperty('tn-buildings-roof','visibility',map.getLayoutProperty('tn-buildings','visibility')||'visible');}catch(e){}
+    if(!map.tnRoofSync){map.tnRoofSync=true;const slp=map.setLayoutProperty.bind(map);
+      map.setLayoutProperty=function(id,k,v,o){const r=slp(id,k,v,o);if(id==='tn-buildings'&&k==='visibility'&&this.getLayer('tn-buildings-roof')) slp('tn-buildings-roof',k,v,o);return r;};}
+  }
+  for(const l of map.getStyle().layers) if(l.type==='fill-extrusion'&&l.id!=='tn-buildings'&&l.id!=='tn-buildings-roof') map.setLayoutProperty(l.id,'visibility','none');
   /* (Nov 22) the far buildings (past the detailed ones, about 1 km) get rows of windows instead of plain walls: a small
      wall-and-windows tile painted on them, lit windows at night. ?farwin=0 keeps them plain */
   try{if(!(typeof location!=='undefined'&&/[?&]farwin=0/.test(location.search))&&!map.hasImage('tn-win-d')){
@@ -943,6 +956,7 @@ TN.Scene.prototype.applyNight=function(nt){
     this.applyGround(nt);
     {const wet=(this.weather&&this.weather.rain)||0;for(const k of ['road','curb']) if(this.mats[k]){this.tintMat(k,this.mats[k]);if(wet>0) this.mats[k].color.multiplyScalar(1-0.22*Math.min(1,wet+0.3));}}
     this.map.setPaintProperty('tn-buildings','fill-extrusion-color',TN.farBuildingColor(nt));
+    if(this.map.getLayer('tn-buildings-roof')) this.map.setPaintProperty('tn-buildings-roof','fill-extrusion-color',TN.farRoofColor(nt));
     if(this.farWin){const w=nt>0.5?'tn-win-n':'tn-win-d';if(this.farWinNow!==w){this.farWinNow=w;this.map.setPaintProperty('tn-buildings','fill-extrusion-pattern',w);}}
   }catch(e){}
   this.setNight(nt);
@@ -961,6 +975,11 @@ TN.NIGHTFAR=TN.SOFTNIGHT?'#5c5f80':'#4e5463';
 TN.farBuildingColor=function(nt){
   const d=c=>TN.mix(c,TN.NIGHTFAR||'#4e5463',nt*0.75);
   return ['step',['coalesce',['get','render_height'],8],d('#b47862'),13,d('#cfc6b4'),32,d('#a7b4c1')];
+};
+/* (Dec 21) the plain buildings' roof lid: the detailed buildings' flat roof colour (snow-white in winter, light grey otherwise), darkened like the walls at night */
+TN.farRoofColor=function(nt){
+  let w=false;try{w=!!(TN.winterNow&&TN.winterNow());}catch(e){}
+  return TN.mix(w?'#f4f6fa':'#e2e6ec',TN.NIGHTFAR||'#4e5463',(nt||0)*0.75);
 };
 TN.mix=function(a,b,t){
   const pa=[1,3,5].map(i=>parseInt(a.substr(i,2),16)),pb=[1,3,5].map(i=>parseInt(b.substr(i,2),16));

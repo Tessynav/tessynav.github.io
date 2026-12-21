@@ -255,9 +255,27 @@ TN.addFootprint=function(ring,H){
 TN.Buildings.prototype.footFromPack=function(k){
   const [cx,cy]=k.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4),P=this.tp&&this.tp.get(key);
   if(!P||P.st!=='ok') return;const raw=P.raw.get(k);if(!raw||raw.foot) return;raw.foot=true;
-  if(raw.list){for(const b of raw.list) if(b.B<1) TN.addFootprint(b.ring,b.H);}
+  /* (Dec 21) not the ones left out (a gas station canopy mapped as a building): their footprint pushed the car out from under the canopy and gave the signs a wall that isn't drawn */
+  if(raw.list){for(const b of raw.list) if(b.B<1&&!TN.hiddenRing(b.ring)) TN.addFootprint(b.ring,b.H);}
   else if(raw.recs){const ox=P.o[0],oy=P.o[1];
-    for(const r of raw.recs){if(r[1]/10>=1) continue;let x=r[2],y=r[3];const ring=[TN.toLocal(ox+x/1e6,oy+y/1e6)];for(let q=4;q<r.length;q+=2){x+=r[q];y+=r[q+1];ring.push(TN.toLocal(ox+x/1e6,oy+y/1e6));}TN.addFootprint(ring,r[0]/10);}}
+    for(const r of raw.recs){if(r[1]/10>=1) continue;let x=r[2],y=r[3];const ring=[TN.toLocal(ox+x/1e6,oy+y/1e6)];for(let q=4;q<r.length;q+=2){x+=r[q];y+=r[q+1];ring.push(TN.toLocal(ox+x/1e6,oy+y/1e6));}if(!TN.hiddenRing(ring)) TN.addFootprint(ring,r[0]/10);}}
+};
+/* (Dec 21) a hide area added after its buildings were drawn (a gas station canopy whose data arrives after the area was built): only the areas holding a
+   building it leaves out are built again, found by the building's FIRST CORNER (how our tiles file it) and its MIDDLE (how the map's are filed); before,
+   only the area of the canopy's middle was redone, so a block filed in the next area stayed under the canopy for good. Its footprint is forgotten too.
+   When nothing drawn falls in it, nothing is redone (an area redone shows the map's plain buildings for a moment). Returns the number of areas redone. */
+TN.Buildings.prototype.redoHide=function(h){
+  const F=TN.FOOT,ks=new Set(),C=TN.CELL;if(!F||!h) return 0;
+  const hit=new Set();
+  for(let gx=Math.floor((h.x-45)/25);gx<=Math.floor((h.x+45)/25);gx++) for(let gz=Math.floor((h.z-45)/25);gz<=Math.floor((h.z+45)/25);gz++){
+    const L=F.get(gx+','+gz);if(!L) continue;
+    for(const e of L){if(hit.has(e)) continue;const r=e.r;let cx=0,cz=0;for(const p of r){cx+=p[0];cz+=p[1];}cx/=r.length;cz/=r.length;
+      if(!TN.hideHit(h,cx,cz,r)) continue;hit.add(e);
+      for(const p of [r[0],[cx,cz]]){const ll=TN.fromLocal(p[0],p[1]);ks.add(Math.floor(ll[0]/C)+','+Math.floor(ll[1]/C));}}}
+  for(const e of hit) for(let gx=Math.floor(e.x0/25);gx<=Math.floor(e.x1/25);gx++) for(let gz=Math.floor(e.z0/25);gz<=Math.floor(e.z1/25);gz++){
+    const L=F.get(gx+','+gz);if(!L) continue;const i=L.indexOf(e);if(i>=0) L.splice(i,1);}
+  for(const k of ks){if(this.job&&this.job.k===k) this.job=null;if(this.cells.has(k)||(this.vsup&&this.vsup.has(k))) this.free(k);}
+  return ks.size;
 };
 TN.outOfBuilding=function(x,z){
   const F=TN.FOOT;if(!F) return null;const L=F.get(Math.floor(x/25)+','+Math.floor(z/25));if(!L) return null;
@@ -404,14 +422,27 @@ TN.Buildings.prototype.palette=function(H,seed,area,cls){
   return pick(['#5D738A','#6E8499','#7A90A6','#5D738A']);
 };
 TN.inRing=TN.inRing||function(x,z,R){let c=false;for(let i=0,j=R.length-1;i<R.length;j=i++){const a=R[i],b=R[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/((b[1]-a[1])||1e-9)+a[0]) c=!c;}return c;};
+/* (Dec 21) is a building (middle cx,cz, ring) left out by one hide area h (a landmark model, a gas station canopy)? Its middle within h.r; or, for a
+   canopy (h.inside), the canopy's middle inside the building, or the building's middle under the canopy's own rectangle (h.hw x h.hl half sizes, long
+   side along h.ux,h.uz, 1 m margin). The circle alone was half the canopy's SHORT side: on a long canopy (11 x 34 m at the Esso, Place du Commerce)
+   a block under one end was kept and the canopy stood on a brick building. Shared with the background builder and fuel.js / names.js. */
+TN.hideHit=function(h,cx,cz,ring){
+  const dx=cx-h.x,dz=cz-h.z,d=Math.hypot(dx,dz);if(d<h.r) return true;
+  if(!h.inside||d>=40) return false;
+  if(h.hl&&Math.abs(dx*h.ux+dz*h.uz)<=h.hl+1&&Math.abs(dz*h.ux-dx*h.uz)<=h.hw+1) return true;
+  return !!(ring&&TN.inRing(h.x,h.z,ring));};
+TN.hiddenRing=function(ring){
+  const H=TN.landmarkHide;if(!H||!H.length||!ring||ring.length<3) return false;
+  let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1];}cx/=ring.length;cz/=ring.length;
+  return H.some(h=>TN.hideHit(h,cx,cz,ring));};
+/* (the hide areas as they stand, to tell whether a building job finished in the background was made with the current ones) */
+TN.hideSig=function(){return (TN.landmarkHide||[]).map(h=>h.id+'@'+Math.round(h.x)+','+Math.round(h.z)).join('|');};
 TN.Buildings.prototype.addBuilding=function(G,b,J){
   let ring=b.ring;let n=ring.length;if(n<3) return;
   const map=this.scene.map,fs=b.id!=null?{source:'openmaptiles',sourceLayer:'building',id:b.id}:null;
-  /* a building where one of our landmark models stands (the stadium's stands, for example): left out */
-  if(TN.landmarkHide&&TN.landmarkHide.length){let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1];}cx/=n;cz/=n;
-    /* (Nov 21: or, for a gas station canopy, any building the canopy's middle stands inside: the map's outline of a
-       canopy is often a little off from OpenStreetMap's, so its centre was missed and a brick block held the canopy up) */
-    if(TN.landmarkHide.some(h=>Math.hypot(cx-h.x,cz-h.z)<h.r||(h.inside&&Math.hypot(cx-h.x,cz-h.z)<40&&TN.inRing(h.x,h.z,ring)))){if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}return;}}
+  /* a building where one of our landmark models stands (the stadium's stands, for example), or under a gas station canopy: left out */
+  /* (Nov 21: for a canopy, also any building the canopy's middle stands inside: the map's outline of a canopy is often a little off from OpenStreetMap's) */
+  if(TN.hiddenRing(ring)){if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}return;}
   /* a building standing in the river or a lake (like the house beside the Champlain Bridge): left out */
   if(this.inWater&&this.inWater(ring)){if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}return;}
   /* a station roof over the REM tracks, mapped as a solid building: left out (the REM station is drawn instead) */
@@ -759,6 +790,8 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
      doesn't come back, it's built here as before */
   if(this.job&&this.job.wait){
     const J=this.job;
+    /* (Dec 21) made with hide areas that have changed since (a canopy that arrived meanwhile): thrown away, the area is simply built again */
+    if(J.res&&J.hs!==TN.hideSig()){this.job=null;return;}
     if(J.res){const t0=performance.now();this.job=null;try{this.footFromPack(J.k);}catch(e){}const mesh=this.finishTyped(J.res);if(mesh) this.scene.three.scene.add(mesh);
       this.cells.set(J.k,{mesh:mesh,n:J.res.n,t:now,tries:J.tries,ids:[]});TN.prof('buildings',performance.now()-t0);}
     /* no answer yet: the background builder can be busy for a while (working out heights when a lot of map arrives,
@@ -834,10 +867,10 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     if(P.st==='loading'){this.lastStart=now;return;}
     if(P.st==='ok'){const raw=P.raw.get(best.k);P.used=Date.now();
       if(raw&&!raw.done&&raw.recs&&raw.recs.length){this.lastStart=now;
-        const id=++RW.id,J={k:best.k,wait:true,t:now,tries:best.tries};this.job=J;
+        const id=++RW.id,J={k:best.k,wait:true,t:now,tries:best.tries,hs:TN.hideSig()};this.job=J;
         RW.pend.set(id,(R,err)=>{if(err||!R) J.fail=true;else{J.res=R;this.bgFails=0;}});
         /* (Nov 21: the areas to leave out (landmark models, gas station canopies) go along: the background builder has its own copy of everything and was building them anyway) */
-        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside}))});}catch(e){J.fail=true;}
+        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0}))});}catch(e){J.fail=true;}
         return;}}}}
   const tl=this.tileList(best.k,lng,lat,(+best.k.split(',')[0]+0.5)*TN.CELL,(+best.k.split(',')[1]+0.5)*TN.CELL);
   if(tl===null){this.lastStart=now;return;}   /* (that tile is still on its way: try again shortly) */
