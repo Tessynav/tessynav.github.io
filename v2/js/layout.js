@@ -88,29 +88,39 @@ TN.Layout=function(){
   'body.tn-l1 .maplibregl-ctrl-bottom-right,body.tn-l1 .maplibregl-ctrl-bottom-left{bottom:88px!important}'+   /* (the map credits stay visible, above the bar) */
   '}'+
   'body.tn-film.tnh-ui :is(#tn-bbar,#tn-rcol,#tn-beta){visibility:hidden!important}'+
-  /* (Dec 20) Tesla landscape screen (768 px and wider, landscape): a driver-side column on the left, 340 px wide, 14 px from the edge, 10 px between its cards:
-     the street name or the turn card, the search box and the music card. The rest of the map stays open. tick() sets body.tn-lcol and the tops. */
-  '@media (min-width:768px) and (orientation:landscape){'+
-  'body.tn-l1.tn-lcol :is(#status,#tn-bar,#tn-search,#tn-mus){position:absolute!important;left:14px!important;right:auto!important;bottom:auto!important;width:340px!important;min-width:0!important;max-width:340px!important;box-sizing:border-box!important;margin:0!important;transform:none!important}'+
-  'body.tn-l1.tn-lcol #status{border-radius:16px!important;padding:11px 16px!important;font-size:17px!important;background:'+P+'!important;box-shadow:0 2px 10px rgba(0,0,0,.25)}'+
-  'body.tn-l1.tn-lcol #tn-search{border-radius:16px!important;height:54px;box-shadow:0 2px 10px rgba(0,0,0,.25)}body.tn-l1.tn-lcol #tn-search input{font-size:17px}'+
-  'body.tn-l1.tn-lcol #tn-res{left:14px!important;right:auto!important;width:340px!important;max-height:calc(100vh - 230px)!important}'+
-  'body.tn-l1.tn-lcol #tn-bar{border-radius:16px!important;box-shadow:0 2px 10px rgba(0,0,0,.25)}'+
-  'body.tn-l1.tn-lcol #tn-mus{height:auto!important;padding:8px 12px!important;border-radius:16px!important;background:'+P+'!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:0 2px 10px rgba(0,0,0,.25)!important;color:var(--tn-text)!important}'+
-  'html[data-theme="teslaDay"] body.tn-l1.tn-lcol #tn-mus{border-color:rgba(0,0,0,.1)!important}body.tn-l1.tn-lcol #tn-mus::before{display:none}'+
-  /* Record / Trips: bottom left, above the bar, 48 px high */
-  'body.tn-l1.tn-lcol :is(#rec,#trips){top:auto!important;bottom:100px!important;height:48px;min-height:48px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;padding:0 18px!important;font-size:16px!important;font-weight:700;border-radius:24px!important}'+
-  'body.tn-l1.tn-lcol #rec{left:14px!important;min-width:120px}body.tn-l1.tn-lcol #trips{left:148px!important;min-width:84px}'+
-  /* the speed: big, bold, readable at a glance */
-  'body.tn-l1.tn-lcol #speed{font-size:52px!important;font-weight:800!important;letter-spacing:-1px;min-width:150px!important;padding:6px 8px!important}'+
-  'body.tn-l1.tn-lcol #speed small{font-size:19px!important;font-weight:700!important;opacity:.85!important;letter-spacing:0}'+
-  /* touch targets: 60 px round buttons (the +/- as well), a clear edge on dark and light maps */
-  'body.tn-l1.tn-lcol :is(#zin,#zout){width:60px!important;height:60px!important;min-width:0!important;padding:0!important;right:16px!important;left:auto!important;bottom:auto!important;border-radius:50%!important;font-size:30px!important;font-weight:600;line-height:1;display:flex;align-items:center;justify-content:center;border:1px solid rgba(255,255,255,.2)!important;box-shadow:0 4px 14px rgba(0,0,0,.4)!important;background:rgb(var(--tn-panel-rgb) / var(--tn-gA,.94))!important}'+
-  'body.tn-l1.tn-lcol .tn-incol{border-color:rgba(255,255,255,.22)!important}html[data-theme="teslaDay"] body.tn-l1.tn-lcol :is(.tn-incol,#zin,#zout){border-color:rgba(0,0,0,.14)!important}'+
-  'body.tn-l1.tn-lcol .tn-incol[data-lbl]::after{font-size:11px;font-weight:700;color:var(--tn-text);opacity:.9}'+
-  /* the map credit: in the far bottom right corner, above the bar */
-  'body.tn-l1.tn-lcol .maplibregl-ctrl-bottom-right{right:0!important;left:auto!important}body.tn-l1.tn-lcol .maplibregl-ctrl-attrib{max-width:46vw;text-align:right;margin:0!important}'+
-  '}';
+  /* (Dec 20) all screen sizes: glass buttons with a clear edge, bold labels, a bold speed, the map credit in the bottom-right corner.
+     tick() adds body.tn-lcol (landscape, 560 px and wider: a driver-side column on the left, 320-340 px wide, 12 px from the edge),
+     body.tn-lwide (the same, 768 px and wider: also the zoom buttons under the round ones) and body.tn-pcol (portrait narrower than 768 px:
+     the cards stacked at the top). Each card goes under the one before it, 10 px apart. */
+  '';
+  const ALL=
+  'body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#zin,#zout,#rec,#trips){min-width:48px;min-height:48px;border:1px solid rgba(255,255,255,.22)!important;box-shadow:0 3px 12px rgba(0,0,0,.35)!important}'+
+  'html[data-theme="teslaDay"] body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#zin,#zout,#rec,#trips){border-color:rgba(0,0,0,.14)!important;box-shadow:0 3px 10px rgba(0,0,0,.18)!important}'+
+  'body.tn-l1 :is(#tn-fbbtn,#tn-report,#tn-compass b,#btn){font-weight:700!important}body.tn-l1 .tn-incol[data-lbl]::after{font-size:11px;font-weight:700;color:var(--tn-text);opacity:.9}'+
+  'body.tn-l1 :is(#zin,#zout){font-size:28px!important;font-weight:600}'+
+  'body.tn-l1 :is(#rec,#trips){display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:48px;padding:0 18px!important;font-size:16px!important;font-weight:700;border-radius:24px!important}'+
+  'body.tn-l1 #speed{font-size:46px!important;font-weight:800!important;letter-spacing:-1px;line-height:1!important}body.tn-l1 #speed small{font-size:18px!important;font-weight:700!important;opacity:.85!important;letter-spacing:0}'+
+  'body.tn-l1 .maplibregl-ctrl-bottom-right{right:0!important;left:auto!important}body.tn-l1 .maplibregl-ctrl-attrib{max-width:46vw;text-align:right;margin:0!important}';
+  const COLS=
+  /* the cards of the column (landscape) or of the stack (portrait) */
+  'body.tn-l1:is(.tn-lcol,.tn-pcol) :is(#status,#tn-bar,#tn-search,#tn-mus){position:absolute!important;left:12px!important;right:auto!important;bottom:auto!important;min-width:0!important;box-sizing:border-box!important;margin:0!important;transform:none!important}'+
+  'body.tn-l1.tn-lcol :is(#status,#tn-bar,#tn-search,#tn-mus){width:clamp(320px,40vw,340px)!important;max-width:340px!important}'+
+  'body.tn-l1.tn-pcol :is(#status,#tn-bar,#tn-search,#tn-mus){width:calc(100vw - 24px)!important;max-width:calc(100vw - 24px)!important}body.tn-l1.tn-pcol #status{width:auto!important;max-width:calc(100vw - 24px)!important}'+
+  'body.tn-l1:is(.tn-lcol,.tn-pcol) #status{border-radius:16px!important;padding:11px 16px!important;font-size:17px!important;background:'+P+'!important;box-shadow:0 2px 10px rgba(0,0,0,.25)}'+
+  'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-search{border-radius:16px!important;height:54px;box-shadow:0 2px 10px rgba(0,0,0,.25)}body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-search input{font-size:17px}'+
+  'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-res{left:12px!important;right:auto!important;max-height:calc(100vh - 230px)!important}body.tn-l1.tn-lcol #tn-res{width:clamp(320px,40vw,340px)!important}body.tn-l1.tn-pcol #tn-res{width:calc(100vw - 24px)!important}'+
+  'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-bar{border-radius:16px!important;box-shadow:0 2px 10px rgba(0,0,0,.25)}'+
+  'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-mus{height:auto!important;padding:8px 12px!important;border-radius:16px!important;background:'+P+'!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:0 2px 10px rgba(0,0,0,.25)!important;color:var(--tn-text)!important}'+
+  'html[data-theme="teslaDay"] body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-mus{border-color:rgba(0,0,0,.1)!important}body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-mus::before{display:none}'+
+  /* Record / Trips: bottom left above the bottom bar in landscape; under the cards in portrait (tick sets the top) */
+  'body.tn-l1.tn-lcol :is(#rec,#trips){top:auto!important;bottom:100px!important}body.tn-l1.tn-lcol #rec{left:12px!important;min-width:120px}body.tn-l1.tn-lcol #trips{left:146px!important;min-width:84px}'+
+  'body.tn-l1.tn-pcol:not(.tn-routing) #rec{left:12px!important;min-width:120px}body.tn-l1.tn-pcol:not(.tn-routing) #trips{left:146px!important;min-width:84px}'+
+  /* 768 px and wider: the speed bigger, the zoom buttons round like the others */
+  'body.tn-l1.tn-lwide #speed{font-size:52px!important;min-width:150px!important;padding:6px 8px!important}'+
+  'body.tn-l1.tn-lwide :is(#zin,#zout){width:60px!important;height:60px!important;min-width:0!important;padding:0!important;right:20px!important;left:auto!important;bottom:auto!important;border-radius:50%!important;display:flex;align-items:center;justify-content:center;background:rgb(var(--tn-panel-rgb) / var(--tn-gA,.94))!important}'+
+  'body.tn-l1.tn-short.tn-lwide :is(.tn-incol,#zin,#zout){width:52px!important;height:52px!important}body.tn-l1.tn-short.tn-lwide .tn-incol[data-lbl]::after{display:none}body.tn-l1.tn-short.tn-lwide .tn-incol[data-lbl]{padding-bottom:0!important}'+
+  'body.tn-l1.tn-lwide .tn-incol{border-color:rgba(255,255,255,.22)!important}html[data-theme="teslaDay"] body.tn-l1.tn-lwide .tn-incol{border-color:rgba(0,0,0,.14)!important}';
+  st.textContent+=ALL+COLS;
   document.head.appendChild(st);
   const mk=(id)=>{let e=document.getElementById(id);if(!e){e=document.createElement('div');e.id=id;document.body.appendChild(e);}return e;};
   this.bbar=mk('tn-bbar');this.rcol=mk('tn-rcol');this.beta=mk('tn-beta');this.quick=mk('tn-quick');this.quick.onclick=ev=>this.quickTap(ev);this.wxr=mk('tn-wxr');this.wxr.onclick=ev=>{ev.stopPropagation();this.wxCard();};
@@ -122,8 +132,9 @@ TN.Layout.COL=[['tn-viewbtn',''],['tn-compass',''],['btn','Me'],['tn-mute',''],[
 TN.Layout.prototype.tick=function(){
   if(!this.on) return;
   const wide=innerWidth>=760;
-  const col=wide&&!!(window.matchMedia&&matchMedia('(min-width:768px) and (orientation:landscape)').matches);
-  document.body.classList.toggle('tn-lcol',col);
+  const mm=q=>!!(window.matchMedia&&matchMedia(q).matches),land=mm('(orientation:landscape)'),
+    col=land&&innerWidth>=560,lwide=col&&innerWidth>=768,pcol=!land&&innerWidth<760;
+  document.body.classList.toggle('tn-lcol',col);document.body.classList.toggle('tn-lwide',lwide);document.body.classList.toggle('tn-pcol',pcol);
   /* the arrival time, copied from the turn banner (which keeps doing the work) */
   try{const e=document.querySelector('#tn-bar .eta'),d=document.querySelector('#tn-bar .dst');
     let eh=e?e.innerHTML:'';
@@ -172,26 +183,41 @@ TN.Layout.prototype.tick=function(){
     keep.forEach(k=>ci.appendChild(k));}}catch(e){}
   if(document.body.classList.contains('tn-routing')) try{this.wxDrive();}catch(e){}
   if(wide&&document.body.classList.contains('tn-routing')) try{this.wxRoute();}catch(e){}else if(this.wxr) this.wxr.classList.remove('ok');
-  let y=84+6,n=0;
+  let y=84+6,n=0,cn=0;
+  /* (Dec 20) the right buttons: down the right edge, and when the screen is not tall enough (a phone on its side, or the bottom bar in the way)
+     into a second and third column to the left, never into the bottom bar */
+  const short=innerHeight<480,step=short?58:70;document.body.classList.toggle('tn-short',short);
+  const putc=(b,extra,base)=>{const k=window.TN_UIK||1,bar=document.getElementById('tn-bbar'),br=bar&&bar.getBoundingClientRect(),
+      lim=((br&&br.height)?br.top:innerHeight)/k-8,h=short?52:60;
+    if(y+h>lim&&y>100){y=96;cn++;}
+    b.style.setProperty('top',(y+extra)+'px','important');
+    if(cn) b.style.setProperty('right',(base+cn*(h+12))+'px','important');else b.style.removeProperty('right');
+    y+=step;};
   for(const [id,lbl] of TN.Layout.COL){const b=document.getElementById(id);if(!b) continue;
     const cs=getComputedStyle(b),shown=cs.display!=='none'&&cs.visibility!=='hidden'&&!b.hidden;
     if(!wide){if(b.classList.contains('tn-incol')){b.classList.remove('tn-incol');b.style.top='';b.removeAttribute('data-lbl');}continue;}
     if(!shown){continue;}
-    b.classList.add('tn-incol');if(lbl) b.setAttribute('data-lbl',lbl);b.style.top=(y+(id==='tn-end'?6:0))+'px';y+=70;n++;}
-  /* (Dec 20) the driver-side column: each card under the one before it, 10 px apart (see the tn-lcol rules above) */
-  try{const k=window.TN_UIK||1,ids=['status','tn-bar','tn-search','tn-mus'],S=['left','top','right','bottom','width','max-width'];
-    if(col){let yy=14;
+    b.classList.add('tn-incol');if(lbl) b.setAttribute('data-lbl',lbl);putc(b,id==='tn-end'?6:0,22);n++;}
+  /* (Dec 20) the driver-side column (landscape) or the stack (portrait phone): each card under the one before it, 10 px apart */
+  try{const k=window.TN_UIK||1,ids=['status','tn-bar','tn-search','tn-mus'],S=['left','top','right','bottom','width','max-width'],B=document.body;
+    if(col||pcol){let yy=pcol?12:12;
       for(const id of ids){const e=document.getElementById(id);if(!e) continue;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden') continue;
         e.style.setProperty('top',yy+'px','important');const h=e.getBoundingClientRect().height/k;if(h) yy+=h+10;
         if(id==='tn-search'){const rs=document.getElementById('tn-res');if(rs) rs.style.setProperty('top',(yy-10+6)+'px','important');}}
-      /* the zoom buttons just under the round buttons, or beside them when the column is long */
+      if(pcol){   /* Record / Trips under the last card (not while navigating: they keep their own place then) */
+        const rc=document.getElementById('rec'),tp=document.getElementById('trips');
+        for(const e of [rc,tp]){if(!e) continue;if(B.classList.contains('tn-routing')) e.style.removeProperty('top');else e.style.setProperty('top',yy+'px','important');}}
+      /* (portrait phone) the right buttons: a stack from the bottom up, above the speed, never under the cards; into a second column when it is too tall */
+      if(!wide){const order=['zout','zin','tn-end','tn-fbbtn','tn-report','tn-mute','btn','tn-compass','tn-viewbtn'],ih=innerHeight/k,start=pcol?ih-96:ih-52,lim=pcol?yy+4:70;let yb=start,c2=0;
+        for(const id of order){const e=document.getElementById(id);if(!e) continue;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden') continue;
+          const h=e.getBoundingClientRect().height/k||56;if(yb-h<lim&&yb<start-1){yb=start;c2++;}
+          e.style.setProperty('top',(yb-h)+'px','important');e.style.setProperty('bottom','auto','important');e.style.setProperty('right',(12+c2*66)+'px','important');yb-=h+8;}}
+      /* the zoom buttons just under the round buttons, or beside them when the column is long (768 px and wider) */
       const zi=document.getElementById('zin'),zo=document.getElementById('zout');
-      if(zi&&zo){const bar=document.getElementById('tn-bbar'),lim=((bar&&bar.getBoundingClientRect().top)||innerHeight-88)/k-8;let zy=y;let zr=20;
-        if(zy+130>lim){zy=96;zr=90;}
-        zi.style.setProperty('top',zy+'px','important');zo.style.setProperty('top',(zy+68)+'px','important');zi.style.setProperty('right',zr+'px','important');zo.style.setProperty('right',zr+'px','important');}
+      if(lwide&&wide&&zi&&zo){putc(zi,0,20);putc(zo,0,20);}
       this.colWas=true;}
-    else if(this.colWas){this.colWas=false;   /* (rotated to portrait, or a narrow window: the cards go back to their own places) */
-      for(const id of ids.concat(['tn-res','zin','zout'])){const e=document.getElementById(id);if(e) for(const p of S.concat(['top'])) e.style.removeProperty(p);}}}catch(e){}
+    else if(this.colWas){this.colWas=false;   /* (changed shape: the cards go back to their own places) */
+      for(const id of ids.concat(['tn-res','zin','zout','rec','trips','tn-end','tn-fbbtn','tn-report','tn-mute','btn','tn-compass','tn-viewbtn'])){const e=document.getElementById(id);if(e) for(const p of S.concat(['top'])) e.style.removeProperty(p);}}}catch(e){}
   this.rcol.style.display='none';   /* (v22: round buttons, no panel behind them) */
   try{this.radarPos();}catch(e){}
   this.bbar.style.display=wide?'block':'none';
