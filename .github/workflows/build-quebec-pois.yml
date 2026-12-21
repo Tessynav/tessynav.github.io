@@ -1,0 +1,22 @@
+name: Build Quebec POIs
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 6 1 * *'      # monthly
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.12'}
+      - name: Build v2/data/quebec-pois.json from OpenStreetMap
+        run: python3 scripts/build_quebec_pois.py v2/data/quebec-pois.json
+      - name: Commit
+        run: |
+          ls -l v2/data/quebec-pois.json
+          git config user.name "pois-bot"; git config user.email "pois-bot@users.noreply.github.com"
+          git add v2/data/quebec-pois.json; git commit -m "data: Quebec POIs rebuilt from OpenStreetMap" || echo nothing; git push

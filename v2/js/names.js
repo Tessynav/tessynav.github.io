@@ -236,16 +236,46 @@ TN.Names.kindOf=function(cat,name,brand){
   if(!c&&(brand||/^(banque|boutique|cafe|café|restaurant|pizz|pharm|marché|marche|depanneur|dépanneur)\b/i.test(n))) return 'shop';
   return null;
 };
+/* (Dec 21) the whole of Quebec in one small file (data/quebec-pois.json, built from OpenStreetMap by .github/workflows/build-quebec-pois.yml): the same rows as the places tiles
+   [name, category, brand, lon, lat], loaded once and filed in the same 0.02 degree squares. A square is drawn from it at once; the Montreal tiles (places/) are merged in when they arrive. */
+TN.Names.prototype.prep=function(r){
+  if(TN.Names.SKIP.test(r[0])) return null;const q=TN.toLocal(r[3],r[4]);
+  const cls=TN.Names.kindOf(r[1],r[0],r[2]);if(!cls) return null;let nm=r[0].replace(/\s+#?\d{2,5}$/,'').replace(/\s+/g,' ').trim();if(nm.length<2||nm.length>30) return null;
+  return {name:nm,cls:cls,x:q[0],z:q[1],brand:r[2]||''};
+};
+TN.Names.prototype.loadQc=function(){
+  if(this.qcT) return;this.qcT=1;
+  fetch('./data/quebec-pois.json').then(r=>r.ok?r.json():null).then(j=>{
+    if(!j||!j.length) return;const G=TN.Names.GRID,m=new Map();
+    for(const r of j){const k=Math.floor(r[3]/G)+'_'+Math.floor(r[4]/G);let L=m.get(k);if(!L){L=[];m.set(k,L);}L.push(r);}
+    this.qcRaw=m;this.qc=new Map();this.plOk=true;
+    /* tiles already asked for: their square is filled from the file now */
+    if(this.pl) for(const k of [...this.pl.keys()]){const cur=this.pl.get(k);this.pl.set(k,this.mergeQc(k,(cur||[]).filter(p=>!p.q)));}
+  }).catch(()=>{this.qcT=0;});
+};
+/* the file's rows of one square, made ready once */
+TN.Names.prototype.qcList=function(k){
+  if(!this.qcRaw) return [];let L=this.qc.get(k);if(L) return L;L=[];
+  for(const r of (this.qcRaw.get(k)||[])){const p=this.prep(r);if(p){p.q=1;L.push(p);}}this.qc.set(k,L);return L;
+};
+/* a square's list: the Overture tile's places, plus the file's places that are not the same shop (within 30 m, or the same name within 80 m) */
+TN.Names.prototype.mergeQc=function(k,list){
+  const Q=this.qcList(k);if(!Q.length) return list;const out=list.slice();
+  for(const q of Q){let dup=false;const qn=q.name.toLowerCase();
+    for(const p of list){const dd=(p.x-q.x)**2+(p.z-q.z)**2;if(dd<900||(dd<6400&&p.name.toLowerCase()===qn)){dup=true;break;}}
+    if(!dup) out.push(q);}
+  return out;
+};
 TN.Names.prototype.loadPlaces=function(car){
+  this.loadQc();
   const G=TN.Names.GRID,ll=TN.fromLocal(car.x,car.z);if(!ll) return;
   this.pl=this.pl||new Map();const cx=Math.floor(ll[0]/G),cy=Math.floor(ll[1]/G);
   for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++){
-    const k=(cx+a)+'_'+(cy+b);if(this.pl.has(k)) continue;this.pl.set(k,null);
+    const k=(cx+a)+'_'+(cy+b);if(this.pl.has(k)) continue;this.pl.set(k,this.qcRaw?this.mergeQc(k,[]):null);   /* (from the file at once when it is loaded) */
     /* (the tiles sit at the site root: /places/; if that is a 404, the same folder next to the app, ../places/ from /v2/) */
     fetch('/places/'+k+'.json').then(r=>r.ok?r:fetch('../places/'+k+'.json')).then(r=>r.ok?r.json():[]).then(j=>{
-      const list=[];for(const r of (j||[])){if(TN.Names.SKIP.test(r[0])) continue;const q=TN.toLocal(r[3],r[4]);
-        const cls=TN.Names.kindOf(r[1],r[0],r[2]);if(!cls) continue;let nm=r[0].replace(/\s+#?\d{2,5}$/,'').replace(/\s+/g,' ').trim();if(nm.length<2||nm.length>30) continue;list.push({name:nm,cls:cls,x:q[0],z:q[1],brand:r[2]||''});}
-      this.pl.set(k,list);this.plOk=true;}).catch(e=>{this.perr=String(e&&e.message||e).slice(0,40);this.pl.set(k,[]);});}
+      const list=[];for(const r of (j||[])){const p=this.prep(r);if(p) list.push(p);}
+      this.pl.set(k,this.mergeQc(k,list));this.plOk=true;}).catch(e=>{this.perr=String(e&&e.message||e).slice(0,40);this.pl.set(k,this.mergeQc(k,[]));});}
   if(this.pl.size>60){const keep=new Set();for(let a=-2;a<=2;a++) for(let b=-2;b<=2;b++) keep.add((cx+a)+'_'+(cy+b));
     for(const k of this.pl.keys()) if(!keep.has(k)) this.pl.delete(k);}
 };
@@ -311,7 +341,7 @@ TN.Names.prototype.update=function(){
         for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
         lst.push(c);}}catch(e){}}
-    try{if((!this.plOk&&lst.length===0)||(this.fb&&lst.length<6)) this.loadOverpass(pos);   /* (Dec 21: with the map's centre as the search point, Overpass also fills thin tiles) */   /* (Dec 20: back on, with the places tiles) */   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
+    try{if((!this.plOk&&lst.length===0)||(this.fb&&lst.length<6&&!this.qcRaw)) this.loadOverpass(pos);   /* (Dec 21: with the map's centre as the search point, Overpass also fills thin tiles) */   /* (Dec 20: back on, with the places tiles) */   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
     try{for(const c of this.pickOverpass(pos)){
       if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
       lst.push(c);}}catch(e){}
