@@ -44,7 +44,7 @@ TN.Names.prototype.facade=function(c){
   let fs;try{fs=TN.srcFeat(map,'building');}catch(e){return null;}
   if(!fs||!fs.length) return null;
   let bb=this.bbc;if(!bb||bb.fs!==fs){bb={fs:fs,box:new Array(fs.length)};this.bbc=bb;}
-  const ll=TN.fromLocal(c.x,c.z),pad=c.cls==='fuel'?0.0004:0.0002;let best=null;
+  const ll=TN.fromLocal(c.x,c.z),pad=0.0011;   /* (Dec 20) 65 m is about 0.0006 deg north-south and 0.0009 deg east-west here: look at every building box that close */let best=null;
   for(let i=0;i<fs.length;i++){
     let B=bb.box[i];
     if(B===undefined){B=null;const g=fs[i].geometry;
@@ -60,10 +60,10 @@ TN.Names.prototype.facade=function(c){
       if(!inside){d=1e9;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
         const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz,u=L?Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/L)):0;
         d=Math.min(d,Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz));}
-        if(d>(c.cls==='fuel'?30:2.5)) continue;}   /* (Dec 7: a bank 'on' a supermarket's wall: only a place that really stands in the building gets its wall) */
+        if(d>65) continue;}   /* (Dec 20: a shop within 65 m of a building wall (SAQ in a plaza, a unit across its parking lot) belongs to that building; the post sign is only for places with no building within 65 m) */   /* (Dec 7: a bank 'on' a supermarket's wall: only a place that really stands in the building gets its wall) */
       let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
       if(Math.abs(A)/2<25) continue;                                  /* (sheds and tiny pieces) */
-      const sc=(inside?0:d)+(inside?0:3);if(!best||sc<best.sc) best={sc:sc,ring:ring,A:A,H:+(fs[i].properties||{}).render_height||6};}}
+      const sc=(inside?0:d+3)+(Math.abs(A)/2<120?25:0);   /* (a small house or shed is a worse match than a plaza of the same distance) */if(!best||sc<best.sc) best={sc:sc,ring:ring,A:A,H:+(fs[i].properties||{}).render_height||6};}}
   if(!best) return null;
   /* the wall that faces the street: for each wall, how near the nearest road is just outside it */
   const ring=best.ring,sgn=best.A>0?1:-1;let pick=null;
