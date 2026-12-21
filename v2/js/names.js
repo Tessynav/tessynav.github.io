@@ -103,17 +103,29 @@ TN.Names.prototype.facade=function(c){
     const u=Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/(L*L))),d=Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz);
     if(d<minD) minD=d;
     walls.push({a:a,b:b,L:L,nx:nx,nz:nz,cx0:cx0,cz0:cz0,d:d,dot:(c.x-cx0)*nx+(c.z-cz0)*nz});}
-  const near=walls.filter(w=>w.d<=minD+8);
+  /* (Dec 20) walls within 26 m of the nearest one compete; a wall's score (lower wins) = its distance from the shop - 0.45 x its length (to 45 m) + a front penalty:
+     0 for a parking aisle or a primary/secondary/tertiary street in front, 20 when no road is seen in front, 25-45 for a residential or service street (a back street),
+     +12 for a wall that does not face a shop standing outside the building */
+  const near=walls.filter(w=>w.d<=minD+26);
   const mk=(w,sc,dr)=>({sc:sc,a:w.a,b:w.b,L:w.L,nx:w.nx,nz:w.nz,dr:dr});
-  for(const w of near){if(w.dot>-0.2&&(!pick||w.d<pick.sc)) pick=mk(w,w.d,0);}
-  if(!pick){
-    for(const w of near){let bs=1e9,bd=0;const {cx0,cz0,nx,nz}=w;try{net.near(cx0+nx*0.3,cz0+nz*0.3,150,(v,kk)=>{const r=TN.seg(v,kk,cx0,cz0);if(r.qx==null) return;
+  const shopIn=TN.pip(c.x,c.z,ring);
+  const cpen2=v=>{const cl=String(v.cls||''),nm=!!v.name;
+    if(/parking|aisle/.test(cl)) return 0;
+    if(/^(primary|secondary|tertiary)/.test(cl)) return 0;
+    if(/motorway|trunk/.test(cl)) return 60;
+    if(/^residential|living_street/.test(cl)) return 35;
+    if(/service|driveway|alley/.test(cl)) return nm?25:45;
+    return nm?15:30;};
+  for(const w of near){
+    let fp=null,bd=0;const {cx0,cz0,nx,nz}=w;
+    try{net.near(cx0+nx*0.3,cz0+nz*0.3,150,(v,kk)=>{const r=TN.seg(v,kk,cx0,cz0);if(r.qx==null) return;
       const vx=r.qx-cx0,vz=r.qz-cz0,vl=Math.hypot(vx,vz);if(vl<0.5) return;
       if((vx*nx+vz*nz)/vl<=0.35) return;
       if(crosses(cx0+nx*0.3,cz0+nz*0.3,r.qx,r.qz)) return;
-      const e=Math.max(0,r.d-TN.width(v)/2),s2=e+cpen(v);if(s2<bs){bs=s2;bd=e;}});}catch(e){}
-      if(bs<1e9&&(!pick||bs<pick.sc)) pick=mk(w,bs,bd);}
-    if(!pick) for(const w of near){if(!pick||w.d<pick.sc) pick=mk(w,w.d,0);}}
+      const e=Math.max(0,r.d-TN.width(v)/2),q=cpen2(v)+e*0.1;if(fp===null||q<fp){fp=q;bd=e;}});}catch(e){}
+    if(fp===null) fp=20;
+    const sc=w.d-Math.min(w.L,45)*0.45+fp+((!shopIn&&w.dot<=-0.2)?12:0);
+    if(!pick||sc<pick.sc) pick=mk(w,sc,bd);}
   if(!pick||pick.dr>140) return null;   /* (Dec 20: 140 m, not 45: a plaza set back behind its parking lot still gets its front wall; service roads and aisles count as roads here) */
   /* where along that wall: the closest point to the place, kept inside its middle part */
   const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];
