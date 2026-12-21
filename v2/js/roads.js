@@ -103,6 +103,13 @@ TN.Net.prototype.addPackJob=function*(key,P){
     rec.ids.add(r[0]);if(!this.ways.has(r[0])){const w=this.makeWay(r,true);if(w) this.ways.set(w.id,w);}
   }
   /* parking lots (outlines), from road tiles v3 */
+  /* (Dec 21) bus lanes, from OpenStreetMap (see TN.busLaneTags): [way id, edges], edges a list of [direction, side] (see drawBusLanes) */
+  for(const r of P.bl||[]){(this.busLanes=this.busLanes||new Map()).set(r[0],r[1]);}
+  /* (Dec 21) cycle tracks from the live map: [id, lng/lat pairs]; only used to paint the green crossings where they cross a street */
+  for(const r of P.cy||[]){this.cycles=this.cycles||new Map();if(this.cycles.has(r[0])) continue;
+    const f=r[1],pts=[];for(let i=0;i+1<f.length;i+=2) pts.push(TN.toLocal(f[i],f[i+1]));if(pts.length<2) continue;
+    let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const q of pts){if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<z0)z0=q[1];if(q[1]>z1)z1=q[1];}
+    this.cycles.set(r[0],{pts:pts,bb:[x0-2,x1+2,z0-2,z1+2]});}
   rec.pk=new Set();this.parkings=this.parkings||new Map();
   for(const r of P.pk||[]){if(++n%40===0) yield;
     rec.pk.add(r[0]);if(this.parkings.has(r[0])) continue;
@@ -1504,6 +1511,8 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
     if(a>=0) this.drawRem(L,w,a,P.length-1);
     yield* pause();
   }
+  /* (Dec 21) green bike crossings where a cycle track crosses a street */
+  if(this.cycles&&this.cycles.size){try{this.drawBikeCrossings(L,cb,inCell);}catch(e){}yield* pause();}
   const sigDone=new Set();let nmk=0;
   if(this.marks) for(const m of this.marks.values()){
     if(++nmk%2000===0) yield* pause();
@@ -1705,6 +1714,57 @@ if(typeof document!=='undefined'){
       if(list.length&&!net.job&&!net.inAdd){const n=net.addLots(list);if(n&&TN.lotSupp) TN.lotSupp.n=(TN.lotSupp.n||0)+n;}}
     catch(e){if(sup.bad++<3) console.warn('parking-lot supplement',e);}
     sup.busy=false;},2500);
+  /* (Dec 21) paint the road tiles do not carry: cycle tracks from the live map's transportation layer (for the green crossings), and reserved
+     bus lanes from OpenStreetMap (Overpass, tags only, for the ways in a 0.02 degree square around the map's centre; our road pieces have
+     the same ids). They go in as one more road pack, like the parking lots above, and the areas they touch are built again. */
+  const ps={seen:new Set(),cells:new Set(),busy:false,ovT:-1e9,ovBad:0,ep:0};TN.paintSupp=ps;
+  const EPS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
+  const busFetch=async(map,net)=>{
+    const c=map.getCenter(),gx=Math.floor(c.lng/0.02),gy=Math.floor(c.lat/0.02),k=gx+'_'+gy;
+    if(ps.cells.has(k)||performance.now()-ps.ovT<15000||performance.now()<ps.ovBad) return [];
+    ps.cells.add(k);ps.ovT=performance.now();
+    const mk='tn_buslanes1_'+k;let j=null;
+    try{const s=sessionStorage.getItem(mk);if(s) j=JSON.parse(s);}catch(e){}
+    if(!j){
+      const bb=(gy*0.02).toFixed(3)+','+(gx*0.02).toFixed(3)+','+(gy*0.02+0.02).toFixed(3)+','+(gx*0.02+0.02).toFixed(3);
+      const ql='[out:json][timeout:12];('+['bus:lanes','bus:lanes:forward','bus:lanes:backward','psv:lanes','psv:lanes:forward','psv:lanes:backward','lanes:bus','lanes:psv','lanes:bus:forward','lanes:bus:backward','busway','busway:right','busway:left','busway:both'].map(k=>'way[highway]["'+k+'"]('+bb+');').join('')+');out tags;';
+      try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),14000);
+        const r=await fetch(EPS[ps.ep%EPS.length]+'?data='+encodeURIComponent(ql),{signal:ctl.signal});clearTimeout(tm);
+        if(!r.ok) throw new Error('HTTP '+r.status);j=JSON.parse(await r.text());
+        try{sessionStorage.setItem(mk,JSON.stringify({elements:(j.elements||[]).map(e=>({id:e.id,tags:e.tags}))}));}catch(e){}}
+      catch(e){ps.cells.delete(k);ps.ep++;ps.ovBad=performance.now()+(ps.ep%EPS.length?3000:60000);return [];}}
+    const rows=[];
+    for(const el of (j&&j.elements)||[]){if(!el.tags||(net.busLanes&&net.busLanes.has(el.id))) continue;const E=TN.busLaneTags(el.tags);if(E.length) rows.push([el.id,E]);}
+    return rows;};
+  const cycFromMap=map=>{const out=[];let fs=[];try{fs=TN.srcFeat(map,'transportation')||[];}catch(e){}
+    for(const ft of fs){const p=ft.properties||{};if(p.class!=='path'||p.subclass!=='cycleway'||p.brunnel||(p.layer|0)!==0) continue;
+      const g=ft.geometry;if(!g) continue;
+      for(const ln of (g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[])){if(!ln||ln.length<2) continue;
+        const id='c'+Math.round(ln[0][0]*1e5)+'_'+Math.round(ln[0][1]*1e5)+'_'+Math.round(ln[ln.length-1][0]*1e5)+'_'+Math.round(ln[ln.length-1][1]*1e5);
+        if(ps.seen.has(id)) continue;ps.seen.add(id);
+        const f=[];for(const q of ln) f.push(q[0],q[1]);out.push([id,f]);if(out.length>=400) return out;}}
+    return out;};
+  TN.Net.prototype.addPaint=function(cy,bl){
+    if(!cy.length&&!bl.length) return 0;
+    const chg=new Set(),P=this.PACK||4;
+    const mark=(x0,x1,z0,z1)=>{const la=TN.fromLocal(x0,z0),lb=TN.fromLocal(x1,z1);
+      const ca=Math.floor(Math.min(la[0],lb[0])/TN.CELL),cb2=Math.floor(Math.max(la[0],lb[0])/TN.CELL),ra=Math.floor(Math.min(la[1],lb[1])/TN.CELL),rb=Math.floor(Math.max(la[1],lb[1])/TN.CELL);
+      for(let i=Math.floor(ca/P);i<=Math.floor(cb2/P);i++) for(let j=Math.floor(ra/P);j<=Math.floor(rb/P);j++) chg.add(i+'_'+j);};
+    for(const r of cy){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i+1<r[1].length;i+=2){const q=TN.toLocal(r[1][i],r[1][i+1]);if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<z0)z0=q[1];if(q[1]>z1)z1=q[1];}mark(x0,x1,z0,z1);}
+    for(const r of bl){const w=this.ways.get(r[0]);if(w) mark(w.bb[0],w.bb[1],w.bb[2],w.bb[3]);}
+    this.addPack('mp'+(this._mp=(this._mp||0)+1),{cy:cy,bl:bl},true);
+    for(const k of chg) (this.changed=this.changed||[]).push(k);
+    this.ver++;
+    return cy.length+bl.length;};
+  setInterval(async()=>{
+    const net=TN.netInst;if(!net||ps.busy||net.job||net.inAdd||!net.packs||!net.packs.size||TN.ROAD_PAINT===false) return;
+    const map=getMap();if(!map||typeof map.getCenter!=='function'||!TN.srcFeat) return;
+    ps.busy=true;
+    try{const cy=cycFromMap(map);let bl=[];try{bl=await busFetch(map,net);}catch(e){}
+      if((cy.length||bl.length)&&!net.job&&!net.inAdd) net.addPaint(cy,bl);
+      else if(cy.length) for(const r of cy) ps.seen.delete(r[0]);}
+    catch(e){if(ps.bad=(ps.bad||0)+1,ps.bad<3) console.warn('road paint supplement',e);}
+    ps.busy=false;},3000);
 }
 /* painted parking spaces along parking aisles, only where the space lies inside a mapped parking lot */
 TN.Net.prototype.drawStalls=function(L,w,runs){
@@ -1958,7 +2018,9 @@ TN.Net.prototype.drawLights=function(L,w,runs){
       TN.quad(G,[hx-rx*0.28-ux*0.13,top-0.37,hz-rz*0.28-uz*0.13],[hx+rx*0.28-ux*0.13,top-0.37,hz+rz*0.28-uz*0.13],
                 [hx+rx*0.28+ux*0.13,top-0.37,hz+rz*0.28+uz*0.13],[hx-rx*0.28+ux*0.13,top-0.37,hz-rz*0.28+uz*0.13],[0.9,0.66,0.38]);
       /* a wide pool of light (about 13 m) with a smooth fade, so neighbouring lamps blend into a lit street */
-      TN.glowDisc(G,x+rx*2.4,y0+0.22,z+rz*2.4,15,[0.26,0.2,0.11,0.04,0],[0,0.25,0.5,0.78,1],gc,'flat',ux,uz);
+      /* (Dec 21: about 40 % softer, and centred further out over the road: the old pools, added on top of each other, washed the sidewalks out to white
+         and the red bus lanes along the curb to pale salmon) */
+      TN.glowDisc(G,x+rx*3.2,y0+0.22,z+rz*3.2,15,[0.16,0.125,0.07,0.026,0],[0,0.25,0.5,0.78,1],gc,'flat',ux,uz);
       /* the lamp itself shines: a soft halo around the head, seen from any side */
       TN.glowDisc(G,hx,top-0.3,hz,0.8,[0.72,0.36,0.08,0],[0,0.25,0.6,1],[1,0.72,0.4],'ball',ux,uz);
     }
@@ -2983,6 +3045,168 @@ TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
     }
   }
 };
+/* ---- (Dec 21) paint on the asphalt: street names, reserved bus lanes, green bike crossings ---- */
+/* lettering lying flat on the road: centred on (cx,cz) at height y, reading along (fx,fz), the letters' tops towards (ux,uz). lh sets the
+   letter width (capitals lh wide per 1.4 units, like strokeText), st stretches them along (ux,uz): capitals are lh*st tall. th: stroke width.
+   Squeezed (in its reading direction only) to maxW metres if wider. Returns the width. */
+TN.flatText=function(G,str,cx,y,cz,fx,fz,ux,uz,lh,th,col,maxW,st){
+  st=st||1;const lay=TN.textLay(str),u0=lh/1.4;let f=1;
+  if(maxW&&lay.w*u0>maxW) f=maxW/(lay.w*u0);
+  const u=u0*f,vs=u0*st,h=1.4*vs,t=th,x0=-lay.w*u/2;
+  const Pt=(a,b)=>[cx+fx*a+ux*b,y,cz+fz*a+uz*b];
+  const seg=(xa,ya,xb,yb)=>{const dx=xb-xa,dy=yb-ya,l=Math.hypot(dx,dy);
+    const ex=l>1e-6?dx/l*t/2:t/2,ey=l>1e-6?dy/l*t/2:0,px=l>1e-6?-dy/l*t/2:0,py=l>1e-6?dx/l*t/2:t/2;
+    TN.quad(G,Pt(xa-ex+px,ya-ey+py),Pt(xb+ex+px,yb+ey+py),Pt(xb+ex-px,yb+ey-py),Pt(xa-ex-px,ya-ey-py),col);};
+  for(const it of lay.l){const strokes=it.g.s.slice();if(it.m) for(const m of TN.FONT.MARK[it.m]) strokes.push(m);
+    for(const line of strokes) for(let k=0;k<line.length-1;k++){const p=line[k],q=line[k+1];
+      seg(x0+(it.x+p[0])*u,p[1]*vs-h/2,x0+(it.x+q[0])*u,q[1]*vs-h/2);}}
+  return lay.w*u;
+};
+/* the name as painted: the usual Montréal short forms (Boul., Av., Ch., St-/Ste-), without Ouest/Est, "Rue" left out unless a particle follows it */
+TN.roadLabel=function(n){let s=String(n||'').trim();
+  s=s.replace(/^Boulevard\s+/i,'Boul. ').replace(/^Avenue\s+/i,'Av. ').replace(/^Chemin\s+/i,'Ch. ').replace(/^Route\s+/i,'Rte ').replace(/^Montée\s+/i,'Mtée ')
+     .replace(/\bSainte-/g,'Ste-').replace(/\bSaint-/g,'St-').replace(/\s+(Ouest|Est|Nord|Sud)$/i,'');
+  if(/^Rue\s+/i.test(s)&&!/^Rue\s+(de|du|des|la|le|les|l'|d')\b/i.test(s)) s=s.replace(/^Rue\s+/i,'');
+  return s;};
+TN.NAME_CLS=/^(primary|secondary|tertiary|minor)$/;
+TN.NAME_X=/^(motorway|trunk|primary|secondary|tertiary|minor)$/;
+/* the street's own name, painted in white along its lane before each junction with another street, read by the drivers coming up to it:
+   one per direction, in the innermost lane on the driver's right (the middle lane of a one-way street). Kept clear of the junction, its
+   crosswalk and stop line (8 m past the crossing street's edge, 19 m at least: the turn arrows are 15 m before it) and of any other road;
+   only on straight stretches long enough to hold it. The street is followed back across its earlier pieces (the map splits streets mid-block,
+   e.g. where a bus lane starts), up to the previous junction. */
+TN.Net.prototype.drawStreetNames=function(L,w,a,b,P,N,H,hwJ){
+  if(!w.name||w.ramp||w.br||w.tun||w.pa||w.dw||!TN.NAME_CLS.test(w.cls||'')) return;
+  const txt=TN.roadLabel(w.name);if(!txt||txt.length>34) return;
+  const net=this,W=TN.width(w),nL=w.lanes||Math.max(1,Math.round(W/3.4));
+  const lw=w.ow?W/nL:(W/2)/Math.max(1,Math.floor(nL/2));
+  const lhA=Math.min(1.35,lw*0.42);if(lhA<1.0) return;   /* (letters 1-1.35 m across the lane) */
+  const SX=1.35,nat=TN.textW(txt,lhA*SX);   /* (letters 1.35 times longer along the road, so they read from the driver's seat) */
+  const len=Math.min(nat,22);if(nat>len/0.62) return;   /* (22 m at most, squeezed at most to 62 %) */
+  const hOf=(v,j)=>v.hs?v.hs[j]:(v.br?v.H:0);
+  /* is point j of piece v a junction with another street (not the same street carrying on)? the crossing street's half width, or -1 */
+  const jx=(v,j)=>{let ow=-1;for(const [u] of (this.keys.get(v.keys[j])||[])){
+      if(u===v||u.tun||u.pa||u.dw||!TN.NAME_X.test(u.cls||'')||(u.name&&u.name===v.name)) continue;ow=Math.max(ow,TN.width(u)/2);}
+    return ow;};
+  /* the piece of the same street that traffic comes from at the end point j of v (exactly one, on the ground) */
+  const prevPiece=(v,j)=>{const l=(this.keys.get(v.keys[j])||[]).filter(([u,ui])=>u!==v&&!u.tun&&!u.br&&!u.ramp&&u.name===v.name&&(ui===0||ui===u.pts.length-1)&&
+      (!u.ow||(ui===u.pts.length-1)===(u.ow!==-1)));
+    if(l.length!==1) return null;const [u,ui]=l[0];return {u:u,k:ui,d:ui===0?-1:1};};
+  /* the street behind point j (traffic moving along d), as a list of points, back to the previous junction or 70 m */
+  const back=(j,d)=>{const out=[[P[j][0],P[j][1],hOf(w,j),0]];let D=0,cur=w,k=j,dd=d,g=0;
+    while(D<70&&g++<60){const k2=k-dd;
+      if(k2<0||k2>=cur.pts.length){const pp=prevPiece(cur,k);if(!pp) break;cur=pp.u;k=pp.k;dd=pp.d;continue;}
+      const p=cur.pts[k2];D+=Math.hypot(p[0]-cur.pts[k][0],p[1]-cur.pts[k][1]);out.push([p[0],p[1],hOf(cur,k2),D]);k=k2;
+      if(jx(cur,k)>=0) break;}
+    return out;};
+  const at=(Q,s)=>{let i=0;while(i<Q.length-2&&Q[i+1][3]<s) i++;const A=Q[i],B=Q[i+1],sg=B[3]-A[3]||1,t=Math.max(0,Math.min(1,(s-A[3])/sg));
+    return [A[0]+(B[0]-A[0])*t,A[1]+(B[1]-A[1])*t,A[2]+(B[2]-A[2])*t];};
+  for(const dir of (w.ow?[w.ow===-1?-1:1]:[1,-1])){
+    for(let j=0;j<P.length;j++){
+      const ij=dir>0?j-1:j;if(ij<a||ij>=b||ij<0||ij>P.length-2) continue;   /* (drawn by the cell that has the piece's last stretch before the junction) */
+      const ow=jx(w,j);if(ow<0) continue;
+      const B=Math.max(ow+8,19);   /* (clear of the junction, its crosswalk and stop line, and the turn arrows 15 m before it) */
+      const Q=back(j,dir),lim=Q[Q.length-1][3];if(lim<B+len+6) continue;
+      const p1=at(Q,B),p2=at(Q,B+len),pm=at(Q,B+len/2);
+      const cl=Math.hypot(p1[0]-p2[0],p1[1]-p2[1])||1,fx=(p1[0]-p2[0])/cl,fz=(p1[1]-p2[1])/cl;   /* (the way traffic moves) */
+      if(Math.abs((pm[0]-p2[0])*fz-(pm[1]-p2[1])*fx)>0.7) continue;   /* (a bend) */
+      if(Math.max(p1[2],p2[2],pm[2])>0.3) continue;
+      const ux=fz,uz=-fx;   /* (the driver's left: the letters' tops) */
+      const o=w.ow?(nL%2?0:lw/2):lw/2;   /* (to the driver's right) */
+      const cx=pm[0]-ux*o,cz=pm[1]-uz*o,y=pm[2]+0.065;
+      let bad=false;
+      for(const f of [-0.5,-0.25,0,0.25,0.5]){const x=cx+fx*len*f,z=cz+fz*len*f;if(net.onCrossing(w,x,z,y-0.065,fx,fz)){bad=true;break;}}
+      if(!bad&&this.marks) for(const m of this.marks.values()){if(m.kind!=='c') continue;const vx=m.x-cx,vz=m.z-cz;if(Math.abs(vx)>40||Math.abs(vz)>40) continue;
+        if(Math.abs(vx*fx+vz*fz)<len/2+4&&Math.abs(vx*ux+vz*uz)<W/2+2){bad=true;break;}}
+      if(bad) continue;
+      TN.flatText(L.mark,txt,cx,y,cz,fx,fz,ux,uz,lhA*SX,Math.max(0.2,lhA*0.19),TN.C.white,len,1/SX);
+    }
+  }
+};
+/* reserved bus lanes (OpenStreetMap bus:lanes, psv:lanes, lanes:bus, busway=lane...): the lane is painted terracotta red, cut at every
+   crossing street, with "BUS" in white 25 m into each piece and every 80 m after. E: [direction, side]: direction 1 along the drawing, -1 against it, 0 the one-way
+   piece's own traffic; side R / L of that traffic. */
+/* (vertex colours are taken as linear and brightened to sRGB on screen: these two are stored linear, so the screen shows exactly #A94438 and #2E9E5B) */
+TN.hexLin=function(h){return TN.hex(h).map(c=>c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4));};
+TN.BUS_RED=TN.hexLin('#A94438');TN.BIKE_GREEN=TN.hexLin('#2E9E5B');
+TN.Net.prototype.drawBusLanes=function(L,w,a,b,P,N,H,hwJ){
+  const E=this.busLanes.get(w.id);if(!E||!E.length) return;
+  const W=TN.width(w),n=w.lanes||Math.max(1,Math.round(W/3.4)),lw=Math.min(3.6,Math.max(2.8,W/Math.max(1,n))),tdir=w.ow===-1?-1:1,net=this,G=L.mark;
+  for(const [d,sd] of E){
+    const t=d===0?tdir:d;if(w.ow&&t!==tdir) continue;
+    const e=(sd==='L'?1:-1)*t;   /* (+N is left of the drawing direction; the right of traffic moving along t is -t) */
+    for(let i=a;i<b;i++){const s0=w.cum[i],len=w.cum[i+1]-s0;if(len<0.05) continue;
+      const k=Math.max(1,Math.ceil(len/3)),sx=(P[i+1][0]-P[i][0])/len,sz=(P[i+1][1]-P[i][1])/len;
+      const at=(u,o)=>{const hw=hwJ(i)+(hwJ(i+1)-hwJ(i))*u,oo=o(hw),A=[P[i][0]+N[i][0]*oo,P[i][1]+N[i][1]*oo],B=[P[i+1][0]+N[i+1][0]*oo,P[i+1][1]+N[i+1][1]*oo];
+        return [A[0]+(B[0]-A[0])*u,H(i)+(H(i+1)-H(i))*u+0.055,A[1]+(B[1]-A[1])*u];};
+      const oOut=hw=>e*(hw-0.3),oIn=hw=>e*(hw-Math.min(lw,hw*2-0.6)),oMid=hw=>e*(hw-lw/2);
+      for(let m=0;m<k;m++){const u0=m/k,u1=(m+1)/k,c=at((u0+u1)/2,oMid);
+        if(net.onCrossing(w,c[0],c[2],c[1]-0.055,sx,sz)) continue;
+        TN.quad(G,at(u0,oOut),at(u1,oOut),at(u1,oIn),at(u0,oIn),TN.BUS_RED);}
+    }
+    /* "BUS", read by the bus driver: letters across the lane, 2.4 m long */
+    for(let s=25;s<=w.L-22;s+=80){const sT=t>0?s:w.L-s;   /* (s: metres from where the traffic enters the piece; clear of the turn arrows near its end) */
+      let i=0;while(i<P.length-2&&w.cum[i+1]<sT) i++;if(i<a||i>=b) continue;
+      const pm=TN.wayPt(w,sT,0),pl=TN.wayPt(w,sT,1),pf=TN.wayPt(w,sT+1,0);if(!pm||!pl||!pf) continue;
+      const lx=pl[0]-pm[0],lz=pl[1]-pm[1],fl=Math.hypot(pf[0]-pm[0],pf[1]-pm[1])||1,fx=(pf[0]-pm[0])/fl*t,fz=(pf[1]-pm[1])/fl*t;
+      const hw=TN.width(w)/2,o=e*(hw-lw/2),cx=pm[0]+lx*o,cz=pm[1]+lz*o,y=(w.hs?w.hs[i]:0)+0.06;
+      if(net.onCrossing(w,cx,cz,y-0.06,fx,fz)) continue;
+      const lh=0.72*lw*1.4/3.56;TN.flatText(G,'BUS',cx,y,cz,-fz,fx,fx,fz,lh,0.2,TN.C.white,0,2.4/lh);
+    }
+  }
+};
+/* bright green bike crossings where a cycle track (from the live map) crosses a street at ground level: a 2.2 m green band across the
+   asphalt along the track, edge to edge, with white dashes (0.5 m, every metre) along both sides. Drawn after the streets' own paint, so the
+   lane lines stop at the band; crosswalks are drawn after it. */
+TN.Net.prototype.drawBikeCrossings=function(L,cb,inCell){
+  const G=L.mark,seen=[];
+  for(const c of this.cycles.values()){
+    if(c.bb[1]<cb[0]||c.bb[0]>cb[1]||c.bb[3]<cb[2]||c.bb[2]>cb[3]) continue;
+    const Q=c.pts;
+    for(let k=0;k<Q.length-1;k++){const A=Q[k],B=Q[k+1],dx=B[0]-A[0],dz=B[1]-A[1],sl=Math.hypot(dx,dz);if(sl<0.2) continue;
+      this.near((A[0]+B[0])/2,(A[1]+B[1])/2,sl/2+2,(w,i)=>{
+        if(w.tun||w.br||w.pa||w.dw||w.ramp||!/^(trunk|primary|secondary|tertiary|minor)$/.test(w.cls||'')) return;
+        const p=w.pts[i],q=w.pts[i+1],rx=q[0]-p[0],rz=q[1]-p[1],den=dx*rz-dz*rx;if(Math.abs(den)<1e-9) return;
+        const t=((p[0]-A[0])*rz-(p[1]-A[1])*rx)/den,u=((p[0]-A[0])*dz-(p[1]-A[1])*dx)/den;
+        if(t<0||t>1||u<0||u>1) return;
+        const X=A[0]+dx*t,Z=A[1]+dz*t;if(!inCell(X,Z)) return;
+        const h=w.hs?w.hs[i]+(w.hs[i+1]-w.hs[i])*u:0;if(h>0.3) return;
+        if(seen.some(s=>Math.hypot(s[0]-X,s[1]-Z)<4)) return;
+        const rl=Math.hypot(rx,rz)||1,nx=-rz/rl,nz=rx/rl,cx=dx/sl,cz=dz/sl,px=-cz,pz=cx;
+        const nc=nx*cx+nz*cz,np=nx*px+nz*pz;if(Math.abs(nc)<0.55) return;   /* (a track running along the street: no crossing) */
+        seen.push([X,Z]);
+        const hw=TN.width(w)/2,bw=2.2,y=h+0.064;
+        const corner=(s,e)=>{const tt=(e-s*np)/nc;return [X+px*s+cx*tt,y,Z+pz*s+cz*tt];};
+        TN.quad(G,corner(-bw/2,-hw),corner(bw/2,-hw),corner(bw/2,hw),corner(-bw/2,hw),TN.BIKE_GREEN);
+        for(const s of [-bw/2-0.12,bw/2+0.12]){const a0=corner(s,-hw),a1=corner(s,hw),L2=Math.hypot(a1[0]-a0[0],a1[2]-a0[2])||1,ex=(a1[0]-a0[0])/L2,ez=(a1[2]-a0[2])/L2,o=0.12,yy=y+0.002;
+          for(let d=0.25;d+0.5<=L2;d+=1.0){const x0=a0[0]+ex*d,z0=a0[2]+ez*d,x1=x0+ex*0.5,z1=z0+ez*0.5;
+            TN.quad(G,[x0+px*o,yy,z0+pz*o],[x1+px*o,yy,z1+pz*o],[x1-px*o,yy,z1-pz*o],[x0-px*o,yy,z0-pz*o],TN.C.white);}}
+      });
+    }
+  }
+};
+/* the bus lanes of one OpenStreetMap way, from its tags: a list of [direction, side] (see drawBusLanes); [] if none */
+TN.busLaneTags=function(t){
+  const ow=(t.oneway==='yes'||t.oneway==='1'||t.junction==='roundabout')?1:t.oneway==='-1'?-1:0;
+  const E=[],add=(d,s)=>{if(!E.some(e=>e[0]===d&&e[1]===s)) E.push([d,s]);};
+  const list=(v,d)=>{if(!v) return;const ls=String(v).split('|'),n=ls.length;
+    ls.forEach((x,i)=>{if(!/^(designated|only)$/.test(x.trim())) return;if(i===n-1) add(d,'R');else if(i===0&&n>1) add(d,'L');});};
+  if(ow) list(t['bus:lanes']||t['psv:lanes'],0);
+  list(t['bus:lanes:forward']||t['psv:lanes:forward'],ow?0:1);
+  if(!ow) list(t['bus:lanes:backward']||t['psv:lanes:backward'],-1);
+  if(!E.length){
+    const num=v=>parseInt(v,10)||0,bw=v=>/^(lane|opposite_lane)$/.test(v||'');
+    const nb=Math.max(num(t['lanes:bus']),num(t['lanes:psv']));
+    if(ow&&nb>0) add(0,'R');
+    if(!ow&&nb>=2){add(1,'R');add(-1,'R');}
+    if(num(t['lanes:bus:forward'])||num(t['lanes:psv:forward'])) add(ow?0:1,'R');
+    if(!ow&&(num(t['lanes:bus:backward'])||num(t['lanes:psv:backward']))) add(-1,'R');
+    if(bw(t.busway)||bw(t['busway:both'])){if(ow) add(0,'R');else{add(1,'R');add(-1,'R');}}
+    if(bw(t['busway:right'])) add(ow?0:1,'R');
+    if(bw(t['busway:left'])){if(ow) add(0,'L');else add(-1,'R');}
+  }
+  return E;
+};
 TN.Net.prototype.drawWay=function(L,w,runs){
   const net=this,P=w.pts,N=this.wayNormals(w),W=TN.width(w),hw=W/2;
   const H=j=>w.hs?w.hs[j]:(w.br?w.H:0);
@@ -3288,6 +3512,8 @@ TN.Net.prototype.drawWay=function(L,w,runs){
     if(L.trk&&!w.tun&&W>=4.5){const nL=w.lanes||Math.max(1,Math.round(W/3.4)),dyT=0.05+(w.ramp?rk*0.004-0.002:rk*0.004)+(Math.abs(w.id|0)%2)*0.001;
       for(let k=0;k<nL;k++){const c=j=>-hwJ(j)+(k+0.5)*WJ[j]/nL;
         for(const sd of [-0.78,0.78]) strip(L.trk,a,b,j=>c(j)+sd+0.21,j=>c(j)+sd-0.21,dyT,[1,1,1]);}}
+    /* (Dec 21) reserved bus lanes: painted first, so the lane lines lie on top of them */
+    if(this.busLanes&&this.busLanes.has(w.id)&&!w.tun) try{this.drawBusLanes(L,w,a,b,P,N,H,hwJ);}catch(e){}
     if(w.ow){
       const n=w.lanes||Math.max(1,Math.round(W/3.4));
       /* drawing direction = driving direction for ow=1; ow=-1 roads are drawn the other way */
@@ -3315,6 +3541,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
     }
     if(w.tl&&!w.tun) try{this.laneArrows(L,w,a,b,P,N,H,hwJ);}catch(e){}
     else if(!w.tl&&!w.tun){try{const it=this.inferLaneTl(w);if(it){const w2=Object.create(w);w2.tl=it;this.laneArrows(L,w2,a,b,P,N,H,hwJ);}}catch(e){}}   /* (Dec 21) no turn:lanes in the tile: arrows from the roads at the junction */
+    if(TN.ROAD_NAMES!==false) try{this.drawStreetNames(L,w,a,b,P,N,H,hwJ);}catch(e){}   /* (Dec 21) the street's name painted on the asphalt before junctions */
     const raised=w.hs?w.hs.some((h,j)=>j>=a&&j<=b&&h>0.3):(w.br&&w.H>0);
     if(raised){
       /* low ramps: solid embankment wall to the ground; higher up: a 1.2 m deck with open space below (so roads
