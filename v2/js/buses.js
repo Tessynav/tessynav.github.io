@@ -249,7 +249,7 @@ TN.Buses.prototype.makeStop=function(st){
   let sp=TN.BusStop&&TN.BusStop.spot(this.net,q[0],q[1],1.3),shelter=false,g=null;
   if(sp&&(sp.major||routes.length>=3)&&TN.BusStop.fits(this.net,sp)) shelter=true;
   else if(TN.BusStop) sp=TN.BusStop.spot(this.net,q[0],q[1],1.1);
-  if(sp&&TN.BusStop) g=TN.BusStop.build({op:TN.BusStop.OPS.STM,shelter:shelter,refs:routes.slice(0,4),flagMat:m,flagAR:1.28,flagH:0.94});
+  if(sp&&TN.BusStop) g=TN.BusStop.build({op:TN.BusStop.OPS.STM,shelter:shelter,refs:routes.slice(0,4),flagMat:m,flagAR:1.28,flagH:0.56});
   if(!g||!sp){   /* (no road found near: the old pole, as before) */
     g=new THREE.Group();if(!this.poleGeo){this.poleGeo=new THREE.CylinderGeometry(0.06,0.06,3.1,8);this.poleGeo.translate(0,1.55,0);this.poleMat=new THREE.MeshLambertMaterial({color:0x9aa3ad});this.signGeo=new THREE.PlaneGeometry(1.2,0.94);}
     g.add(new THREE.Mesh(this.poleGeo,this.poleMat));const f1=new THREE.Mesh(this.signGeo,m);f1.position.set(0,2.62,0.01);g.add(f1);const f2=new THREE.Mesh(this.signGeo,m);f2.position.set(0,2.62,-0.01);f2.rotation.y=Math.PI;g.add(f2);

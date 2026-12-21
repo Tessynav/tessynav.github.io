@@ -325,10 +325,10 @@ TN.BusStop.build=function(o){
   const P=TN.BusStop.parts(op);
   let fm=o.flagMat,ar=o.flagAR||1.28;
   if(!fm){const ft=TN.BusStop.flagTex(op,refs);if(!ft) return null;fm=new T.MeshBasicMaterial({map:ft.tex});own.push(fm);ar=ft.ar;}
-  const fh=Math.min(0.94,o.flagH||0.8),fw=fh*ar;
+  const fh=Math.min(0.94,o.flagH||0.64),fw=fh*ar;   /* (a compact blade) */
   const flag=(px,pz)=>{const pole=new T.Mesh(P.pole,P.poleMat);pole.position.set(px,1.4,pz);grp.add(pole);
     const f=new T.Group(),a=new T.Mesh(new T.PlaneGeometry(fw,fh),fm),b=new T.Mesh(a.geometry,fm);   /* (two faces, one on each side, so it reads from both ways along the street) */
-    a.position.set(0.01,0,fw/2+0.1);a.rotation.y=Math.PI/2;b.position.set(-0.01,0,fw/2+0.1);b.rotation.y=-Math.PI/2;f.add(a);f.add(b);f.position.set(px,2.72-fh/2,pz);grp.add(f);own.push(a.geometry);};
+    a.position.set(0.01,0,fw/2+0.07);a.rotation.y=Math.PI/2;b.position.set(-0.01,0,fw/2+0.07);b.rotation.y=-Math.PI/2;f.add(a);f.add(b);f.position.set(px,2.72-fh/2,pz);grp.add(f);own.push(a.geometry);};
   if(o.shelter){
     for(const k of ['frame','glass','roof','band','bench']){const m=new T.Mesh(P[k].geometry,P[k].material);m.renderOrder=P[k].renderOrder||0;grp.add(m);}
     /* the light box at the right end, its two faces glowing (unlit) toward the street and toward the back */
@@ -337,8 +337,7 @@ TN.BusStop.build=function(o){
     if(bt){const lm=new T.MeshBasicMaterial({map:bt.tex});own.push(lm);
       const f1=new T.Mesh(P.plane,lm);f1.position.set(2.15,1.05,-0.55+0.036);grp.add(f1);
       const f2=new T.Mesh(P.plane,lm);f2.position.set(2.15,1.05,-0.55-0.036);f2.rotation.y=Math.PI;grp.add(f2);}
-    flag(-1.95,-0.35);
-  } else flag(0,0);
+  } else flag(0,0);   /* (Dec 21) a shelter has no flag: its light box carries the operator, the bus and the routes */
   grp.userData.own=own;grp.userData.flagMat=fm;
   return grp;
 };
