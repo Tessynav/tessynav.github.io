@@ -26,7 +26,7 @@ TN.Names.KIND={
 TN.Names.BRAND=[
   [/tim ?hortons?/i,'#c8102e','#ffffff'],[/couche-?tard/i,'#e31837','#ffffff'],[/^esso/i,'#00338d','#ffffff'],
   [/^shell/i,'#ffd500','#dd1d21'],[/petro-?canada/i,'#e4002b','#ffffff'],[/mcdonald/i,'#da291c','#ffc72c'],
-  [/^subway/i,'#008c15','#ffc600'],[/starbucks/i,'#00704a','#ffffff'],
+  [/^subway/i,'#008c15','#ffc600'],[/starbucks/i,'#006241','#ffffff','u'],[/portobello/i,'#f6f1e4','#7a1f2b'],
   /* (Dec 8: the common shops of the area, so a supermarket or a bank is not a plain dark tag) */
   [/^iga\b|marche d alimentation iga|marché.*iga/i,'#ffffff','#e2001a'],[/provigo/i,'#ffffff','#c8102e'],[/^maxi\b/i,'#005daa','#ffffff'],
   [/^metro\b/i,'#e31837','#ffffff'],[/walmart/i,'#0071ce','#ffc220'],[/canadian tire|canadian-tire/i,'#d62818','#ffffff'],
@@ -76,7 +76,7 @@ TN.Names.prototype.facade=function(c){
   /* where along that wall: the closest point to the place, kept inside its middle part */
   const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];
   let u=((c.x-pick.a[0])*dx+(c.z-pick.a[1])*dz)/(pick.L*pick.L);{const mg=Math.min(0.45,(Math.min(pick.L*0.85,8)/2+0.4)/pick.L);u=Math.max(mg,Math.min(1-mg,u));}
-  return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H};
+  return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H,area:Math.abs(best.A)/2};
 };
 TN.Names.prototype.pick=function(car,v,wide){
   const S=this.scene,map=S&&S.map;if(!map||!car||car.x==null) return [];
@@ -160,7 +160,7 @@ TN.Names.prototype.pickBuildings=function(car){
 TN.Names.GRID=0.02;
 TN.Names.MAX=28;
 /* (Dec 20) draw distance: signs are chosen out to 550 m from the car and fade out between 450 m and 550 m (full strength to 450 m) */
-TN.Names.FAR=550;TN.Names.FADE0=450;
+TN.Names.FAR=1400;TN.Names.FADE0=1100;   /* (Dec 20) signs load around the car and around the map's centre, so panning anywhere shows the storefronts */
 TN.Names.SKIP=/\b(ATM|guichet|parking|stationnement|borne|charging|supercharger|bus stop|arr[eê]t|western union|insta.?cheques?|money ?mart|cash ?store|payday|siege social|siège social)\b|\b(coaching|consulting|consultant|therap|yoga|massage|esth[eé]ti|accounting|comptable|notaire|avocat)/i;   /* (Dec 20: the second part: home-based and personal-service names, matched from the start of a word, so that real shops, restaurants, pharmacies, banks and supermarkets come first) */
 TN.Names.kindOf=function(cat,name,brand){
   /* consumer-facing places only (no offices, accountants, contractors, churches, schools, parks, cash machines, chargers) */
@@ -239,21 +239,30 @@ TN.Names.prototype.update=function(){
   /* (Dec 7 pictures: "Finding the road..." but the car still held an old place far away, so only 1 name was chosen around that old place: when the car and the GPS are more than 40 m apart, the GPS wins) */
   if(car&&car.x!=null&&lv&&lv.x!=null&&Math.hypot(car.x-lv.x,car.z-lv.z)>40) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:car.hd,y:car.y};
   if(this.on&&!(TN.settings&&TN.settings.names===false)&&car&&car.x!=null){
-    try{this.loadPlaces(car);}catch(e){this.perr='load '+String(e&&e.message||e).slice(0,40);}
-    let lst=null;try{lst=this.pickPlaces(car);}catch(e){lst=null;}
-    if(!lst||!lst.length) lst=this.pick(car,lv?lv.v||0:0);   /* (Dec 20: also when our tile is empty or missing, not only before it has loaded) */
+    const gather=(pos,v)=>{
+    try{this.loadPlaces(pos);}catch(e){this.perr='load '+String(e&&e.message||e).slice(0,40);}
+    let lst=null;try{lst=this.pickPlaces(pos);}catch(e){lst=null;}
+    if(!lst||!lst.length) lst=this.pick(pos,v);   /* (Dec 20: also when our tile is empty or missing, not only before it has loaded) */
     else{ /* (Dec 7: our Overture list is thin in some places, e.g. a gas station missing: add the map's own business layer for anything Overture does not already show within 30 m or by name within 80 m) */
-      try{const mp=this.pick(car,0,true);for(const c of mp){
+      try{const mp=this.pick(pos,0,true);for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
         lst.push(c);}}catch(e){}}
-    try{if(!this.plOk&&lst.length===0) this.loadOverpass(car);   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
-    try{for(const c of this.pickOverpass(car)){
+    try{if(!this.plOk&&lst.length===0) this.loadOverpass(pos);   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
+    try{for(const c of this.pickOverpass(pos)){
       if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
       lst.push(c);}}catch(e){}
-    try{for(const c of this.pickBuildings(car)){   /* (building layer: only what the other two lists do not already show) */
+    try{for(const c of this.pickBuildings(pos)){   /* (building layer: only what the other two lists do not already show) */
       if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
       lst.push(c);}}catch(e){}
-    lst.sort((a,b)=>(b.sc||0)-(a.sc||0));if(lst.length>TN.Names.MAX) lst.length=TN.Names.MAX;   /* (Dec 20: at most 28 signs at a time) */
+      lst.sort((a,b)=>(b.sc||0)-(a.sc||0));return lst;};
+    let lst=gather(car,lv?lv.v||0:0);
+    /* (Dec 20) the map's centre: where the camera looks, which can be far from the car (panning, or parked): its signs are chosen the same way */
+    this.cc=null;try{const mc=S.map.getCenter(),q=TN.toLocal(mc.lng,mc.lat);if(Math.hypot(q[0]-car.x,q[1]-car.z)>120) this.cc={x:q[0],z:q[1],hd:car.hd};}catch(e){}
+    if(this.cc){let l2=[];try{this.loadPlaces(this.cc);}catch(e){}
+      try{l2=gather(this.cc,0);}catch(e){l2=[];}
+      lst.length=Math.min(lst.length,Math.ceil(TN.Names.MAX/2));l2.length=Math.min(l2.length,Math.ceil(TN.Names.MAX/2));
+      for(const c of l2){if(lst.some(k=>k.id===c.id||(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;lst.push(c);}}
+    if(lst.length>TN.Names.MAX) lst.length=TN.Names.MAX;   /* (Dec 20: at most 28 signs at a time) */
     for(const c of lst) want.set(c.id,c);
     try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
       this.dbg('names v13 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(()=>{const n=[];for(const k of this.items.values()){if(k.nm) n.push(k.nm);if(n.length>=2) break;}return n.length?' ('+n.join(', ')+')':'';})()+(()=>{try{const B=TN.buildings,lg=TN.fromLocal?TN.fromLocal(car.x,car.z):null;if(!B||!lg) return '';const ck=Math.floor(lg[0]/TN.CELL)+','+Math.floor(lg[1]/TN.CELL),key=Math.floor(Math.floor(lg[0]/TN.CELL)/4)+'_'+Math.floor(Math.floor(lg[1]/TN.CELL)/4),P=B.tp&&B.tp.get(key),e=B.cells&&B.cells.get(ck);return ' | bld pack '+key+' '+(P?(P.st||'ok'):'none')+' cell '+(e?(e.mesh?(e.mesh.visible?'drawn':'hidden'):'nomesh'):'absent')+' n '+(P&&P.raw&&P.raw.get(ck)?(P.raw.get(ck).list?P.raw.get(ck).list.length:(P.raw.get(ck).recs||[]).length):'-');}catch(e){return ' | bld ?';}})()+(this.perr?' | err '+this.perr:''));}catch(e){}}
@@ -269,7 +278,7 @@ TN.Names.prototype.update=function(){
       if((this._nn||0)>=4||(this._na=(this._na||0)+1)>12) continue;
       it=this.make(c,y0);if(!it){this.bad.set(id,now);if(this.bad.size>300) this.bad.delete(this.bad.keys().next().value);continue;}
       this._nn=(this._nn||0)+1;it.t0=now;this.items.set(id,it);}
-    it.gone=0;it.target=1;it.cx=c.x;it.cz=c.z;it.nm=c.name;it.s=Math.max(0.8,Math.min(2.6,Math.hypot(c.x-car.x,c.z-car.z)/60));}
+    it.gone=0;it.target=1;it.cx=c.x;it.cz=c.z;it.nm=c.name;{let dn=Math.hypot(c.x-car.x,c.z-car.z);if(this.cc) dn=Math.min(dn,Math.hypot(c.x-this.cc.x,c.z-this.cc.z));it.s=Math.max(0.8,Math.min(2.6,dn/60));}}
   for(const [id,it] of this.items){
     if(!want.has(id)){it.gone=(it.gone||0)+1;it.target=0;}
     if(it.gone>3){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);}}
@@ -281,7 +290,7 @@ TN.Names.prototype.frame=function(){
   let cam=null;try{const c=this.track.car,l=this.track.last;cam=c&&c.x!=null?{x:c.x,z:c.z}:(l&&l.x!=null?{x:l.x,z:l.z}:null);}catch(e){}   /* (the view camera sits behind the car: the car is the reference) */
   for(const it of this.items.values()){const t=it.target==null?1:it.target;it.a+=(t-it.a)*0.12;
     /* (Dec 20) distance fade: full to 260 m, gone at 330 m from the car */
-    let df=1;if(cam&&it.cx!=null){const d=Math.hypot(it.cx-cam.x,it.cz-cam.z);const u=Math.max(0,Math.min(1,(d-TN.Names.FADE0)/(TN.Names.FAR-TN.Names.FADE0)));df=1-u*u*(3-2*u);}
+    let df=1;if(cam&&it.cx!=null){let d=Math.hypot(it.cx-cam.x,it.cz-cam.z);if(this.cc) d=Math.min(d,Math.hypot(it.cx-this.cc.x,it.cz-this.cc.z));const u=Math.max(0,Math.min(1,(d-TN.Names.FADE0)/(TN.Names.FAR-TN.Names.FADE0)));df=1-u*u*(3-2*u);}
     for(const m of it.mats) m.opacity=it.a*df*(m.userData.o||1);it.g.visible=it.a*df>0.02;if(it.pole||it.roof) it.g.rotation.y=-b;if(it.pole&&it.s){const k=it.g.scale.x+(it.s-it.g.scale.x)*0.1;it.g.scale.setScalar(k);}}
 };
 TN.Names.prototype.make=function(c,y0){
@@ -302,29 +311,31 @@ TN.Names.prototype.make0=function(c,y0){
   const mats=[m];let it;
   if(F){
     /* on the wall facing the street, just under the roofline */
-    let H=Math.min(3.0,Math.max(1.8,F.H*0.35)),W=H*ar;const mw=Math.min(F.L*0.85,12);   /* (Dec 20: bigger plaques, 1.8-3.0 m high) */if(W>mw){W=mw;H=W/ar;}
+    /* (Dec 20) a low shop building (up to 14 m: strip mall, supermarket, shopping centre) carries its sign flush on the wall, on the upper band under the parapet, as on the Codriver pictures */
+    const fascia=F.H<=14;
+    let H=fascia?1.25:Math.min(3.0,Math.max(1.8,F.H*0.35)),W=H*ar;const mw=Math.min(F.L*0.85,fascia?7.5:12);   /* (Dec 20: bigger plaques, 1.8-3.0 m high) */if(W>mw){W=mw;H=W/ar;}
     /* (Dec 7 picture: on a low building with a pitched roof the sign sat where the roof begins and was cut off by it:
        F.H includes the roof, so the sign goes lower, about the middle of the building, and a little further out) */
     /* (Dec 8: like on the Codriver pictures, up on the band above the shop windows and not over them) */
     /* (Dec 20) street trees, hedges and parked cars hid the signs on the low wall: on a building up to 18 m the sign now stands just above the roofline,
        1.4 m over it, on a thin stem, and turns to face the screen (it.roof, see frame()); a taller building keeps a wall plaque, but above the tree tops */
-    const roof=F.H<=18,yc=roof?F.H+1.4+H/2:Math.max(6,Math.min(F.H*0.35,12));
+    const roof=!fascia&&F.H<=18,yc=fascia?Math.max(2.2,Math.min(F.H-0.85,4.6)):(roof?F.H+1.4+H/2:Math.max(6,Math.min(F.H*0.35,12)));
     const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,yc,0);pl.renderOrder=9;g.add(pl);
     if(roof){const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
       const st=new T.Mesh(new T.CylinderGeometry(0.06,0.06,1.5,6),sm);st.position.set(0,F.H+0.65,-0.05);g.add(st);}
     /* (Dec 20) seen from the other side or at a low angle: a second plane on the back with the same picture, so the lettering is never mirrored
        (a DoubleSide plane would show it backwards) */
-    if(!roof){const pb=new T.Mesh(new T.PlaneGeometry(W,H),m);pb.position.set(0,yc,-0.03);pb.rotation.y=Math.PI;pb.renderOrder=9;g.add(pb);}
+    if(!roof&&!fascia){const pb=new T.Mesh(new T.PlaneGeometry(W,H),m);pb.position.set(0,yc,-0.03);pb.rotation.y=Math.PI;pb.renderOrder=9;g.add(pb);}
     /* (Dec 8 pictures: two businesses on one building put their signs in the same place, one over the other: "Circle K" under
        "Tim Hortons", "Promenades" under "Provigo". A new sign now moves along the wall to the nearest free place, or is not
        put up if there is no room) */
-    const tx_=F.nz,tz_=-F.nx,gap=W+0.35,seq=[0,gap,-gap,2*gap,-2*gap];let sx=0,ok=false;
-    for(const o of seq){const px=F.x+F.nx*0.55+tx_*o,pz=F.z+F.nz*0.55+tz_*o;let hit=false;
+    /* (the building's wall stands 0.3 m outside the map's footprint: a flush sign is 0.12 m in front of it) */const off=fascia?0.42:0.55;const tx_=F.nz,tz_=-F.nx,gap=W+0.35,seq=[0,gap,-gap,2*gap,-2*gap];let sx=0,ok=false;
+    for(const o of seq){const px=F.x+F.nx*off+tx_*o,pz=F.z+F.nz*off+tz_*o;let hit=false;
       if(this.items) for(const it2 of this.items.values()){if(!it2.wall) continue;
         if(Math.hypot(px-it2.px,pz-it2.pz)<(W+it2.W)/2+0.25&&Math.abs(it2.nx*F.nx+it2.nz*F.nz)>0.7){hit=true;break;}}
       if(!hit&&Math.abs(o)<=Math.max(0,F.L*0.5-W*0.5)+0.01){sx=o;ok=true;break;}}
     if(!ok){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}
-    g.position.set(F.x+F.nx*0.55+tx_*sx,y0,F.z+F.nz*0.55+tz_*sx);g.rotation.y=Math.atan2(F.nx,F.nz);
+    g.position.set(F.x+F.nx*off+tx_*sx,y0,F.z+F.nz*off+tz_*sx);g.rotation.y=Math.atan2(F.nx,F.nz);
     it={g:g,mats:mats,a:0,target:1,pole:false,roof:roof,wall:true,px:g.position.x,pz:g.position.z,W:W,nx:F.nx,nz:F.nz};
   }else{
     /* no building of its own: a small sign on a pole, facing the screen */
@@ -380,11 +391,12 @@ TN.Names.prototype.blade=function(c,ar,m,g,mats,y0){
 };
 /* the sign picture, drawn once for each name */
 TN.Names.prototype.face=function(name,col,br){
+  const up=!!(br&&br[3]==='u');if(up) name=name.toUpperCase();
   const key=name+'|'+col+(br?'|'+br[1]:'');if(this.tex.has(key)) return this.tex.get(key);
   const T=globalThis.THREE;if(!T||typeof document==='undefined') return null;
   if(this.tex.size>90){const k=this.tex.keys().next().value;const o=this.tex.get(k);if(o&&o.dispose) o.dispose();this.tex.delete(k);}
   const H=160,fs=84,c0=document.createElement('canvas').getContext('2d');c0.font='bold '+fs+'px system-ui,sans-serif';
-  const tw=Math.min(1100,Math.ceil(c0.measureText(name).width));const W=tw+112;
+  const sp=up?9:0;const tw=Math.min(1100,Math.ceil(c0.measureText(name).width+sp*name.length));const W=tw+112;
   const c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d');
   const rr=(x,y,w,h,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();};
   /* (Dec 20) crisp plaques: a brand-colour pill, a thin dark outline all round, and the lettering outlined in the opposite tone so it reads on any background */
@@ -392,7 +404,10 @@ TN.Names.prototype.face=function(name,col,br){
   const text=(txt,x,fill,align)=>{g.textAlign=align;g.lineJoin='round';g.lineWidth=9;g.strokeStyle=lum(fill)>0.55?'rgba(0,0,0,.55)':'rgba(255,255,255,.55)';g.strokeText(txt,x,H/2+4,align==='center'?W-80:tw);g.fillStyle=fill;g.fillText(txt,x,H/2+4,align==='center'?W-80:tw);};
   g.textBaseline='middle';
   if(br){g.fillStyle='rgba(0,0,0,.7)';rr(0,0,W,H,24);g.fill();g.fillStyle=br[1];rr(5,5,W-10,H-10,20);g.fill();g.strokeStyle=lum(br[1])>0.55?'rgba(0,0,0,.55)':'rgba(255,255,255,.7)';g.lineWidth=5;rr(14,14,W-28,H-28,14);g.stroke();
-    g.font='italic bold '+fs+'px system-ui,sans-serif';text(name,W/2,br[2],'center');}
+    if(up){ /* (Dec 20) STARBUCKS: upright capitals with wide letter spacing, white on its dark green */
+      g.font='bold '+(fs-6)+'px system-ui,sans-serif';g.textAlign='left';g.fillStyle=br[2];let x=(W-(g.measureText(name).width+sp*(name.length-1)))/2;
+      for(const ch of name){g.fillText(ch,x,H/2+4);x+=g.measureText(ch).width+sp;}}
+    else{g.font='italic bold '+fs+'px system-ui,sans-serif';text(name,W/2,br[2],'center');}}
   else{g.fillStyle='rgba(255,255,255,.85)';rr(0,0,W,H,26);g.fill();g.fillStyle='rgba(14,18,24,.96)';rr(4,4,W-8,H-8,23);g.fill();
     g.fillStyle=col;rr(4,4,46,H-8,23);g.fill();g.fillRect(28,4,22,H-8);
     g.font='bold '+fs+'px system-ui,sans-serif';text(name,74,'#ffffff','left');}

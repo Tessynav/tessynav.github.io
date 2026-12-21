@@ -86,7 +86,7 @@ TN.Buildings.prototype.material=function(){
       /* the kind of wall is in the seed: 0-999 brick, 1000s a tower (glass), 2000s concrete or stone panels */
       /* (the seed is rounded: it arrives slightly off from the graphics card's interpolation, and the random numbers below
          amplify that into flickering speckles) */
-      '  float zr=floor(vUv.z+0.5);float band=floor(zr/1000.0);float off=step(0.5,band)*step(band,1.5);float pan=step(1.5,band);',
+      '  float zr=floor(vUv.z+0.5);float band=floor(zr/1000.0);float off=step(0.5,band)*step(band,1.5);float store=step(2.5,band);float pan=step(1.5,band)*(1.0-store);',
       '  float tall=max(off,pan*step(17.5,(vUv.z-zr)/0.015));float fdT=mix(fd,lodT*(1.0+0.3*clean),tall);float lodW=mix(lod,lodT,tall);',
       '  float sd=zr-band*1000.0;',
       '  float cwl=0.0;',
@@ -119,7 +119,7 @@ TN.Buildings.prototype.material=function(){
       '    wall*=0.95+0.10*hh(floor(vec2(vUv.x/1.6,vUv.y/1.2))+sd);',
       '    wall=mix(wall,mc,mort*fd*0.85);',
       '  }',
-      '  float inX=step(0.22,f.x)*step(f.x,0.78),inY=step(0.28,f.y)*step(f.y,0.80),fl1=step(1.0,vUv.y);',
+      '  float inX=step(0.22,f.x)*step(f.x,0.78),inY=step(0.28,f.y)*step(f.y,0.80),fl1=step(1.0,vUv.y)*(1.0-store);',
       '  float win=inX*inY*fl1;',
       /* crisp frames: a thin ring round each window, a sill under it, and a middle bar on houses */
       '  float fx=0.028,fyy=0.032;',
@@ -143,6 +143,28 @@ TN.Buildings.prototype.material=function(){
       '  res=mix(res,fcol,max(ring,bar)*(0.35+0.65*lodW));',
       '  res=mix(res,scol,sill*(0.4+0.6*lodW));',
       '  res=mix(res,res*0.42,cwl*fdT*0.85);',
+      /* (Dec 20) a commercial storefront (seed 3000s: a wide low shop, supermarket, strip mall or shopping centre): light stucco, a 1.6 m parapet band with a cornice
+         cap and a shadow line under it, and on the ground floor large dark display windows in 4.8 m bays, some bays with an entry door; at night the shops are lit */
+      '  if(store>0.5){',
+      '    float eh2=(vUv.z-zr)/0.015;float yv=vUv.y;',
+      '    vec3 stc=mix(wall,vec3(0.80,0.78,0.74)*sh*(1.0-0.62*night),0.72);',
+      '    stc*=1.0+(hh(floor(vec2(vUv.x/2.0,yv/1.2))+sd)-0.5)*0.05*fd;',
+      '    vec3 par=vec3(0.84,0.83,0.80)*sh*(1.0-0.62*night);',
+      '    vec3 rs=stc;rs=mix(rs,par,step(eh2-1.6,yv));rs=mix(rs,par*1.08,step(eh2-0.20,yv));',
+      '    rs=mix(rs,rs*0.60,step(eh2-1.70,yv)*step(yv,eh2-1.60));',
+      '    float gTop=min(3.6,eh2-1.9);float bf=fract(vUv.x/4.8);float bi=floor(vUv.x/4.8);',
+      '    float gx=step(0.05,bf)*step(bf,0.95);float gy=step(0.45,yv)*step(yv,gTop)*step(2.6,eh2);',
+      '    float vg=clamp((yv-0.45)/max(gTop-0.45,0.5),0.0,1.0);',
+      '    vec3 gc=mix(vec3(0.045,0.065,0.09),vec3(0.20,0.27,0.34),0.30*vg*(1.0-night));',
+      '    float lt=step(hh(vec2(bi,sd+3.0)),0.62);gc=mix(gc,vec3(1.0,0.86,0.58)*(0.55+0.35*vg),night*lt*0.9);',
+      '    float ent=step(hh(vec2(bi,sd)),0.30)*step(0.30,bf)*step(bf,0.70)*step(yv,2.5);',
+      '    float dfr=ent*max(step(bf,0.33),max(step(0.67,bf),max(step(abs(bf-0.5),0.012),step(2.38,yv))));',
+      '    gc=mix(gc,vec3(0.11,0.12,0.14),dfr);',
+      '    rs=mix(rs,rs*0.78,step(yv,0.45));',
+      '    float mul=step(0.45,yv)*step(yv,gTop)*step(2.6,eh2)*(1.0-gx);rs=mix(rs,vec3(0.15,0.16,0.18)*sh*(1.0-0.5*night),mul);',
+      '    rs=mix(rs,gc,gx*gy);',
+      '    res=rs;',
+      '  }',
       /* (Christmas mode) holiday string lights along the roofline of ALL buildings (houses, plexes, apartments, glass towers, commercial panels), at night: a thin
          dark wire in gentle swags (one every 2.4 m) right under the roofline, with a round bulb every 0.5 m that goes red, emerald
          green, ice blue, gold, round and round, each twinkling on its own, so they cannot be mistaken for the yellow windows. The
@@ -408,7 +430,9 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   const wallH=top-bot,mcls=M?M.cls:0,reddish=col[0]>col[1]*1.15&&col[0]>col[2]*1.25;
   const panelWall=wallH>=25?false:(wallH>=18?true:(wallH>=14?!reddish:(wholeArea>900||mcls===3||mcls===4||mcls===7||mcls===8)));   /* (Dec 20) from 18 m up never brick: 18-25 m concrete panels, 25 m and up glass curtain wall */
   /* (Christmas mode) the fraction of the seed carries the wall's height (0.015 per metre, at most 0.4), so the lights can hang from the eave; the whole part is the seed as before */
-  const wallS=tiny?-1:seed+(wallH>=25?1000:panelWall?2000:0)+Math.min(0.4,wallH*0.015);
+  /* (Dec 20) a wide low commercial building (over 450 m2, up to 14 m: strip mall, supermarket, shopping centre; 'commercial' in the data or not classified) gets a storefront facade: +3000 */
+  const storeWall=!tiny&&wholeArea>450&&wallH>=3&&wallH<=14&&(mcls===3||mcls===0);
+  const wallS=tiny?-1:seed+(wallH>=25?1000:storeWall?3000:panelWall?2000:0)+Math.min(0.4,wallH*0.015);
   /* (a tall building the map data coloured brick red is not painted brick red: its wall colour is turned to concrete grey) */
   const wcol=(wallH>=18&&reddish)?(()=>{const m=Math.max(0.6,(col[0]+col[1]+col[2])/3);return [m*1.04,m*1.02,m*0.98];})():col;
   let run=0;
