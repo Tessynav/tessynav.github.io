@@ -149,6 +149,7 @@ TN.Music.prototype.msg=function(t){if(!this.m) return;this.m.textContent=t;this.
 TN.Music.prototype.render=function(){
   if(!this.el) return;const e=TN.esc||(s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])));
   /* (Dec 20) the card is only rewritten when what it shows has changed: the picture, the scrolling title and the buttons no longer restart at every poll (3-10 s) */
+  this.el.classList.toggle('nc',!this.tok);   /* (Dec 20) not connected yet: only the green button; layout.js makes the card fit it */
   const put=h=>{if(this.rHtml===h&&this.el.firstChild) return false;this.rHtml=h;this.el.innerHTML=h;return true;};
   if(!this.tok){if(put('<button class="pp" aria-label="Connect Spotify" style="width:auto;border-radius:20px;padding:0 14px;font:600 14px system-ui">♫ Connect Spotify</button>'))
       this.el.querySelector('button').onclick=()=>this.choose();return;}

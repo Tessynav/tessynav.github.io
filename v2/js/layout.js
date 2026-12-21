@@ -112,6 +112,8 @@ TN.Layout=function(){
   'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-bar{border-radius:16px!important;box-shadow:0 2px 10px rgba(0,0,0,.25)}'+
   'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-mus{height:auto!important;padding:8px 12px!important;border-radius:16px!important;background:'+P+'!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:0 2px 10px rgba(0,0,0,.25)!important;color:var(--tn-text)!important}'+
   'html[data-theme="teslaDay"] body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-mus{border-color:rgba(0,0,0,.1)!important}body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-mus::before{display:none}'+
+  /* Spotify not connected yet (only the green button): the card is just as wide as the button, not a wide empty frame; connected, it is the full card again */
+  'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-mus.nc{width:fit-content!important;min-width:0!important;padding:6px!important}'+
   /* Record / Trips: bottom left above the bottom bar in landscape; under the cards in portrait (tick sets the top) */
   'body.tn-l1.tn-lcol :is(#rec,#trips){top:auto!important;bottom:100px!important}body.tn-l1.tn-lcol #rec{left:12px!important;min-width:120px}body.tn-l1.tn-lcol #trips{left:146px!important;min-width:84px}'+
   'body.tn-l1.tn-pcol:not(.tn-routing) #rec{left:12px!important;min-width:120px}body.tn-l1.tn-pcol:not(.tn-routing) #trips{left:146px!important;min-width:84px}'+
