@@ -203,6 +203,7 @@ TN.Names.kindOf=function(cat,name,brand){
   return null;
 };
 TN.Names.prototype.loadPlaces=function(car){
+  return;   /* (Dec 20) switched off: no /places/ tile is fetched */
   const G=TN.Names.GRID,ll=TN.fromLocal(car.x,car.z);if(!ll) return;
   this.pl=this.pl||new Map();const cx=Math.floor(ll[0]/G),cy=Math.floor(ll[1]/G);
   for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++){
@@ -216,6 +217,7 @@ TN.Names.prototype.loadPlaces=function(car){
     for(const k of this.pl.keys()) if(!keep.has(k)) this.pl.delete(k);}
 };
 TN.Names.prototype.pickPlaces=function(car){
+  return null;   /* (Dec 20) our /places/ tiles are switched off: the signs come only from the map's own poi and building layers */
   if(!this.pl) return null;
   const G=TN.Names.GRID,ll=TN.fromLocal(car.x,car.z),cx=Math.floor(ll[0]/G),cy=Math.floor(ll[1]/G);
   const mid=this.pl.get(cx+'_'+cy);if(!mid) return null;                        /* (the car's own tile not here yet: use the map's own layer meanwhile) */
@@ -262,7 +264,7 @@ TN.Names.prototype.update=function(){
     const gather=(pos,v)=>{
     try{this.loadPlaces(pos);}catch(e){this.perr='load '+String(e&&e.message||e).slice(0,40);}
     let lst=null;try{lst=this.pickPlaces(pos);}catch(e){lst=null;}
-    if(!lst||!lst.length) lst=this.pick(pos,v);   /* (Dec 20: also when our tile is empty or missing, not only before it has loaded) */
+    if(!lst||!lst.length) lst=this.pick(pos,v,true);   /* (Dec 20: the map's poi layer on its own, out to the full sign range around the position) */   /* (Dec 20: also when our tile is empty or missing, not only before it has loaded) */
     else{ /* (Dec 7: our Overture list is thin in some places, e.g. a gas station missing: add the map's own business layer for anything Overture does not already show within 30 m or by name within 80 m) */
       try{const mp=this.pick(pos,0,true);
         /* (Dec 20) the same shop is in the map's own business layer: its position is the surveyed one, so our list's point (sometimes the address or the middle of the lot,
@@ -274,7 +276,7 @@ TN.Names.prototype.update=function(){
         for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
         lst.push(c);}}catch(e){}}
-    try{if(!this.plOk&&lst.length===0) this.loadOverpass(pos);   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
+    try{if(false&&!this.plOk&&lst.length===0) this.loadOverpass(pos);   /* (Dec 20: the Overpass fallback is off too) */   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
     try{for(const c of this.pickOverpass(pos)){
       if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
       lst.push(c);}}catch(e){}
