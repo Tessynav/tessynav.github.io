@@ -242,6 +242,26 @@ TN.Buildings.prototype.collect=function(ck){
 TN.segX=function(a,b,c,d){const cr=(o,p,q)=>(p[0]-o[0])*(q[1]-o[1])-(p[1]-o[1])*(q[0]-o[0]);
   const d1=cr(c,d,a),d2=cr(c,d,b),d3=cr(a,b,c),d4=cr(a,b,d);return ((d1>0)!==(d2>0))&&((d3>0)!==(d4>0));};
 /* a point inside a building's ground floor: moved to just outside its nearest wall (null when it isn't inside one) */
+/* (Dec 20) the footprints of the buildings drawn (ground level ones, 25 m2 and up), in 25 m squares: {r: ring, H, x0,x1,z0,z1}.
+   Filled by addBuilding on this thread and, for the areas built in the background, from the tile data when the area arrives (footFromPack) */
+TN.addFootprint=function(ring,H){
+  if(!ring||ring.length<3) return;
+  let A=0,x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i<ring.length;i++){const p=ring[i],q=ring[(i+1)%ring.length];A+=p[0]*q[1]-q[0]*p[1];
+    if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
+  if(Math.abs(A)/2<25) return;
+  const F=TN.FOOT||(TN.FOOT=new Map());
+  const e={r:ring,H:H,x0:x0,x1:x1,z0:z0,z1:z1};
+  for(let gx=Math.floor(x0/25);gx<=Math.floor(x1/25);gx++) for(let gz=Math.floor(z0/25);gz<=Math.floor(z1/25);gz++){const k=gx+','+gz;let L=F.get(k);if(!L){L=[];F.set(k,L);}if(L.length<40&&!L.some(q=>q.r===ring||(q.x0===x0&&q.z0===z0&&q.x1===x1&&q.z1===z1))) L.push(e);}
+  if(F.size>60000){let n=0;for(const k of F.keys()){F.delete(k);if(++n>15000) break;}}
+};
+/* an area built in the background: its footprints come from the tile data (the builder's own copy of them stays in the builder) */
+TN.Buildings.prototype.footFromPack=function(k){
+  const [cx,cy]=k.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4),P=this.tp&&this.tp.get(key);
+  if(!P||P.st!=='ok') return;const raw=P.raw.get(k);if(!raw||raw.foot) return;raw.foot=true;
+  if(raw.list){for(const b of raw.list) if(b.B<1) TN.addFootprint(b.ring,b.H);}
+  else if(raw.recs){const ox=P.o[0],oy=P.o[1];
+    for(const r of raw.recs){if(r[1]/10>=1) continue;let x=r[2],y=r[3];const ring=[TN.toLocal(ox+x/1e6,oy+y/1e6)];for(let q=4;q<r.length;q+=2){x+=r[q];y+=r[q+1];ring.push(TN.toLocal(ox+x/1e6,oy+y/1e6));}TN.addFootprint(ring,r[0]/10);}}
+};
 TN.outOfBuilding=function(x,z){
   const F=TN.FOOT;if(!F) return null;const L=F.get(Math.floor(x/25)+','+Math.floor(z/25));if(!L) return null;
   for(const e of L){if(x<e.x0||x>e.x1||z<e.z0||z>e.z1) continue;const r=e.r,n=r.length;let inside=false;
@@ -402,9 +422,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
      windows and a roof) a footprint under 40 m2 is a shed, kiosk or electrical box: low, flat, plain */
   /* (Nov 25, trip 17:10 in a DIX30 parking lot: the car was drawn inside the shops, GPS bouncing off the walls) the
      ground floor of each building is remembered on a 25 m grid, so the car can be kept outside it (TN.outOfBuilding) */
-  if(b.B<1&&area>=40){const F=TN.FOOT||(TN.FOOT=new Map());let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of ring){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
-    const e={r:ring,x0:x0,x1:x1,z0:z0,z1:z1};for(let gx=Math.floor(x0/25);gx<=Math.floor(x1/25);gx++) for(let gz=Math.floor(z0/25);gz<=Math.floor(z1/25);gz++){const k=gx+','+gz;let L=F.get(k);if(!L){L=[];F.set(k,L);}if(L.length<40&&!L.some(q=>q.r===ring)) L.push(e);}
-    if(F.size>60000){let n=0;for(const k of F.keys()){F.delete(k);if(++n>15000) break;}}}
+  if(b.B<1) TN.addFootprint(ring,b.H);   /* (Dec 20) the exact 3D polygon and height, for the signs, trees and the like */
   const tiny=area<40&&!(b.m&&b.m.roof>0);
   if(tiny&&b.H>b.B+3) b=Object.assign({},b,{H:b.B+3});
   const seed=b.id!=null?(Math.abs(Math.floor(Number(b.id)))%997)+1:Math.abs(Math.floor(ring[0][0]*7+ring[0][1]*13))%997+1;
@@ -728,7 +746,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
      doesn't come back, it's built here as before */
   if(this.job&&this.job.wait){
     const J=this.job;
-    if(J.res){const t0=performance.now();this.job=null;const mesh=this.finishTyped(J.res);if(mesh) this.scene.three.scene.add(mesh);
+    if(J.res){const t0=performance.now();this.job=null;try{this.footFromPack(J.k);}catch(e){}const mesh=this.finishTyped(J.res);if(mesh) this.scene.three.scene.add(mesh);
       this.cells.set(J.k,{mesh:mesh,n:J.res.n,t:now,tries:J.tries,ids:[]});TN.prof('buildings',performance.now()-t0);}
     /* no answer yet: the background builder can be busy for a while (working out heights when a lot of map arrives,
        right after opening the app); the area is simply asked again later. Only after three real failures in a row

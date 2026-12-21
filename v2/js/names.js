@@ -40,11 +40,33 @@ TN.Names.BRAND=[
   [/scotiabank/i,'#ec111a','#ffffff'],[/^cibc\b/i,'#9e1b32','#ffffff'],[/desjardins/i,'#00874e','#ffffff'],[/home depot/i,'#f96302','#ffffff']];
 /* the building a place belongs to (the one it stands in, or the nearest within 14 m) and the wall facing the street */
 TN.Names.prototype.facade=function(c){
-  const S=this.scene,map=S&&S.map,net=this.track&&this.track.net;if(!map||!net) return null;
-  let fs;try{fs=TN.srcFeat(map,'building');}catch(e){return null;}
-  if(!fs||!fs.length) return null;
+  const S=this.scene,map=S&&S.map,net=this.track&&this.track.net;if(!net) return null;
+  let best=null;
+  /* a building (ring in local x,z, height H): kept when the place stands in it or is within 65 m of a wall */
+  const consider=(ring,H)=>{
+    const inside=TN.pip(c.x,c.z,ring);let d=0;
+    if(!inside){d=1e9;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
+      const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz,u=L?Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/L)):0;
+      d=Math.min(d,Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz));}
+      if(d>65) return;}
+    let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
+    if(Math.abs(A)/2<25) return;
+    const sc=(inside?0:d+3)+(Math.abs(A)/2<120?25:0);   /* (a small house or shed is a worse match than a plaza of the same distance) */
+    if(!best||sc<best.sc) best={sc:sc,ring:ring,A:A,H:H};};
+  /* (Dec 20) first the buildings our own 3D buildings were drawn from (TN.FOOT: exact polygon and height, 25 m squares, 75 m around the place) */
+  const FT=TN.FOOT;
+  if(FT){const seenE=new Set();
+    for(let gx=Math.floor((c.x-75)/25);gx<=Math.floor((c.x+75)/25);gx++) for(let gz=Math.floor((c.z-75)/25);gz<=Math.floor((c.z+75)/25);gz++){
+      const L=FT.get(gx+','+gz);if(!L) continue;
+      for(const e of L){if(seenE.has(e)) continue;seenE.add(e);
+        if(c.x<e.x0-65||c.x>e.x1+65||c.z<e.z0-65||c.z>e.z1+65) continue;
+        consider(e.r,e.H||6);}}}
+  /* then, only when none of them is within 65 m, the map's own building layer */
+  if(!best&&map){
+  let fs;try{fs=TN.srcFeat(map,'building');}catch(e){fs=null;}
+  if(fs&&fs.length){
   let bb=this.bbc;if(!bb||bb.fs!==fs){bb={fs:fs,box:new Array(fs.length)};this.bbc=bb;}
-  const ll=TN.fromLocal(c.x,c.z),pad=0.0011;   /* (Dec 20) 65 m is about 0.0006 deg north-south and 0.0009 deg east-west here: look at every building box that close */let best=null;
+  const ll=TN.fromLocal(c.x,c.z),pad=0.0011;   /* (Dec 20) 65 m is about 0.0006 deg north-south and 0.0009 deg east-west here: look at every building box that close */
   for(let i=0;i<fs.length;i++){
     let B=bb.box[i];
     if(B===undefined){B=null;const g=fs[i].geometry;
@@ -55,15 +77,7 @@ TN.Names.prototype.facade=function(c){
     if(!B||ll[0]<B[0]-pad||ll[0]>B[1]+pad||ll[1]<B[2]-pad||ll[1]>B[3]+pad) continue;
     const g=fs[i].geometry,list=g.type==='Polygon'?[g.coordinates]:g.coordinates;
     for(const rg of list){const r=rg[0];if(!r||r.length<4) continue;
-      const ring=r.slice(0,-1).map(p=>TN.toLocal(p[0],p[1]));
-      const inside=TN.pip(c.x,c.z,ring);let d=0;
-      if(!inside){d=1e9;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
-        const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz,u=L?Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/L)):0;
-        d=Math.min(d,Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz));}
-        if(d>65) continue;}   /* (Dec 20: a shop within 65 m of a building wall (SAQ in a plaza, a unit across its parking lot) belongs to that building; the post sign is only for places with no building within 65 m) */   /* (Dec 7: a bank 'on' a supermarket's wall: only a place that really stands in the building gets its wall) */
-      let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
-      if(Math.abs(A)/2<25) continue;                                  /* (sheds and tiny pieces) */
-      const sc=(inside?0:d+3)+(Math.abs(A)/2<120?25:0);   /* (a small house or shed is a worse match than a plaza of the same distance) */if(!best||sc<best.sc) best={sc:sc,ring:ring,A:A,H:+(fs[i].properties||{}).render_height||6};}}
+      consider(r.slice(0,-1).map(p=>TN.toLocal(p[0],p[1])),+(fs[i].properties||{}).render_height||6);}}}}
   if(!best) return null;
   /* (Dec 20) the FRONT wall: the walls' outward normal comes from the polygon's true winding (signed area in x,z), so it always points away from the inside;
      a wall is a candidate only when a road lies in front of it (dot(normal, direction to the road) > 0.35) and the line out to that road does not cross
