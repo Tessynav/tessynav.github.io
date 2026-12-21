@@ -42,19 +42,19 @@ TN.Names.BRAND=[
 TN.Names.prototype.facade=function(c){
   const S=this.scene,map=S&&S.map,net=this.track&&this.track.net;if(!net) return null;
   let best=null;
-  /* a building (ring in local x,z, height H): kept when the place stands in it or is within 12 m of a wall */
+  /* a building (ring in local x,z, height H): kept when the place stands in it, or is within 45 m of a commercial building's wall (over 450 m2: a plaza,
+     strip mall or big-box store) or within 12 m of any other building's wall */
   const consider=(ring,H)=>{
     const inside=TN.pip(c.x,c.z,ring);let d=0;
-    /* (Dec 21) a sign goes only on the building the place stands in, or one whose wall is within 12 m of it. It was 75 m for a building over 450 m2
-       and 35 m otherwise: at Place du Commerce, Dollarama (35 m) and SAQ Selection (38 m), mapped out in the lot, were put on the strip mall across it.
-       Nothing that close: the sign stands on its own post (blade() / the post at the place) instead. */
-    const LIM=12;
+    let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
+    if(Math.abs(A)/2<25) return;
+    /* (Dec 21) a shop mapped out in its plaza's parking lot (Dollarama at Place du Commerce, 35 m out) goes on that plaza, on its lot wall (see the wall pick below),
+       never on a post of its own; a small building is only taken when the place is within 12 m of it, so a pin never snaps across a road onto a neighbour */
+    const LIM=Math.abs(A)/2>450?45:12;
     if(!inside){d=1e9;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
       const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz,u=L?Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/L)):0;
       d=Math.min(d,Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz));}
-      if(d>LIM) return;}   /* (Dec 21) a pin a little off never snaps across a road onto a small neighbour; a shop inside the footprint always keeps its building */
-    let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
-    if(Math.abs(A)/2<25) return;
+      if(d>LIM) return;}
     /* (Dec 21) a building that is not drawn (a gas station canopy mapped as a building, a block where a landmark model stands): never a wall for a sign */
     if(TN.hiddenRing&&TN.hiddenRing(ring)) return;
     const sc=(inside?0:d+3)+(Math.abs(A)/2<120?25:0);   /* (a small house or shed is a worse match than a plaza of the same distance) */
@@ -120,8 +120,9 @@ TN.Names.prototype.facade=function(c){
   const pk=this.parkRings(map);
   const inPark=(px,pz)=>{for(const q of pk){if(px<q.x0||px>q.x1||pz<q.z0||pz>q.z1) continue;if(TN.pip(px,pz,q.r)) return true;}return false;};
   const parkFront=w=>{
-    for(const t of [10,20,32]) if(TN.isParkingLot&&TN.isParkingLot(w.cx0+w.nx*t,w.cz0+w.nz*t)) return true;   /* (the road tiles' lots, around the car and the map's centre) */
-    for(const t of [9,14,20,27]) if(inPark(w.cx0+w.nx*t,w.cz0+w.nz*t)) return true;   /* (then the map's own parking shapes) */
+    /* (Dec 21) out to 35 m in front of the wall: a plaza's lot often starts past its sidewalk and fire lane */
+    for(const t of [6,12,18,24,30,35]) if(TN.isParkingLot&&TN.isParkingLot(w.cx0+w.nx*t,w.cz0+w.nz*t)) return true;   /* (the road tiles' lots, net.parkings via TN.PARK_LOTS) */
+    for(const t of [6,12,18,24,30,35]) if(inPark(w.cx0+w.nx*t,w.cz0+w.nz*t)) return true;   /* (then the map's own parking shapes) */
     let f=false;try{const px=w.cx0+w.nx*14,pz=w.cz0+w.nz*14;
       net.near(px,pz,18,(v,kk)=>{if(f||!/parking|aisle/.test(String(v.cls||''))) return;const r=TN.seg(v,kk,px,pz);if(r.qx!=null&&r.d<=18) f=true;});}catch(e){}
     return f;};
@@ -133,7 +134,11 @@ TN.Names.prototype.facade=function(c){
     if(/^residential|living_street/.test(cl)) return 35;
     if(/service|driveway|alley/.test(cl)) return nm?25:45;
     return nm?15:30;};
-  for(const w of near){
+  /* (Dec 21) a commercial building (over 450 m2): a wall that looks onto a parking lot ALWAYS beats a wall onto a street, a side or the rear (IGA at Place du
+     Commerce had its sign on the street-facing side wall). Every wall is looked at, not only those near the shop; when none faces a lot, the usual scoring. */
+  let cand=near;
+  if(bigB){const lotW=walls.filter(w=>(w.pf=parkFront(w)));if(lotW.length) cand=lotW;}
+  for(const w of cand){
     let fp=null,bd=0,bcl='';const {cx0,cz0,nx,nz}=w;
     try{net.near(cx0+nx*0.3,cz0+nz*0.3,150,(v,kk)=>{const r=TN.seg(v,kk,cx0,cz0);if(r.qx==null) return;
       const vx=r.qx-cx0,vz=r.qz-cz0,vl=Math.hypot(vx,vz);if(vl<0.5) return;
@@ -142,14 +147,14 @@ TN.Names.prototype.facade=function(c){
       const e=Math.max(0,r.d-TN.width(v)/2),q=cpen2(v)+e*0.1;if(fp===null||q<fp){fp=q;bd=e;bcl=String(v.cls||'');}});}catch(e){}
     if(fp===null) fp=20;
     let sc=w.d-Math.min(w.L,45)*0.45+fp+((!shopIn&&w.dot<=-0.2)?12:0);
-    const pf=parkFront(w);if(pf) sc-=45;
+    const pf=w.pf!==undefined?w.pf:parkFront(w);if(pf) sc-=45;
     else if(bigB&&/service|track|footway|path|driveway|alley/.test(bcl)&&!/parking|aisle/.test(bcl)) sc+=55;
     if(!pick||sc<pick.sc) pick=mk(w,sc,bd);}
   if(!pick||pick.dr>140) return null;   /* (Dec 20: 140 m, not 45: a plaza set back behind its parking lot still gets its front wall; service roads and aisles count as roads here) */
   /* where along that wall: the closest point to the place, kept inside its middle part */
   const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];
   let u=((c.x-pick.a[0])*dx+(c.z-pick.a[1])*dz)/(pick.L*pick.L);{const mg=Math.min(0.45,(Math.min(pick.L*0.85,8)/2+0.4)/pick.L);u=Math.max(mg,Math.min(1-mg,u));}
-  return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H,area:Math.abs(best.A)/2,ring:ring};
+  return {x:pick.a[0]+dx*u,z:pick.a[1]+dz*u,nx:pick.nx,nz:pick.nz,L:pick.L,H:best.H,area:Math.abs(best.A)/2,ring:ring,pv:TN.PARK_LOTS?TN.PARK_LOTS.size:0};   /* (pv: the parking lots known then, see update) */
 };
 /* (Dec 21) the map's parking lots (polygons with class / subclass / amenity parking) in local x,z, rebuilt only when the map's shapes change */
 TN.Names.prototype.parkRings=function(map){
@@ -410,6 +415,15 @@ TN.Names.prototype.update=function(){
   {const hs=TN.hideSig?TN.hideSig():'';if(hs!==this.hsig){this.hsig=hs;
     for(const [id,F] of [...(this.fc||[])]){if(!F||!F.ring||!TN.hiddenRing(F.ring)) continue;this.fc.delete(id);const it=this.items.get(id);
       if(it){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);}}}}
+  /* (Dec 21) a wall picked before the parking lots arrived (TN.PARK_LOTS fills in after the road tiles) faced a street, not the lot: IGA and Dollarama at Place du
+     Commerce. Once the lots have stopped changing for 3 s, the signs placed with fewer lots known are looked at again, 3 per round; a sign whose wall changes is redone */
+  {const pv=TN.PARK_LOTS?TN.PARK_LOTS.size:0;if(pv!==this.pvN){this.pvN=pv;this.pvT=now;}
+    if(this.fc&&now-(this.pvT||0)>3000){let n=0;
+      for(const [id,F] of [...this.fc]){if(!F||F.pv===pv) continue;const c=want.get(id);if(!c){F.pv=pv;continue;}if(n++>=3) break;
+        let F2=null;try{F2=this.facade(c);}catch(e){F2=null;}
+        if(F2&&Math.hypot(F2.x-F.x,F2.z-F.z)<0.5&&F2.nx*F.nx+F2.nz*F.nz>0.99){F.pv=pv;continue;}
+        const it=this.items.get(id);if(it){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);}
+        this.fc.set(id,F2);if(this.fct) this.fct.set(id,now);}}}
   for(const [id,c] of want){let it=this.items.get(id);
     /* (a pole sign chosen while the map's buildings were still arriving: look again for its wall every few seconds) */
     if(it&&it.pole&&now-(it.ft||it.t0||0)>3000){it.ft=now;let F=null;try{F=this.facade(c);}catch(e){}
@@ -483,18 +497,10 @@ TN.Names.prototype.make0=function(c,y0){
     /* no building of its own: a small sign on a pole, facing the screen */
     /* (Dec 8: signs of places with no building drawn showed up floating over roads and medians: only a gas station with no building keeps a pole sign, any other name is simply not put up) */
     if(c.cls!=='fuel'){
-      /* (Dec 20) no wall of its own: a sign on a post at the sidewalk edge, 2.8 m high, facing the street (never on the road or in a building) */
-      let B=this.blade(c,ar,m,g,mats,y0);
-      if(!B){   /* (Dec 20) no street spot found: the sign still goes up, on a 2.8 m post at the place itself, unless that is inside a building */
-        /* (Dec 20) inside a building footprint (a shop in a plaza or a mall): the post stands on the spot and its plaque is above the roof, at 7.5 m, so it shows over the plaza */
-        let ins=false;try{ins=!!(TN.outOfBuilding&&TN.outOfBuilding(c.x,c.z));}catch(e){}
-        /* (Dec 20) a post 4.6 m high and a plaque about 3.4 m wide, turned to face the screen every frame (pole: true, see frame()) */
-        let W=3.4,H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.4,H*ar);}const top=5.2;   /* (Dec 20) no wall and no sidewalk spot: never dropped, a camera-facing plaque on a 5.2 m post at the place itself */
-        const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
-        const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
-        const st=new T.Mesh(new T.CylinderGeometry(0.05,0.06,top,8),sm);st.position.set(0,top/2,-0.06);g.add(st);
-        g.position.set(c.x,y0||0,c.z);B={g:g,mats:mats,a:0,target:1,pole:true};}
-      g.traverse(o=>{o.frustumCulled=false;});g.renderOrder=9;this.scene.three.scene.add(g);return B;}
+      /* (Dec 21) a shop, restaurant or bank with no building wall of its own (see facade: inside a building, within 45 m of a plaza / big store, or 12 m of
+      any other) is not put up at all: the free-standing sidewalk posts (blade) and posts at the pin floated over bus shelters and medians (Dollarama at
+      Place du Commerce, right above the glass shelter). Only a gas station keeps its pole. The place is tried again later (the map's buildings may still arrive). */
+      g.traverse(o=>{if(o.geometry) o.geometry.dispose();});for(const x of mats) x.dispose();return null;}
     const H=1.3,W=Math.min(4.5,H*ar);const y=(c.cls==='fuel'?5:2.6)+H/2;
     const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,y,0);pl.renderOrder=9;g.add(pl);
     const sm=new T.MeshBasicMaterial({color:0x8a919c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
@@ -504,32 +510,6 @@ TN.Names.prototype.make0=function(c,y0){
   }
   g.traverse(o=>{o.frustumCulled=false;});g.renderOrder=9;this.scene.three.scene.add(g);
   return it;
-};
-/* a storefront sign on a post at the sidewalk edge: returns the item, or null when there is no street within 18 m of the place or no free spot */
-TN.Names.prototype.blade=function(c,ar,m,g,mats,y0){
-  const T=globalThis.THREE,net=this.track&&this.track.net;if(!net||!net.near) return null;
-  let best=null;
-  net.near(c.x,c.z,34,(w,i)=>{if(w.tun||w.br||w.pa||w.ramp||/motorway|trunk|service|track|path|footway|cycleway|pedestrian/.test(w.cls||'')) return;
-    const r=TN.seg(w,i,c.x,c.z),e=r.d-TN.width(w)/2;if(!best||e<best.e) best={w:w,r:r,e:e};});
-  if(!best||best.e>25) return null;   /* (Dec 20: a sidewalk spot only within 25 m of a street) */
-  const r=best.r,hw=TN.width(best.w)/2;let dx=c.x-r.qx,dz=c.z-r.qz,dl=Math.hypot(dx,dz);
-  if(dl<0.05){dx=-r.tz*(r.lat>=0?-1:1);dz=r.tx*(r.lat>=0?-1:1);dl=Math.hypot(dx,dz)||1;}
-  dx/=dl;dz/=dl;                                   /* from the road toward the place */
-  /* (Dec 20) a 4.6 m post and a plaque about 3.4 m wide: above parked cars, hedges and bushes */
-  let W=Math.min(3.4,Math.max(1.8,0.8*ar)),H=Math.max(0.5,W/ar);if(H>1.1){H=1.1;W=H*ar;}
-  let spot=null;
-  for(const off of [1.4,2.2,3.0,3.8,5.0,6.5]){const x=r.qx+dx*(hw+off),z=r.qz+dz*(hw+off);
-    if(net.nearOther&&net.nearOther(null,x,z,0.6)) continue;
-    if(TN.outOfBuilding&&TN.outOfBuilding(x,z)) continue;
-    spot=[x,z];break;}
-  if(!spot) return null;
-  if(this.items) for(const it2 of this.items.values()){if(!it2.wall) continue;if(Math.hypot(spot[0]-it2.px,spot[1]-it2.pz)<(W+it2.W)/2+0.25) return null;}
-  const nx=-dx,nz=-dz;                              /* the face looks back at the road */
-  const top=4.6,pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
-  const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
-  const st=new T.Mesh(new T.CylinderGeometry(0.05,0.06,top,8),sm);st.position.set(0,top/2,-0.06);g.add(st);
-  g.position.set(spot[0],y0||0,spot[1]);g.rotation.y=Math.atan2(nx,nz);
-  return {g:g,mats:mats,a:0,target:1,pole:false,wall:true,blade:true,px:spot[0],pz:spot[1],W:W,nx:nx,nz:nz};
 };
 /* the sign picture, drawn once for each name */
 TN.Names.prototype.face=function(name,col,br){
