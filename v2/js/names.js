@@ -294,7 +294,7 @@ TN.Names.prototype.update=function(){
   if(car&&car.x!=null&&lv&&lv.x!=null&&Math.hypot(car.x-lv.x,car.z-lv.z)>40) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:car.hd,y:car.y};
   /* (Dec 21) a computer without GPS, or before it has a fix: the map's centre stands in for the car, so panning anywhere loads and shows the signs */
   this.fb=null;
-  if(!car||car.x==null){try{const mc=S.map.getCenter(),q=TN.toLocal(mc.lng,mc.lat);car={x:q[0],z:q[1],hd:0,y:0};this.fb=car;}catch(e){}}
+  if(!car||car.x==null||(!lv&&Math.hypot(car.x,car.z)<5)){try{const mc=S.map.getCenter(),q=TN.toLocal(mc.lng,mc.lat);car={x:q[0],z:q[1],hd:0,y:0};this.fb=car;}catch(e){}}
   if(this.on&&!(TN.settings&&TN.settings.names===false)&&car&&car.x!=null){
     const gather=(pos,v)=>{
     try{this.loadPlaces(pos);}catch(e){this.perr='load '+String(e&&e.message||e).slice(0,40);}
@@ -311,7 +311,7 @@ TN.Names.prototype.update=function(){
         for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
         lst.push(c);}}catch(e){}}
-    try{if(!this.plOk&&lst.length===0) this.loadOverpass(pos);   /* (Dec 20: back on, with the places tiles) */   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
+    try{if((!this.plOk&&lst.length===0)||(this.fb&&lst.length<6)) this.loadOverpass(pos);   /* (Dec 21: with the map's centre as the search point, Overpass also fills thin tiles) */   /* (Dec 20: back on, with the places tiles) */   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
     try{for(const c of this.pickOverpass(pos)){
       if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
       lst.push(c);}}catch(e){}

@@ -606,9 +606,9 @@ TN.Buildings.prototype.tileList=function(ck,lng,lat,clng,clat){
 };
 /* ---------- (Dec 20) the map's buildings that our tiles lack ---------- */
 /* an area of our tiles that is built, whose map-only buildings were not yet added: around the car (1 area) and around the camera's centre (1 area) */
-TN.Buildings.prototype.nextSupplement=function(cx,cy,R,camCell){
+TN.Buildings.prototype.nextSupplement=function(cx,cy,R,camCell,opt){
   if(!this.tileMode||!this.vsup) return null;const now=performance.now();
-  const spots=[[cx,cy,1]];if(camCell) spots.push([camCell[0],camCell[1],2]);
+  const spots=opt&&opt.camOnly?[]:[[cx,cy,1]];if(camCell) spots.push([camCell[0],camCell[1],opt&&opt.rad!=null?opt.rad:2]);
   for(const sp of spots) for(let dx=-sp[2];dx<=sp[2];dx++) for(let dy=-sp[2];dy<=sp[2];dy++){
     const k=(sp[0]+dx)+','+(sp[1]+dy);if(!this.cells.has(k)) continue;
     const v=this.vsup.get(k);if(v){if(v.n===0&&!v.mesh&&now-v.t>30000){this.vsup.delete(k);}else continue;}
@@ -774,7 +774,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   if(this.job){
     const t0=performance.now(),J=this.job;
     this.net&&(this.net._sg=J.sg);
-    const bud=Math.min(3,TN.workLeft?TN.workLeft():3);if(bud<0.5) return;
+    const bud=Math.min(this.camBoost?6:3,TN.workLeft?TN.workLeft():3);if(bud<0.5) return;
     while(J.i<J.list.length&&performance.now()-t0<bud){this.addBuilding(J.G,J.list[J.i++],J);}
     this.net&&(this.net._sg=null);
     if(J.i>=J.list.length){
@@ -784,9 +784,24 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     TN.prof('buildings',performance.now()-t0);
     return;
   }
-  if(now-(this.lastStart||0)<400) return;
+  /* (Dec 21) the camera panned more than 200 m from the car: its 3 x 3 areas come first, and fast */
+  const camCell0=cam?[Math.floor(cam[0]/TN.CELL),Math.floor(cam[1]/TN.CELL)]:null;
+  let camFar=false,camUnbuilt=false;
+  if(camCell0){const qa=TN.toLocal(lng,lat),qb=TN.toLocal(cam[0],cam[1]);camFar=Math.hypot(qa[0]-qb[0],qa[1]-qb[1])>200;
+    if(camFar) for(let dx=-1;dx<=1&&!camUnbuilt;dx++) for(let dy=-1;dy<=1;dy++) if(!this.cells.has((camCell0[0]+dx)+','+(camCell0[1]+dy))){camUnbuilt=true;break;}}
+  this.camBoost=camUnbuilt;
+  if(now-(this.lastStart||0)<(camUnbuilt?80:400)) return;
   if(TN.workLeft&&TN.workLeft()<4) return;   /* starting a new area is the heavy part: only with budget left */
   let best=null;const tileHere=this.covered(lng,lat);const E=moving?R+3:R;
+  if(camFar){
+    /* the camera's own area built: its map-only buildings at once, before anything else */
+    {const sk=this.nextSupplement(cx,cy,R,camCell0,{camOnly:true,rad:0});if(sk){this.startSupplement(sk,lng,lat);return;}}
+    for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){
+      const kx=camCell0[0]+dx,ky=camCell0[1]+dy,k=kx+','+ky,e=this.cells.get(k),d=-100+dx*dx+dy*dy;
+      if(e){const wait=Math.min(30000,4000*Math.pow(2,Math.min(e.tries,3)));if(e.n||now-e.t<wait) continue;this.free(k);if(!best||d<best.d) best={k:k,d:d,tries:e.tries+1};continue;}
+      if(!best||d<best.d){if(this.covered(lng,lat)&&this.covered((kx+0.5)*TN.CELL,(ky+0.5)*TN.CELL)&&this.packWaiting(k)) continue;best={k:k,d:d,tries:0};}}
+    if(!best){const sk=this.nextSupplement(cx,cy,R,camCell0,{camOnly:true,rad:1});if(sk){this.startSupplement(sk,lng,lat);return;}}
+  }
   for(let dx=-E;dx<=E;dx++) for(let dy=-E;dy<=E;dy++){
     if((Math.abs(dx)>R||Math.abs(dy)>R)&&!ahead(dx,dy)) continue;
     /* priority: nearest to where you'll be soon (or to you, when parked); your own area and its neighbours first */
