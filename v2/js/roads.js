@@ -21,7 +21,7 @@ TN.frameT0=0;TN.WORK_MS=7;TN.workLeft=()=>TN.frameT0?Math.max(0,TN.WORK_MS-(perf
 TN.ROAD_W1={motorway:10.5,trunk:9.5,primary:8,secondary:7.5,tertiary:6.5,minor:5.5,service:4};
 TN.ROAD_W2={motorway:11,trunk:10,primary:13,secondary:12,tertiary:11,minor:9.5,service:5.5};
 /* Codriver-like palette: dark asphalt, light concrete edges, crisp bright markings */
-TN.COL={tunwall:'#8a8c90',tunlow:'#5f6266',tunlight:'#ffd27a',ballast:'#5c5852',sigbox:'#1d1f22',sigred:'#b3302a',sigyel:'#c9a227',siggrn:'#2f9a4e',remdeck:'#d4d7da',remside:'#bcc0c4',rail:'#55595e',lamp:'#d9dde2',girder:'#8e9297',cap:'#a3a7ab',tower:'#d3d6d9',cable:'#e6e8ea',glowc:'#ffa64a',walk:'#c9c6bf',curbtop:'#a3a6aa',stopred:'#8a0404',signw:'#e9e9e6',post:'#8f9397',park:'#5a5e64',road:'#2F343D',curb:'#9a9ea3',white:'#f4f4f2',yellow:'#efc23a',side:'#a7abb0',barrier:'#c9ccd0',pier:'#b0b4b8',galv:'#a2a7ac',ink:'#16181b',blade:'#146b3a'};
+TN.COL={tunwall:'#8a8c90',tunlow:'#5f6266',tunlight:'#ffd27a',ballast:'#5c5852',sigbox:'#1d1f22',sigred:'#b3302a',sigyel:'#c9a227',siggrn:'#2f9a4e',remdeck:'#d4d7da',remside:'#bcc0c4',rail:'#55595e',lamp:'#d9dde2',girder:'#8e9297',cap:'#a3a7ab',tower:'#d3d6d9',cable:'#e6e8ea',glowc:'#ffa64a',walk:'#c9c6bf',curbtop:'#a3a6aa',stopred:'#8a0404',signw:'#e9e9e6',post:'#8f9397',park:'#5a5e64',road:'#2F343D',curb:'#9a9ea3',white:'#f4f4f2',yellow:'#E5A922',side:'#a7abb0',barrier:'#c9ccd0',pier:'#b0b4b8',galv:'#a2a7ac',ink:'#16181b',blade:'#146b3a'};
 
 /* ---------------- network ---------------- */
 TN.Net=function(){
@@ -2427,7 +2427,7 @@ TN.Net.prototype.drawSignal=function(L,m,done){
     /* stop line across the lanes going into the junction (just before the crosswalk) */
     const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
     const p=(o,a)=>[SL[0]+S.rx*o+S.dx*a,y,SL[1]+S.rz*o+S.dz*a];
-    TN.quad(L.mark,p(o0,-0.2),p(o1,-0.2),p(o1,0.2),p(o0,0.2),TN.C.white);
+    TN.quad(L.mark,p(o0,-0.3),p(o1,-0.3),p(o1,0.3),p(o0,0.3),TN.C.white);
     if(h0){TN.liftNew(G,f0[0],h0);if(L.glow) TN.liftNew(L.glow,f0[1],h0);TN.liftNew(L.mark,f0[2],h0);}
   }
 };
@@ -2440,7 +2440,7 @@ TN.Net.prototype.drawSign0=function(L,m){
   const S=this.signPlace(m);if(!S) return;
   /* (Nov 25) the sign itself now floats above the roadside (floatsigns.js); only the stop line is painted here */
   if(TN.FLOATSIGNS===true){if(m.kind==='s'){const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
-      const p=(o,a)=>[SL[0]+S.rx*o+S.dx*a,y,SL[1]+S.rz*o+S.dz*a];TN.quad(L.mark,p(o0,-0.2),p(o1,-0.2),p(o1,0.2),p(o0,0.2),TN.C.white);}
+      const p=(o,a)=>[SL[0]+S.rx*o+S.dx*a,y,SL[1]+S.rz*o+S.dz*a];TN.quad(L.mark,p(o0,-0.3),p(o1,-0.3),p(o1,0.3),p(o0,0.3),TN.C.white);}
     return;}
   const G=L.road,post=TN.C.post;
   /* post */
@@ -2486,7 +2486,7 @@ TN.Net.prototype.drawSign0=function(L,m){
     /* stop line across the lanes going into the junction */
     const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
     const p=(o,a)=>[SL[0]+S.rx*o+S.dx*a,y,SL[1]+S.rz*o+S.dz*a];
-    TN.quad(L.mark,p(o0,-0.2),p(o1,-0.2),p(o1,0.2),p(o0,0.2),TN.C.white);
+    TN.quad(L.mark,p(o0,-0.3),p(o1,-0.3),p(o1,0.3),p(o0,0.3),TN.C.white);
   }else{
     plate([[-0.45,0.26],[0.45,0.26],[0,-0.52]],TN.C.stopred);
     const c=[cx-S.dx*0.01,cz-S.dz*0.01];
@@ -3272,7 +3272,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         }else line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5,false,null,false,goreNear);
       }
     }else if(w.cls!=='service'){
-      line(L.mark,a,b,()=>0,1e6,0.001,TN.C.yellow,0.14);
+      line(L.mark,a,b,()=>0.2,1e6,0.001,TN.C.yellow,0.07);line(L.mark,a,b,()=>-0.2,1e6,0.001,TN.C.yellow,0.07);   /* (Dec 21: a double yellow centre line, two 0.14 m lines 0.26 m apart) */
       const nh=w.lanes>=4?Math.floor(w.lanes/2):0;
       for(let k=1;k<nh;k++){line(L.mark,a,b,j=>k*hwJ(j)/nh,3,6,TN.C.white,0.13);line(L.mark,a,b,j=>-k*hwJ(j)/nh,3,6,TN.C.white,0.13);}
     }

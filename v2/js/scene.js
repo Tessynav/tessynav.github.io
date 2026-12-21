@@ -765,7 +765,7 @@ TN.Scene.prototype.styleMap=function(){
       /* the land the map has nothing on (beside highways and ramps, empty lots, the space between roads): grass, with
          the same natural texture as the parks, like Codriver; city blocks keep their light ground (the map marks those) */
       if(l.type==='background'){const gc=TN.seasonC('#6cc24a');map.setPaintProperty(l.id,'background-color',gc);this.dayPaint.push([l.id,'background-color',gc,TN.NIGHTCOL['#6cc24a']||TN.mix('#6cc24a','#1a2030',0.8)]);
-        try{const gname=this.grassImg('#6cc24a',gc);if(gname){map.setPaintProperty(l.id,'background-pattern',gname);this.texLayers=this.texLayers||[];if(!this.texLayers.some(t=>t[1]==='#6cc24a'&&t[0]===l.id)) this.texLayers.push([l.id,'#6cc24a']);}}catch(e){}}
+        try{const gname=this.grassImg('#6cc24a',gc,TN.winterK());if(gname){map.setPaintProperty(l.id,'background-pattern',gname);this.texLayers=this.texLayers||[];if(!this.texLayers.some(t=>t[1]==='#6cc24a'&&t[0]===l.id)) this.texLayers.push([l.id,'#6cc24a']);}}catch(e){}}
       else if(l.type==='fill'){
         let c=null;
         if(/water|ocean|river|lake|basin|reservoir/.test(id)) c='#2f9fd6';
@@ -779,7 +779,7 @@ TN.Scene.prototype.styleMap=function(){
           this.dayPaint.push([l.id,'fill-color',sc,TN.NIGHTCOL[c]||TN.mix(c,'#1a2030',0.8)]);
           /* grass, parks and woods: a natural texture instead of one flat green (lighter and darker patches, a little
              dry grass and soil showing through), like Codriver */
-          if(TN.GRASS[c]){const name=this.grassImg(c,sc);if(name){try{map.setPaintProperty(l.id,'fill-pattern',name);this.texLayers=this.texLayers||[];this.texLayers.push([l.id,c]);}catch(e){}}}}
+          if(TN.GRASS[c]){const name=this.grassImg(c,sc,TN.winterK());if(name){try{map.setPaintProperty(l.id,'fill-pattern',name);this.texLayers=this.texLayers||[];this.texLayers.push([l.id,c]);}catch(e){}}}}
       }else if(l.type==='line'&&/water|river|stream|canal/.test(id)){map.setPaintProperty(l.id,'line-color','#2f9fd6');solid(l.id,'line-opacity');
         this.dayPaint.push([l.id,'line-color','#2f9fd6','#0e2a44']);}
     }catch(e){}
@@ -833,7 +833,7 @@ TN.Scene.prototype.styleMap=function(){
    weather). Changes a little every day, never all at once. Only the colours of grass, parks and woods; the textures
    and everything else stay. ?ground=summer|fall|winter to see one, ?ground=bright for the old bright greens. ---- */
 /* (Dec 21) the city ground: lush light green in summer, off-white (snow-white) in winter, instead of the grey-beige; the grass (also the medians) a crisp #7CB368 all year */
-TN.GSEASON={'#c8c7bb':['#CBE2B8','#DDE6D0','#F2F5F8'],'#6cc24a':['#7CB368','#7CB368','#7CB368'],'#5dbb44':['#7fa463','#949a68','#8f8e74'],'#3f9a3a':['#4f7d43','#5d6e3e','#56603f']};
+TN.GSEASON={'#c8c7bb':['#CBE2B8','#DDE6D0','#F2F5F8'],'#6cc24a':['#7CB368','#7CB368','#EAF0F6'],'#5dbb44':['#7fa463','#949a68','#EAF0F6'],'#3f9a3a':['#4f7d43','#5d6e3e','#56603f']};
 TN.groundSeason=function(dt){
   const q=typeof location!=='undefined'?location.search:'',m=q.match(/[?&]ground=(\w+)/),o=m&&m[1];
   if(o==='bright') return null;if(o==='summer') return [0,0];if(o==='fall') return [1,0];if(o==='winter') return [1,1];
@@ -846,6 +846,7 @@ TN.groundSeason=function(dt){
   if(d>=319&&d<349) return [1,ramp(319,349)];                      /* to mid-December: fading to winter */
   return [1,1];
 };
+TN.winterK=function(){const f=TN.groundSeason();return f?f[1]:0;};   /* (Dec 21: how far into winter the ground is: the grass picture then has no dry patches or soil specks on its snow) */
 TN.seasonC=function(c){const t=TN.GSEASON[c];if(!t) return c;const f=TN.groundSeason();if(!f) return c;
   return TN.mix(TN.mix(t[0],t[1],f[0]),t[2],f[1]);};
 TN.Scene.prototype.tintMat=function(k,m){
@@ -862,7 +863,7 @@ TN.Scene.prototype.applyGround=function(nt){
     try{this.map.setPaintProperty(id,prop,TN.mix(dd,nn,nt));}catch(e){}}
   /* the grass texture follows the same day/night and snow colours (redrawn only when the colour really changes) */
   for(const [id,c] of (this.texLayers||[])){const n=TN.NIGHTCOL[c]||TN.mix(c,'#1a2030',0.8),sc=TN.seasonC(c);
-    const dd=sg>0?TN.mix(sc,'#eef2f5',0.9*sg):sc,nn=sg>0?TN.mix(n,'#394150',0.8*sg):n;this.grassImg(c,TN.mix(dd,nn,nt),sg);}
+    const dd=sg>0?TN.mix(sc,'#eef2f5',0.9*sg):sc,nn=sg>0?TN.mix(n,'#394150',0.8*sg):n;this.grassImg(c,TN.mix(dd,nn,nt),Math.max(sg,TN.winterK()));}
 };
 /* grass texture: one seamless 256 px tile per kind of green (grass, park, wood), drawn from fixed noise so it never
    shimmers; only its colours change with night and snow */

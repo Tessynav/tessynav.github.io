@@ -64,14 +64,8 @@ TN.Buildings.prototype.material=function(){
       '        rc*=1.0-fd*0.30*gap-fd*0.08*fy;',
       '        rc*=0.94+0.12*hh(floor(vP.xz/4.0));',
       '      }else{',
-      /* flat roof: tar and gravel, patchy, with roll seams */
-      '        vec2 q=vP.xz;',
-      '        float pa=hh(floor(q/5.0));float gr=hh(floor(q/0.22));',
-      '        float seam=max(step(fract(q.x/1.05),0.022),step(fract(q.y/6.0),0.01));',
-      '        rc*=0.90+0.20*pa;',
-      '        rc=mix(rc,rc*vec3(0.80,0.82,0.86),step(0.84,pa)*0.55);',
-      '        rc*=1.0+fd*(gr-0.5)*0.24;',
-      '        rc*=1.0-fd*0.10*seam;',
+      /* flat roof: smooth and solid (Dec 21: no patches, gravel or seams, they made a checkerboard) */
+      '        rc=vCol*(1.0-0.62*night);rc=mix(rc,rc*vec3(0.86,0.9,1.25)+vec3(0.03,0.03,0.07),night*softN);',
       '      }',
       '    }else{',
       /* the sides of a parapet, a rooftop penthouse or a shed: concrete with horizontal louvre slats and panel joints */
@@ -119,13 +113,15 @@ TN.Buildings.prototype.material=function(){
       '    wall*=0.95+0.10*hh(floor(vec2(vUv.x/1.6,vUv.y/1.2))+sd);',
       '    wall=mix(wall,mc,mort*fd*0.85);',
       '  }',
-      '  float inX=step(0.22,f.x)*step(f.x,0.78),inY=step(0.28,f.y)*step(f.y,0.80),fl1=step(1.0,vUv.y)*(1.0-store);',
+      /* (Dec 21) mid-rise and office: wide ribbon-window bands (almost the whole bay wide) in dark glass with a floor-slab spandrel band under each; houses and low-rise: panes 1.5 times wider */
+      '  float rb=max(off,pan);float xa=mix(0.08,0.015,rb);float ya=mix(0.28,0.30,rb);',
+      '  float inX=step(xa,f.x)*step(f.x,1.0-xa),inY=step(ya,f.y)*step(f.y,0.80),fl1=step(1.0,vUv.y)*(1.0-store);',
       '  float win=inX*inY*fl1;',
       /* crisp frames: a thin ring round each window, a sill under it, and a middle bar on houses */
       '  float fx=0.028,fyy=0.032;',
-      '  float inner=step(0.22+fx,f.x)*step(f.x,0.78-fx)*step(0.28+fyy,f.y)*step(f.y,0.80-fyy)*fl1;',
+      '  float inner=step(xa+fx,f.x)*step(f.x,1.0-xa-fx)*step(ya+fyy,f.y)*step(f.y,0.80-fyy)*fl1;',
       '  float ring=win-inner;',
-      '  float sill=step(0.20,f.x)*step(f.x,0.80)*step(0.235,f.y)*step(f.y,0.28)*fl1*(1.0-off);',
+      '  float sill=step(xa-0.02,f.x)*step(f.x,1.02-xa)*step(ya-0.045,f.y)*step(f.y,ya)*fl1*(1.0-rb);',
       '  float bar=step(abs(f.x-0.5),0.010)*inner*(1.0-off)*(1.0-pan);',
       /* night windows: homes mostly warm yellow with soft white, some cool white and a few dim orange; offices (tall
          buildings) more lit windows, whiter and cooler; each window its own brightness. Always the same per window. */
@@ -134,7 +130,7 @@ TN.Buildings.prototype.material=function(){
       '  vec3 warm=vec3(1.0,0.77,0.36);vec3 soft=vec3(1.0,0.93,0.78);vec3 cool=vec3(0.84,0.90,1.0);vec3 dimo=vec3(0.89,0.55,0.25);',
       '  vec3 lc=off>0.5?(r<0.35?soft:(r<0.75?cool:(r<0.92?warm:dimo))):(r<0.55?warm:(r<0.80?soft:(r<0.92?cool:dimo)));',
       '  lc*=0.7+0.3*hh(cell+vec2(sd*3.1,5.0));',
-      '  vec3 day=mix(vec3(0.30,0.37,0.45),mix(wall,vec3(0.55,0.66,0.76),0.55),clean);vec3 dark=vec3(0.07,0.08,0.11);',
+      '  vec3 day=mix(vec3(0.30,0.37,0.45),mix(wall,vec3(0.55,0.66,0.76),0.55),clean);day=mix(day,vec3(0.173,0.227,0.290),rb);vec3 dark=vec3(0.07,0.08,0.11);',
       '  vec3 wc=mix(day,mix(dark,lc,lit),night);',
       '  float lw=hh(vec2(sd,7.0));',
       '  vec3 fcol=off>0.5?vec3(0.12,0.13,0.15):(lw>0.5?vec3(0.92,0.91,0.88):vec3(0.17,0.16,0.16));fcol*=1.0-0.55*night;',
@@ -143,6 +139,7 @@ TN.Buildings.prototype.material=function(){
       '  res=mix(res,fcol,max(ring,bar)*(0.35+0.65*lodW));',
       '  res=mix(res,scol,sill*(0.4+0.6*lodW));',
       '  res=mix(res,res*0.42,cwl*fdT*0.85);',
+      '  res=mix(res,wall*1.10+0.02,rb*(1.0-win)*step(f.y,ya)*fl1*(0.35+0.65*lodW)*(1.0-night*0.5));',
       /* (Dec 20) a commercial storefront (seed 3000s: a wide low shop, supermarket, strip mall or shopping centre): light stucco, a 1.6 m parapet band with a cornice
          cap and a shadow line under it, and on the ground floor large dark display windows in 4.8 m bays, some bays with an entry door; at night the shops are lit */
       '  if(store>0.5){',
@@ -388,6 +385,7 @@ TN.Buildings.prototype.overRem=function(ring,meta){
    type: 1 house, 2 apartments, 3 commercial, 4 industrial, 5 religious, 6 school, 7 civic or hospital, 8 garage */
 TN.bMeta=function(m){if(!m||!Array.isArray(m)) return null;return {roof:m[0]|0,cls:m[1]|0,rh:(m[2]|0)/10,wc:m[3]==null?-1:m[3],rc:m[4]==null?-1:m[4]};};
 TN.rgbHex=v=>'#'+(v>>>0).toString(16).padStart(6,'0').slice(-6);
+TN.winterNow=function(){const m=new Date().getMonth()+1;return m===12||m<=3;};   /* (December to March) */
 TN.Buildings.prototype.palette=function(H,seed,area,cls){
   const pick=a=>a[seed%a.length];
   /* by type, when the data says what the building is */
@@ -521,7 +519,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     }
   }else{
     /* flat roof a little above the walls, with a low parapet */
-    const rc=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):['#F5F7FA','#E4E8EE','#F5F7FA'][seed%3]);
+    const rc=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):(TN.winterNow()?'#F4F6FA':'#E2E6EC'));   /* (Dec 21: snow-white in winter, light architectural grey the rest of the year) */
     let tri=[];
     try{tri=THREE.ShapeUtils.triangulateShape(out.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri=[];}
     const base=G.cnt;for(const p of out) V(p[0],top+0.05,p[1],0,1,0,0,0,-1,rc);
@@ -534,7 +532,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     if(area>350&&b.H>=18&&!tiny&&seesAll(cx,cz)){
       const ph=Math.min(4.2,Math.max(2.4,b.H*0.08)),k=0.28,y0=top+0.05,y1=y0+ph;
       const pin=out.map(p=>[p[0]+(cx-p[0])*k,p[1]+(cz-p[1])*k]);
-      const pc=TN.hex(['#aeaca6','#a09e98','#b8b5ae'][seed%3]),pr=TN.hex(['#E4E8EE','#F5F7FA','#E4E8EE'][seed%3]);
+      const pc=TN.hex(['#aeaca6','#a09e98','#b8b5ae'][seed%3]),pr=TN.hex(TN.winterNow()?'#F4F6FA':'#E2E6EC');
       let u2=0;for(let i=0;i<n;i++){const a=pin[i],c=pin[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;quadWall(a,c,y0,y1,u2,len,-1,pc);u2+=len;}
       let tri2=[];try{tri2=THREE.ShapeUtils.triangulateShape(pin.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri2=[];}
       const base2=G.cnt;for(const p of pin) V(p[0],y1+0.05,p[1],0,1,0,0,0,-3,pr);
