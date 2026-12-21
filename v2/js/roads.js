@@ -31,6 +31,7 @@ TN.Net=function(){
   this.keys=new Map();      /* vertex key "lng,lat" -> [[way, vertex index], ...] */
   this.idx=new Map();       /* 100 m cell -> [ways] */
   this.ver=0;
+  if(typeof document!=='undefined') TN.netInst=this;   /* (Dec 21: the page's network, for the parking-lot supplement below) */
 };
 TN.vkey=function(lng,lat){return lng.toFixed(6)+','+lat.toFixed(6);};
 TN.Net.prototype.makeWay=function(r,isBridge){
@@ -1455,6 +1456,18 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
     }
     yield* pause();
   }
+  /* (Dec 21) lots with no parking aisle mapped inside them get painted spaces of their own (see lotStalls) */
+  if(this.parkings) for(const pk of this.parkings.values()){
+    if(pk.fuel||pk.bb[1]<cb[0]||pk.bb[0]>cb[1]||pk.bb[3]<cb[2]||pk.bb[2]>cb[3]) continue;
+    let sg=null;try{sg=this.lotStalls(pk);}catch(e){sg=null;}
+    if(!sg||!sg.length) continue;
+    for(let i=0;i<sg.length;i+=4){
+      const x0=sg[i],z0=sg[i+1],x1=sg[i+2],z1=sg[i+3];
+      if(!inCell((x0+x1)/2,(z0+z1)/2)) continue;
+      const len=Math.hypot(x1-x0,z1-z0)||1,ux=(x1-x0)/len,uz=(z1-z0)/len,h=0.06,px=-uz*h,pz=ux*h,y=0.05;
+      TN.quad(L.mark,[x0-ux*h+px,y,z0-uz*h+pz],[x1+ux*h+px,y,z1+uz*h+pz],[x1+ux*h-px,y,z1+uz*h-pz],[x0-ux*h-px,y,z0-uz*h-pz],TN.C.white);}
+    yield* pause();
+  }
   let nsc=0;
   for(const w of this.ways.values()){
     if(++nsc%400===0) yield* pause();   /* (scanning the roads: a pause now and then) */
@@ -1565,6 +1578,134 @@ TN.Net.prototype.drawWalks=function(L,w,runs){
     }
   }
 };
+/* (Dec 21) a parking lot with no parking aisle mapped inside it: rows of painted spaces laid out on its own. The grid follows the lot's longest edge: pairs of rows
+   5 m deep and 2.7 m wide, back to back, with a 6.5 m aisle between pairs; of a few grid positions the one that fits most spaces wins. A space is kept when its
+   (slightly shrunk) corners lie inside the lot, outside its holes and clear of every mapped road. Returns flat [x0,z0,x1,z1,...] lines (side lines and back lines) or []. */
+TN.Net.prototype.lotStalls=function(pk){
+  const key=this.ways.size+':'+this.parkings.size;
+  if(pk.sk===key) return pk.stl;
+  pk.sk=key;pk.stl=[];
+  const P=pk.pts,b=pk.bb;let area=0;
+  for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length];area+=p[0]*q[1]-q[0]*p[1];}
+  area=Math.abs(area)/2;if(area<300||area>60000) return pk.stl;
+  /* aisles mapped inside: the road tiles' own spaces (drawStalls) take care of it */
+  const seen=new Set();
+  for(let gx=Math.floor(b[0]/100);gx<=Math.floor(b[1]/100);gx++) for(let gz=Math.floor(b[2]/100);gz<=Math.floor(b[3]/100);gz++)
+    for(const w of this.idx.get(gx*1e6+gz)||[]){if(seen.has(w)) continue;seen.add(w);if(!w.pa||w.dw||w.bb[1]<b[0]||w.bb[0]>b[1]||w.bb[3]<b[2]||w.bb[2]>b[3]) continue;
+      for(let i=0;i<w.pts.length-1;i++) if(TN.pip((w.pts[i][0]+w.pts[i+1][0])/2,(w.pts[i][1]+w.pts[i+1][1])/2,P)) return pk.stl;}
+  let L0=0,ux=1,uz=0;for(let i=0;i<P.length;i++){const p=P[i],q=P[(i+1)%P.length],l=Math.hypot(q[0]-p[0],q[1]-p[1]);if(l>L0){L0=l;ux=(q[0]-p[0])/l;uz=(q[1]-p[1])/l;}}
+  const vx=-uz,vz=ux,SW=2.7,SD=5,AI=6.5,PER=2*SD+AI;
+  const S=(x,z)=>x*ux+z*uz,T=(x,z)=>x*vx+z*vz,X=(s,t)=>s*ux+t*vx,Z=(s,t)=>s*uz+t*vz;
+  let smin=1e18,smax=-1e18,tmin=1e18,tmax=-1e18;for(const p of P){const s=S(p[0],p[1]),t=T(p[0],p[1]);if(s<smin)smin=s;if(s>smax)smax=s;if(t<tmin)tmin=t;if(t>tmax)tmax=t;}
+  const inLot=(x,z)=>TN.pip(x,z,P)&&!pk.holes.some(h=>h.length>2&&TN.pip(x,z,h));
+  const m=0.35,fits=(sa,ta)=>inLot(X(sa+m,ta+m),Z(sa+m,ta+m))&&inLot(X(sa+SW-m,ta+m),Z(sa+SW-m,ta+m))&&inLot(X(sa+m,ta+SD-m),Z(sa+m,ta+SD-m))&&inLot(X(sa+SW-m,ta+SD-m),Z(sa+SW-m,ta+SD-m));
+  const roadNear=(x,z)=>{const l=this.idx.get(Math.floor(x/100)*1e6+Math.floor(z/100));if(!l) return false;
+    for(const w of l){if(w.br||w.tun||w.pa) continue;if(x<w.bb[0]||x>w.bb[1]||z<w.bb[2]||z>w.bb[3]) continue;
+      for(let i=0;i<w.pts.length-1;i++){const r=TN.seg(w,i,x,z);if(r.d<TN.width(w)/2+1.2) return true;}}return false;};
+  const rowsOf=(ts)=>{const rows=[];for(let tb=tmin+ts+SD;tb-SD<=tmax;tb+=PER){rows.push(tb-SD,tb);}return rows;};   /* (each row's near edge: the pair's back line is at tb) */
+  let best=null;
+  for(const ts of [0,5.5,11]) for(const ss of [0,1.35]){
+    const rows=rowsOf(ts);let n=0;
+    for(const ta of rows) for(let sa=smin+ss;sa+SW<=smax;sa+=SW) if(fits(sa,ta)) n++;
+    if(!best||n>best.n) best={n:n,ts:ts,ss:ss};}
+  if(!best||best.n<4) return pk.stl;
+  const out=[],rows=rowsOf(best.ts);
+  for(let r=0;r<rows.length;r++){const ta=rows[r],tb=(r%2===0)?ta+SD:ta;   /* (even rows have their back at the far edge, odd rows at the near edge) */
+    let run=[];
+    const flush=()=>{if(run.length>=2){const sa=run[0],sb=run[run.length-1]+SW;
+        for(let k=0;k<=run.length;k++){const s=sa+k*SW;out.push(X(s,ta),Z(s,ta),X(s,ta+SD),Z(s,ta+SD));}
+        out.push(X(sa,tb),Z(sa,tb),X(sb,tb),Z(sb,tb));}run=[];};
+    for(let sa=smin+best.ss;sa+SW<=smax;sa+=SW){
+      let ok=fits(sa,ta);if(ok&&roadNear(X(sa+SW/2,ta+SD/2),Z(sa+SW/2,ta+SD/2))) ok=false;
+      if(ok) run.push(sa);else flush();}
+    flush();}
+  pk.stl=out;return out;
+};
+/* (Dec 21) parking lots the pre-built road tiles do not have. Three sources, none of them in the tiles: the live map's own shapes (class / subclass / amenity parking in its
+   landuse, poi and park layers), and, once per 0.01 degree square around the map's centre, OpenStreetMap (Overpass: amenity=parking ways and multipolygon relations, not underground,
+   multi-storey or rooftop). A lot is added only when it is not already in the network (its middle is not inside a lot we have, and none of ours has its middle inside it). The new lots
+   go in as one more road pack, the areas they touch are marked for a new build, and everything that draws or asks about lots (the lot floor, the painted spaces, TN.PARK_LOTS)
+   sees them with the others. Runs in the page only, every 2.5 s, never while the network is busy. */
+TN.Net.prototype.addLots=function(list){
+  if(!this.parkings) this.parkings=new Map();
+  const rows=[],chg=new Set();
+  for(const L of list){
+    const pts=L.ring.map(q=>TN.toLocal(q[0],q[1]));if(pts.length<3) continue;
+    if(pts[0][0]===pts[pts.length-1][0]&&pts[0][1]===pts[pts.length-1][1]) pts.pop();
+    if(pts.length<3) continue;
+    let a=0,cx=0,cz=0,x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;
+    for(let i=0;i<pts.length;i++){const p=pts[i],q=pts[(i+1)%pts.length];a+=p[0]*q[1]-q[0]*p[1];cx+=p[0];cz+=p[1];if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
+    a=Math.abs(a)/2;if(a<150||a>200000) continue;cx/=pts.length;cz/=pts.length;
+    let dup=false;
+    for(const pk of this.parkings.values()){const b=pk.bb;
+      if(cx>=b[0]&&cx<=b[1]&&cz>=b[2]&&cz<=b[3]&&TN.pip(cx,cz,pk.pts)){dup=true;break;}
+      if(pk.c[0]>=x0&&pk.c[0]<=x1&&pk.c[1]>=z0&&pk.c[1]<=z1&&TN.pip(pk.c[0],pk.c[1],pts)){dup=true;break;}}
+    if(dup) continue;
+    const flat=[];for(const q of L.ring) flat.push(q[0],q[1]);
+    const holes=(L.holes||[]).map(h=>{const f=[];for(const q of h) f.push(q[0],q[1]);return f;});
+    rows.push([L.id,flat,'',0,holes]);
+    /* (this one counts at once, so two copies of the same lot in one batch do not both go in) */
+    this.parkings.set(L.id,{pts:pts,holes:(L.holes||[]).map(h=>h.map(q=>TN.toLocal(q[0],q[1]))),c:[cx,cz],bb:[x0,x1,z0,z1],fuel:false,supp:true});
+    const P=this.PACK||4,la=TN.fromLocal(x0,z0),lb=TN.fromLocal(x1,z1);
+    const ca=Math.floor(Math.min(la[0],lb[0])/TN.CELL),cb2=Math.floor(Math.max(la[0],lb[0])/TN.CELL),ra=Math.floor(Math.min(la[1],lb[1])/TN.CELL),rb=Math.floor(Math.max(la[1],lb[1])/TN.CELL);
+    for(let i=Math.floor(ca/P);i<=Math.floor(cb2/P);i++) for(let j=Math.floor(ra/P);j<=Math.floor(rb/P);j++) chg.add(i+'_'+j);
+  }
+  if(!rows.length) return 0;
+  for(const r of rows) this.parkings.delete(r[0]);   /* (addPackJob puts them in properly, and the worker gets the same rows) */
+  const key='ml'+(this._ml=(this._ml||0)+1);
+  this.addPack(key,{pk:rows},true);
+  for(const k of chg) (this.changed=this.changed||[]).push(k);
+  this.ver++;
+  return rows.length;
+};
+if(typeof document!=='undefined'){
+  const sup={seen:new Set(),cells:new Set(),t:0,bad:0,busy:false};TN.lotSupp=sup;
+  const getMap=()=>{for(const n of [TN.names,TN.fsigns,TN.signs]){if(n&&n.scene&&n.scene.map) return n.scene.map;}return null;};
+  const hash=(r,pre)=>pre+Math.round(r[0][0]*1e5)+'_'+Math.round(r[0][1]*1e5)+'_'+r.length;
+  /* the live map's lots */
+  const fromMap=(map)=>{const out=[];
+    for(const layer of ['landuse','poi','park']){let fs=[];try{fs=TN.srcFeat(map,layer)||[];}catch(e){}
+      for(const ft of fs){const p=ft.properties||{};
+        if(!(p.class==='parking'||p.subclass==='parking'||p.amenity==='parking'||p.landuse==='parking')) continue;
+        const g=ft.geometry;if(!g||(g.type!=='Polygon'&&g.type!=='MultiPolygon')) continue;
+        for(const rg of (g.type==='Polygon'?[g.coordinates]:g.coordinates)){const r=rg[0];if(!r||r.length<4) continue;
+          const id=hash(r,'m');if(sup.seen.has(id)) continue;sup.seen.add(id);
+          out.push({id:id,ring:r,holes:rg.slice(1).filter(h=>h&&h.length>3)});if(out.length>=40) return out;}}}
+    return out;};
+  /* OpenStreetMap, one request at most every 20 s, nothing for 2 minutes after a failure */
+  const fromOverpass=async(map)=>{
+    const c=map.getCenter(),gx=Math.floor(c.lng/0.01),gy=Math.floor(c.lat/0.01),k=gx+'_'+gy;
+    if(sup.cells.has(k)||performance.now()-(sup.ovT||-1e9)<20000||performance.now()<(sup.ovBad||0)) return [];
+    sup.cells.add(k);sup.ovT=performance.now();
+    const mk='tn_pklots1_'+k;let j=null;
+    try{const s=sessionStorage.getItem(mk);if(s) j=JSON.parse(s);}catch(e){}
+    if(!j){
+      const s0=gy*0.01-0.002,w0=gx*0.01-0.003,n0=s0+0.014,e0=w0+0.016,bb=s0.toFixed(5)+','+w0.toFixed(5)+','+n0.toFixed(5)+','+e0.toFixed(5);
+      const ql='[out:json][timeout:8];(way["amenity"="parking"]["parking"!~"underground|multi-storey|rooftop"]('+bb+');relation["amenity"="parking"]["type"="multipolygon"]["parking"!~"underground|multi-storey|rooftop"]('+bb+'););out geom tags;';
+      try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),9000);
+        const r=await fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(ql),{signal:ctl.signal});clearTimeout(tm);
+        if(!r.ok) throw new Error('HTTP '+r.status);j=await r.json();
+        try{sessionStorage.setItem(mk,JSON.stringify(j));}catch(e){}}
+      catch(e){sup.cells.delete(k);sup.ovBad=performance.now()+120000;return [];}}
+    const ring=g=>g&&g.length>=4?g.map(p=>[p.lon,p.lat]):null,closed=r=>r&&r.length>=4&&r[0][0]===r[r.length-1][0]&&r[0][1]===r[r.length-1][1];
+    const out=[];
+    for(const el of (j&&j.elements)||[]){
+      if(el.type==='way'){const r=ring(el.geometry);if(!closed(r)) continue;const id='w'+el.id;if(sup.seen.has(id)) continue;sup.seen.add(id);out.push({id:id,ring:r,holes:[]});}
+      else if(el.type==='relation'){
+        const outer=[],inner=[];for(const m of el.members||[]){const r=ring(m.geometry);if(!closed(r)) continue;(m.role==='inner'?inner:outer).push(r);}
+        outer.forEach((r,i)=>{const id='r'+el.id+'_'+i;if(sup.seen.has(id)) return;sup.seen.add(id);
+          const hs=inner.filter(h=>TN.pip(h[0][0],h[0][1],r));out.push({id:id,ring:r,holes:hs});});}}
+    return out;};
+  setInterval(async()=>{
+    const net=TN.netInst;if(!net||sup.busy||net.job||net.inAdd||!net.packs||!net.packs.size) return;
+    const map=getMap();if(!map||typeof map.getCenter!=='function'||!TN.srcFeat||!TN.toLocal) return;
+    sup.busy=true;
+    try{let list=fromMap(map);
+      if(!list.length){const o=await fromOverpass(map);if(o.length) list=o;}
+      if(list.length&&!net.job&&!net.inAdd){const n=net.addLots(list);if(n&&TN.lotSupp) TN.lotSupp.n=(TN.lotSupp.n||0)+n;}}
+    catch(e){if(sup.bad++<3) console.warn('parking-lot supplement',e);}
+    sup.busy=false;},2500);
+}
 /* painted parking spaces along parking aisles, only where the space lies inside a mapped parking lot */
 TN.Net.prototype.drawStalls=function(L,w,runs){
   if(!this.parkings||w.br||w.hs) return;
