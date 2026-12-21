@@ -2893,6 +2893,43 @@ TN.Net.prototype.drawJC=function(L,w,P,N,hw,H,runs){
    when every lane goes straight. White paint, part of the lane markings, so it shines in the headlights and the rain.
    Each arrow: a stem, then one branch per direction with a pointed head. Lanes that only turn can also get "ONLY" (off: Quebec paints no words; TN.LANE_ONLY=true turns it on). */
 TN.LANE_TURN={L:-90,l:-40,T:0,r:40,R:90,U:-180};
+/* (Dec 21) a multi-lane approach with no turn:lanes in the tile: the arrows are worked out from the roads that leave the junction at its end. Branches are the other roads
+   (not driveways, parking aisles or paths) that start or pass at the end point and that traffic may enter; each is straight (within about 35 degrees of the way we
+   arrive), left or right. The leftmost lane gets a left arrow when a left branch exists; the rightmost lane gets straight-and-right when a right branch exists (right only,
+   when there is no straight branch: a T junction); the lanes between get a straight arrow. Only for ways with a mapped lane count (2 or more one way, 4 or more two-way,
+   so 2 or more per direction) on primary to residential roads, and never on bridges or ramps. Returns the same string format as w.tl ('L|T|TR', or 'forward^back'), or ''. */
+TN.Net.prototype.inferLaneTl=function(w){
+  if(w._itv===this.ver) return w._itl;
+  w._itv=this.ver;w._itl='';
+  if(w.tun||w.br||w.pa||w.dw||w.ramp||!w.lanes||w.L<30||!/^(primary|secondary|tertiary|unclassified|residential)/.test(String(w.cls||''))||!this.keys) return '';
+  const SKIP=/service|footway|path|cycleway|steps|track|pedestrian|driveway|alley|parking/;
+  const one=(atEnd,n)=>{   /* the lanes (from the driver's left) of the approach that ends at this end of the way, or '' */
+    if(n<2) return '';
+    const P=w.pts,last=P.length-1,e=atEnd?last:0,step=atEnd?-1:1;let j=e+step;
+    while(j!==(atEnd?0:last)&&Math.hypot(P[j][0]-P[e][0],P[j][1]-P[e][1])<8) j+=step;
+    let dx=P[e][0]-P[j][0],dz=P[e][1]-P[j][1];const dl=Math.hypot(dx,dz);if(dl<2) return '';dx/=dl;dz/=dl;
+    const rx=-dz,rz=dx;   /* (the driver's right: x east, z south) */
+    let left=false,right=false,straight=false;
+    for(const [v,i] of this.keys.get(w.keys[e])||[]){
+      if(v===w||v.pa||v.dw||SKIP.test(String(v.cls||''))) continue;
+      for(const sd of [-1,1]){
+        if(sd===1&&(i>=v.pts.length-1||v.ow===-1)) continue;   /* (leaving towards the next point: not against a one-way) */
+        if(sd===-1&&(i<=0||v.ow===1)) continue;
+        let k=i+sd;while(k+sd>=0&&k+sd<v.pts.length&&Math.hypot(v.pts[k][0]-v.pts[i][0],v.pts[k][1]-v.pts[i][1])<10) k+=sd;
+        let bx=v.pts[k][0]-v.pts[i][0],bz=v.pts[k][1]-v.pts[i][1];const bl=Math.hypot(bx,bz);if(bl<3) continue;bx/=bl;bz/=bl;
+        const cs=bx*dx+bz*dz,sn=bx*rx+bz*rz;
+        if(cs<-0.85) continue;   /* (back the way we came) */
+        if(cs>0.82) straight=true;else if(sn>0) right=true;else left=true;}}
+    if(!left&&!right) return '';
+    const ls=[];for(let q=0;q<n;q++) ls.push('T');
+    if(left) ls[0]='L';
+    if(right) ls[n-1]=straight?(n===1?'T':'TR'):'R';
+    if(left&&right&&n===2&&!straight){ls[0]='L';ls[1]='R';}
+    return ls.join('|');};
+  if(w.ow){const t=one(w.ow!==-1,w.lanes);w._itl=t;}
+  else{const n=Math.floor(w.lanes/2),f=one(true,n),b=one(false,n);if(f||b) w._itl=f+'^'+b;}
+  return w._itl;
+};
 TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
   const G=L.mark,col=TN.C.white,net=this;
   const sets=[];   /* [lane codes, direction +1 along the drawing / -1 against, offset of each lane (left of the drawing = +)] */
@@ -3277,6 +3314,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
       for(let k=1;k<nh;k++){line(L.mark,a,b,j=>k*hwJ(j)/nh,3,6,TN.C.white,0.13);line(L.mark,a,b,j=>-k*hwJ(j)/nh,3,6,TN.C.white,0.13);}
     }
     if(w.tl&&!w.tun) try{this.laneArrows(L,w,a,b,P,N,H,hwJ);}catch(e){}
+    else if(!w.tl&&!w.tun){try{const it=this.inferLaneTl(w);if(it){const w2=Object.create(w);w2.tl=it;this.laneArrows(L,w2,a,b,P,N,H,hwJ);}}catch(e){}}   /* (Dec 21) no turn:lanes in the tile: arrows from the roads at the junction */
     const raised=w.hs?w.hs.some((h,j)=>j>=a&&j<=b&&h>0.3):(w.br&&w.H>0);
     if(raised){
       /* low ramps: solid embankment wall to the ground; higher up: a 1.2 m deck with open space below (so roads
