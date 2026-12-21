@@ -256,7 +256,7 @@ TN.Names.prototype.update=function(){
     lst.sort((a,b)=>(b.sc||0)-(a.sc||0));if(lst.length>TN.Names.MAX) lst.length=TN.Names.MAX;   /* (Dec 20: at most 28 signs at a time) */
     for(const c of lst) want.set(c.id,c);
     try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
-      this.dbg('names v13 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(()=>{try{const B=TN.buildings,lg=TN.fromLocal?TN.fromLocal(car.x,car.z):null;if(!B||!lg) return '';const ck=Math.floor(lg[0]/TN.CELL)+','+Math.floor(lg[1]/TN.CELL),key=Math.floor(Math.floor(lg[0]/TN.CELL)/4)+'_'+Math.floor(Math.floor(lg[1]/TN.CELL)/4),P=B.tp&&B.tp.get(key),e=B.cells&&B.cells.get(ck);return ' | bld pack '+key+' '+(P?(P.st||'ok'):'none')+' cell '+(e?(e.mesh?(e.mesh.visible?'drawn':'hidden'):'nomesh'):'absent')+' n '+(P&&P.raw&&P.raw.get(ck)?(P.raw.get(ck).list?P.raw.get(ck).list.length:(P.raw.get(ck).recs||[]).length):'-');}catch(e){return ' | bld ?';}})()+(this.perr?' | err '+this.perr:''));}catch(e){}}
+      this.dbg('names v13 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(()=>{const n=[];for(const k of this.items.values()){if(k.nm) n.push(k.nm);if(n.length>=2) break;}return n.length?' ('+n.join(', ')+')':'';})()+(()=>{try{const B=TN.buildings,lg=TN.fromLocal?TN.fromLocal(car.x,car.z):null;if(!B||!lg) return '';const ck=Math.floor(lg[0]/TN.CELL)+','+Math.floor(lg[1]/TN.CELL),key=Math.floor(Math.floor(lg[0]/TN.CELL)/4)+'_'+Math.floor(Math.floor(lg[1]/TN.CELL)/4),P=B.tp&&B.tp.get(key),e=B.cells&&B.cells.get(ck);return ' | bld pack '+key+' '+(P?(P.st||'ok'):'none')+' cell '+(e?(e.mesh?(e.mesh.visible?'drawn':'hidden'):'nomesh'):'absent')+' n '+(P&&P.raw&&P.raw.get(ck)?(P.raw.get(ck).list?P.raw.get(ck).list.length:(P.raw.get(ck).recs||[]).length):'-');}catch(e){return ' | bld ?';}})()+(this.perr?' | err '+this.perr:''));}catch(e){}}
   else this.dbg('names off or no position');
   const y0=car&&car.y!=null?car.y:0;this._nn=0;this._na=0;
   for(const [id,c] of want){let it=this.items.get(id);
@@ -269,7 +269,7 @@ TN.Names.prototype.update=function(){
       if((this._nn||0)>=4||(this._na=(this._na||0)+1)>12) continue;
       it=this.make(c,y0);if(!it){this.bad.set(id,now);if(this.bad.size>300) this.bad.delete(this.bad.keys().next().value);continue;}
       this._nn=(this._nn||0)+1;it.t0=now;this.items.set(id,it);}
-    it.gone=0;it.target=1;it.cx=c.x;it.cz=c.z;it.s=Math.max(0.8,Math.min(2.6,Math.hypot(c.x-car.x,c.z-car.z)/60));}
+    it.gone=0;it.target=1;it.cx=c.x;it.cz=c.z;it.nm=c.name;it.s=Math.max(0.8,Math.min(2.6,Math.hypot(c.x-car.x,c.z-car.z)/60));}
   for(const [id,it] of this.items){
     if(!want.has(id)){it.gone=(it.gone||0)+1;it.target=0;}
     if(it.gone>3){S.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});this.items.delete(id);}}
@@ -285,6 +285,10 @@ TN.Names.prototype.frame=function(){
     for(const m of it.mats) m.opacity=it.a*df*(m.userData.o||1);it.g.visible=it.a*df>0.02;if(it.pole||it.roof) it.g.rotation.y=-b;if(it.pole&&it.s){const k=it.g.scale.x+(it.s-it.g.scale.x)*0.1;it.g.scale.setScalar(k);}}
 };
 TN.Names.prototype.make=function(c,y0){
+  /* (Dec 20) a new sign is at full strength at once, even before the next frame() runs (frame() then only applies the distance fade) */
+  const it=this.make0(c,y0);if(it){it.a=1;for(const m of (it.mats||[])) m.opacity=(m.userData&&m.userData.o)||1;}return it;
+};
+TN.Names.prototype.make0=function(c,y0){
   const T=globalThis.THREE;if(!T) return null;
   if(!this.fc) this.fc=new Map();
   /* (Dec 20: no map buildings yet, or none that match: no wall, so the sidewalk post sign below; facade() answers null on its own) */
