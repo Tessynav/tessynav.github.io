@@ -11,6 +11,7 @@ var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.Signs=function(o){
   this.net=o.net;this.scene=o.scene;this.track=o.track;this.nav=o.nav||null;
   this.items=new Map();this.t=0;
+  this.bus=new Map();this.busT=0;this.busTex=new Map();
 };
 TN.Signs.HW=/motorway|trunk/;
 
@@ -97,6 +98,7 @@ TN.Signs.prototype.placeClear=function(path,dd){
 TN.Signs.prototype.update=function(){
   const now=Date.now();if(now-this.t<500) return;this.t=now;
   const S=this.scene;if(!S||!S.three||!this.track) return;
+  try{this.updateBus(now);}catch(e){}
   const cur=this.track.cur,car=this.track.car;
   const want=new Set();
   if(cur&&cur.w&&!cur.w.ramp&&TN.Signs.HW.test(cur.w.cls||'')&&this.net.exits&&this.net.exits.size){
@@ -205,3 +207,91 @@ TN.Signs.prototype.make=function(e,kind,pt){
   return {g:grp,x:x,z:z,frame:frameMat,hot:false};
 };
 TN.Signs.prototype.frame=function(it){if(it.frame) it.frame.opacity=it.hot?0.95:0;};
+
+/* ---------- (Dec 21) bus stops: a 2.8 m galvanized pole on the sidewalk with a blue and white bus plaque ---------- */
+TN.Signs.BUS_R=260;TN.Signs.BUS_MAX=25;
+/* the plaque: blue square, white border, white bus; the route number(s) in a white strip below when the map has them */
+TN.Signs.prototype.busFace=function(ref){
+  const key=ref||'';let t=this.busTex.get(key);if(t) return t;
+  const T=globalThis.THREE;if(!T||typeof document==='undefined') return null;
+  const W=256,H=ref?330:256,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+  const rr=(x,y,w,h,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();};
+  g.fillStyle='#ffffff';rr(0,0,W,H,26);g.fill();
+  g.fillStyle='#1458b8';rr(10,10,W-20,H-20,18);g.fill();
+  /* the bus, white, seen from the side */
+  g.fillStyle='#ffffff';rr(46,52,164,106,16);g.fill();
+  g.fillStyle='#1458b8';for(let i=0;i<3;i++) rr(60+i*45,68,36,38,5),g.fill();
+  g.fillRect(60,118,136,5);
+  g.fillStyle='#ffffff';g.beginPath();g.arc(82,168,17,0,6.3);g.arc(174,168,17,0,6.3);g.fill();
+  g.fillStyle='#1458b8';g.beginPath();g.arc(82,168,8,0,6.3);g.arc(174,168,8,0,6.3);g.fill();
+  if(ref){g.fillStyle='#ffffff';rr(22,206,W-44,100,14);g.fill();
+    let fs=64;g.font='bold '+fs+'px system-ui,sans-serif';while(g.measureText(ref).width>W-70&&fs>22){fs-=4;g.font='bold '+fs+'px system-ui,sans-serif';}
+    g.fillStyle='#0d3f86';g.textAlign='center';g.textBaseline='middle';g.fillText(ref,W/2,258);}
+  else{g.fillStyle='#ffffff';g.font='bold 40px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('BUS',W/2,218);}
+  const tex=new T.CanvasTexture(cv);if(T.SRGBColorSpace) tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+  t={tex:tex,ar:W/H};this.busTex.set(key,t);
+  if(this.busTex.size>40){for(const [k,v] of this.busTex){if(k!==key){v.tex.dispose();this.busTex.delete(k);break;}}}
+  return t;
+};
+/* the stop's spot: from the nearest road (not a motorway, trunk, tunnel or bridge) to just past its edge, on the side the stop is on */
+TN.Signs.prototype.busSpot=function(x,z){
+  const net=this.net;if(!net||!net.near) return null;
+  let best=null;
+  net.near(x,z,40,(v,i)=>{
+    if(v.tun||v.br||v.ramp||TN.Signs.HW.test(v.cls||'')||/footway|path|pedestrian|cycleway|steps|track|rail|rem/.test(v.cls||'')) return;
+    const r=TN.seg(v,i,x,z);if(r.qx==null) return;const hw=TN.width(v)/2,e=r.d-hw;
+    if(!best||e<best.e) best={e:e,v:v,i:i,r:r,hw:hw};});
+  if(!best) return null;
+  const a=best.v.pts[best.i],b=best.v.pts[best.i+1],dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz);if(L<1e-6) return null;
+  const tx=dx/L,tz=dz/L,r=best.r;let sx=x-r.qx,sz=z-r.qz;const sl=Math.hypot(sx,sz);
+  const rx=-tz,rz=tx;                           /* the right of the segment's direction */
+  if(sl<0.3){sx=rx;sz=rz;} else {sx/=sl;sz/=sl;}
+  const off=best.hw+1.1,px=r.qx+sx*off,pz=r.qz+sz*off;
+  /* never on asphalt (another road) and never inside a building */
+  let onRoad=false;net.near(px,pz,6,(v,i)=>{if(v.tun) return;const q=TN.seg(v,i,px,pz);if(q.d<TN.width(v)/2+0.3) onRoad=true;});
+  if(onRoad) return null;
+  try{if(TN.outOfBuilding&&TN.outOfBuilding(px,pz)) return null;}catch(e){}
+  const v=best.v,h=v.hs?v.hs[best.i]+(v.hs[best.i+1]-v.hs[best.i])*(r.u||0):(v.br?v.H:0);
+  /* the stop is on the right of the direction (sx,sz . right > 0) for traffic along +t, else along -t: the plaque faces back toward those cars */
+  const dir=(sx*rx+sz*rz)>=0?1:-1;
+  return {x:px,z:pz,h:h,nx:-tx*dir,nz:-tz*dir};
+};
+TN.Signs.prototype.makeBus=function(f,sp){
+  const T=globalThis.THREE,S=this.scene;if(!T||!S.three) return null;
+  const p=f.properties||{};let ref=String(p.ref||p.route_ref||'').split(/[;,]/).map(q=>q.trim()).filter(Boolean).slice(0,3).join(' · ');
+  const tx=this.busFace(ref);if(!tx) return null;
+  const grp=new T.Group(),PW=0.62,PH=PW/tx.ar,top=2.8;
+  const pole=new T.Mesh(new T.CylinderGeometry(0.045,0.05,top,10),new T.MeshLambertMaterial({color:0xa4abb2}));pole.position.y=top/2;grp.add(pole);
+  const cy=top-PH/2-0.05;
+  const face=new T.Mesh(new T.PlaneGeometry(PW,PH),new T.MeshBasicMaterial({map:tx.tex}));face.position.set(0,cy,0.075);grp.add(face);
+  const back=new T.Mesh(new T.PlaneGeometry(PW,PH),new T.MeshLambertMaterial({color:0x8a9096}));back.position.set(0,cy,0.065);back.rotation.y=Math.PI;grp.add(back);
+  grp.position.set(sp.x,sp.h,sp.z);grp.rotation.y=Math.atan2(sp.nx,sp.nz);grp.renderOrder=2;S.three.scene.add(grp);
+  return {g:grp,x:sp.x,z:sp.z};
+};
+TN.Signs.prototype.dropBus=function(id){
+  const it=this.bus.get(id);if(!it) return;this.bus.delete(id);
+  if(it.g){this.scene.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material&&!(o.material.map&&this.busShared(o.material.map))) o.material.dispose();});}
+};
+TN.Signs.prototype.busShared=function(m){for(const v of this.busTex.values()) if(v.tex===m) return true;return false;};
+TN.Signs.prototype.updateBus=function(now){
+  if(now-this.busT<1500) return;this.busT=now;
+  const S=this.scene,map=S.map,car=this.track.car;if(!map||!car||!TN.srcFeat) return;
+  let cc=null;try{const mc=map.getCenter(),q=TN.toLocal(mc.lng,mc.lat);cc={x:q[0],z:q[1]};}catch(e){}
+  const R=TN.Signs.BUS_R,cand=[];let fs=null;try{fs=TN.srcFeat(map,'poi');}catch(e){}
+  const seen=[];
+  for(const f of (fs||[])){
+    const p=f.properties||{},g=f.geometry;if(!g||g.type!=='Point') continue;
+    if(!(p.class==='bus'||p.subclass==='bus_stop'||p.highway==='bus_stop')||p.subclass==='bus_station') continue;
+    const q=TN.toLocal(g.coordinates[0],g.coordinates[1]);
+    let d=Math.hypot(q[0]-car.x,q[1]-car.z);if(cc) d=Math.min(d,Math.hypot(q[0]-cc.x,q[1]-cc.z));
+    if(d>R) continue;
+    if(seen.some(s=>Math.hypot(s[0]-q[0],s[1]-q[1])<6)) continue;seen.push(q);   /* (a stop cut by two tiles shows twice) */
+    cand.push({f:f,x:q[0],z:q[1],d:d,id:'b'+Math.round(q[0]/3)+'_'+Math.round(q[1]/3)});}
+  cand.sort((a,b)=>a.d-b.d);cand.length=Math.min(cand.length,TN.Signs.BUS_MAX);
+  const want=new Set(cand.map(c=>c.id));let made=0;
+  for(const c of cand){if(this.bus.has(c.id)||made>=6) continue;
+    if(this.busBad&&this.busBad.has(c.id)&&now-this.busBad.get(c.id)<10000) continue;
+    const sp=this.busSpot(c.x,c.z);let it=null;if(sp) it=this.makeBus(c.f,sp);
+    if(it){this.bus.set(c.id,it);made++;}else{(this.busBad||(this.busBad=new Map())).set(c.id,now);}}
+  for(const id of [...this.bus.keys()]) if(!want.has(id)) this.dropBus(id);
+};
