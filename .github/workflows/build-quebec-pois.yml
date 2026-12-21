@@ -8,18 +8,16 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: pip install osmium
-      - name: "Download Geofabrik's Quebec extract over IPv4 (the runners have no IPv6)"
-        run: curl -4 -fL --retry 3 -A "TessyNav/1.0" -o /tmp/quebec-latest.osm.pbf https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf
-      - name: Build v2/data/quebec-pois.json (no Overpass)
-        run: python3 scripts/build_quebec_pois.py v2/data/quebec-pois.json --pbf /tmp/quebec-latest.osm.pbf
+      - run: pip install duckdb
+      - name: "Build v2/data/quebec-pois.json from Overture Maps places (newest release, Quebec box, confidence 0.70 and up)"
+        run: python3 scripts/build_quebec_pois.py v2/data/quebec-pois.json
       - name: Commit
         run: |
           ls -l v2/data/quebec-pois.json
           git config user.name "pois-bot"; git config user.email "pois-bot@users.noreply.github.com"
-          git add v2/data/quebec-pois.json; git commit -m "data: Quebec POIs rebuilt from OpenStreetMap (Geofabrik)" || echo nothing; git push
+          git add v2/data/quebec-pois.json; git commit -m "data: Quebec POIs rebuilt from Overture Maps places" || echo nothing; git push
