@@ -82,7 +82,10 @@ TN.Names.prototype.facade=function(c){
   /* (Dec 20) the FRONT wall: the walls' outward normal comes from the polygon's true winding (signed area in x,z), so it always points away from the inside;
      a wall is a candidate only when a road lies in front of it (dot(normal, direction to the road) > 0.35) and the line out to that road does not cross
      the same building again (the rear wall of a plaza seeing a street through the building); named roads and parking aisles beat unnamed service lanes */
-  const ring=best.ring,sgn=best.A>0?1:-1;let pick=null,loose=null;
+  /* (Dec 20) the front wall is the one NEXT TO THE SHOP: every outer wall (2 m out along its normal is outside the building) is measured from the shop's own point;
+     only walls within 8 m of the nearest one are kept, so a shop at the front never jumps across a deep building to the rear street. Of those, a wall that faces the shop
+     (dot(n, shop - middle) > -0.2) wins by distance; for a shop inside the footprint (no wall faces it) the wall with a named street or parking aisle in front wins, else the nearest. */
+  const ring=best.ring,sgn=best.A>0?1:-1;let pick=null;
   const crosses=(x0,z0,x1,z1)=>{for(let q=0;q<ring.length;q++){const p0=ring[q],p1=ring[(q+1)%ring.length];
     const d1x=x1-x0,d1z=z1-z0,d2x=p1[0]-p0[0],d2z=p1[1]-p0[1],den=d1x*d2z-d1z*d2x;if(Math.abs(den)<1e-9) continue;
     const t=((p0[0]-x0)*d2z-(p0[1]-z0)*d2x)/den,u=((p0[0]-x0)*d1z-(p0[1]-z0)*d1x)/den;if(t>0&&t<1&&u>0&&u<1) return true;}return false;};
@@ -92,28 +95,25 @@ TN.Names.prototype.facade=function(c){
     if(/parking|aisle/.test(c)) return 4;
     if(/service|driveway|alley/.test(c)) return nm?14:40;
     return nm?8:20;};
+  const walls=[];let minD=1e9;
   for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
     const dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz);if(L<4) continue;
-    const nx=sgn*dz/L,nz=-sgn*dx/L,cx0=(a[0]+b[0])/2,cz0=(a[1]+b[1])/2,mx=cx0+nx*5,mz=cz0+nz*5;
-    let dr=150;try{net.near(mx,mz,150,(v,kk)=>{const r=TN.seg(v,kk,mx,mz);const e=r.d-TN.width(v)/2;if(e<dr) dr=e;});}catch(e){}
-    const sc0=dr-Math.min(L,20)*0.2;if(!loose||sc0<loose.sc) loose={sc:sc0,a:a,b:b,L:L,nx:nx,nz:nz,dr:dr};   /* (the old rule, kept only if no wall passes the strict test) */
-    if(TN.pip(cx0+nx*2,cz0+nz*2,ring)) continue;   /* (Dec 20: 2 m out along the normal still inside the building: not an outer wall (a notch, a courtyard), never a sign wall) */
-    let bs=1e9,bd=150;try{net.near(cx0+nx*0.3,cz0+nz*0.3,150,(v,kk)=>{const r=TN.seg(v,kk,cx0,cz0);if(r.qx==null) return;
+    const nx=sgn*dz/L,nz=-sgn*dx/L,cx0=(a[0]+b[0])/2,cz0=(a[1]+b[1])/2;
+    if(TN.pip(cx0+nx*2,cz0+nz*2,ring)) continue;
+    const u=Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/(L*L))),d=Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz);
+    if(d<minD) minD=d;
+    walls.push({a:a,b:b,L:L,nx:nx,nz:nz,cx0:cx0,cz0:cz0,d:d,dot:(c.x-cx0)*nx+(c.z-cz0)*nz});}
+  const near=walls.filter(w=>w.d<=minD+8);
+  const mk=(w,sc,dr)=>({sc:sc,a:w.a,b:w.b,L:w.L,nx:w.nx,nz:w.nz,dr:dr});
+  for(const w of near){if(w.dot>-0.2&&(!pick||w.d<pick.sc)) pick=mk(w,w.d,0);}
+  if(!pick){
+    for(const w of near){let bs=1e9,bd=0;const {cx0,cz0,nx,nz}=w;try{net.near(cx0+nx*0.3,cz0+nz*0.3,150,(v,kk)=>{const r=TN.seg(v,kk,cx0,cz0);if(r.qx==null) return;
       const vx=r.qx-cx0,vz=r.qz-cz0,vl=Math.hypot(vx,vz);if(vl<0.5) return;
       if((vx*nx+vz*nz)/vl<=0.35) return;
       if(crosses(cx0+nx*0.3,cz0+nz*0.3,r.qx,r.qz)) return;
-      const e=Math.max(0,r.d-TN.width(v)/2),s=e+cpen(v);if(s<bs){bs=s;bd=e;}});}catch(e){}
-    if(bs>=1e9) continue;
-    const sc=bs-Math.min(L,20)*0.2;if(!pick||sc<pick.sc) pick={sc:sc,a:a,b:b,L:L,nx:nx,nz:nz,dr:bd};}
-  if(!pick){   /* (Dec 20) no road in front of any wall (a plaza facing its parking lot, whose aisles are not in the road net): the outer wall closest to the shop's own point, never a rear wall picked by a street behind */
-    let ccx=0,ccz=0;for(const q of ring){ccx+=q[0];ccz+=q[1];}ccx/=ring.length;ccz/=ring.length;
-    for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
-      const dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz);if(L<4) continue;
-      const nx=sgn*dz/L,nz=-sgn*dx/L,cx0=(a[0]+b[0])/2,cz0=(a[1]+b[1])/2;
-      if((cx0-ccx)*nx+(cz0-ccz)*nz<=0) continue;
-      if(TN.pip(cx0+nx*2,cz0+nz*2,ring)) continue;
-      const u=Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/(L*L))),d=Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz)-Math.min(L,20)*0.05;
-      if(!pick||d<pick.sc) pick={sc:d,a:a,b:b,L:L,nx:nx,nz:nz,dr:0};}}
+      const e=Math.max(0,r.d-TN.width(v)/2),s2=e+cpen(v);if(s2<bs){bs=s2;bd=e;}});}catch(e){}
+      if(bs<1e9&&(!pick||bs<pick.sc)) pick=mk(w,bs,bd);}
+    if(!pick) for(const w of near){if(!pick||w.d<pick.sc) pick=mk(w,w.d,0);}}
   if(!pick||pick.dr>140) return null;   /* (Dec 20: 140 m, not 45: a plaza set back behind its parking lot still gets its front wall; service roads and aisles count as roads here) */
   /* where along that wall: the closest point to the place, kept inside its middle part */
   const dx=pick.b[0]-pick.a[0],dz=pick.b[1]-pick.a[1];

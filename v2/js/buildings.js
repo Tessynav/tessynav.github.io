@@ -354,21 +354,33 @@ TN.Buildings.prototype.inWater=function(ring){
     for(const u of W){const b=u.bb;if(ll[0]<b[0]||ll[0]>b[1]||ll[1]<b[2]||ll[1]>b[3]) continue;if(inPoly(ll[0],ll[1],u.rings)){wet++;break;}}}
   return wet>=Math.min(4,pts.length);
 };
-TN.Buildings.prototype.overRem=function(ring){
+TN.Buildings.prototype.overRem=function(ring,meta){
   const net=this.net;if(!net||!net.rem||!net.rem.size) return false;
   let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of ring){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
   const inside=(x,z)=>{let c=false;for(let k=0,j=ring.length-1;k<ring.length;j=k++){const A=ring[k],B=ring[j];
     if(((A[1]>z)!==(B[1]>z))&&(x<(B[0]-A[0])*(z-A[1])/((B[1]-A[1])||1e-9)+A[0])) c=!c;}return c;};
   /* (Dec 20) every 3.5 m along each track piece, on the line and 3.5 m to each side (the deck is 5 m wide, the pier caps 4.6 m) */
-  const PAD=4;
+  const PAD=4;let touched=false;
   for(const w of net.rem.values()){const b=w.bb;if(b[1]+PAD<x0||b[0]-PAD>x1||b[3]+PAD<z0||b[2]-PAD>z1) continue;
     for(let i=0;i<w.pts.length-1;i++){const a=w.pts[i],c=w.pts[i+1];
       const dx=c[0]-a[0],dz=c[1]-a[1],L=Math.hypot(dx,dz);if(L<1e-6) continue;
       if(Math.max(a[0],c[0])+PAD<x0||Math.min(a[0],c[0])-PAD>x1||Math.max(a[1],c[1])+PAD<z0||Math.min(a[1],c[1])-PAD>z1) continue;
       const nx=-dz/L,nz=dx/L,k=Math.max(1,Math.ceil(L/3.5));
       for(let j=0;j<=k;j++){const t=j/k,x=a[0]+dx*t,z=a[1]+dz*t;
-        if(inside(x,z)||inside(x+nx*3.5,z+nz*3.5)||inside(x-nx*3.5,z-nz*3.5)) return true;}}}
-  return false;
+        if(inside(x,z)||inside(x+nx*3.5,z+nz*3.5)||inside(x-nx*3.5,z-nz*3.5)){touched=true;break;}}
+      if(touched) break;}
+    if(touched) break;}
+  if(!touched) return false;
+  /* (Dec 20) only a station roof goes: a civic/transit building (class 7), or a building under 1200 m2 whose middle is within 6 m of the track line.
+     A big shop or a supermarket (Place du Commerce) is never hidden just because its edge is near the viaduct. */
+  if(meta&&meta.cls===7) return true;
+  let A=0,cx=0,cz=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];cx+=ring[k][0];cz+=ring[k][1];}
+  A=Math.abs(A)/2;if(A>=1200) return false;
+  cx/=ring.length;cz/=ring.length;let md=1e9;
+  for(const w of net.rem.values()){const b=w.bb;if(cx<b[0]-8||cx>b[1]+8||cz<b[2]-8||cz>b[3]+8) continue;
+    for(let i=0;i<w.pts.length-1;i++){const a=w.pts[i],c=w.pts[i+1],dx=c[0]-a[0],dz=c[1]-a[1],L2=dx*dx+dz*dz;
+      const u=L2?Math.max(0,Math.min(1,((cx-a[0])*dx+(cz-a[1])*dz)/L2)):0;md=Math.min(md,Math.hypot(cx-a[0]-u*dx,cz-a[1]-u*dz));}}
+  return md<=6;
 };
 /* building details from our building tiles (v2 packs: "m", one entry per building, 0 when none):
    [roof shape, type, roof height x10, wall colour (RGB number, -1 none), roof colour (-1 none)]
@@ -404,7 +416,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   /* a building standing in the river or a lake (like the house beside the Champlain Bridge): left out */
   if(this.inWater&&this.inWater(ring)){if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}return;}
   /* a station roof over the REM tracks, mapped as a solid building: left out (the REM station is drawn instead) */
-  if(this.overRem(ring)){if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}return;}
+  if(this.overRem(ring,b.m)){if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}return;}
   /* a building whose footprint crosses a street (a skybridge, a building over a road): room to drive underneath */
   if(this.crossesRoad(ring)){const Bx=Math.max(b.B,b.H>=8?5.5:b.H*0.55);b={ring:ring,H:Math.max(b.H,Bx+2),B:Bx,id:b.id};
     if(fs){try{map.setFeatureState(fs,{lift:Bx});}catch(e){}}}
