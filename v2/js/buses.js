@@ -242,28 +242,24 @@ TN.Buses.prototype.pollTimes=async function(cx,cz){
   catch(e){}finally{this.timesBusy=false;}
 };
 TN.Buses.prototype.makeStop=function(st){
-  const g=new THREE.Group();
-  if(!this.poleGeo){this.poleGeo=new THREE.CylinderGeometry(0.06,0.06,3.1,8);this.poleGeo.translate(0,1.55,0);this.poleMat=new THREE.MeshLambertMaterial({color:0x9aa3ad});this.signGeo=new THREE.PlaneGeometry(1.2,0.94);}
-  g.add(new THREE.Mesh(this.poleGeo,this.poleMat));
-  /* the sign hangs beside the top of the pole like a flag, toward the street, readable from both directions along it
-     (two faces, so the text is never mirrored) */
-  const m=this.stopSign(st[1],st[4]),flag=new THREE.Group();
-  const f1=new THREE.Mesh(this.signGeo,m);f1.position.set(0.66,0,0.01);flag.add(f1);
-  const f2=new THREE.Mesh(this.signGeo,m);f2.position.set(0.66,0,-0.01);f2.rotation.y=Math.PI;flag.add(f2);
-  flag.position.y=2.62;g.add(flag);g.userData.mat=m;
+  /* (Dec 21) drawn by the shared bus stop builder (signs.js): a glass shelter with the flag at its end on a major street or when 3 routes or more stop here, else a pole and flag;
+     the flag keeps this file's live-times sign */
+  const q=TN.toLocal(st[3],st[2]),m=this.stopSign(st[1],st[4]);
+  const routes=(st[4]||[]).map(String);
+  let sp=TN.BusStop&&TN.BusStop.spot(this.net,q[0],q[1],1.3),shelter=false,g=null;
+  if(sp&&(sp.major||routes.length>=3)&&TN.BusStop.fits(this.net,sp)) shelter=true;
+  else if(TN.BusStop) sp=TN.BusStop.spot(this.net,q[0],q[1],1.1);
+  if(sp&&TN.BusStop) g=TN.BusStop.build({op:TN.BusStop.OPS.STM,shelter:shelter,refs:routes.slice(0,4),flagMat:m,flagAR:1.28,flagH:0.94});
+  if(!g||!sp){   /* (no road found near: the old pole, as before) */
+    g=new THREE.Group();if(!this.poleGeo){this.poleGeo=new THREE.CylinderGeometry(0.06,0.06,3.1,8);this.poleGeo.translate(0,1.55,0);this.poleMat=new THREE.MeshLambertMaterial({color:0x9aa3ad});this.signGeo=new THREE.PlaneGeometry(1.2,0.94);}
+    g.add(new THREE.Mesh(this.poleGeo,this.poleMat));const f1=new THREE.Mesh(this.signGeo,m);f1.position.set(0,2.62,0.01);g.add(f1);const f2=new THREE.Mesh(this.signGeo,m);f2.position.set(0,2.62,-0.01);f2.rotation.y=Math.PI;g.add(f2);
+    g.position.set(q[0],0,q[1]);this.scene.three.scene.add(g);g.userData.mat=m;
+    const T0=this.times&&this.times.get(st[0]);if(T0) this.paintStop(m,T0);return g;}
+  g.userData.mat=m;
   const T=this.times&&this.times.get(st[0]);if(T) this.paintStop(m,T);
-  const q=TN.toLocal(st[3],st[2]);
-  let best=null;this.net.near(q[0],q[1],20,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,q[0],q[1]);if(!best||r.d<best.r.d) best={r:r,w:w,k:k};});
-  let x=q[0],z=q[1],h=0;
-  if(best){const r=best.r,hw=TN.width(best.w)/2+1.0;h=best.w.hs?best.w.hs[best.k]:(best.w.br?best.w.H:0);
-    let nx=q[0]-r.qx,nz=q[1]-r.qz,nl=Math.hypot(nx,nz);
-    if(nl<0.3){nx=r.tz;nz=-r.tx;nl=1;}   /* (exactly on the road line: put it on the right-hand side) */
-    nx/=nl;nz/=nl;x=r.qx+nx*Math.max(hw,nl);z=r.qz+nz*Math.max(hw,nl);
-    /* the flag's local +x points from the pole toward the street (−n); its face looks along the street */
-    flag.rotation.y=Math.atan2(nz,-nx);}
-  g.position.set(x,h,z);this.scene.three.scene.add(g);return g;
+  g.position.set(sp.x,sp.h,sp.z);g.rotation.y=Math.atan2(-sp.sx,-sp.sz);this.scene.three.scene.add(g);return g;
 };
-TN.Buses.prototype.clearStops=function(){if(!this.stops) return;for(const g of this.stops.values()){this.scene.three.scene.remove(g);try{g.userData.mat.map.dispose();g.userData.mat.dispose();}catch(e){}}this.stops.clear();};
+TN.Buses.prototype.clearStops=function(){if(!this.stops) return;for(const g of this.stops.values()){this.scene.three.scene.remove(g);try{if(TN.BusStop) TN.BusStop.dispose(g);g.userData.mat.map.dispose();g.userData.mat.dispose();}catch(e){}}this.stops.clear();};
 TN.Buses.prototype.updateStops=function(dt,cx,cz){
   this.stops=this.stops||new Map();this.stopTileC=this.stopTileC||new Map();this.stopT=(this.stopT||0)-dt;
   if(this.stopT>0) return;this.stopT=2;
@@ -273,7 +269,7 @@ TN.Buses.prototype.updateStops=function(dt,cx,cz){
     if(!L) continue;
     for(const st of L){const q=TN.toLocal(st[3],st[2]),d=Math.hypot(q[0]-cx,q[1]-cz);if(d<450) want.set(st[0],[d,st]);}}
   const keep=[...want.values()].sort((a,b)=>a[0]-b[0]).slice(0,40),ids=new Set(keep.map(k=>k[1][0]));
-  for(const [id,g] of this.stops) if(!ids.has(id)){this.scene.three.scene.remove(g);try{g.userData.mat.map.dispose();g.userData.mat.dispose();}catch(e){}this.stops.delete(id);}
+  for(const [id,g] of this.stops) if(!ids.has(id)){this.scene.three.scene.remove(g);try{if(TN.BusStop) TN.BusStop.dispose(g);g.userData.mat.map.dispose();g.userData.mat.dispose();}catch(e){}this.stops.delete(id);}
   for(const [d,st] of keep) if(!this.stops.has(st[0])) this.stops.set(st[0],this.makeStop(st));
   /* next buses: every 30 s; the minutes on the signs count down every 30 s in between too */
   this.timesT=(this.timesT||0)-2;

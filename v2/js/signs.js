@@ -208,76 +208,154 @@ TN.Signs.prototype.make=function(e,kind,pt){
 };
 TN.Signs.prototype.frame=function(it){if(it.frame) it.frame.opacity=it.hot?0.95:0;};
 
-/* ---------- (Dec 21) bus stops: a 2.8 m galvanized pole on the sidewalk with a blue and white bus plaque ---------- */
-TN.Signs.BUS_R=260;TN.Signs.BUS_MAX=25;
-/* the plaque: blue square, white border, white bus; the route number(s) in a white strip below when the map has them */
-TN.Signs.prototype.busFace=function(ref){
-  const key=ref||'';let t=this.busTex.get(key);if(t) return t;
-  const T=globalThis.THREE;if(!T||typeof document==='undefined') return null;
-  const W=256,H=ref?330:256,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
-  const rr=(x,y,w,h,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();};
-  g.fillStyle='#ffffff';rr(0,0,W,H,26);g.fill();
-  g.fillStyle='#1458b8';rr(10,10,W-20,H-20,18);g.fill();
-  /* the bus, white, seen from the side */
-  g.fillStyle='#ffffff';rr(46,52,164,106,16);g.fill();
-  g.fillStyle='#1458b8';for(let i=0;i<3;i++) rr(60+i*45,68,36,38,5),g.fill();
-  g.fillRect(60,118,136,5);
-  g.fillStyle='#ffffff';g.beginPath();g.arc(82,168,17,0,6.3);g.arc(174,168,17,0,6.3);g.fill();
-  g.fillStyle='#1458b8';g.beginPath();g.arc(82,168,8,0,6.3);g.arc(174,168,8,0,6.3);g.fill();
-  if(ref){g.fillStyle='#ffffff';rr(22,206,W-44,100,14);g.fill();
-    let fs=64;g.font='bold '+fs+'px system-ui,sans-serif';while(g.measureText(ref).width>W-70&&fs>22){fs-=4;g.font='bold '+fs+'px system-ui,sans-serif';}
-    g.fillStyle='#0d3f86';g.textAlign='center';g.textBaseline='middle';g.fillText(ref,W/2,258);}
-  else{g.fillStyle='#ffffff';g.font='bold 40px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('BUS',W/2,218);}
-  const tex=new T.CanvasTexture(cv);if(T.SRGBColorSpace) tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
-  t={tex:tex,ar:W/H};this.busTex.set(key,t);
-  if(this.busTex.size>40){for(const [k,v] of this.busTex){if(k!==key){v.tex.dispose();this.busTex.delete(k);break;}}}
-  return t;
+/* ---------- (Dec 21) bus stops and shelters: one system for the whole map ----------
+   The stops come from two places and are drawn by the same builder (TN.BusStop.build): STM's own stops with their live times (buses.js, Montreal),
+   and the map's own bus stops (poi layer: everywhere else, and anywhere STM's files have none). A stop that both have is drawn once (buses.js wins).
+   A major stop (on a primary, secondary or tertiary street, or tagged shelter / bench, or with 3 routes or more) gets a glass and steel shelter (abribus) with its flag
+   pole at one end; a quiet stop gets a single pole and flag. */
+TN.BusStop=TN.BusStop||{};
+/* the transit company: its colours (STM blue, RTL crimson, STL blue with a cyan stripe) from the operator tag when the map has it, else from where the stop is
+   (rough areas: the South Shore east of the river, Laval north of the Rivière des Prairies, the island of Montreal) */
+TN.BusStop.OPS={
+  STM:{name:'STM',main:0x0072CE,css:'#0072CE',dark:'#004f91',acc:0xffffff},
+  RTL:{name:'RTL',main:0xE31837,css:'#E31837',dark:'#9d0f25',acc:0xffffff},
+  STL:{name:'STL',main:0x005DAA,css:'#005DAA',dark:'#003f75',acc:0x00b2e3},
+  BUS:{name:'',main:0x1458b8,css:'#1458b8',dark:'#0d3f86',acc:0xffffff}};
+TN.BusStop.operator=function(lng,lat,tag){
+  const t=String(tag||'').toUpperCase();
+  if(/\bSTM\b|SOCI[EÉ]T[EÉ] DE TRANSPORT DE MONTR/.test(t)) return TN.BusStop.OPS.STM;
+  if(/\bRTL\b|R[EÉ]SEAU DE TRANSPORT DE LONGUEUIL/.test(t)) return TN.BusStop.OPS.RTL;
+  if(/\bSTL\b|SOCI[EÉ]T[EÉ] DE TRANSPORT DE LAVAL/.test(t)) return TN.BusStop.OPS.STL;
+  if(lat>=45.30&&lat<=45.70&&lng>=-73.51&&lng<=-73.15&&(lat<=45.56||lng>=-73.43)) return TN.BusStop.OPS.RTL;
+  if(lat>45.50+0.571*(lng+73.79)+0.012&&lat<=45.74&&lng>=-73.95&&lng<=-73.45) return TN.BusStop.OPS.STL;
+  if(lat>=45.40&&lat<=45.72&&lng>=-74.00&&lng<=-73.47) return TN.BusStop.OPS.STM;
+  return TN.BusStop.OPS.BUS;
 };
-/* the stop's spot: from the nearest road (not a motorway, trunk, tunnel or bridge) to just past its edge, on the side the stop is on */
-TN.Signs.prototype.busSpot=function(x,z){
-  const net=this.net;if(!net||!net.near) return null;
-  let best=null;
+/* where a stop stands: the nearest road (not a motorway, trunk, ramp, tunnel, bridge or path), then 'off' metres from its centre line on the stop's own side */
+TN.BusStop.spot=function(net,x,z,off){
+  if(!net||!net.near) return null;let best=null;
   net.near(x,z,40,(v,i)=>{
-    if(v.tun||v.br||v.ramp||TN.Signs.HW.test(v.cls||'')||/footway|path|pedestrian|cycleway|steps|track|rail|rem/.test(v.cls||'')) return;
+    const c=String(v.cls||'');
+    if(v.tun||v.br||v.ramp||/motorway|trunk|footway|path|pedestrian|cycleway|steps|track|rail|rem/.test(c)) return;
     const r=TN.seg(v,i,x,z);if(r.qx==null) return;const hw=TN.width(v)/2,e=r.d-hw;
     if(!best||e<best.e) best={e:e,v:v,i:i,r:r,hw:hw};});
   if(!best) return null;
-  const a=best.v.pts[best.i],b=best.v.pts[best.i+1],dx=b[0]-a[0],dz=b[1]-a[1],L=Math.hypot(dx,dz);if(L<1e-6) return null;
-  const tx=dx/L,tz=dz/L,r=best.r;let sx=x-r.qx,sz=z-r.qz;const sl=Math.hypot(sx,sz);
-  const rx=-tz,rz=tx;                           /* the right of the segment's direction */
-  if(sl<0.3){sx=rx;sz=rz;} else {sx/=sl;sz/=sl;}
-  const off=best.hw+1.1,px=r.qx+sx*off,pz=r.qz+sz*off;
-  /* never on asphalt (another road) and never inside a building */
-  let onRoad=false;net.near(px,pz,6,(v,i)=>{if(v.tun) return;const q=TN.seg(v,i,px,pz);if(q.d<TN.width(v)/2+0.3) onRoad=true;});
-  if(onRoad) return null;
-  try{if(TN.outOfBuilding&&TN.outOfBuilding(px,pz)) return null;}catch(e){}
-  const v=best.v,h=v.hs?v.hs[best.i]+(v.hs[best.i+1]-v.hs[best.i])*(r.u||0):(v.br?v.H:0);
-  /* the stop is on the right of the direction (sx,sz . right > 0) for traffic along +t, else along -t: the plaque faces back toward those cars */
-  const dir=(sx*rx+sz*rz)>=0?1:-1;
-  return {x:px,z:pz,h:h,nx:-tx*dir,nz:-tz*dir};
+  const r=best.r,v=best.v;let sx=x-r.qx,sz=z-r.qz;const sl=Math.hypot(sx,sz),rx=-r.tz,rz=r.tx;   /* (right of the drawing direction) */
+  if(sl<0.3){sx=rx;sz=rz;}else{sx/=sl;sz/=sl;}
+  const o=off!=null?off:best.hw+1.1,h=v.hs?v.hs[best.i]+(v.hs[best.i+1]-v.hs[best.i])*(r.u||0):(v.br?v.H:0);
+  return {x:r.qx+sx*(best.hw+o),z:r.qz+sz*(best.hw+o),h:h,sx:sx,sz:sz,cls:String(v.cls||''),hw:best.hw,tx:r.tx,tz:r.tz,major:/^(primary|secondary|tertiary)/.test(String(v.cls||''))};
 };
-TN.Signs.prototype.makeBus=function(f,sp){
-  const T=globalThis.THREE,S=this.scene;if(!T||!S.three) return null;
-  const p=f.properties||{};let ref=String(p.ref||p.route_ref||'').split(/[;,]/).map(q=>q.trim()).filter(Boolean).slice(0,3).join(' · ');
-  const tx=this.busFace(ref);if(!tx) return null;
-  const grp=new T.Group(),PW=0.62,PH=PW/tx.ar,top=2.8;
-  const pole=new T.Mesh(new T.CylinderGeometry(0.045,0.05,top,10),new T.MeshLambertMaterial({color:0xa4abb2}));pole.position.y=top/2;grp.add(pole);
-  const cy=top-PH/2-0.05;
-  const face=new T.Mesh(new T.PlaneGeometry(PW,PH),new T.MeshBasicMaterial({map:tx.tex}));face.position.set(0,cy,0.075);grp.add(face);
-  const back=new T.Mesh(new T.PlaneGeometry(PW,PH),new T.MeshLambertMaterial({color:0x8a9096}));back.position.set(0,cy,0.065);back.rotation.y=Math.PI;grp.add(back);
-  grp.position.set(sp.x,sp.h,sp.z);grp.rotation.y=Math.atan2(sp.nx,sp.nz);grp.renderOrder=2;S.three.scene.add(grp);
-  return {g:grp,x:sp.x,z:sp.z};
+/* is a 3.2 x 1.5 m shelter (street edge at the spot, parallel to the road) clear of every road and building? */
+TN.BusStop.fits=function(net,sp){
+  if(!sp) return false;
+  const ax=-sp.sz,az=sp.sx;   /* along the curb */
+  const pts=[];for(const u of [-1.6,0,1.6]) for(const d of [0,-0.75,-1.5]) pts.push([sp.x+ax*u-sp.sx*d,sp.z+az*u-sp.sz*d]);
+  for(const q of pts){
+    let bad=false;net.near(q[0],q[1],6,(v,i)=>{if(v.tun) return;const k=TN.seg(v,i,q[0],q[1]);if(k.d<TN.width(v)/2+0.25) bad=true;});
+    if(bad) return false;
+    try{if(TN.outOfBuilding&&TN.outOfBuilding(q[0],q[1])) return false;}catch(e){}}
+  return true;
 };
-TN.Signs.prototype.dropBus=function(id){
-  const it=this.bus.get(id);if(!it) return;this.bus.delete(id);
-  if(it.g){this.scene.three.scene.remove(it.g);it.g.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material&&!(o.material.map&&this.busShared(o.material.map))) o.material.dispose();});}
+/* flag texture: the operator's colour, a white bus, the route numbers (or a BUS badge) */
+TN.BusStop.flagTex=function(op,refs){
+  const T=globalThis.THREE;if(!T||typeof document==='undefined') return null;
+  const C=TN.BusStop.cache||(TN.BusStop.cache=new Map()),key='f|'+op.name+'|'+refs.join(',');let t=C.get(key);if(t) return t;
+  const W=256,H=refs.length?330:256,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+  const rr=(x,y,w,h,r)=>{g.beginPath();g.moveTo(x+r,y);g.arcTo(x+w,y,x+w,y+h,r);g.arcTo(x+w,y+h,x,y+h,r);g.arcTo(x,y+h,x,y,r);g.arcTo(x,y,x+w,y,r);g.closePath();};
+  g.fillStyle='#ffffff';rr(0,0,W,H,26);g.fill();g.fillStyle=op.css;rr(10,10,W-20,H-20,18);g.fill();
+  g.fillStyle='#ffffff';rr(46,52,164,106,16);g.fill();
+  g.fillStyle=op.css;for(let i=0;i<3;i++){rr(60+i*45,68,36,38,5);g.fill();}g.fillRect(60,118,136,5);
+  g.fillStyle='#ffffff';g.beginPath();g.arc(82,168,17,0,6.3);g.arc(174,168,17,0,6.3);g.fill();
+  g.fillStyle=op.css;g.beginPath();g.arc(82,168,8,0,6.3);g.arc(174,168,8,0,6.3);g.fill();
+  g.textAlign='center';g.textBaseline='middle';
+  if(refs.length){const R=refs.join('  ');g.fillStyle='#ffffff';rr(22,206,W-44,100,14);g.fill();
+    let fs=64;g.font='bold '+fs+'px system-ui,sans-serif';while(g.measureText(R).width>W-70&&fs>22){fs-=4;g.font='bold '+fs+'px system-ui,sans-serif';}
+    g.fillStyle=op.dark;g.fillText(R,W/2,258);}
+  else{g.fillStyle='#ffffff';g.font='bold 40px system-ui,sans-serif';g.fillText('BUS',W/2,218);}
+  const tex=new T.CanvasTexture(cv);if(T.SRGBColorSpace) tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+  t={tex:tex,ar:W/H,shared:true};C.set(key,t);return t;
 };
-TN.Signs.prototype.busShared=function(m){for(const v of this.busTex.values()) if(v.tex===m) return true;return false;};
+/* the shelter's light box: a tall panel, the operator's colour on top, up to 4 route numbers, the operator's initials at the foot */
+TN.BusStop.boxTex=function(op,refs){
+  const T=globalThis.THREE;if(!T||typeof document==='undefined') return null;
+  const C=TN.BusStop.cache||(TN.BusStop.cache=new Map()),key='b|'+op.name+'|'+refs.join(',');let t=C.get(key);if(t) return t;
+  const W=180,H=380,cv=document.createElement('canvas');cv.width=W;cv.height=H;const g=cv.getContext('2d');
+  g.fillStyle='#f4f8fb';g.fillRect(0,0,W,H);g.fillStyle=op.css;g.fillRect(0,0,W,86);
+  g.fillStyle='#ffffff';g.fillRect(34,24,112,40);g.fillStyle=op.css;g.fillRect(44,32,22,16);g.fillRect(72,32,22,16);g.fillRect(100,32,22,16);
+  g.fillStyle='#ffffff';g.beginPath();g.arc(56,60,6,0,6.3);g.arc(124,60,6,0,6.3);g.fill();
+  g.textAlign='center';g.textBaseline='middle';
+  const list=refs.slice(0,4);
+  list.forEach((r,i)=>{const y=104+i*58;g.fillStyle=op.css;g.beginPath();g.roundRect?g.roundRect(18,y,W-36,48,10):g.rect(18,y,W-36,48);g.fill();
+    let fs=36;g.font='bold '+fs+'px system-ui,sans-serif';while(g.measureText(r).width>W-56&&fs>16){fs-=2;g.font='bold '+fs+'px system-ui,sans-serif';}
+    g.fillStyle='#ffffff';g.fillText(r,W/2,y+26);});
+  if(!list.length){g.fillStyle=op.css;g.font='bold 54px system-ui,sans-serif';g.fillText('BUS',W/2,170);}
+  g.fillStyle=op.css;g.fillRect(0,H-58,W,58);g.fillStyle='#ffffff';g.font='bold 34px system-ui,sans-serif';g.fillText(op.name||'BUS',W/2,H-29);
+  const tex=new T.CanvasTexture(cv);if(T.SRGBColorSpace) tex.colorSpace=T.SRGBColorSpace;tex.anisotropy=4;
+  t={tex:tex,shared:true};C.set(key,t);return t;
+};
+/* the shelter's static parts, merged into a few meshes (one set per operator, shared by all its stops) */
+TN.BusStop.parts=function(op){
+  const T=globalThis.THREE,C=TN.BusStop.cache||(TN.BusStop.cache=new Map()),key='p|'+op.name;let P=C.get(key);if(P) return P;
+  const M=new T.Matrix4(),Q=new T.Quaternion(),E=new T.Euler();
+  const lists={frame:[],glass:[],roof:[],bench:[],band:[]};
+  const box=(k,w,h,d,x,y,z,rx)=>{const g=new T.BoxGeometry(w,h,d);if(rx){E.set(rx,0,0);Q.setFromEuler(E);M.compose(new T.Vector3(x,y,z),Q,new T.Vector3(1,1,1));}else M.makeTranslation(x,y,z);g.applyMatrix4(M);lists[k].push(g.toNonIndexed());};
+  /* local x along the curb, +z toward the street; the shelter fills z -1.5..0, x -1.6..1.6, 2.5 m tall at the back */
+  for(const x of [-1.6,0,1.6]) box('frame',0.07,2.5,0.07,x,1.25,-1.45);                  /* back posts */
+  for(const x of [-1.6,1.6]) box('frame',0.07,2.3,0.07,x,1.15,-0.05);                    /* front posts */
+  box('frame',3.2,0.06,0.06,0,0.12,-1.45);box('frame',3.2,0.06,0.06,0,2.2,-1.45);          /* back rails */
+  for(const x of [-1.6,1.6]){box('frame',0.06,0.06,1.4,x,0.12,-0.75);box('frame',0.06,0.06,1.4,x,2.25,-0.75);}
+  box('glass',3.1,2.05,0.025,0,1.17,-1.45);                                              /* back glass */
+  box('glass',0.025,2.05,1.35,-1.6,1.17,-0.75);box('glass',0.025,2.05,1.35,1.6,1.17,-0.75); /* side glass */
+  box('roof',3.4,0.09,1.75,0,2.5,-0.62,-0.07);                                            /* a sloped roof, higher at the back */
+  box('band',3.44,0.12,0.06,0,2.43,0.26,-0.07);                                           /* the operator's colour along the front edge */
+  box('bench',1.9,0.05,0.42,0,0.46,-1.2);box('bench',1.9,0.4,0.04,0,0.7,-1.4);             /* wooden seat and back */
+  box('frame',0.05,0.45,0.05,-0.8,0.22,-1.2);box('frame',0.05,0.45,0.05,0.8,0.22,-1.2);
+  const merge=a=>{let n=0;for(const g of a) n+=g.attributes.position.count;const pos=new Float32Array(n*3),nor=new Float32Array(n*3);let o=0;
+    for(const g of a){pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);o+=g.attributes.position.count;g.dispose();}
+    const G=new T.BufferGeometry();G.setAttribute('position',new T.BufferAttribute(pos,3));G.setAttribute('normal',new T.BufferAttribute(nor,3));return G;};
+  const mat=(c,o)=>new T.MeshLambertMaterial(Object.assign({color:c},o||{}));
+  P={frame:new T.Mesh(merge(lists.frame),mat(0x3b4046)),glass:new T.Mesh(merge(lists.glass),mat(0x7fa6b8,{transparent:true,opacity:0.3,depthWrite:false})),
+     roof:new T.Mesh(merge(lists.roof),mat(0x30353a)),band:new T.Mesh(merge(lists.band),mat(op.main)),bench:new T.Mesh(merge(lists.bench),mat(0x9a6b3a)),
+     pole:new T.CylinderGeometry(0.045,0.05,2.8,10),poleMat:mat(0xa4abb2),box:new T.BoxGeometry(0.98,1.95,0.07),boxMat:mat(0x3b4046),plane:new T.PlaneGeometry(0.9,1.86),stripe:null};
+  P.glass.renderOrder=3;C.set(key,P);return P;
+};
+/* a stop: opts {op, shelter, refs[], flagMat (a material to use for the flag, e.g. buses.js's live one), flagAR}; local +z faces the street, origin on the curb side line */
+TN.BusStop.build=function(o){
+  const T=globalThis.THREE,op=o.op||TN.BusStop.OPS.BUS,refs=o.refs||[],grp=new T.Group(),own=[];
+  const P=TN.BusStop.parts(op);
+  let fm=o.flagMat,ar=o.flagAR||1.28;
+  if(!fm){const ft=TN.BusStop.flagTex(op,refs);if(!ft) return null;fm=new T.MeshBasicMaterial({map:ft.tex});own.push(fm);ar=ft.ar;}
+  const fh=Math.min(0.94,o.flagH||0.8),fw=fh*ar;
+  const flag=(px,pz)=>{const pole=new T.Mesh(P.pole,P.poleMat);pole.position.set(px,1.4,pz);grp.add(pole);
+    const f=new T.Group(),a=new T.Mesh(new T.PlaneGeometry(fw,fh),fm),b=new T.Mesh(a.geometry,fm);   /* (two faces, one on each side, so it reads from both ways along the street) */
+    a.position.set(0.01,0,fw/2+0.1);a.rotation.y=Math.PI/2;b.position.set(-0.01,0,fw/2+0.1);b.rotation.y=-Math.PI/2;f.add(a);f.add(b);f.position.set(px,2.72-fh/2,pz);grp.add(f);own.push(a.geometry);};
+  if(o.shelter){
+    for(const k of ['frame','glass','roof','band','bench']){const m=new T.Mesh(P[k].geometry,P[k].material);m.renderOrder=P[k].renderOrder||0;grp.add(m);}
+    /* the light box at the right end, its two faces glowing (unlit) toward the street and toward the back */
+    const bt=TN.BusStop.boxTex(op,refs);
+    const bx=new T.Mesh(P.box,P.boxMat);bx.position.set(2.15,1.05,-0.55);grp.add(bx);
+    if(bt){const lm=new T.MeshBasicMaterial({map:bt.tex});own.push(lm);
+      const f1=new T.Mesh(P.plane,lm);f1.position.set(2.15,1.05,-0.55+0.036);grp.add(f1);
+      const f2=new T.Mesh(P.plane,lm);f2.position.set(2.15,1.05,-0.55-0.036);f2.rotation.y=Math.PI;grp.add(f2);}
+    flag(-1.95,-0.35);
+  } else flag(0,0);
+  grp.userData.own=own;grp.userData.flagMat=fm;
+  return grp;
+};
+TN.BusStop.dispose=function(g,scene){
+  if(!g) return;if(scene) scene.remove(g);
+  const own=(g.userData&&g.userData.own)||[];
+  for(const x of own){try{if(x.isMaterial){x.dispose();}else if(x.dispose) x.dispose();}catch(e){}}
+};
+
+/* the map's own bus stops (poi layer): 260 m around the car and the camera centre, nearest 25; the stops buses.js (STM) already draws are left to it */
+TN.Signs.BUS_R=260;TN.Signs.BUS_MAX=25;
 TN.Signs.prototype.updateBus=function(now){
   if(now-this.busT<1500) return;this.busT=now;
   const S=this.scene,map=S.map,car=this.track.car;if(!map||!car||!TN.srcFeat) return;
   let cc=null;try{const mc=map.getCenter(),q=TN.toLocal(mc.lng,mc.lat);cc={x:q[0],z:q[1]};}catch(e){}
   const R=TN.Signs.BUS_R,cand=[];let fs=null;try{fs=TN.srcFeat(map,'poi');}catch(e){}
+  const stm=[];try{if(TN.buses&&TN.buses.stops) for(const g of TN.buses.stops.values()) stm.push([g.position.x,g.position.z]);}catch(e){}
   const seen=[];
   for(const f of (fs||[])){
     const p=f.properties||{},g=f.geometry;if(!g||g.type!=='Point') continue;
@@ -285,13 +363,31 @@ TN.Signs.prototype.updateBus=function(now){
     const q=TN.toLocal(g.coordinates[0],g.coordinates[1]);
     let d=Math.hypot(q[0]-car.x,q[1]-car.z);if(cc) d=Math.min(d,Math.hypot(q[0]-cc.x,q[1]-cc.z));
     if(d>R) continue;
-    if(seen.some(s=>Math.hypot(s[0]-q[0],s[1]-q[1])<6)) continue;seen.push(q);   /* (a stop cut by two tiles shows twice) */
-    cand.push({f:f,x:q[0],z:q[1],d:d,id:'b'+Math.round(q[0]/3)+'_'+Math.round(q[1]/3)});}
+    if(stm.some(s=>Math.hypot(s[0]-q[0],s[1]-q[1])<30)) continue;   /* (buses.js draws this one) */
+    if(seen.some(s=>Math.hypot(s[0]-q[0],s[1]-q[1])<6)) continue;seen.push(q);
+    cand.push({f:f,x:q[0],z:q[1],ll:g.coordinates,d:d,id:'b'+Math.round(q[0]/3)+'_'+Math.round(q[1]/3)});}
   cand.sort((a,b)=>a.d-b.d);cand.length=Math.min(cand.length,TN.Signs.BUS_MAX);
   const want=new Set(cand.map(c=>c.id));let made=0;
   for(const c of cand){if(this.bus.has(c.id)||made>=6) continue;
     if(this.busBad&&this.busBad.has(c.id)&&now-this.busBad.get(c.id)<10000) continue;
-    const sp=this.busSpot(c.x,c.z);let it=null;if(sp) it=this.makeBus(c.f,sp);
+    const it=this.makeBus(c);
     if(it){this.bus.set(c.id,it);made++;}else{(this.busBad||(this.busBad=new Map())).set(c.id,now);}}
-  for(const id of [...this.bus.keys()]) if(!want.has(id)) this.dropBus(id);
+  for(const [id,it] of [...this.bus.entries()]){if(!want.has(id)||stm.some(s=>Math.hypot(s[0]-it.x,s[1]-it.z)<30)) this.dropBus(id);}
+};
+TN.Signs.prototype.makeBus=function(c){
+  const T=globalThis.THREE,S=this.scene;if(!T||!S.three) return null;
+  const p=c.f.properties||{},refs=String(p.ref||p.route_ref||'').split(/[;,]/).map(q=>q.trim()).filter(Boolean).slice(0,4);
+  const op=TN.BusStop.operator(c.ll[0],c.ll[1],p.operator||p.network);
+  let sp=TN.BusStop.spot(this.net,c.x,c.z,1.3);if(!sp) return null;
+  const major=sp.major||p.shelter==='yes'||p.bench==='yes'||refs.length>=3;
+  let shelter=!!major&&TN.BusStop.fits(this.net,sp);
+  if(!shelter){sp=TN.BusStop.spot(this.net,c.x,c.z,1.1);if(!sp) return null;
+    let onRoad=false;this.net.near(sp.x,sp.z,6,(v,i)=>{if(v.tun) return;if(TN.seg(v,i,sp.x,sp.z).d<TN.width(v)/2+0.3) onRoad=true;});if(onRoad) return null;
+    try{if(TN.outOfBuilding&&TN.outOfBuilding(sp.x,sp.z)) return null;}catch(e){}}
+  const grp=TN.BusStop.build({op:op,shelter:shelter,refs:refs});if(!grp) return null;
+  grp.position.set(sp.x,sp.h,sp.z);grp.rotation.y=Math.atan2(-sp.sx,-sp.sz);grp.renderOrder=2;S.three.scene.add(grp);
+  return {g:grp,x:sp.x,z:sp.z};
+};
+TN.Signs.prototype.dropBus=function(id){
+  const it=this.bus.get(id);if(!it) return;this.bus.delete(id);TN.BusStop.dispose(it.g,this.scene.three.scene);
 };
