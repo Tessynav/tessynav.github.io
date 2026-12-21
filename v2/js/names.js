@@ -136,8 +136,18 @@ TN.Names.prototype.facade=function(c){
     return nm?15:30;};
   /* (Dec 21) a commercial building (over 450 m2): a wall that looks onto a parking lot ALWAYS beats a wall onto a street, a side or the rear (IGA at Place du
      Commerce had its sign on the street-facing side wall). Every wall is looked at, not only those near the shop; when none faces a lot, the usual scoring. */
+  /* (Dec 21) and of the walls with a lot in front, the MAIN lot's: a plaza often has a delivery lot or staff parking behind it too (Provigo at Place du Commerce had its
+     sign on the rear wall, over the back lot). Each wall's lot cover is sampled on a 5 x 10 grid in front of it (6 to 60 m out); the front is the wall with the most
+     lot (cover x length, to 50 m), and only walls facing the same way (within 25 degrees) with at least half its cover compete for the sign. */
   let cand=near;
-  if(bigB){const lotW=walls.filter(w=>(w.pf=parkFront(w)));if(lotW.length) cand=lotW;}
+  if(bigB){
+    const inLot=(x,z)=>(TN.isParkingLot&&TN.isParkingLot(x,z))||inPark(x,z);
+    for(const w of walls){let h=0;const dx=w.b[0]-w.a[0],dz=w.b[1]-w.a[1];
+      for(const u of [0.15,0.35,0.5,0.65,0.85]) for(let t=6;t<=60;t+=6) if(inLot(w.a[0]+dx*u+w.nx*t,w.a[1]+dz*u+w.nz*t)) h++;
+      w.cov=h/50;w.lotS=w.cov*Math.min(w.L,50);}
+    let fr=null;for(const w of walls) if(w.cov>=0.2&&(!fr||w.lotS>fr.lotS)) fr=w;
+    if(fr){const lotW=walls.filter(w=>w.nx*fr.nx+w.nz*fr.nz>0.9&&w.cov>=fr.cov*0.5);for(const w of lotW) w.pf=true;cand=lotW;}
+    else{const lotW=walls.filter(w=>(w.pf=parkFront(w)));if(lotW.length) cand=lotW;}}
   for(const w of cand){
     let fp=null,bd=0,bcl='';const {cx0,cz0,nx,nz}=w;
     try{net.near(cx0+nx*0.3,cz0+nz*0.3,150,(v,kk)=>{const r=TN.seg(v,kk,cx0,cz0);if(r.qx==null) return;
