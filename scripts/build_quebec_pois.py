@@ -5,7 +5,7 @@ Reads Geofabrik's Quebec extract (https://download.geofabrik.de/north-america/ca
 Nodes give their own place; building ways/polygons give the middle of their corners. Relations (multipolygons) are not read.
 Rows: [name, category, brand_or_empty, lon, lat] (5 decimals), the same shape as places/<tile>.json, so names.js reads both the same way.
 Data (c) OpenStreetMap contributors, ODbL."""
-import json, sys, os, re, time, urllib.request, collections
+import json, sys, os, re, time, socket, urllib.request, collections
 import osmium
 
 PBF_URL = 'https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf'
@@ -46,6 +46,9 @@ def cat(t):
 
 
 def download(dst):
+    # (the GitHub runners have no IPv6: ask for IPv4 addresses only, or the connection fails with 'Network is unreachable')
+    _gai = socket.getaddrinfo
+    socket.getaddrinfo = lambda host, port, family=0, *a, **k: _gai(host, port, socket.AF_INET, *a, **k)
     print('downloading', PBF_URL, flush=True); t = time.time()
     req = urllib.request.Request(PBF_URL, headers={'User-Agent': 'mapkoon-poi-builder/1.0 (github.com/Tessynav/tessynav.github.io)'})
     with urllib.request.urlopen(req, timeout=300) as r, open(dst, 'wb') as f:

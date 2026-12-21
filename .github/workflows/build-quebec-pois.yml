@@ -14,8 +14,10 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
       - run: pip install osmium
-      - name: Build v2/data/quebec-pois.json from Geofabrik's Quebec extract (no Overpass)
-        run: python3 scripts/build_quebec_pois.py v2/data/quebec-pois.json
+      - name: Download Geofabrik's Quebec extract (IPv4: the runners have no IPv6)
+        run: curl -4 -fL --retry 3 -A "TessyNav/1.0" -o /tmp/quebec-latest.osm.pbf https://download.geofabrik.de/north-america/canada/quebec-latest.osm.pbf
+      - name: Build v2/data/quebec-pois.json (no Overpass)
+        run: python3 scripts/build_quebec_pois.py v2/data/quebec-pois.json --pbf /tmp/quebec-latest.osm.pbf
       - name: Commit
         run: |
           ls -l v2/data/quebec-pois.json
