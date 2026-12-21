@@ -129,7 +129,10 @@ TN.Music.prototype.ui=function(){
      gets narrower to end just before the button (song title shortened), and only moves up if it would get too small) */
   setInterval(()=>{try{
     const E=this.el;if(!E||E.style.display==='none') return;
-    if(document.body.classList.contains('tn-l1')&&innerWidth>=760) return;   /* (the Tesla layout places it in the bottom bar itself) */
+    /* (Dec 20) when layout.js places the card (the bottom bar from 760 px, the left column in landscape, the stack on a phone in portrait) this
+       timer touches nothing: it used to clear the card's top / bottom / max-width every second while layout.js wrote them every 0.7 s, so on a phone the
+       card jumped up and down */
+    {const B=document.body;if(B.classList.contains('tn-l1')&&(innerWidth>=760||B.classList.contains('tn-lcol')||B.classList.contains('tn-pcol'))) return;}
     E.style.bottom='';E.style.top='';E.style.maxWidth='';
     const r=E.getBoundingClientRect();if(!r.width) return;
     let right=Infinity,lift=0;
@@ -145,13 +148,15 @@ TN.Music.prototype.ui=function(){
 TN.Music.prototype.msg=function(t){if(!this.m) return;this.m.textContent=t;this.m.style.display='block';clearTimeout(this.mT);this.mT=setTimeout(()=>this.m.style.display='none',4500);};
 TN.Music.prototype.render=function(){
   if(!this.el) return;const e=TN.esc||(s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])));
-  if(!this.tok){this.el.innerHTML='<button class="pp" aria-label="Connect Spotify" style="width:auto;border-radius:20px;padding:0 14px;font:600 14px system-ui">♫ Connect Spotify</button>';
-    this.el.querySelector('button').onclick=()=>this.choose();return;}
+  /* (Dec 20) the card is only rewritten when what it shows has changed: the picture, the scrolling title and the buttons no longer restart at every poll (3-10 s) */
+  const put=h=>{if(this.rHtml===h&&this.el.firstChild) return false;this.rHtml=h;this.el.innerHTML=h;return true;};
+  if(!this.tok){if(put('<button class="pp" aria-label="Connect Spotify" style="width:auto;border-radius:20px;padding:0 14px;font:600 14px system-ui">♫ Connect Spotify</button>'))
+      this.el.querySelector('button').onclick=()=>this.choose();return;}
   const it=this.now&&this.now.item,pl=this.now&&this.now.is_playing;
   const img=it?((it.album||it.show||{}).images||[]).slice(-2)[0]:null;
   const title=it?it.name:'Nothing playing',sub=it?(it.artists?it.artists.map(a=>a.name).join(', '):(it.show?it.show.name:'')):'Tap to search Spotify';
-  this.el.innerHTML=(img?'<img src="'+e(img.url)+'" alt="">':'')+'<div class="t"><b>'+e(title)+'</b><span>'+e(sub)+'</span></div>'+
-    '<button class="b" aria-label="Previous">'+this.ic.b+'</button><button class="pp" aria-label="Play or pause">'+(pl?this.ic.z:this.ic.p)+'</button><button class="n" aria-label="Next">'+this.ic.n+'</button>';
+  if(!put((img?'<img src="'+e(img.url)+'" alt="">':'')+'<div class="t"><b>'+e(title)+'</b><span>'+e(sub)+'</span></div>'+
+    '<button class="b" aria-label="Previous">'+this.ic.b+'</button><button class="pp" aria-label="Play or pause">'+(pl?this.ic.z:this.ic.p)+'</button><button class="n" aria-label="Next">'+this.ic.n+'</button>')) return;
   this.el.querySelector('.t').onclick=()=>this.show();
   this.el.querySelector('.b').onclick=()=>this.cmd('prev');this.el.querySelector('.pp').onclick=()=>this.cmd('toggle');this.el.querySelector('.n').onclick=()=>this.cmd('next');
 };
