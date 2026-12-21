@@ -244,7 +244,14 @@ TN.Names.prototype.update=function(){
     let lst=null;try{lst=this.pickPlaces(pos);}catch(e){lst=null;}
     if(!lst||!lst.length) lst=this.pick(pos,v);   /* (Dec 20: also when our tile is empty or missing, not only before it has loaded) */
     else{ /* (Dec 7: our Overture list is thin in some places, e.g. a gas station missing: add the map's own business layer for anything Overture does not already show within 30 m or by name within 80 m) */
-      try{const mp=this.pick(pos,0,true);for(const c of mp){
+      try{const mp=this.pick(pos,0,true);
+        /* (Dec 20) the same shop is in the map's own business layer: its position is the surveyed one, so our list's point (sometimes the address or the middle of the lot,
+           which put IGA in the grass across the street) is moved onto it when the two are within 150 m and have the same name */
+        const nn=t=>String(t||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+        for(const k of lst){const kn=nn(k.name);let bd=150*150,bm=null;
+          for(const c of mp){const dd=(c.x-k.x)**2+(c.z-k.z)**2;if(dd<bd&&nn(c.name)===kn){bd=dd;bm=c;}}
+          if(bm&&bd>1){k.x=bm.x;k.z=bm.z;k.id='o:'+k.name+':'+Math.round(k.x)+':'+Math.round(k.z);k.snap=1;}}
+        for(const c of mp){
         if(lst.some(k=>(k.x-c.x)**2+(k.z-c.z)**2<30*30||(k.name.toLowerCase()===c.name.toLowerCase()&&(k.x-c.x)**2+(k.z-c.z)**2<80*80))) continue;
         lst.push(c);}}catch(e){}}
     try{if(!this.plOk&&lst.length===0) this.loadOverpass(pos);   /* (Dec 20: only when no places tile has loaded and nothing was found at all) */}catch(e){}
@@ -347,7 +354,8 @@ TN.Names.prototype.make0=function(c,y0){
         /* (Dec 20) inside a building footprint (a shop in a plaza or a mall): the post stands on the spot and its plaque is above the roof, at 7.5 m, so it shows over the plaza */
         let ins=false;try{ins=!!(TN.outOfBuilding&&TN.outOfBuilding(c.x,c.z));}catch(e){}
         /* (Dec 20) a post 4.6 m high and a plaque about 3.4 m wide, turned to face the screen every frame (pole: true, see frame()) */
-        let W=Math.min(3.4,Math.max(1.8,0.8*ar)),H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.4,H*ar);}const top=ins?7.5:4.6;
+        let W=Math.min(3.4,Math.max(1.8,0.8*ar)),H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.4,H*ar);}if(!ins){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}   /* (Dec 20) no building within 65 m and no sidewalk within 25 m of a street: empty grass or a park, so no sign is put up (a place inside a building footprint keeps its 7.5 m post) */
+        const top=7.5;
         const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
         const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
         const st=new T.Mesh(new T.CylinderGeometry(0.05,0.06,top,8),sm);st.position.set(0,top/2,-0.06);g.add(st);
@@ -369,7 +377,7 @@ TN.Names.prototype.blade=function(c,ar,m,g,mats,y0){
   let best=null;
   net.near(c.x,c.z,34,(w,i)=>{if(w.tun||w.br||w.pa||w.ramp||/motorway|trunk|service|track|path|footway|cycleway|pedestrian/.test(w.cls||'')) return;
     const r=TN.seg(w,i,c.x,c.z),e=r.d-TN.width(w)/2;if(!best||e<best.e) best={w:w,r:r,e:e};});
-  if(!best||best.e>30) return null;
+  if(!best||best.e>25) return null;   /* (Dec 20: a sidewalk spot only within 25 m of a street) */
   const r=best.r,hw=TN.width(best.w)/2;let dx=c.x-r.qx,dz=c.z-r.qz,dl=Math.hypot(dx,dz);
   if(dl<0.05){dx=-r.tz*(r.lat>=0?-1:1);dz=r.tx*(r.lat>=0?-1:1);dl=Math.hypot(dx,dz)||1;}
   dx/=dl;dz/=dl;                                   /* from the road toward the place */
