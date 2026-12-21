@@ -391,18 +391,19 @@ TN.rgbHex=v=>'#'+(v>>>0).toString(16).padStart(6,'0').slice(-6);
 TN.Buildings.prototype.palette=function(H,seed,area,cls){
   const pick=a=>a[seed%a.length];
   /* by type, when the data says what the building is */
-  if(cls===1) return pick(['#a65a43','#8e4b3a','#b46b54','#9c5f4a','#c8b08f','#b9a185','#d8cfbf','#a8a39a']);
-  if(cls===3) return pick(['#d9d6cf','#c9c6bd','#e2ddd2','#b9b7b0','#cfc6b4']);
-  if(cls===4) return pick(['#a9a59c','#9b978e','#b8b2a5','#8f9496']);
-  if(cls===5) return pick(['#b9b1a3','#a79f92','#c4baa8']);
-  if(cls===6) return pick(['#a65a43','#b46b54','#c9b28f','#bfae96']);
-  if(cls===7) return pick(['#c8c4ba','#d6d1c6','#b8b4aa']);
-  if(cls===8) return pick(['#a8a6a0','#b5b2aa']);
+  /* (Dec 21) richer walls: terracotta brick #A34B38, limestone cream #E8E1CF, slate-blue #5D738A, sandstone #C9B496 (and close shades of them) */
+  if(cls===1) return pick(['#A34B38','#C9B496','#E8E1CF','#B25A44','#A34B38','#D6C8AC','#5D738A','#C9B496']);
+  if(cls===3) return pick(['#E8E1CF','#D9D2BF','#C9B496','#EDE7D8','#DCCFB4']);
+  if(cls===4) return pick(['#5D738A','#C9B496','#7088A0','#E8E1CF']);
+  if(cls===5) return pick(['#C9B496','#D6C8AC','#E8E1CF']);
+  if(cls===6) return pick(['#A34B38','#C9B496','#B25A44','#D6C8AC']);
+  if(cls===7) return pick(['#E8E1CF','#D9D2BF','#C9B496']);
+  if(cls===8) return pick(['#C9B496','#D6C8AC']);
   /* low but large (a mall, a warehouse, a school): concrete/beige, not house brick */
-  if(H<=13&&area>900) return pick(['#c9c0b0','#bdb5a6','#d3c8b4','#b2aa9c']);
-  if(H<=13) return pick(['#a65a43','#8e4b3a','#b46b54','#9c5f4a','#c8b08f','#b9a185']);
-  if(H<=32) return pick(['#c9c0b0','#bdb5a6','#d3c8b4','#b2aa9c']);
-  return pick(['#9fb0bf','#b7c3cd','#8e9eae','#a9b3bb']);
+  if(H<=13&&area>900) return pick(['#E8E1CF','#C9B496','#D9D2BF','#5D738A']);
+  if(H<=13) return pick(['#A34B38','#C9B496','#E8E1CF','#B25A44','#A34B38','#D6C8AC']);
+  if(H<=32) return pick(['#E8E1CF','#C9B496','#5D738A','#D9D2BF','#A34B38']);
+  return pick(['#5D738A','#6E8499','#7A90A6','#5D738A']);
 };
 TN.inRing=TN.inRing||function(x,z,R){let c=false;for(let i=0,j=R.length-1;i<R.length;j=i++){const a=R[i],b=R[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/((b[1]-a[1])||1e-9)+a[0]) c=!c;}return c;};
 TN.Buildings.prototype.addBuilding=function(G,b,J){
@@ -488,7 +489,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   const mid=roofMid();
   const pitched=dataRoof||(!tiny&&b.H<=14&&wholeArea<420&&pieces===1&&n<=12&&bot<1&&!(M&&(M.cls===3||M.cls===4||M.cls===8))&&!!mid);
   const rm=mid||[cx,cz];
-  const rcol=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):['#4b4542','#5a3f36','#3f4448'][seed%3]);
+  const rcol=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):['#F5F7FA','#E4E8EE','#F5F7FA'][seed%3]);
   /* a gable roof (two slopes and a ridge) on a four-cornered building: from the data, or the guess for a house */
   const gable=pitched&&out.length===4&&(M&&(M.roof===1||M.roof===9));
   if(gable){
@@ -520,7 +521,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     }
   }else{
     /* flat roof a little above the walls, with a low parapet */
-    const rc=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):['#6e6b66','#5f6266','#76736c'][seed%3]);
+    const rc=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):['#F5F7FA','#E4E8EE','#F5F7FA'][seed%3]);
     let tri=[];
     try{tri=THREE.ShapeUtils.triangulateShape(out.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri=[];}
     const base=G.cnt;for(const p of out) V(p[0],top+0.05,p[1],0,1,0,0,0,-1,rc);
@@ -533,7 +534,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     if(area>350&&b.H>=18&&!tiny&&seesAll(cx,cz)){
       const ph=Math.min(4.2,Math.max(2.4,b.H*0.08)),k=0.28,y0=top+0.05,y1=y0+ph;
       const pin=out.map(p=>[p[0]+(cx-p[0])*k,p[1]+(cz-p[1])*k]);
-      const pc=TN.hex(['#aeaca6','#a09e98','#b8b5ae'][seed%3]),pr=TN.hex(['#5c5a57','#66645f','#55585c'][seed%3]);
+      const pc=TN.hex(['#aeaca6','#a09e98','#b8b5ae'][seed%3]),pr=TN.hex(['#E4E8EE','#F5F7FA','#E4E8EE'][seed%3]);
       let u2=0;for(let i=0;i<n;i++){const a=pin[i],c=pin[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;quadWall(a,c,y0,y1,u2,len,-1,pc);u2+=len;}
       let tri2=[];try{tri2=THREE.ShapeUtils.triangulateShape(pin.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri2=[];}
       const base2=G.cnt;for(const p of pin) V(p[0],y1+0.05,p[1],0,1,0,0,0,-3,pr);

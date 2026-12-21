@@ -55,10 +55,10 @@ TN.Trees.prototype.setup=function(){
   /* seasons (Montreal): spring Apr-May, summer Jun-mid Sep, autumn mid Sep-Nov, winter Dec-Mar */
   const d=new Date(),m=d.getMonth()+1,day=d.getDate();
   this.season=(m===12||m<=3)?'winter':(m<=5)?'spring':(m<9||(m===9&&day<15))?'summer':'autumn';
-  const P={spring:['#8cc152','#a0d468','#7fb347','#b5d97a'],summer:['#4f8a3c','#5f9a42','#3f7a36','#6aa548'],
-    autumn:['#4f8a3c','#5f9a42','#c9a227','#d8822a','#c2552b','#9e3b2a','#7aa043','#e0b13a'],winter:['#7d6a5a']};
+  const P={spring:['#8cc152','#a0d468','#7fb347','#b5d97a'],summer:['#245E36','#2F7343','#245E36','#2F7343'],   /* (Dec 21: deep forest greens) */
+    autumn:['#245E36','#2F7343','#c9a227','#d8822a','#c2552b','#9e3b2a','#7aa043','#e0b13a'],winter:['#7d6a5a']};
   this.palette=P[this.season].map(c=>new THREE.Color(c));
-  this.conePalette=(this.season==='winter'?['#c9d6d2','#b6c7c2','#d8e2df']:['#2f6b3a','#25582f','#3a7a44']).map(c=>new THREE.Color(c));
+  this.conePalette=(this.season==='winter'?['#245E36','#2F7343','#245E36']:['#245E36','#2F7343','#245E36']).map(c=>new THREE.Color(c));
 };
 TN.Trees.prototype.load=function(lng,lat){
   if(!this.index) return;
@@ -208,13 +208,13 @@ TN.Trees.prototype.buildTrees=function(ck){
     if(seed%4===0){
       /* conifer: tall faceted cone on a short trunk */
       const r=1.6*s,h=6.5*s;
-      pos.set(x,0.8*s,z);sc.set(r,h,r);m.compose(pos,q,sc);cones.setMatrixAt(ic,m);m.toArray(D.cone.M,ic*16);D.cone.C[ic]=seed%this.conePalette.length;D.cone.B[ic]=blk(x,z);
+      pos.set(x,0.8*s,z);sc.set(r*1.2,h,r*1.2);m.compose(pos,q,sc);cones.setMatrixAt(ic,m);m.toArray(D.cone.M,ic*16);D.cone.C[ic]=seed%this.conePalette.length;D.cone.B[ic]=blk(x,z);
       cones.setColorAt(ic,this.conePalette[seed%this.conePalette.length]);ic++;
       pos.set(x,0,z);sc.set(s,1.2*s,s);m.compose(pos,q,sc);trunks.setMatrixAt(i,m);
       shade.push({x:x,z:z,r:r*0.9,th:3.5*s});
     }else{
       const r=(bare?1.5:2.2)*s,h=3.2*s;
-      pos.set(x,h,z);sc.set(r,r*(bare?1.2:1.05),r);m.compose(pos,q,sc);crowns.setMatrixAt(id,m);m.toArray(D.crown.M,id*16);D.crown.C[id]=seed%this.palette.length;D.crown.B[id]=blk(x,z);
+      pos.set(x,h,z);{const kw=bare?1:1.2;sc.set(r*kw,r*(bare?1.2:1.05),r*kw);}m.compose(pos,q,sc);crowns.setMatrixAt(id,m);m.toArray(D.crown.M,id*16);D.crown.C[id]=seed%this.palette.length;D.crown.B[id]=blk(x,z);
       crowns.setColorAt(id,this.palette[seed%this.palette.length]);id++;
       pos.set(x,0,z);sc.set(s,h+0.3,s);m.compose(pos,q,sc);trunks.setMatrixAt(i,m);
       shade.push({x:x,z:z,r:r*(bare?0.7:1.0),th:h});

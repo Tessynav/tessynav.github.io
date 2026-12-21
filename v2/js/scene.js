@@ -16,8 +16,8 @@ TN.Scene.prototype.layer=function(){
     id:'tn3d',type:'custom',renderingMode:'3d',
     onAdd(m,gl){
       const scene=new THREE.Scene(),camera=new THREE.Camera();
-      scene.add(new THREE.HemisphereLight(0xeef4ff,0x50555a,1.6));
-      const sun=new THREE.DirectionalLight(0xffffff,2.2);sun.position.set(-0.4,1,0.3);scene.add(sun);S.sunLight=sun;S.hemiLight=scene.children.find(o=>o.isHemisphereLight)||null;
+      scene.add(new THREE.HemisphereLight(0xDCEBFF,0xB8C4D0,1.2));   /* (Dec 21: cool sky #DCEBFF and ground #B8C4D0 fill, a little less of it, so the sunlit and shaded sides of a building differ clearly) */
+      const sun=new THREE.DirectionalLight(0xFFFDF8,2.4);sun.position.set(-0.4,1,0.3);scene.add(sun);S.sunLight=sun;S.hemiLight=scene.children.find(o=>o.isHemisphereLight)||null;
       const renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});
       renderer.autoClear=false;
       const mc=maplibregl.MercatorCoordinate.fromLngLat(TN.ORIGIN,0),msc=mc.meterInMercatorCoordinateUnits();
@@ -832,7 +832,8 @@ TN.Scene.prototype.styleMap=function(){
    olive in the fall and a dull brown-grey in winter when there's no snow (snow still turns it white, from the live
    weather). Changes a little every day, never all at once. Only the colours of grass, parks and woods; the textures
    and everything else stay. ?ground=summer|fall|winter to see one, ?ground=bright for the old bright greens. ---- */
-TN.GSEASON={'#6cc24a':['#8fa86e','#a3a072','#9a9479'],'#5dbb44':['#7fa463','#949a68','#8f8e74'],'#3f9a3a':['#4f7d43','#5d6e3e','#56603f']};
+/* (Dec 21) the city ground: lush light green in summer, off-white (snow-white) in winter, instead of the grey-beige; the grass (also the medians) a crisp #7CB368 all year */
+TN.GSEASON={'#c8c7bb':['#CBE2B8','#DDE6D0','#F2F5F8'],'#6cc24a':['#7CB368','#7CB368','#7CB368'],'#5dbb44':['#7fa463','#949a68','#8f8e74'],'#3f9a3a':['#4f7d43','#5d6e3e','#56603f']};
 TN.groundSeason=function(dt){
   const q=typeof location!=='undefined'?location.search:'',m=q.match(/[?&]ground=(\w+)/),o=m&&m[1];
   if(o==='bright') return null;if(o==='summer') return [0,0];if(o==='fall') return [1,0];if(o==='winter') return [1,1];
@@ -925,8 +926,8 @@ TN.Scene.prototype.applyNight=function(nt){
     if(gold>0.02){sky=TN.mix(sky,'#56609a',gold*0.7);hor=TN.mix(hor,'#ffb07a',gold*0.85);}
     /* the light follows the real sun: direction, warmth at sunrise and sunset, softer under clouds */
     try{const L=this.sunLight;if(L&&sp){const el=Math.max(8,sp.el)*TN.R,az=sp.az*TN.R;L.position.set(Math.sin(az)*Math.cos(el),Math.sin(el),-Math.cos(az)*Math.cos(el));
-      L.color.set(TN.mix('#ffffff','#ffc08a',gold));L.intensity=2.2*(1-0.4*cl);}
-      if(this.hemiLight) this.hemiLight.intensity=1.6*(1+0.12*cl);}catch(e){}   /* (night darkening stays as before, done elsewhere) */
+      L.color.set(TN.mix('#FFFDF8','#ffc08a',gold));L.intensity=2.4*(1-0.4*cl);}
+      if(this.hemiLight) this.hemiLight.intensity=1.2*(1+0.12*cl);}catch(e){}   /* (night darkening stays as before, done elsewhere) */
     let fogc=TN.mix(TN.mix('#c6daec','#c9cdd1',cl),SN?TN.mix('#2e3358','#30344a',cl):TN.mix('#1c2638','#20252c',cl),nt);   /* (clear day: close to the horizon blue, so the map's edge and what's under it match) */
     if(gold>0.02) fogc=TN.mix(fogc,hor,gold*0.6);   /* (the haze warms up with the sunset too) */
     /* behind the map: where the map stops drawing (past its horizon, which sits higher than the 3D scene's when the
