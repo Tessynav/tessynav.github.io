@@ -244,15 +244,17 @@ TN.Names.prototype.prep=function(r){
   return {name:nm,cls:cls,x:q[0],z:q[1],brand:r[2]||''};
 };
 TN.Names.prototype.loadQc=function(){
-  if(this.qcT) return;this.qcT=1;
-  fetch('./data/quebec-pois.json').then(r=>r.ok?r.json():null).then(j=>{
-    if(!j||!j.length) return;const G=TN.Names.GRID,m=new Map();
+  if(this.qcT) return;this.qcT=1;this.qcS='loading';
+  fetch('./data/quebec-pois.json').then(r=>{if(!r.ok) throw new Error('HTTP '+r.status);return r.json();}).then(j=>{
+    if(!j||!j.length){this.qcS='err empty';this.qcT=0;return;}const G=TN.Names.GRID,m=new Map();
     for(const r of j){const k=Math.floor(r[3]/G)+'_'+Math.floor(r[4]/G);let L=m.get(k);if(!L){L=[];m.set(k,L);}L.push(r);}
-    this.qcRaw=m;this.qc=new Map();this.plOk=true;
+    this.qcRaw=m;this.qc=new Map();this.plOk=true;this.qcS='ok';this.qcN=j.length;
     /* tiles already asked for: their square is filled from the file now */
     if(this.pl) for(const k of [...this.pl.keys()]){const cur=this.pl.get(k);this.pl.set(k,this.mergeQc(k,(cur||[]).filter(p=>!p.q)));}
-  }).catch(()=>{this.qcT=0;});
+  }).catch(e=>{this.qcS='err '+String(e&&e.message||e).slice(0,30);this.qcT=0;});
 };
+/* (Dec 21) ?names=debug: the file's load status */
+TN.Names.prototype.qpTxt=function(){return 'qp '+(this.qcS||'loading')+(this.qcN?' '+this.qcN:'');};
 /* the file's rows of one square, made ready once */
 TN.Names.prototype.qcList=function(k){
   if(!this.qcRaw) return [];let L=this.qc.get(k);if(L) return L;L=[];
@@ -315,11 +317,13 @@ TN.Names.prototype.dbg=function(msg){
   e.textContent=msg;
 };
 TN.Names.prototype.update=function(){
-  const S=this.scene;if(!S||!S.three||!this.track) return;
+  const S=this.scene;if(!S||!S.three){this.dbg('names v13 | scene not ready | '+this.qpTxt());return;}
   const now=performance.now();if(now-this.t<1500) return;this.t=now;
-  let car=this.track.car;const lv=this.track.last;const want=new Map();
+  /* (Dec 21) no track or no GPS (a computer): never stop here, the map's centre stands in below */
+  const TR=this.track||{};try{this.loadQc();}catch(e){}
+  let car=TR.car;const lv=TR.last;const want=new Map();
   /* (no car on a road yet, "Finding the road...": use where the GPS puts you) */
-  if((!car||car.x==null)&&lv&&lv.x!=null) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:this.track.hd,y:0};
+  if((!car||car.x==null)&&lv&&lv.x!=null) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:TR.hd,y:0};
   /* (Dec 7 pictures: "Finding the road..." but the car still held an old place far away, so only 1 name was chosen around that old place: when the car and the GPS are more than 40 m apart, the GPS wins) */
   if(car&&car.x!=null&&lv&&lv.x!=null&&Math.hypot(car.x-lv.x,car.z-lv.z)>40) car={x:lv.x,z:lv.z,hd:lv.hd!=null?lv.hd:car.hd,y:car.y};
   /* (Dec 21) a computer without GPS, or before it has a fix: the map's centre stands in for the car, so panning anywhere loads and shows the signs */
@@ -359,8 +363,8 @@ TN.Names.prototype.update=function(){
     if(lst.length>TN.Names.MAX) lst.length=TN.Names.MAX;   /* (Dec 20: at most 28 signs at a time) */
     for(const c of lst) want.set(c.id,c);
     try{let nt=0,np=0;if(this.pl) for(const v of this.pl.values()){if(v){nt++;np+=v.length;}}
-      this.dbg('names v13 | car '+(this.track.car&&this.track.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(()=>{const n=[];for(const k of this.items.values()){if(k.nm) n.push(k.nm);if(n.length>=2) break;}return n.length?' ('+n.join(', ')+')':'';})()+(()=>{try{const B=TN.buildings,lg=TN.fromLocal?TN.fromLocal(car.x,car.z):null;if(!B||!lg) return '';const ck=Math.floor(lg[0]/TN.CELL)+','+Math.floor(lg[1]/TN.CELL),key=Math.floor(Math.floor(lg[0]/TN.CELL)/4)+'_'+Math.floor(Math.floor(lg[1]/TN.CELL)/4),P=B.tp&&B.tp.get(key),e=B.cells&&B.cells.get(ck);return ' | bld pack '+key+' '+(P?(P.st||'ok'):'none')+' cell '+(e?(e.mesh?(e.mesh.visible?'drawn':'hidden'):'nomesh'):'absent')+' n '+(P&&P.raw&&P.raw.get(ck)?(P.raw.get(ck).list?P.raw.get(ck).list.length:(P.raw.get(ck).recs||[]).length):'-');}catch(e){return ' | bld ?';}})()+(this.perr?' | err '+this.perr:''));}catch(e){}}
-  else this.dbg('names off or no position');
+      this.dbg('names v13 | '+this.qpTxt()+' | car '+(this.fb?'map centre (no GPS)':TR.car&&TR.car.x!=null?'on road':'GPS')+' | at '+Math.round(car.x)+','+Math.round(car.z)+(lv&&lv.x!=null?' gps '+Math.round(lv.x)+','+Math.round(lv.z):'')+' | tiles '+nt+' places '+np+' | chosen '+lst.length+' | shown '+this.items.size+(()=>{const n=[];for(const k of this.items.values()){if(k.nm) n.push(k.nm);if(n.length>=2) break;}return n.length?' ('+n.join(', ')+')':'';})()+(()=>{try{const B=TN.buildings,lg=TN.fromLocal?TN.fromLocal(car.x,car.z):null;if(!B||!lg) return '';const ck=Math.floor(lg[0]/TN.CELL)+','+Math.floor(lg[1]/TN.CELL),key=Math.floor(Math.floor(lg[0]/TN.CELL)/4)+'_'+Math.floor(Math.floor(lg[1]/TN.CELL)/4),P=B.tp&&B.tp.get(key),e=B.cells&&B.cells.get(ck);return ' | bld pack '+key+' '+(P?(P.st||'ok'):'none')+' cell '+(e?(e.mesh?(e.mesh.visible?'drawn':'hidden'):'nomesh'):'absent')+' n '+(P&&P.raw&&P.raw.get(ck)?(P.raw.get(ck).list?P.raw.get(ck).list.length:(P.raw.get(ck).recs||[]).length):'-');}catch(e){return ' | bld ?';}})()+(this.perr?' | err '+this.perr:''));}catch(e){}}
+  else this.dbg('names '+(this.on&&!(TN.settings&&TN.settings.names===false)?'no position':'off')+' | '+this.qpTxt()+(this.perr?' | err '+this.perr:''));
   const y0=car&&car.y!=null?car.y:0;this._nn=0;this._na=0;
   for(const [id,c] of want){let it=this.items.get(id);
     /* (a pole sign chosen while the map's buildings were still arriving: look again for its wall every few seconds) */
