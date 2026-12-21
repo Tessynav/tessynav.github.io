@@ -128,3 +128,29 @@ TN.Parking.prototype.update=function(dt,force){
   try{this.note('parking',{c:vd.c,t:vd.t,n:signs.length});}catch(e){}
   try{if(TN.voice&&TN.voice.say&&(!TN.settings||TN.settings.parkVoice!==false)) TN.voice.say(vd.t,false);}catch(e){}
 };
+
+/* (Dec 21) every mapped parking lot the road tiles hold (net.parkings: the lots around the car AND around wherever the map is looked at, since the
+   roads load for both), in 25 m cells, so anything can ask "is this spot in a parking lot?". A gas station's own grounds (fuel) are not counted.
+   TN.PARK_LOTS: Map 'cx,cz' -> [lot, ...] (lot = {id, pts, bb}); TN.isParkingLot(x,z) -> true / false; TN.parkSync(net) keeps it current (app.js calls it every frame, it only works twice a second). */
+TN.PARK_LOTS=new Map();TN.PARK_IDS=new Map();TN.PARK_CELL=25;
+TN.parkSync=function(net){
+  const now=performance.now();if(now-(TN.parkSync.t||0)<500) return;TN.parkSync.t=now;
+  const pk=net&&net.parkings;if(!pk) return;
+  const C=TN.PARK_CELL,ids=TN.PARK_IDS;
+  for(const [id,lot] of pk){if(lot.fuel||ids.has(id)) continue;
+    const b=lot.bb,ref={id:id,pts:lot.pts,holes:lot.holes||[],bb:b},cells=[];
+    for(let cx=Math.floor(b[0]/C);cx<=Math.floor(b[1]/C);cx++) for(let cz=Math.floor(b[2]/C);cz<=Math.floor(b[3]/C);cz++){
+      const k=cx+','+cz;let l=TN.PARK_LOTS.get(k);if(!l){l=[];TN.PARK_LOTS.set(k,l);}l.push(ref);cells.push(k);}
+    ids.set(id,cells);}
+  for(const [id,cells] of ids){if(pk.has(id)) continue;   /* (a tile left: its lots go too) */
+    for(const k of cells){const l=TN.PARK_LOTS.get(k);if(!l) continue;const i=l.findIndex(r=>r.id===id);if(i>=0) l.splice(i,1);if(!l.length) TN.PARK_LOTS.delete(k);}
+    ids.delete(id);}
+};
+TN.isParkingLot=function(x,z){
+  const l=TN.PARK_LOTS.get(Math.floor(x/TN.PARK_CELL)+','+Math.floor(z/TN.PARK_CELL));if(!l) return false;
+  for(const p of l){const b=p.bb;if(x<b[0]||x>b[1]||z<b[2]||z>b[3]) continue;
+    if(!TN.pip(x,z,p.pts)) continue;
+    let hole=false;for(const h of p.holes) if(h.length>2&&TN.pip(x,z,h)){hole=true;break;}
+    if(!hole) return true;}
+  return false;
+};

@@ -45,10 +45,12 @@ TN.Names.prototype.facade=function(c){
   /* a building (ring in local x,z, height H): kept when the place stands in it or is within 65 m of a wall */
   const consider=(ring,H)=>{
     const inside=TN.pip(c.x,c.z,ring);let d=0;
+    let A0=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A0+=a[0]*b[1]-b[0]*a[1];}
+    const LIM=Math.abs(A0)/2>450?75:35;   /* (Dec 21) a plaza or supermarket (over 450 m2) is looked for out to 75 m, any other building only to 35 m */
     if(!inside){d=1e9;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];
       const dx=b[0]-a[0],dz=b[1]-a[1],L=dx*dx+dz*dz,u=L?Math.max(0,Math.min(1,((c.x-a[0])*dx+(c.z-a[1])*dz)/L)):0;
       d=Math.min(d,Math.hypot(c.x-a[0]-u*dx,c.z-a[1]-u*dz));}
-      if(d>35) return;}   /* (Dec 21) 35 m, not 65: a pin a little off never snaps across a road onto the next building; a shop inside the footprint (inside) always keeps it */
+      if(d>LIM) return;}   /* (Dec 21) a pin a little off never snaps across a road onto a small neighbour; a shop inside the footprint always keeps its building */
     let A=0;for(let k=0;k<ring.length;k++){const a=ring[k],b=ring[(k+1)%ring.length];A+=a[0]*b[1]-b[0]*a[1];}
     if(Math.abs(A)/2<25) return;
     const sc=(inside?0:d+3)+(Math.abs(A)/2<120?25:0);   /* (a small house or shed is a worse match than a plaza of the same distance) */
@@ -59,14 +61,14 @@ TN.Names.prototype.facade=function(c){
     for(let gx=Math.floor((c.x-75)/25);gx<=Math.floor((c.x+75)/25);gx++) for(let gz=Math.floor((c.z-75)/25);gz<=Math.floor((c.z+75)/25);gz++){
       const L=FT.get(gx+','+gz);if(!L) continue;
       for(const e of L){if(seenE.has(e)) continue;seenE.add(e);
-        if(c.x<e.x0-35||c.x>e.x1+35||c.z<e.z0-35||c.z>e.z1+35) continue;
+        if(c.x<e.x0-75||c.x>e.x1+75||c.z<e.z0-75||c.z>e.z1+75) continue;
         consider(e.r,e.H||6);}}}
   /* then, only when none of them is within 65 m, the map's own building layer */
   if(!best&&map){
   let fs;try{fs=TN.srcFeat(map,'building');}catch(e){fs=null;}
   if(fs&&fs.length){
   let bb=this.bbc;if(!bb||bb.fs!==fs){bb={fs:fs,box:new Array(fs.length)};this.bbc=bb;}
-  const ll=TN.fromLocal(c.x,c.z),pad=0.0006;   /* (Dec 21) 35 m is about 0.0003 deg north-south and 0.0005 deg east-west here: look at every building box that close */
+  const ll=TN.fromLocal(c.x,c.z),pad=0.0012;   /* (Dec 21) 75 m is about 0.0007 deg north-south and 0.001 deg east-west here: look at every building box that close (consider() applies 35 / 75 m) */
   for(let i=0;i<fs.length;i++){
     let B=bb.box[i];
     if(B===undefined){B=null;const g=fs[i].geometry;
@@ -110,11 +112,12 @@ TN.Names.prototype.facade=function(c){
   const mk=(w,sc,dr)=>({sc:sc,a:w.a,b:w.b,L:w.L,nx:w.nx,nz:w.nz,dr:dr});
   const shopIn=TN.pip(c.x,c.z,ring);
   /* (Dec 21) a wall that looks onto a parking lot is the shop's front: 9-27 m out along its normal lands inside a mapped lot (landuse / park / poi shapes with class parking),
-     or within 18 m of a parking aisle. Walls with a lot in front get -35; a big building's (over 450 m2) wall that only has a service lane, track or footway in front, +55 */
+     or within 18 m of a parking aisle. Walls with a lot in front get -45; a big building's (over 450 m2) wall that only has a service lane, track or footway in front, +55 */
   const pk=this.parkRings(map);
   const inPark=(px,pz)=>{for(const q of pk){if(px<q.x0||px>q.x1||pz<q.z0||pz>q.z1) continue;if(TN.pip(px,pz,q.r)) return true;}return false;};
   const parkFront=w=>{
-    for(const t of [9,14,20,27]) if(inPark(w.cx0+w.nx*t,w.cz0+w.nz*t)) return true;
+    for(const t of [10,20,32]) if(TN.isParkingLot&&TN.isParkingLot(w.cx0+w.nx*t,w.cz0+w.nz*t)) return true;   /* (the road tiles' lots, around the car and the map's centre) */
+    for(const t of [9,14,20,27]) if(inPark(w.cx0+w.nx*t,w.cz0+w.nz*t)) return true;   /* (then the map's own parking shapes) */
     let f=false;try{const px=w.cx0+w.nx*14,pz=w.cz0+w.nz*14;
       net.near(px,pz,18,(v,kk)=>{if(f||!/parking|aisle/.test(String(v.cls||''))) return;const r=TN.seg(v,kk,px,pz);if(r.qx!=null&&r.d<=18) f=true;});}catch(e){}
     return f;};
@@ -135,7 +138,7 @@ TN.Names.prototype.facade=function(c){
       const e=Math.max(0,r.d-TN.width(v)/2),q=cpen2(v)+e*0.1;if(fp===null||q<fp){fp=q;bd=e;bcl=String(v.cls||'');}});}catch(e){}
     if(fp===null) fp=20;
     let sc=w.d-Math.min(w.L,45)*0.45+fp+((!shopIn&&w.dot<=-0.2)?12:0);
-    const pf=parkFront(w);if(pf) sc-=35;
+    const pf=parkFront(w);if(pf) sc-=45;
     else if(bigB&&/service|track|footway|path|driveway|alley/.test(bcl)&&!/parking|aisle/.test(bcl)) sc+=55;
     if(!pick||sc<pick.sc) pick=mk(w,sc,bd);}
   if(!pick||pick.dr>140) return null;   /* (Dec 20: 140 m, not 45: a plaza set back behind its parking lot still gets its front wall; service roads and aisles count as roads here) */

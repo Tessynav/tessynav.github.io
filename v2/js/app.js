@@ -994,6 +994,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     const pnow=performance.now(),gap=pnow-last,dt=Math.min(0.25,gap/1000);worst=Math.max(worst,gap);last=pnow;
     fpsN++;if(pnow-fpsT>=1000){rec.second(fpsN,worst);if(TN.fb) TN.fb.second(fpsN,worst);lastFps=fpsN;fpsN=0;worst=0;fpsT=pnow;}
     if(!ready) return;
+    try{if(TN.parkSync) TN.parkSync(net);}catch(e){}   /* (Dec 21) the parking lots the road tiles hold, for the shop signs: with or without a car */
     /* one shared budget for background work each frame (about 7 ms): the road network first, then roads,
        buildings and trees with what is left; whatever doesn't fit waits for the next frame (no stutter) */
     TN.frameT0=pnow;
