@@ -159,9 +159,9 @@ TN.Names.prototype.pickBuildings=function(car){
 /* ---------- our own places list (Overture Maps places, built into places/<cx>_<cy>.json by the GitHub Action) ---------- */
 TN.Names.GRID=0.02;
 TN.Names.MAX=28;
-/* (Dec 20) draw distance: signs are chosen out to 330 m from the car and fade out between 260 m and 330 m (full strength to 260 m) */
-TN.Names.FAR=330;TN.Names.FADE0=260;
-TN.Names.SKIP=/\b(ATM|guichet|parking|stationnement|borne|charging|supercharger|bus stop|arr[eê]t|western union|insta.?cheques?|money ?mart|cash ?store|payday|siege social|siège social)\b/i;
+/* (Dec 20) draw distance: signs are chosen out to 550 m from the car and fade out between 450 m and 550 m (full strength to 450 m) */
+TN.Names.FAR=550;TN.Names.FADE0=450;
+TN.Names.SKIP=/\b(ATM|guichet|parking|stationnement|borne|charging|supercharger|bus stop|arr[eê]t|western union|insta.?cheques?|money ?mart|cash ?store|payday|siege social|siège social)\b|\b(coaching|consulting|consultant|therap|yoga|massage|esth[eé]ti|accounting|comptable|notaire|avocat)/i;   /* (Dec 20: the second part: home-based and personal-service names, matched from the start of a word, so that real shops, restaurants, pharmacies, banks and supermarkets come first) */
 TN.Names.kindOf=function(cat,name,brand){
   /* consumer-facing places only (no offices, accountants, contractors, churches, schools, parks, cash machines, chargers) */
   const c=(cat||'').toLowerCase(),n=name||'';
