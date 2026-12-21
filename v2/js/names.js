@@ -333,10 +333,10 @@ TN.Names.prototype.make0=function(c,y0){
       /* (Dec 20) no wall of its own: a sign on a post at the sidewalk edge, 2.8 m high, facing the street (never on the road or in a building) */
       let B=this.blade(c,ar,m,g,mats,y0);
       if(!B){   /* (Dec 20) no street spot found: the sign still goes up, on a 2.8 m post at the place itself, unless that is inside a building */
+        /* (Dec 20) inside a building footprint (a shop in a plaza or a mall): the post stands on the spot and its plaque is above the roof, at 7.5 m, so it shows over the plaza */
         let ins=false;try{ins=!!(TN.outOfBuilding&&TN.outOfBuilding(c.x,c.z));}catch(e){}
-        if(ins){g.traverse(o=>{if(o.geometry) o.geometry.dispose();});m.dispose();return null;}
         /* (Dec 20) a post 4.6 m high and a plaque about 3.4 m wide, turned to face the screen every frame (pole: true, see frame()) */
-        let W=Math.min(3.4,Math.max(1.8,0.8*ar)),H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.4,H*ar);}const top=4.6;
+        let W=Math.min(3.4,Math.max(1.8,0.8*ar)),H=W/ar;if(H<0.5){H=0.5;W=Math.min(4.4,H*ar);}const top=ins?7.5:4.6;
         const pl=new T.Mesh(new T.PlaneGeometry(W,H),m);pl.position.set(0,top-H/2,0);pl.renderOrder=9;g.add(pl);
         const sm=new T.MeshBasicMaterial({color:0x6b727c,transparent:true,opacity:0,depthWrite:false});sm.userData.o=1;mats.push(sm);
         const st=new T.Mesh(new T.CylinderGeometry(0.05,0.06,top,8),sm);st.position.set(0,top/2,-0.06);g.add(st);

@@ -264,12 +264,15 @@ TN.Buildings.prototype.crossesRoad=function(ring){
 TN.Buildings.prototype.insetFromRoads=function(ring){
   const net=this.net;if(!net||!net.near||ring.length<3) return null;
   const MARGIN=0.3,MAXPUSH=6;let bad=false;
+  /* (Dec 20) a large building (over 600 m2: supermarket, shopping centre, plaza) is never pulled back: its edges run beside the plaza's own
+     lanes and docks, and a pull would bend or shrink it */
+  {let a=0;for(let i=0;i<ring.length;i++){const p=ring[i],q=ring[(i+1)%ring.length];a+=p[0]*q[1]-q[0]*p[1];}if(Math.abs(a)/2>600) return null;}
   const fix=(x,z)=>{   /* -> [x,z] moved, or null */
     let px=x,pz=z,moved=false;
     for(let it=0;it<2;it++){   /* a second pass for a corner between two streets */
       let best=null;
       net.near(px,pz,0,(w,i)=>{
-        if(w.tun||w.br||w.pa||w.dw||w.ramp||w.cls==='service') return;
+        if(w.tun||w.br||w.pa||w.dw||w.ramp||/^(service|parking_aisle|driveway|footway|path|pedestrian|cycleway|track)$/.test(w.cls||'')) return;
         if(w.hs&&Math.max(w.hs[i],w.hs[i+1])>1.5) return;
         const need=TN.width(w)/2+MARGIN,q=TN.seg(w,i,px,pz);
         if(q.d<need&&q.d>0.05&&(!best||need-q.d>best.gap)) best={need:need,gap:need-q.d,dx:(px-q.qx)/q.d,dz:(pz-q.qz)/q.d};});
