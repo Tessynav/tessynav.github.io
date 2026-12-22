@@ -73,18 +73,26 @@ TN.Scene.prototype.setupSunShadow=function(scene,renderer){
   const sh=L.shadow;sh.mapSize.set(2048,2048);sh.autoUpdate=false;sh.needsUpdate=false;sh.bias=-0.0004;sh.normalBias=0.03;
   const c=sh.camera;c.left=-420;c.right=420;c.top=420;c.bottom=-420;c.near=1;c.far=1500;c.updateProjectionMatrix();
   scene.add(L);scene.add(L.target);
+  /* the shadow catcher: a see-through plane just above the ground (0.04 m), as big as the shadow map and following its centre, that shows
+     only the sun shadow (slate #1E293B at 0.35), so building and tree shadows fall across grass, snow, sidewalks and roads; pulled in
+     front of the road and curb tops by depth offset, never writing depth, and hidden whenever the sun shadow is off */
+  const cg=new THREE.PlaneGeometry(840,840);cg.rotateX(-Math.PI/2);
+  const cm=new THREE.ShadowMaterial({color:0x1e293b,opacity:0.35,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-16});
+  const cp=new THREE.Mesh(cg,cm);cp.position.y=0.04;cp.receiveShadow=true;cp.renderOrder=12;cp.frustumCulled=false;cp.visible=false;scene.add(cp);
   if(!TN.SHU) TN.SHU={shMap:{value:null},shMat:{value:new THREE.Matrix4()},shK:{value:0},shTx:{value:new THREE.Vector2(1/2048,1/2048)}};
   TN.SHU.shMat.value=sh.matrix;TN.SHU.shTx.value.set(1/2048,1/2048);
-  this.sunSh={L:L,key:'',t:0};
+  this.sunSh={L:L,key:'',t:0,catcher:cp};
 };
 TN.Scene.prototype.sunShadow=function(){
   const Z=this.sunSh,L=Z.L,U=TN.SHU,sd=TN.SUNU&&TN.SUNU.sunDir.value;
   const str=!(TN.settings&&TN.settings.shadows===false)&&TN.shadows?(TN.shadows.strength||0):0;
-  if(str<0.05||!sd||sd.y<0.06){U.shK.value=0;return;}
+  const cp=Z.catcher;
+  if(str<0.05||!sd||sd.y<0.06){U.shK.value=0;if(cp) cp.visible=false;return;}
   /* centred on what the camera looks at (the map centre), not the car: shadows wherever you pan, with or without GPS */
   const m=this.map.getCenter(),p=TN.toLocal(m.lng,m.lat),px=p[0],pz=p[1];
   const gx=Math.round(px/24)*24,gz=Math.round(pz/24)*24,B=TN.buildings;
   let sig=0;if(B&&B.cells) for(const e of B.cells.values()) if(e&&e.mesh) sig+=e.mesh.id;
+  const TR=this.trees;if(TR&&TR.cells) for(const e of TR.cells.values()) if(e&&e.grp) sig+=e.grp.id*7;
   const key=gx+','+gz+','+sd.x.toFixed(3)+','+sd.y.toFixed(3)+','+sd.z.toFixed(3)+','+sig,now=performance.now();
   if(key!==Z.key&&now-Z.t>250){
     Z.key=key;Z.t=now;
@@ -93,9 +101,17 @@ TN.Scene.prototype.sunShadow=function(){
     const R=420+140;
     if(B&&B.cells) for(const e of B.cells.values()){const m=e&&e.mesh;if(!m) continue;const bs=m.geometry.boundingSphere;
       m.castShadow=!!bs&&Math.hypot(bs.center.x-gx,bs.center.z-gz)<R+bs.radius;}
+    /* trees (crowns, cones, trunks) within the same reach cast too */
+    if(TR&&TR.cells) for(const e of TR.cells.values()){const g=e&&e.grp;if(!g) continue;
+      g.traverse(o=>{if(!o.isMesh) return;
+        if(o.isInstancedMesh&&!o.boundingSphere) o.computeBoundingSphere();
+        const bs=o.isInstancedMesh?o.boundingSphere:(o.geometry.boundingSphere||(o.geometry.computeBoundingSphere(),o.geometry.boundingSphere));
+        o.castShadow=!!bs&&Math.hypot(bs.center.x-gx,bs.center.z-gz)<R+bs.radius;});}
+    if(cp){cp.position.x=gx;cp.position.z=gz;cp.updateMatrixWorld();}
     L.shadow.needsUpdate=true;
   }
   U.shMap.value=L.shadow.map?L.shadow.map.texture:null;U.shK.value=L.shadow.map?Math.min(1,str):0;
+  if(cp){cp.visible=U.shK.value>0;cp.material.opacity=0.35*U.shK.value;}
 };
 /* ---------- road areas ---------- */
 TN.Scene.prototype.mat=function(k){

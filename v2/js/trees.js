@@ -13,7 +13,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.Trees=function(scene,net){
-  this.scene=scene;this.net=net;
+  this.scene=scene;this.net=net;scene.trees=this;   /* (scene.js sunShadow: trees near the map centre cast into the sun shadow map) */
   this.on=!(typeof location!=='undefined'&&/[?&]trees=0/.test(location.search));
   this.index=null;this.loading=new Set();this.loaded=new Set();
   this.buckets=new Map();       /* 0.005° cell -> [x,z,size,seed,...] */
