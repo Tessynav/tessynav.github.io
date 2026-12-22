@@ -1094,6 +1094,8 @@ TN.slope=function(w,k){
 /* ---------------- meshes (plain arrays; scene.js makes them 3D) ---------------- */
 TN.hex=function(h){return [parseInt(h.substr(1,2),16)/255,parseInt(h.substr(3,2),16)/255,parseInt(h.substr(5,2),16)/255];};
 TN.C={};for(const k in TN.COL) TN.C[k]=TN.hex(TN.COL[k]);
+/* (Dec 22) the asphalt: a rich matte charcoal that shows on screen as #484C54 (vertex colours are taken as linear, and the road shader darkens by 0.82) */
+TN.C.road=[0x48,0x4c,0x54].map(v=>{const c=v/255;return (c<=0.04045?c/12.92:Math.pow((c+0.055)/1.055,2.4))/0.82;});
 TN.geo=function(){return {p:[],c:[],i:[],n:0};};
 TN.quad=function(G,a,b,c,d,col){
   for(const v of [a,b,c,d]){G.p.push(v[0],v[1],v[2]);G.c.push(col[0],col[1],col[2]);}
@@ -1488,7 +1490,7 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
     if(a>=0) runs.push([a,P.length-1]);
     /* each piece of the road, and each drawing step, in its own slice (a long road no longer stalls a frame) */
     for(const r of runs){const one=[r];
-      this.drawWay(L,w,one);yield* pause();
+      this.drawWay(L,w,one);try{this.drawCaps(L,w,one);}catch(e){}yield* pause();
       this.drawWalks(L,w,one);if(w.pa&&!w.dw) this.drawStalls(L,w,one);yield* pause();
       this.drawLights(L,w,one);try{this.drawRoadSigns(L,w,one);this.drawBlades(L,w,one,inCell);}catch(e){}yield* pause();}
   }
@@ -1496,7 +1498,8 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
   for(const w of this.visualDriveways.values()){
     if(++nsc%400===0) yield* pause();
     if(w.bb[1]<cb[0]||w.bb[0]>cb[1]||w.bb[3]<cb[2]||w.bb[2]>cb[3]) continue;
-    const P=w.pts,N=TN.normals(P),hw=TN.width(w)/2,y=TN.asphaltLift(w);
+    /* (Dec 22) every mapped service=driveway as a clean 2.6 m residential strip reaching the street */
+    const P=w.pts,N=TN.normals(P),hw=1.3,y=TN.asphaltLift(w);
     const pt=(j,side)=>[P[j][0]+N[j][0]*hw*side,y,P[j][1]+N[j][1]*hw*side];
     for(let i=0;i<P.length-1;i++) if(inCell((P[i][0]+P[i+1][0])/2,(P[i][1]+P[i+1][1])/2))
       TN.quad(L.road,pt(i,1),pt(i+1,1),pt(i+1,-1),pt(i,-1),TN.C.road);
@@ -1565,9 +1568,69 @@ TN.WALK={primary:1,secondary:1,tertiary:1,minor:1};
 /* sidewalks: a light concrete strip on both sides of city streets, raised 15 cm, with a grey curb;
    they stop before other streets (so they never cover a crossing street) and are left out on highways, ramps,
    bridges, parking aisles and raised roads */
+/* (Dec 22) round ends, CoDriver style. A street that ends (a dead end, or the neck where a cul-de-sac's turning loop or a Y-split starts)
+   gets a half disc of its own half width past its last point, on the asphalt and on the curb under it, so it ends round instead of square
+   and the neck is not pinched; a true dead end also gets the sidewalk and curb top bent round it. Where several streets meet at a point,
+   a disc as wide as the narrowest of them fills the wedge between them. Not on highways, ramps, bridges, tunnels, raised roads, parking
+   aisles or driveways; never where another road of about the same width carries straight on. */
+TN.CAPCLS=/^(minor|residential|unclassified|tertiary|secondary|service|living_street|street)$/;
+/* the round cap at end j of way w, or null: {x,z,y,ux,uz,hw,dead} (worked out once per map revision) */
+TN.Net.prototype.capInfo=function(w,j){
+  if(w.tun||w.br||w.ramp||w.pa||w.dw||!TN.CAPCLS.test(w.cls||'')||!w.keys) return null;
+  const P=w.pts,n=P.length;if(n<2||(j!==0&&j!==n-1)||w.keys[0]===w.keys[n-1]) return null;
+  if(w._capV!==this.ver){w._capV=this.ver;w._cap=[undefined,undefined];}
+  const slot=j===0?0:1;if(w._cap[slot]!==undefined) return w._cap[slot];
+  const H=w.hs?w.hs[j]:0,hw=TN.width(w)/2;let res=null;
+  if(H<=0.3){
+    const all=(this.keys.get(w.keys[j])||[]).filter(([v])=>v!==w&&!v.tun&&!v.br&&!(v.hs&&Math.abs(v.hs[0]-H)>0.6));
+    const q=P[j===0?1:n-2],x=P[j][0],z=P[j][1];let ux=x-q[0],uz=z-q[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
+    let cap=true;
+    for(const [v,i] of all){const hv=TN.width(v)/2,through=i>0&&i<v.pts.length-1;
+      for(const k of [i-1,i+1]) if(k>=0&&k<v.pts.length){const dx=v.pts[k][0]-v.pts[i][0],dz=v.pts[k][1]-v.pts[i][1],l=Math.hypot(dx,dz);
+        if(l>0.01&&(dx*ux+dz*uz)/l>0.7&&hv>=hw*0.8) cap=false;}   /* (another road carries straight on) */
+      if(through&&hv<hw*0.95) cap=false;   /* (it would poke across a narrower road passing by) */
+      if(/motorway|trunk|primary/.test(v.cls||'')||v.ramp) cap=false;}
+    if(cap) res={x,z,y:H+TN.asphaltLift(w),ux,uz,hw,dead:!all.length};
+  }
+  return w._cap[slot]=res;
+};
+TN.capFan=function(G,cx,cz,y,r0,r1,ux,uz,a0,a1,col,skip){const st=Math.max(4,Math.round((a1-a0)/(Math.PI/14)));
+  for(let k=0;k<st;k++){const t0=a0+(a1-a0)*k/st,t1=a0+(a1-a0)*(k+1)/st;
+    const p=(t,r)=>{const c=Math.cos(t),s=Math.sin(t);return [cx+r*(ux*c-uz*s),y,cz+r*(uz*c+ux*s)];};
+    if(skip){const m=p((t0+t1)/2,(r0+r1)/2);if(skip(m[0],m[2])) continue;}
+    TN.quad(G,p(t0,r0),p(t0,r1),p(t1,r1),p(t1,r0),col);}};
+TN.Net.prototype.drawCaps=function(L,w,runs){
+  if(w.tun||w.br||w.ramp||w.pa||w.dw||!TN.CAPCLS.test(w.cls||'')) return;
+  const P=w.pts,n=P.length;if(n<2||!w.keys) return;
+  const C=TN.C,hp=Math.PI/2;
+  for(const [a,b] of runs) for(let j=a;j<=b;j++){
+    const H=w.hs?w.hs[j]:0;if(H>0.3) continue;
+    if(j===0||j===n-1){
+      const c=this.capInfo(w,j);if(!c) continue;
+      TN.capFan(L.curb,c.x,c.z,0.02,0,c.hw+0.3,c.ux,c.uz,-hp,hp,C.curb);
+      TN.capFan(L.road,c.x,c.z,c.y,0,c.hw,c.ux,c.uz,-hp,hp,C.road);
+      /* the sidewalk and curb top bent round the end (not across a road that leaves from there) */
+      if(TN.WALK[w.cls]){const sk=(x,z)=>this.nearOther(w,x,z,0.9);
+        TN.capFan(L.curb,c.x,c.z,0.15,c.hw+0.3,c.hw+2.3,c.ux,c.uz,-hp,hp,C.walk,sk);
+        TN.capFan(L.curb,c.x,c.z,0.152,c.hw,c.hw+0.3,c.ux,c.uz,-hp,hp,C.curbtop,sk);}
+      continue;}
+    const all=(this.keys.get(w.keys[j])||[]).filter(([v])=>v!==w&&!v.tun&&!v.br&&!(v.hs&&Math.abs(v.hs[0]-H)>0.6));
+    if(!all.length) continue;
+    /* a junction: a disc as wide as the narrowest road there (drawn by the road with the lowest id, once) */
+    if(all.some(([v])=>String(v.id)<String(w.id)||/motorway|trunk|_link/.test(v.cls||'')||v.ramp)) continue;
+    let r=TN.width(w)/2;for(const [v] of all) r=Math.min(r,TN.width(v)/2);
+    TN.capFan(L.road,P[j][0],P[j][1],H+TN.asphaltLift(w),0,r*0.98,1,0,0,Math.PI*2,C.road);
+  }
+};
+/* round caps of other roads at this road's ends (the sidewalk of a cul-de-sac's loop stops where the street's round end begins) */
+TN.Net.prototype.capsTouching=function(w){
+  const out=[];if(!w.keys) return out;
+  for(const j of [0,w.pts.length-1]) for(const [v,i] of (this.keys.get(w.keys[j])||[])){if(v===w) continue;const c=this.capInfo(v,i);if(c&&!out.includes(c)) out.push(c);}
+  return out;
+};
 TN.Net.prototype.drawWalks=function(L,w,runs){
   if(!TN.WALK[w.cls]||w.ramp||w.br||w.pa||(w.hs&&w.hs.some(h=>h>0.3))) return;
-  const P=w.pts,N=this.wayNormals(w),WJ=this.widthsAlong(w),y=0.15,ww=2.0;
+  const P=w.pts,N=this.wayNormals(w),WJ=this.widthsAlong(w),y=0.15,ww=2.0,caps=this.capsTouching(w);
   for(const [a,b] of runs) for(let i=a;i<b;i++){
     const A=P[i],B=P[i+1],len=Math.hypot(B[0]-A[0],B[1]-A[1]);if(len<0.2) continue;
     const n=Math.max(1,Math.ceil(len/5));
@@ -1579,6 +1642,7 @@ TN.Net.prototype.drawWalks=function(L,w,runs){
       for(const sd of [1,-1]){
         const m=pt(um),q=nn(um),o=sd*(hw(um)+ww/2);
         if(this.nearOther(w,m[0]+q[0]*o,m[1]+q[1]*o,1.3)) continue;
+        if(caps.length&&caps.some(c=>Math.hypot(m[0]+q[0]*o-c.x,m[1]+q[1]*o-c.z)<c.hw+1.6)) continue;   /* (inside another road's round end) */
         const v=(u,off,h)=>{const p=pt(u),c=nn(u);return [p[0]+c[0]*sd*off,h,p[1]+c[1]*sd*off];};
         TN.quad(L.curb,v(u0,hw(u0),y),v(u1,hw(u1),y),v(u1,hw(u1)+ww,y),v(u0,hw(u0)+ww,y),TN.C.walk);
         TN.quad(L.curb,v(u0,hw(u0)-0.3,y+0.002),v(u1,hw(u1)-0.3,y+0.002),v(u1,hw(u1),y+0.002),v(u0,hw(u0),y+0.002),TN.C.curbtop);

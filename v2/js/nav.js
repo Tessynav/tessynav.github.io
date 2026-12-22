@@ -8,6 +8,9 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 /* Mapbox (search, traffic-aware routes, live traffic). The key only works on tessynav.github.io and app.mapkoon.com. */
 TN.MBX='pk.eyJ1IjoibXpud2F0dGFyIiwiYSI6ImNtdzNramNhMDAyaXIyeW9na3FpYnVtN2gifQ.Y9UmNDaEoXj0RRMTJLV-_g';
+/* (Dec 22) the route line and the car on the road's centreline, with no lane offset and no shifting toward the GPS lane (like Google Maps):
+   on by default; Settings → Advanced → Line on the road's centre turns it off (back to the lane-following line) */
+TN.centerLine=()=>!(TN.settings&&TN.settings.centerLine===false);
 TN.TRAFFIC_COL={low:'#3b82f6',moderate:'#f59e0b',heavy:'#ef4444',severe:'#991b1b',unknown:'#3b82f6'};
 
 TN.Nav=function(api){
@@ -587,8 +590,12 @@ TN.Nav.prototype.fetchVia=async function(from,via,to,rad){
 TN.Nav.prototype.fetchRouteFree=async function(from,to){
   const pts=[from].concat((this.stops||[]).map(p=>TN.routeTo(p)),[to]);
   const u='https://router.project-osrm.org/route/v1/driving/'+pts.map(p=>p[0].toFixed(6)+','+p[1].toFixed(6)).join(';')+'?overview=full&geometries=geojson&steps=true';
-  const r=await fetch(u);if(!r.ok) throw new Error('route');const j=await r.json();
-  if(!j.routes||!j.routes[0]) throw new Error('no route');return j.routes[0];
+  /* (Dec 22) the free router offers other ways too (fastest vs. alternates), when Mapbox can't answer */
+  const alt=this.wantAlts&&pts.length===2;
+  const r=await fetch(u+(alt?'&alternatives=3':''));if(!r.ok) throw new Error('route');const j=await r.json();
+  if(!j.routes||!j.routes[0]) throw new Error('no route');
+  if(alt){this.alts=j.routes.slice(0,3);this.wantAlts=false;}
+  return j.routes[0];
 };
 TN.Nav.prototype.plan=async function(reroute){
   const from=this.here(),to=TN.routeTo(this.dest);
@@ -800,8 +807,11 @@ TN.Nav.prototype.fitRange=function(i0,i1){
       if(sparse&&r.d>TN.width(w)/2+7&&Math.abs(r.tx*ux+r.tz*uz)<0.85) return;
       if(w.ow&&(r.tx*ux+r.tz*uz)*(w.ow===-1?-1:1)<0.3) return;   /* (the other carriageway of a divided road, or a one-way going the other way) */
       const h0=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);
-      const sc=r.d+(1-Math.abs(r.tx*ux+r.tz*uz))*20+(prev==null?0:Math.abs(h0-prev)*4)+(prevW!=null&&w.id!==prevW?6:0);
-      if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,rb:!!(w.ramp||w.br||(h0>1.5)),lane:w.ow?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id};});
+      /* (Dec 22) heading-weighted, with 12 m of hysteresis: another road beside the one the previous point was laid on (a parallel
+         street, a service road, the other carriageway) must be more than 12 m better to take the line over, so GPS-sized noise
+         or a road running alongside never makes the line hop across */
+      const sc=r.d+(1-Math.abs(r.tx*ux+r.tz*uz))*20+(prev==null?0:Math.abs(h0-prev)*4)+(prevW!=null&&w.id!==prevW?12:0);
+      if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,rb:!!(w.ramp||w.br||(h0>1.5)),lane:(w.ow||TN.centerLine())?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id};});
     /* turning here (direction changes over 20 degrees within about 10 m): keep the arc, no snapping */
     let turnHere=false;{const a=R.pts[Math.max(0,i-15)],b=R.pts[i],c2=R.pts[Math.min(R.pts.length-1,i+15)];
       const h1=Math.atan2(b[0]-a[0],-(b[1]-a[1])),h2=Math.atan2(c2[0]-b[0],-(c2[1]-b[1]));let dh=Math.abs(h2-h1)*180/Math.PI;if(dh>180) dh=360-dh;turnHere=dh>20;}
@@ -866,16 +876,19 @@ TN.Nav.prototype.draw=function(from){
   const S=this.api.scene;if(!S.three) return;
   /* (lifted 0.22 m above the road with only a light "on top" setting: a strong one made it draw over the car's
      lower body on bridges, so the car looked sunk) */
-  if(!this.mat){this.mat=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,opacity:0.85,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});if(TN.CUTU) TN.liftPatch(this.mat,0.9);}
+  if(!this.mat){const cen=TN.centerLine();this.mat=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,opacity:cen?0.92:0.85,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:cen?-4:-1,polygonOffsetUnits:cen?-4:-2});if(TN.CUTU) TN.liftPatch(this.mat,0.9);}
   const pos=[],idx=[],col=[],rd=[],hw=1.3,CL=[],SEC=[],SOFT=[];let n=0;const tc=new THREE.Color();
   const a0=Math.max(0,from|0);
   let a1=a0;while(a1<R.pts.length-1&&R.cum[a1]-R.cum[a0]<1500) a1++;
   this.fitRange(Math.max(0,a0-40),a1);this.drawVer=this.api.net.ver+':'+(this.api.net.hVer||0);this.drawSurfaceEpoch=S.surfaceEpoch;
   const offsets=this.api.getCar()?.engine?new Float64Array(a1-a0+1):null;
+  /* (Dec 22) the line on the road's centreline (no lane offset, no shifting toward the car's lane), 0.14 m above the road */
+  const CEN=TN.centerLine(),LIFT=CEN?0.14:0.22;
   for(let i=a0;i<=a1;i++){
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
-    const m=R.sm[i]||[0,0,0,0];let y=m[3]+0.22;let lo=m[0];
-    if(this.ribbonLat!=null&&this.ribbonS!=null&&this.ribbonWay!=null&&String(R.fit[i]?.w)===this.ribbonWay)
+    const m=R.sm[i]||[0,0,0,0];let y=m[3]+LIFT;let lo=CEN?0:m[0];
+    if(CEN){}
+    else if(this.ribbonLat!=null&&this.ribbonS!=null&&this.ribbonWay!=null&&String(R.fit[i]?.w)===this.ribbonWay)
       lo=ribbonOffset(R,i,this.ribbonLat,this.ribbonS,this.ribbonWay);
     else if(!offsets&&this.latS!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<500){const t=Math.max(0,ah-400)/100,k=t*t*(3-2*t);lo=this.latS+(m[0]-this.latS)*k;}}
     else if(!offsets&&this.latD!=null&&this.ps!=null){const ah=R.cum[i]-this.ps;if(ah<200){const t=Math.max(0,ah-60)/140,k=t*t*(3-2*t);lo=this.latD+(m[0]-this.latD)*k;}}
@@ -899,7 +912,7 @@ TN.Nav.prototype.draw=function(from){
         const fitted=S.surfaceForWay(wayId,fx,fz);
         if(fitted){cx=fx;cz=fz;surface=fitted;}
       }
-      if(surface)y=surface.h+.22;
+      if(surface)y=surface.h+LIFT;
       else if(projection&&projection.x===cx&&projection.z===cz)y=projection.y;
       else try{
         let nearest=null;
@@ -909,7 +922,7 @@ TN.Nav.prototype.draw=function(from){
           if(!nearest||r.d<nearest.d)nearest={d:r.d,h:TN.heightAt(w,r.s)};
         });
         if(nearest&&Number.isFinite(nearest.h)){
-          y=nearest.h+.22;
+          y=nearest.h+LIFT;
           if(fit.section)fit.projection={x:cx,z:cz,y};
         }
       }catch(e){}
@@ -938,7 +951,7 @@ TN.Nav.prototype.draw=function(from){
           }
           d=side*low;
         }
-        edgeY=edge.h+.22;
+        edgeY=edge.h+LIFT;
       }
       pos.push(cx-uz*d,edgeY,cz+ux*d);
     }
@@ -963,11 +976,27 @@ TN.Nav.prototype.draw=function(from){
   for(let k=1;k<CL.length;k++){
     if(!CL[k][4]&&!CL[k-1][4]&&(!SEC[k]||Math.abs(CL[k][1]-CL[k-1][1])<=2+.2*(CL[k][3]-CL[k-1][3])))
       idx.push(2*k-2,2*k-1,2*k+1,2*k-2,2*k+1,2*k);}
-  if(this.mesh){S.three.scene.remove(this.mesh);this.mesh.geometry.dispose();}
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setAttribute('rd',new THREE.Float32BufferAttribute(rd,1));g.setIndex(idx);
+  if(this.mesh){S.three.scene.remove(this.mesh);this.mesh.geometry.dispose();for(const ch of this.mesh.children) ch.geometry.dispose();}
+  /* (Dec 22) the line in three layers, like the big navigation apps: a dark-blue casing (#1A56DB, the full 2.6 m), the bright
+     electric-blue core (#3B82F6, or the traffic colour) 72 % as wide on top of it, and white chevrons pointing the way you drive
+     down its middle. Never culled (frustumCulled off, bounding sphere recomputed on every rebuild), drawn after the road and its
+     markings (renderOrder 24-26) and pulled toward the camera in depth (polygon offset -4/-4), so it never cuts off, flickers or
+     sinks under the asphalt at intersections, at any pitch or zoom. */
+  const shrink=k=>{const out=new Float32Array(pos.length);for(let q=0;q<CL.length;q++){const c=CL[q];for(let sd=0;sd<2;sd++){const o=q*6+sd*3;
+      out[o]=c[0]+(pos[o]-c[0])*k;out[o+1]=pos[o+1];out[o+2]=c[2]+(pos[o+2]-c[2])*k;}}return out;};
+  const mk=(P,extra)=>{const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.BufferAttribute(P,3));if(extra) extra(gg);gg.setIndex(idx);gg.computeBoundingSphere();return gg;};
+  const g=mk(shrink(CEN?0.72:1),gg=>{gg.setAttribute('color',new THREE.Float32BufferAttribute(col,3));gg.setAttribute('rd',new THREE.Float32BufferAttribute(rd,1));});
   this.ribbonDrawOffsets=offsets?{route:R,start:a0,offsets}:null;
   this.CL=CL;   /* (kept for the recording: the line's height near the car, see 'line height') */
-  this.mesh=new THREE.Mesh(g,TN.settings&&TN.settings.rainbow?this.rainbowMat():this.mat);this.mesh.frustumCulled=false;this.mesh.renderOrder=4;S.three.scene.add(this.mesh);this.drawn=a0;
+  this.mesh=new THREE.Mesh(g,TN.settings&&TN.settings.rainbow?this.rainbowMat():this.mat);this.mesh.frustumCulled=false;this.mesh.renderOrder=CEN?25:4;
+  if(CEN){
+    const ribMat=(o)=>{const m=new THREE.MeshBasicMaterial(Object.assign({transparent:true,opacity:0.92,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4},o));if(TN.CUTU) TN.liftPatch(m,0.9);return m;};
+    if(!this.caseMat) this.caseMat=ribMat({color:0x1a56db});
+    if(!this.chevMat) this.chevMat=ribMat({color:0xffffff,map:this.chevTex(),opacity:0.9});
+    const cas=new THREE.Mesh(mk(new Float32Array(pos)),this.caseMat);cas.renderOrder=24;cas.frustumCulled=false;this.mesh.add(cas);
+    const base=Math.floor((R.cum[a0]||0)/7)*7,uv=[];for(let q=0;q<CL.length;q++){const v=(CL[q][3]-base)/7;uv.push(1,v,0,v);}
+    const chv=new THREE.Mesh(mk(shrink(0.42),gg=>gg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))),this.chevMat);chv.renderOrder=26;chv.frustumCulled=false;this.mesh.add(chv);}
+  S.three.scene.add(this.mesh);this.drawn=a0;
   /* (for the trip recording: places where the drawn line ends up under the road surface, which hides it; checked
      every 25 m along the drawn part, so a cut line can be traced to its cause) */
   try{const net=this.api.net,bad=[];let chk=0;
@@ -1083,7 +1112,8 @@ TN.Nav.prototype.laneGlow=function(nx,dNext,spd){
         const a=[x-rx*hw,y,z-rz*hw],b=[x+rx*hw,y,z+rz*hw];
         if(prev){pos.push(...prev[0],...prev[1],...b,...a);uv.push(0,prev[2],1,prev[2],1,t,0,t);idx.push(nv,nv+1,nv+2,nv,nv+2,nv+3);nv+=4;}
         prev=[a,b,t];}}
-    if(nv){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);
+    /* (Dec 22) with the line on the centreline, lane guidance stays in the top banner only: no lane glow painted on the road */
+    if(nv&&!TN.centerLine()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);
       if(!this.lgMat){this.lgMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,
         uniforms:{tm:{value:0},op:{value:1},night:{value:0}},
         vertexShader:'varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
@@ -1092,11 +1122,11 @@ TN.Nav.prototype.laneGlow=function(nx,dNext,spd){
           'float a=edge*fade*pulse*op;gl_FragColor=vec4(mix(vec3(0.05,0.55,1.0),vec3(0.35,0.9,1.0),night),a*mix(0.78,0.9,night));}'});
         if(TN.liftPatch) try{TN.liftPatch(this.lgMat,0.9);}catch(e){}}
       this.lg=new THREE.Mesh(g,this.lgMat);this.lg.frustumCulled=false;this.lg.renderOrder=5;S.three.scene.add(this.lg);}}
-  if(!this.lg) return;
+  if(this.lg){
   this.lg.visible=true;this.lg.position.y=this.lineDy||0;
   this.lgMat.uniforms.tm.value=performance.now()/1000;
   this.lgMat.uniforms.night.value=(S&&S.night)||0;   /* (Nov 24: by day a solid bright blue, not a glow: added light vanished on the light grey road in daylight) */
-  this.lgMat.uniforms.op.value=Math.min(1,(420-dNext)/80)*Math.min(1,(dNext-6)/20);
+  this.lgMat.uniforms.op.value=Math.min(1,(420-dNext)/80)*Math.min(1,(dNext-6)/20);}
   /* spoken once, about 350 m before (sooner at highway speed), unless the instructions already speak of lanes */
   if(!this.lgSaid&&dNext<(spd&&spd>20?400:330)){this.lgSaid=true;
     const k1=val.indexOf(true),k2=val.lastIndexOf(true),cnt=val.filter(v=>v).length,fr=TN.LANG==='fr';
@@ -1142,7 +1172,7 @@ TN.Nav.prototype.drawArrows=function(CL){
   if(!n) return;
   if(!this.arrowMat) this.arrowMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.95,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4});if(this.arrowMat&&TN.CUTU&&!this.arrowMat.userData.lift){this.arrowMat.userData.lift=1;TN.liftPatch(this.arrowMat,0.95);}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);
-  this.arrows=new THREE.Mesh(g,this.arrowMat);this.arrows.frustumCulled=false;this.arrows.renderOrder=5;S.three.scene.add(this.arrows);
+  this.arrows=new THREE.Mesh(g,this.arrowMat);this.arrows.frustumCulled=false;this.arrows.renderOrder=TN.centerLine()?27:5;   /* (over the three-layer line) */S.three.scene.add(this.arrows);
 };
 /* the rainbow road material: the colour comes from the distance along the route, shifted a little every frame (the
    graphics card does the colours; the app only moves one number) */
@@ -1159,6 +1189,14 @@ TN.liftPatch=function(mat,m){
     sh.vertexShader='uniform vec3 liftCam;uniform float liftM;uniform vec3 liftCar;\n'+sh.vertexShader.replace('#include <project_vertex>',
       '{vec3 wp=(modelMatrix*vec4(transformed,1.0)).xyz;vec3 tc=liftCam-wp;float l=length(tc);vec3 u=tc/max(l,0.001);float dm=min(min(liftM/max(u.y,0.06),10.0),l*0.5)*smoothstep(5.0,12.0,length(wp.xz-liftCar.xz));transformed+=u*dm;}\n#include <project_vertex>');};
   mat.customProgramCacheKey=()=>'lift'+m;
+};
+/* (Dec 22) white chevrons for the route line's middle: one every 7 m, pointing the way along the route (v grows forward) */
+TN.Nav.prototype.chevTex=function(){
+  if(this.chT) return this.chT;
+  const c=document.createElement('canvas');c.width=64;c.height=128;const x=c.getContext('2d');
+  x.strokeStyle='#fff';x.lineWidth=11;x.lineCap='round';x.lineJoin='round';
+  x.beginPath();x.moveTo(10,74);x.lineTo(32,50);x.lineTo(54,74);x.stroke();
+  const t=new THREE.CanvasTexture(c);t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;this.chT=t;return t;
 };
 TN.Nav.prototype.rainbowMat=function(){
   if(this.rmat) return this.rmat;
@@ -1721,7 +1759,7 @@ TN.Nav.prototype.end=function(why){
   this.note('end',{why:typeof why==='string'?why:'button',at:this.route?Math.round(this.route.cum[this.idx]||0):null,left:this.route?Math.round(this.route.L-(this.route.cum[this.idx]||0)):null},true);
   this.active=false;this.route=null;this.bird=0;this.jvStep=null;this.pi=0;this.ps=null;this.latS=null;this.relT=0;if(this.input) this.input.placeholder='Search a place or address';if(this.bar) this.bar.classList.remove('jvon');document.body.classList.remove('tn-routing','tn-addstop');this.addingStop=false;this.stops=[];this.stopPins();
   this.ov.style.display='none';this.bar.style.display='none';this.endBtn.style.display='none';this.roadName.style.display='none';
-  if(this.mesh){this.api.scene.three.scene.remove(this.mesh);this.mesh.geometry.dispose();this.mesh=null;}
+  if(this.mesh){this.api.scene.three.scene.remove(this.mesh);this.mesh.geometry.dispose();for(const ch of this.mesh.children) ch.geometry.dispose();this.mesh=null;}
   if(this.arrows){this.api.scene.three.scene.remove(this.arrows);this.arrows.geometry.dispose();this.arrows=null;}
   if(this.ar) this.ar.visible=false;
   this.clearMapLine();this.input.value='';this.syncX();this.api.setFollow(true);
@@ -1818,7 +1856,7 @@ TN.Nav.prototype.place=function(base,L,now,dt){
   {const f=R.fit&&R.fit[j];
    /* (lane picking only when the car is glued to the line everywhere: otherwise the car rides in the middle of wide
       roads, and the line must stay in that same middle, not in a lane guessed from the GPS) */
-   const wide=f&&!f.miss&&f.ow&&2*f.hw>=9.5&&TN.glueAll();
+   const wide=!TN.centerLine()&&f&&!f.miss&&f.ow&&2*f.hw>=9.5&&TN.glueAll();
    if(wide&&L.v>3&&now-L.t<3000){
      const cx0=px+mi(1),cz0=pz+mi(2),latG=(L.x-cx0)*(-uz)+(L.z-cz0)*ux;
      this.latF=this.latF==null?latG:this.latF+(latG-this.latF)*Math.min(1,dt*1.0);
@@ -1834,7 +1872,7 @@ TN.Nav.prototype.place=function(base,L,now,dt){
   /* the blue line in your lane (not glued): near the car the line is drawn where the car is across the road, so in a
      turn lane or the left lane of a wide street the car sits on the line instead of beside it (Rue De Montbrun, Nov 17:
      5 m apart). The line goes back to its normal place 60-200 m ahead. */
-  if(!TN.glueAll()&&this.latS==null&&base.x!=null){
+  if(!TN.centerLine()&&!TN.glueAll()&&this.latS==null&&base.x!=null){
     const cx0=px+mi(1),cz0=pz+mi(2);let lc=(base.x-cx0)*(-uz)+(base.z-cz0)*ux;
     /* (Nov 20, "on rails" in turns: through a turn the line no longer follows where the GPS puts the car across the road;
        it eases back to its own place, and the car rides on it. Blended by how much of a turn this is) */
@@ -1992,14 +2030,14 @@ TN.Nav.prototype.reroute=async function(){
   this.bar.querySelector('.dist').textContent='Recalculating\u2026';this.bar.querySelector('.ins').textContent='';
   if(this.mat) this.mat.opacity=0.25;
   this.note('reroute',{off:Math.round(this.lastOff||0)},true);
-  if(TN.voice) TN.voice.say('Recalculating',true);
+  /* (Dec 22) silent: the card says it, the voice no longer does (the new route's next turn is spoken as usual) */
   try{if(TN.rrCard) TN.rrCard(1);}catch(e){}
   const L0=this.route?this.route.L:0,t0=Date.now();
   try{await this.plan(true);}catch(e){}
   /* (the card stays at least 1.5 s so it can be read, then "New route" for 2 s, or goes away if none was found) */
   {const ok=!!this.route&&this.active;setTimeout(()=>{try{if(TN.rrCard) TN.rrCard(ok&&this.active?2:0);}catch(e){}},Math.max(0,1500-(Date.now()-t0)));}
   this.note('rerouted',{ok:!!this.route&&this.route.L!==L0,km:this.route?+(this.route.L/1000).toFixed(2):null});
-  if(this.mat) this.mat.opacity=0.85;
+  if(this.mat) this.mat.opacity=TN.centerLine()?0.92:0.85;
   this.rerouting=false;this.offHiT=0;this.offHi=false;this.glueSkip=false;this.pi=0;this.ps=null;this.idx=0;this.latS=null;this.latD=null;this.latGo=false;this.gdH=[];
 };
 /* how much the car should follow the route's curve right now (0 on straight roads, 1 in a turn): gluing starts
@@ -2034,6 +2072,7 @@ TN.Nav.prototype.curveAt=function(s){
 };
 // Hybrid route ribbon alignment is read-only with respect to vehicle tracking.
 TN.Nav.prototype.hybridRibbonOffset=function(c,i,u,off){
+  if(TN.centerLine()) return null;   /* (the line stays on the centreline) */
   const R=this.route,a=R.pts[i],b=R.pts[i+1],f=R.fit?.[i],m=R.sm?.[i],n=R.sm?.[i+1]||m;
   if(!c?.snapped||!a||!b||!f||f.miss||!m||off>15||String(c.w?.id??c.wid)!==String(f.w))return null;
   const dx=b[0]-a[0],dz=b[1]-a[1],len=Math.hypot(dx,dz);
@@ -2050,7 +2089,9 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   try{this.roccoWatch();}catch(e){}
   if(this.mesh){const rb=!!(TN.settings&&TN.settings.rainbow);
     if(rb){const m=this.rainbowMat();if(this.mesh.material!==m) this.mesh.material=m;m.uniforms.shift.value=(m.uniforms.shift.value+dt*0.35)%1;m.uniforms.op.value=this.mat?this.mat.opacity:0.85;}
-    else if(this.mat&&this.mesh.material!==this.mat) this.mesh.material=this.mat;}
+    else if(this.mat&&this.mesh.material!==this.mat) this.mesh.material=this.mat;
+    /* (the casing and the chevrons fade with the line while it recalculates) */
+    if(this.mat){const op=this.mat.opacity;if(this.caseMat) this.caseMat.opacity=op;if(this.chevMat) this.chevMat.opacity=Math.min(0.9,op);}}
   if(!this.route||!this.active) return;
   const R=this.route,c=this.api.getCar();
   /* (the car not on a road yet: parked in a garage or a lot, or a rough location on a computer): the bar shows the
@@ -2255,7 +2296,8 @@ TN.Nav.prototype.update=function(dt,renderedCar){
      also finds a new route) */
   if(fresh&&v<=1.5&&off>20) this.offS=(this.offS||0)+dt;else this.offS=0;
   if(this.offS>6){this.offS=0;this.offT=Math.max(this.offT,2.1);}
-  const need=off>10&&hoff>50?1.5:2;
+  /* (Dec 22) clearly gone (over 35 m away, heading another way): a new route after 1 s */
+  const need=off>35&&hoff>30?1:off>10&&hoff>50?1.5:2;
   if(this.offT>need&&!this.rerouting&&Date.now()-this.lastReroute>5000){this.reroute();}
 };
 /* the bar before the car is placed: the first turn from the route's start */
@@ -2358,7 +2400,7 @@ TN.Nav.prototype.showAlts=function(){
     else tip=(fr?'Ton trajet habituel':'Your usual way')+uv+(fr?' est '+(info[U.i].min-info[best].min)+' min plus long aujourd\u2019hui. Prends le trajet':' is '+(info[U.i].min-info[best].min)+' min slower today. Take the route')+via+'.';
     this.usualDone=true;try{this.note('usual way',{i:U.i,score:+U.score.toFixed(2),n:U.n,chosen:ok,best:best});}catch(e){}}
   const chips=A.map((r,i)=>'<button class="altc" data-a="'+i+'" style="border:'+(i===sel?'2px solid #3b82f6':'1px solid var(--tn-line,rgba(255,255,255,.2))')+';border-radius:10px;padding:8px 12px;background:transparent;color:inherit;font:600 14px system-ui,sans-serif;text-align:left;cursor:pointer">'+
-    info[i].min+' min'+(i===best&&gap>=2?' <span style="color:#3b82f6">\u2605</span>':'')+(U&&i===U.i?' <span style="font-size:11px;padding:1px 6px;border-radius:6px;background:#2f6fe4;color:#fff">'+(fr?'Habituel':'Usual')+'</span>':'')+'<br><small style="font-weight:400;color:var(--tn-sub,#b9b6ae)">'+TN.esc(info[i].via||fmtDist(r.distance))+'</small></button>').join('');
+    info[i].min+' min'+(i===best?' <span style="font-size:11px;padding:1px 6px;border-radius:6px;background:#1a56db;color:#fff">'+(fr?'Le plus rapide':'Fastest')+'</span>':' <span style="font-size:11px;padding:1px 6px;border-radius:6px;border:1px solid #9aa0a6">'+(fr?'Autre':'Alternate')+'</span>')+'<br><small style="font-weight:500">'+new Date(Date.now()+r.duration*1000).toTimeString().slice(0,5)+' \u00b7 '+fmtDist(r.distance)+'</small>'+(U&&i===U.i?' <span style="font-size:11px;padding:1px 6px;border-radius:6px;background:#2f6fe4;color:#fff">'+(fr?'Habituel':'Usual')+'</span>':'')+'<br><small style="font-weight:400;color:var(--tn-sub,#b9b6ae)">'+TN.esc(info[i].via||fmtDist(r.distance))+'</small></button>').join('');
   const html='<div class="tn-alts notr" style="margin:8px 0;display:flex;flex-direction:column;gap:8px">'+
     '<div style="display:flex;gap:10px;align-items:center">'+(TN.roccoSVG?'<span style="flex:none">'+TN.roccoSVG(36)+'</span>':'')+'<span style="font-size:14px;line-height:1.4">'+TN.esc(tip)+'</span></div>'+
     '<div style="display:flex;gap:8px;flex-wrap:wrap">'+chips+'</div></div>';

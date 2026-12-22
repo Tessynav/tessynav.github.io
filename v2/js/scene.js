@@ -122,7 +122,7 @@ TN.Scene.prototype.mat=function(k){
   if(k==='mark') this.beamPatch(m);   /* lane markings light up in the headlights */
   TN.cutPatch(m,{high:true});   /* a bridge or overpass right above the car is cut away so the car stays visible */
   if(k==='road'||k==='curb') TN.texPatch(m,k);   /* slightly darker asphalt with soft patches and fine grain; sidewalks get concrete slabs; markings stay crisp */
-  if(TN.snowPatch&&(k==='road'||k==='curb')) TN.snowPatch(m,k==='road'?0.55:0.85);   /* (roads whiter than before, so the tire tracks show) */
+  if(TN.snowPatch&&(k==='road'||k==='curb')) TN.snowPatch(m,k==='road'?0.22:0.85);   /* (Dec 22: roads stay a clean charcoal under snow, so the white curbs, yellow lines and names stand out) */
   if(k==='road'||k==='mark') TN.wetPatch(m);   /* (rain: the road shines) */   /* (snow on the ground: sidewalks white, roads lighter) */
   this.tintMat(k,m);this.mats[k]=m;return m;
 };
