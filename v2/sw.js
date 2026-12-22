@@ -33,7 +33,9 @@ self.addEventListener('install',e=>{self.skipWaiting();   /* (Dec 20) the new wo
   await self.skipWaiting();})());});
 /* (Dec 20) on activation: caches of older versions are deleted (only ours, "tn-..."), and the open pages are taken over at once */
 self.addEventListener('activate',e=>{e.waitUntil((async()=>{
-  try{for(const k of await caches.keys()) if(k.startsWith('tn-')&&k!==APP&&k!==MAP&&k!==IDX) await caches.delete(k);}catch(x){}
+  /* (Dec 22) not the road and building packs saved by store.js (tn-roads-<version>, tn-bld-<version>): store.js manages those itself, and every
+     new version of this file used to delete all the packs saved on the car, so the next drive downloaded everything again */
+  try{for(const k of await caches.keys()) if(k.startsWith('tn-')&&k!==APP&&k!==MAP&&k!==IDX&&!/^tn-(roads|bld)-/.test(k)) await caches.delete(k);}catch(x){}
   await self.clients.claim();})());});
 
 /* a cache key without the one-off "fresh copy" marks (b= and bust=), so a reload after an update doesn't pile up copies */

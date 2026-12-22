@@ -16,6 +16,10 @@ var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.Buildings=function(scene,net){
   this.scene=scene;this.net=net||null;this.on=!(typeof location!=='undefined'&&/[?&]buildings=0/.test(location.search));
   this.cells=new Map();this.vsup=new Map();this.vdone=new Set();this.job=null;this.mat=null;this.night=0;this.slowT=0;this.range=2;
+  /* (Dec 22) the building tiles around the last saved position are read (from Tessy's storage, or downloaded) right away, while the map and the
+     3D scene are still starting (about 0.8 s): they used to be asked for only at the first frame after that */
+  if(this.on&&typeof localStorage!=='undefined'){try{const p=JSON.parse(localStorage.getItem('lastPos')||'null');
+    if(p&&isFinite(p[0])&&isFinite(p[1])&&this.tilesIndex()) this.prefetchPacks(p[0],p[1]);}catch(e){}}
 };
 TN.Buildings.prototype.material=function(){
   if(this.mat) return this.mat;
@@ -716,11 +720,19 @@ TN.Buildings.prototype.free=function(k){
 };
 /* ---------- our own building tiles (Overture: OpenStreetMap plus the buildings it's missing) ---------- */
 TN.BTILES='https://app.mapkoon.com/tessynav-buildings/';
+/* (Dec 22) the list is also kept on Tessy (localStorage, about 500 bytes) and used at once when the app opens: no building pack could be asked
+   for until the list had come back from the internet (1.4-2.8 s here, longer on the car's LTE), even though the packs themselves were already
+   saved on the car (store.js). It is still fetched in the background once per session; a new map date replaces the kept one (and store.js then
+   deletes the packs of the old date). Any storage error: simply the internet, as before */
 TN.Buildings.prototype.tilesIndex=function(){
-  if(this.tidx||this.tidxLoading||Date.now()-(this.tidxT||0)<600000) return this.tidx;
+  if(!this.tidx&&!this.tidxKept){this.tidxKept=true;
+    try{const j=JSON.parse(localStorage.getItem('tn_bidx')||'null');if(j&&j.v>=1&&j.regions&&j.date){this.tidx=j;if(TN.Store) TN.Store.use('bld',j.date);}}catch(e){}}
+  if(this.tidxLoading||Date.now()-(this.tidxT||0)<600000||(this.tidx&&this.tidxNet)) return this.tidx;
   this.tidxLoading=true;this.tidxT=Date.now();
-  fetch(TN.BTILES+'index.json?d='+new Date().toISOString().slice(0,10)).then(r=>r.ok?r.json():null).then(j=>{this.tidxLoading=false;if(j&&j.v>=1&&j.regions){   /* (v2: buildings with parts, roofs, types and colours; it was refused here, so every building came from the base map, on the screen's thread) */this.tidx=j;if(TN.Store) TN.Store.use('bld',j.date);}}).catch(()=>{this.tidxLoading=false;});
-  return null;
+  fetch(TN.BTILES+'index.json?d='+new Date().toISOString().slice(0,10)).then(r=>r.ok?r.json():null).then(j=>{this.tidxLoading=false;if(j&&j.v>=1&&j.regions){   /* (v2: buildings with parts, roofs, types and colours; it was refused here, so every building came from the base map, on the screen's thread) */
+    this.tidxNet=true;const fresh=!this.tidx||this.tidx.date!==j.date;this.tidx=j;if(TN.Store) TN.Store.use('bld',j.date);
+    if(fresh){try{localStorage.setItem('tn_bidx',JSON.stringify(j));}catch(e){}}}}).catch(()=>{this.tidxLoading=false;});
+  return this.tidx||null;
 };
 TN.Buildings.prototype.covered=function(lng,lat){const I=this.tilesIndex();return !!(I&&I.regions.some(r=>lng>=r.bbox[0]&&lng<r.bbox[2]&&lat>=r.bbox[1]&&lat<r.bbox[3]));};
 /* the buildings of one area from the tiles: undefined = not covered (use the map), null = still loading, [] = none */
@@ -1005,7 +1017,10 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   /* starting a new area is the heavy part: only with budget left. (Dec 22) Handing an area to the background builder costs well under
      a millisecond here, so that goes ahead with 1 ms left; building on this thread (map-only buildings, no builder) still needs 4 */
   const RWb=TN.RW,bgOk=!!(RWb&&RWb.ready&&!RWb.failed&&!this.bgOff),lowBudget=!!(TN.workLeft&&TN.workLeft()<4);
-  if(TN.workLeft&&TN.workLeft()<(bgOk?1:4)) return;
+  /* (Dec 22) never starved: downtown at start-up the streets took the whole frame budget for over a second and no area was even handed to the
+     background builder. After 300 ms without a turn, one hand-off goes ahead anyway (it costs under a millisecond here) */
+  if(TN.workLeft&&TN.workLeft()<(bgOk?1:4)&&!(bgOk&&now-(this.goT||0)>300)) return;
+  this.goT=now;
   let best=null;const tileHere=this.covered(lng,lat);const E=moving?R+3:R;
   if(camFar){
     /* the camera's own area built: its map-only buildings at once, before anything else */
