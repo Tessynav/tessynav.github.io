@@ -766,19 +766,34 @@ TN.Buildings.prototype.packRings=function(k){
     for(const r of raw.recs){let x=r[2],y=r[3];const ring=[TN.toLocal(ox+x/1e6,oy+y/1e6)];for(let q=4;q<r.length;q+=2){x+=r[q];y+=r[q+1];ring.push(TN.toLocal(ox+x/1e6,oy+y/1e6));}out.push(ring);}}
   else return null;
   raw.rings=out.map(rg=>{let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9,sx=0,sz=0;for(const p of rg){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];sx+=p[0];sz+=p[1];}
-    rg.bb=[x0,x1,z0,z1];rg.c=[sx/rg.length,sz/rg.length];return rg;});
+    let A=0;for(let i=0;i<rg.length;i++){const a=rg[i],b=rg[(i+1)%rg.length];A+=a[0]*b[1]-b[0]*a[1];}
+    rg.bb=[x0,x1,z0,z1];rg.c=[sx/rg.length,sz/rg.length];rg.a=Math.abs(A)/2;return rg;});
   return raw.rings;
 };
 TN.Buildings.prototype.startSupplement=function(k,lng,lat){
   const now=performance.now();this.lastStart=now;
-  const pr=this.packRings(k);if(pr===null){return;}
+  const pr0=this.packRings(k);if(pr0===null){return;}
+  /* (Dec 22) with the neighbouring areas' footprints too: ours are filed by their first corner, so one covering a map building near the edge can be filed next door */
+  const pr=pr0.slice();{const [x,y]=k.split(',').map(Number);for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){if(!dx&&!dy) continue;const q=this.packRings((x+dx)+','+(y+dy));if(q) for(const r of q) pr.push(r);}}
   let vl=[];try{vl=this.collect(k);}catch(e){vl=[];}
   const keep=[];
   for(const b of vl){const rg=b.ring;if(!rg||rg.length<3) continue;
     let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9,sx=0,sz=0;for(const p of rg){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];sx+=p[0];sz+=p[1];}
-    const cxv=sx/rg.length,czv=sz/rg.length;let hit=false;
-    for(const q of pr){const bb=q.bb;if(bb[1]<x0||bb[0]>x1||bb[3]<z0||bb[2]>z1) continue;
-      if((cxv>=bb[0]&&cxv<=bb[1]&&czv>=bb[2]&&czv<=bb[3]&&TN.inRing(cxv,czv,q))||(q.c[0]>=x0&&q.c[0]<=x1&&q.c[1]>=z0&&q.c[1]<=z1&&TN.inRing(q.c[0],q.c[1],rg))){hit=true;break;}}
+    /* (Dec 22, Bell Campus: the big block east of the skybridge vanished once its area was done) a map building counts as one of ours only
+       when one of our footprints holds its middle AND is about its size (the map's at most 1.6 x ours), or when our footprints whose middles
+       fall inside it cover at least 60 % of it (a building our tiles cut into parts). Before, any small footprint of ours inside it was enough:
+       three small 8-10 m pieces inside the 3 300 m2 Bell block east of the skybridge hid the whole block, and nothing was drawn in its place */
+    /* when neither test settles it (the two outlines are shifted from each other, like a tower drawn a few metres off by each source), the map
+       building is sampled on a grid: it is ours when half of its points or more fall inside our footprints */
+    let Am=0;for(let i=0;i<rg.length;i++){const a=rg[i],c=rg[(i+1)%rg.length];Am+=a[0]*c[1]-c[0]*a[1];}Am=Math.abs(Am)/2;
+    const cxv=sx/rg.length,czv=sz/rg.length;let hit=false,inA=0;const near=[];
+    for(const q of pr){const bb=q.bb;if(bb[1]<x0||bb[0]>x1||bb[3]<z0||bb[2]>z1) continue;near.push(q);
+      if(cxv>=bb[0]&&cxv<=bb[1]&&czv>=bb[2]&&czv<=bb[3]&&Am<=(q.a||0)*1.6&&TN.inRing(cxv,czv,q)){hit=true;break;}
+      if(q.c[0]>=x0&&q.c[0]<=x1&&q.c[1]>=z0&&q.c[1]<=z1&&TN.inRing(q.c[0],q.c[1],rg)){inA+=q.a||0;if(inA>=Am*0.6){hit=true;break;}}}
+    if(!hit&&near.length){let tot=0,ins=0;const N=7;
+      for(let i=0;i<N;i++) for(let j=0;j<N;j++){const px=x0+(x1-x0)*(i+0.5)/N,pz=z0+(z1-z0)*(j+0.5)/N;if(!TN.inRing(px,pz,rg)) continue;tot++;
+        for(const q of near){const bb=q.bb;if(px>=bb[0]&&px<=bb[1]&&pz>=bb[2]&&pz<=bb[3]&&TN.inRing(px,pz,q)){ins++;break;}}}
+      if(tot&&ins>=tot*0.5) hit=true;}
     if(!hit) keep.push(b);}
   if(!keep.length){this.vsup.set(k,{mesh:null,n:0,t:now});this.vdone.add(k);return;}
   let sg=null;if(this.net){const [x,y]=k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
@@ -893,7 +908,14 @@ TN.Buildings.prototype.roadsIn=function(k){
   const net=this.net;if(!net||!net.near) return false;const [x,y]=k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
   let hit=false;try{net.near((a[0]+b[0])/2,(a[1]+b[1])/2,Math.hypot(b[0]-a[0],b[1]-a[1])/2+20,w=>{if(w&&!w.tun&&!w.br){hit=true;return true;}});}catch(e){}return hit;};
 TN.Buildings.prototype.roadsUp=function(k,e,now){
-  if(!e||e.rd!==false||!e.n||(this.job&&this.job.k===k)||now-(e.rdT||0)<2000) return false;e.rdT=now;return this.roadsIn(k);};
+  if(!e||e.rd!==false||!e.n||(this.job&&this.job.k===k)||now-(e.rdT||0)<2000) return false;e.rdT=now;if(!this.roadsIn(k)) return false;
+  /* (Dec 22) built again only when one of its footprints really crosses a street now: at start-up the streets arrive after most areas are
+     built, and every one of them was being built twice */
+  e.rd=true;const pr=this.packRings(k);if(!pr||!pr.length) return false;
+  let hit=false;const [x,y]=k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
+  try{this.net._sg=this.net.segGrid([Math.min(a[0],b[0])-20,Math.max(a[0],b[0])+20,Math.min(a[1],b[1])-20,Math.max(a[1],b[1])+20]);
+    for(const r of pr){if(this.crossesRoad(r)){hit=true;break;}}}catch(err){hit=false;}
+  this.net._sg=null;return hit;};
 TN.Buildings.prototype.update=function(lng,lat,fps){
   try{this.setClean();}catch(e){}
   try{const U=this.mat&&this.mat.uniforms;if(U&&U.xmas){const xm=TN.settings&&TN.settings.xmas?1:0;if(U.xmas.value!==xm) U.xmas.value=xm;if(xm) U.xt.value=(performance.now()/1000)%1000;}}catch(e){}   /* (Christmas mode) */
@@ -936,7 +958,10 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number),dx=x-cx,dy=y-cy,m=Math.max(Math.abs(dx),Math.abs(dy));
     /* (dropped only when well out of range: at highway speed, areas up to 3 away are kept, so a change of direction
        never drops something just built) */
-    if(m>R+1&&!(fast&&m<=R+3)){if(cam){const mc=Math.max(Math.abs(x-Math.floor(cam[0]/TN.CELL)),Math.abs(y-Math.floor(cam[1]/TN.CELL)));if(mc<=2) continue;}this.free(k);}}
+    /* (Dec 22) and never while it lies within 1.5 km of the car or the camera's centre: panning the map away and back used to drop and rebuild
+       the same areas (2 areas from the camera, about 800 m east-west); the draw distance still hides the far ones */
+    if(m>R+1&&!(fast&&m<=R+3)){if(cam){const mc=Math.max(Math.abs(x-Math.floor(cam[0]/TN.CELL)),Math.abs(y-Math.floor(cam[1]/TN.CELL)));if(mc<=2) continue;}
+      if(this.cellDist(k,lng,lat,cam)<1500) continue;this.free(k);}}
   /* an area being built in the background: when it's back it goes on screen at once (the shapes arrive ready); if it
      doesn't come back, it's built here as before */
   if(this.job&&this.job.wait){
