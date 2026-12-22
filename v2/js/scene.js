@@ -872,13 +872,27 @@ TN.Scene.prototype.styleMap=function(){
   for(const l of map.getStyle().layers) if(l.type==='fill-extrusion'&&l.id!=='tn-buildings'&&l.id!=='tn-buildings-roof') map.setLayoutProperty(l.id,'visibility','none');
   /* (Nov 22) the far buildings (past the detailed ones, about 1 km) get rows of windows instead of plain walls: a small
      wall-and-windows tile painted on them, lit windows at night. ?farwin=0 keeps them plain */
-  try{if(!(typeof location!=='undefined'&&/[?&]farwin=0/.test(location.search))&&!map.hasImage('tn-win-d')){
-    const mk=(night)=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d');
-      x.fillStyle=night?'#3b414d':'#cfc8ba';x.fillRect(0,0,32,32);
-      const win=[[4,5],[18,5],[4,20],[18,20]];win.forEach(([wx,wy],i)=>{x.fillStyle=night?((i===1||i===2)?'#f2c46b':'#262b34'):'#6b8096';x.fillRect(wx,wy,10,8);});
+  /* (Dec 22) five material tiles, the same mix as the detailed buildings (buildings.js): 0 cream limestone, 1 terracotta brick with white trim,
+     2 steel-slate glass with silver mullions and slab lines, 3 charcoal, 5 silver-grey concrete; dark panes by day (never baby blue), a night
+     version of each with some rooms lit. Each plain building picks one by its height and map id (TN.farPattern) */
+  try{if(!(typeof location!=='undefined'&&/[?&]farwin=0/.test(location.search))&&!map.hasImage('tn-fw-d0')){
+    const NF=TN.NIGHTFAR||'#4e5463';
+    const mk=(k,night)=>{const c=document.createElement('canvas');c.width=c.height=32;const x=c.getContext('2d');
+      const dk=col=>night?TN.mix(col,NF,0.72):col;const r=(col,a,b,w,h)=>{x.fillStyle=col;x.fillRect(a,b,w,h);};
+      const pane=i=>night?((i===1||i===2)?'#f2c46b':(i===3&&k!==1?'#d9dde6':'#262b34')):null;
+      const cells=[[0,0],[16,0],[0,16],[16,16]];
+      if(k===2){r(dk('#4c6378'),0,0,32,32);for(const [cx,cy] of cells){r(dk('#56708a'),cx,cy,16,5);r(dk('#2e3d4b'),cx,cy+12,16,4);}
+        if(night) cells.forEach(([cx,cy],i)=>{if(i===1||i===2) r('#e9c27a',cx+1,cy+1,15,10);});
+        for(const m of [0,8,16,24]) r(dk('#c9d0d6'),m,0,1,32);r(dk('#c9d0d6'),0,12,32,1);r(dk('#c9d0d6'),0,28,32,1);}
+      else{const wall=k===0?'#ddd6c8':k===1?'#9b5a49':k===3?'#3a4048':'#c5cbd4';r(dk(wall),0,0,32,32);
+        cells.forEach(([cx,cy],i)=>{const g=pane(i)||(k===3?'#1d232a':'#2c3742');
+          if(k===1){r(dk('#ebe8e0'),cx+4,cy+3,8,10);r(g,cx+5,cy+4,6,8);}
+          else if(k===5){r(g,cx+2,cy+4,12,8);r(dk('#22272d'),cx+8,cy+4,1,8);}
+          else if(k===3){r(g,cx+1,cy+3,14,10);r(dk('#1a1d21'),cx+8,cy+3,1,10);}
+          else{r(g,cx+3,cy+4,10,8);r(dk('#cfc7b8'),cx,cy+13,16,3);}});}
       return x.getImageData(0,0,32,32);};
-    map.addImage('tn-win-d',mk(false));map.addImage('tn-win-n',mk(true));
-    map.setPaintProperty('tn-buildings','fill-extrusion-pattern','tn-win-d');this.farWin=true;}}catch(e){}
+    for(const k of [0,1,2,3,5]){map.addImage('tn-fw-d'+k,mk(k,false));map.addImage('tn-fw-n'+k,mk(k,true));}
+    map.setPaintProperty('tn-buildings','fill-extrusion-pattern',TN.farPattern(false));this.farWin=true;}}catch(e){}
   map.addSource('tn-night',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[[[-180,-85],[180,-85],[180,85],[-180,85],[-180,-85]]]}}});
   map.addLayer({id:'tn-night',type:'fill',source:'tn-night',paint:{'fill-color':'#0b1630','fill-opacity':0}},'tn-buildings');
   map.addLayer(this.layer());
@@ -1001,7 +1015,7 @@ TN.Scene.prototype.applyNight=function(nt){
     {const wet=(this.weather&&this.weather.rain)||0;for(const k of ['road','curb']) if(this.mats[k]){this.tintMat(k,this.mats[k]);if(wet>0) this.mats[k].color.multiplyScalar(1-0.22*Math.min(1,wet+0.3));}}
     this.map.setPaintProperty('tn-buildings','fill-extrusion-color',TN.farBuildingColor(nt));
     if(this.map.getLayer('tn-buildings-roof')) this.map.setPaintProperty('tn-buildings-roof','fill-extrusion-color',TN.farRoofColor(nt));
-    if(this.farWin){const w=nt>0.5?'tn-win-n':'tn-win-d';if(this.farWinNow!==w){this.farWinNow=w;this.map.setPaintProperty('tn-buildings','fill-extrusion-pattern',w);}}
+    if(this.farWin){const w=nt>0.5?'n':'d';if(this.farWinNow!==w){this.farWinNow=w;this.map.setPaintProperty('tn-buildings','fill-extrusion-pattern',TN.farPattern(w==='n'));}}
   }catch(e){}
   this.setNight(nt);
 };
@@ -1018,7 +1032,14 @@ if(TN.SOFTNIGHT) Object.assign(TN.NIGHTCOL,{'#c2c3b6':'#3d4058','#c8c7bb':'#4144
 TN.NIGHTFAR=TN.SOFTNIGHT?'#5c5f80':'#4e5463';
 TN.farBuildingColor=function(nt){
   const d=c=>TN.mix(c,TN.NIGHTFAR||'#4e5463',nt*0.75);
-  return ['step',['coalesce',['get','render_height'],8],d('#b47862'),13,d('#cfc6b4'),32,d('#a7b4c1')];
+  return ['step',['coalesce',['get','render_height'],8],d('#b47862'),13,d('#ddd6c8'),32,d('#c5cbd4')];
+};
+/* (Dec 22) the plain buildings' material tile: from 13 m about 30 % limestone, 25 % concrete, 20 % slate glass, 15 % charcoal, 10 % brick (as the
+   detailed ones); lower: half brick, a quarter limestone, a quarter concrete. Picked by the map id (and height, for buildings without one) */
+TN.farPattern=function(night){
+  const p=night?'tn-fw-n':'tn-fw-d',h=['coalesce',['get','render_height'],8];
+  const hs=['%',['abs',['+',['*',['to-number',['id'],0],7919],['*',['round',h],131]]],100];
+  return ['case',['<',h,13],['step',hs,p+'1',50,p+'0',75,p+'5'],['step',hs,p+'0',30,p+'5',55,p+'2',75,p+'3',90,p+'1']];
 };
 /* (Dec 21) the plain buildings' roof lid: the detailed buildings' flat roof colour (snow-white in winter, light grey otherwise), darkened like the walls at night */
 TN.farRoofColor=function(nt){
