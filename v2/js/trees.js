@@ -70,6 +70,11 @@ TN.Trees.prototype.setup=function(){
   /* seasons (Montreal): spring Apr-May, summer Jun-mid Sep, autumn mid Sep-Nov, winter Dec-Mar */
   const d=new Date(),m=d.getMonth()+1,day=d.getDate();
   this.season=(m===12||m<=3)?'winter':(m<=5)?'spring':(m<9||(m===9&&day<15))?'summer':'autumn';
+  this.calSeason=this.season;this.envSeason();
+};
+/* (Dec 22) the environment preview's ground: dry = full green summer trees, snow = bare winter trees with snow caps; otherwise the calendar's season */
+TN.Trees.prototype.envSeason=function(){
+  const g=TN.env&&TN.env.ground;this.season=g==='dry'?'summer':g==='snow'?'winter':(this.calSeason||this.season);
   const P={spring:['#8cc152','#a0d468','#7fb347','#b5d97a'],summer:['#245E36','#2F7343','#245E36','#2F7343'],   /* (Dec 21: deep forest greens) */
     autumn:['#245E36','#2F7343','#c9a227','#d8822a','#c2552b','#9e3b2a','#7aa043','#e0b13a'],winter:['#7d6a5a']};
   this.palette=P[this.season].map(c=>new THREE.Color(c));

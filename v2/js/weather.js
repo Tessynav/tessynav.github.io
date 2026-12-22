@@ -11,7 +11,7 @@ TN.Weather=function(scene,season){
   this.scene=scene;this.season=season||null;this.on=true;
   TN.wx=this;this.wind=0;this.windDir=0;this.carV=0;this.carHd=0;
   this.kind='clear';this.cloud=0;this.rain=0;this.snow=0;this.fog=0;this.last=0;this.lines=null;this.t=0;
-  const m=typeof location!=='undefined'&&location.search.match(/[?&]weather=(\w+)/);this.test=m?m[1]:null;
+  const m=typeof location!=='undefined'&&location.search.match(/[?&]weather=(\w+)/);this.test=TN.env?TN.env.weather:(m?m[1]:null);
 };
 /* weather codes (WMO) to what we draw */
 TN.Weather.prototype.fromCode=function(code,cloud){
@@ -27,14 +27,21 @@ TN.Weather.prototype.fromCode=function(code,cloud){
   return {kind:kind,cloud:cl,rain:rain,snow:snow,fog:fog};
 };
 TN.Weather.prototype.check=async function(lat,lng){
+  /* (Dec 22) the environment preview (?weather=, or Settings -> 3D world): sunny and clear are a cloudless sky (full sun shadows), cloudy an overcast
+     fill, snow a steady snowfall, heavy_snow a dense one blown by the wind. The snow lying on the ground stays the real one (or ?ground=) */
   if(this.test){
-    const T={rain:[63,90],snow:[73,95],fog:[45,90],cloudy:[3,95],clear:[0,0]}[this.test]||[0,0];
-    const w=this.fromCode(T[0],T[1]);w.snowDepth=this.test==='snow'?0.1:0;if(this.test==='rain'||this.test==='snow'){this.wind=6;this.windDir=270;}this.set(w);return;
+    const T={rain:[63,90],snow:[71,92],heavy_snow:[75,100],fog:[45,90],cloudy:[3,95],overcast:[3,95],clear:[0,0],sunny:[0,0]}[this.test]||[0,0];
+    const w=this.fromCode(T[0],T[1]);if(this.test==='snow'){w.snow=0.6;}
+    const sn=this.test==='snow'||this.test==='heavy_snow';
+    w.snowDepth=Math.max(this.liveDepth||0,sn?0.1:0);this.wind=this.test==='heavy_snow'?9:(this.test==='rain'||sn)?6:2;this.windDir=270;this.set(w);
+    if(this.liveDepth!=null||this.depthAsk) return;
+    this.depthAsk=true;   /* (once: the real snow depth, so a sunny preview keeps today's snow on the ground) */
   }
   try{
     const u='https://api.open-meteo.com/v1/forecast?latitude='+lat.toFixed(3)+'&longitude='+lng.toFixed(3)+'&current=temperature_2m,is_day,weather_code,cloud_cover,snow_depth,snowfall,precipitation,wind_speed_10m,wind_direction_10m&wind_speed_unit=ms&timezone=auto';
     const r=await fetch(u,{cache:'no-store'});if(!r.ok) return;const j=await r.json();
-    if(j&&j.current){const w=this.fromCode(j.current.weather_code,j.current.cloud_cover);w.snowDepth=+j.current.snow_depth||0;
+    if(j&&j.current){this.liveDepth=+j.current.snow_depth||0;if(this.test){this.depthAsk=false;this.check(lat,lng);return;}
+    const w=this.fromCode(j.current.weather_code,j.current.cloud_cover);w.snowDepth=+j.current.snow_depth||0;
       /* (v9) light flurries under an overcast code (2 or 3) still count: any snowfall means snow, any other precipitation means rain */
       const sf=+j.current.snowfall||0,pr=+j.current.precipitation||0;
       if(sf>0){w.kind='snow';w.snow=Math.max(w.snow,Math.min(1,sf*2+0.45));w.cloud=Math.max(w.cloud,0.85);}
@@ -45,11 +52,12 @@ TN.Weather.prototype.check=async function(lat,lng){
 TN.Weather.prototype.set=function(w){
   const changed=w.kind!==this.kind||Math.abs(w.cloud-this.cloud)>0.1;
   Object.assign(this,w);
-  const S=this.scene;S.weather={cloud:this.on?this.cloud:0,rain:this.on?this.rain:0,fog:this.on?this.fog:0,snowDepth:this.on?(this.snowDepth||0):0};
+  const S=this.scene,on=this.on||!!this.test;   /* (a preview shows even with Real weather switched off) */
+  S.weather={cloud:on?this.cloud:0,rain:on?this.rain:0,fog:on?this.fog:0,snowDepth:on?(this.snowDepth||0):0};
   if(changed&&S.reapplyNight) S.reapplyNight();
   /* snowfall follows the real weather (the calendar decides only when the weather is not snowy) */
   if(this.season&&this.season.setMode){
-    if(this.on&&this.snow>0) this.season.setMode('snow');
+    if(on&&this.snow>0) this.season.setMode('snow');
     else if(this.season.mode==='snow'&&this.season.calMode!=='snow') this.season.setMode(this.season.calMode);
   }
 };
@@ -79,7 +87,7 @@ TN.Weather.prototype.buildSnow=function(){
 };
 TN.Weather.prototype.updateSnow=function(dt,cx,cy,cz){
   const inTun=TN.tunnel&&TN.tunnel.k>0.3;
-  if(!(this.on&&this.snow>0)||inTun){if(this.flakePts) this.flakePts.visible=false;return;}
+  if(!((this.on||this.test)&&this.snow>0)||inTun){if(this.flakePts) this.flakePts.visible=false;return;}
   if(!this.flakePts) this.buildSnow();
   this.flakePts.visible=true;
   const P=this.flakePts.geometry.attributes.position.array,n=Math.floor(this.flakes.length*Math.min(1,0.4+this.snow*0.6));
@@ -109,9 +117,9 @@ TN.Weather.prototype.update=function(dt,lat,lng,cx,cy,cz){
   if(lat&&lng&&now-this.last>(this.temp==null&&this.last?60000:600000)){this.last=now;this.check(lat,lng);}
   /* (v9) live weather no longer needs Pro: the Pro gate that switched it off is gone */
   if(this.proOff){this.proOff=false;this.setOn(!(TN.settings&&TN.settings.weather===false));}
-  const r=this.on?this.rain:0;
+  const shown=this.on||!!this.test,r=shown?this.rain:0;
   /* (Nov 22) wet roads: wet within a minute of rain starting, drying slowly (a few minutes) after it stops */
-  if(TN.WETU){const wt=this.on?Math.min(1,r*1.3):0,W=TN.WETU.wet;W.value+=(wt-W.value)*Math.min(1,dt*(wt>W.value?0.05:0.008));if(this.test) W.value=wt;
+  if(TN.WETU){const wt=shown?Math.min(1,r*1.3):0,W=TN.WETU.wet;W.value+=(wt-W.value)*Math.min(1,dt*(wt>W.value?0.05:0.008));if(this.test) W.value=wt;
     const nt=this.scene.night||0;TN.WETU.wetSky.value.setRGB(0.6+(0.5-0.6)*nt,0.65+(0.44-0.65)*nt,0.7+(0.36-0.7)*nt);}
   try{this.splash(dt,cx,cy||0,cz);}catch(e){}
   try{this.updateSnow(dt,cx,cy||0,cz);}catch(e){}

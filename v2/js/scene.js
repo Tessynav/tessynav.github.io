@@ -975,7 +975,7 @@ TN.Scene.prototype.styleMap=function(){
     try{
       /* the land the map has nothing on (beside highways and ramps, empty lots, the space between roads): grass, with
          the same natural texture as the parks, like Codriver; city blocks keep their light ground (the map marks those) */
-      if(l.type==='background'){const gc=TN.seasonC('#6cc24a');map.setPaintProperty(l.id,'background-color',gc);this.dayPaint.push([l.id,'background-color',gc,TN.NIGHTCOL['#6cc24a']||TN.mix('#6cc24a','#1a2030',0.8)]);
+      if(l.type==='background'){const gc=TN.seasonC('#6cc24a');map.setPaintProperty(l.id,'background-color',gc);this.dayPaint.push([l.id,'background-color',gc,TN.NIGHTCOL['#6cc24a']||TN.mix('#6cc24a','#1a2030',0.8),'#6cc24a']);
         try{const gname=this.grassImg('#6cc24a',gc,TN.winterK());if(gname){map.setPaintProperty(l.id,'background-pattern',gname);this.texLayers=this.texLayers||[];if(!this.texLayers.some(t=>t[1]==='#6cc24a'&&t[0]===l.id)) this.texLayers.push([l.id,'#6cc24a']);}}catch(e){}}
       else if(l.type==='fill'){
         let c=null;
@@ -987,7 +987,7 @@ TN.Scene.prototype.styleMap=function(){
         else if(/commercial|retail/.test(id)) c='#6cc24a';   /* (Nov 24: shop and office land is mostly lawns between the lots; see tn-city) */
         else if(/residential|commercial|industrial|retail|school|hospital|railway|airport|parking|landuse/.test(id)) c='#c8c7bb';
         if(c){const sc=TN.seasonC(c);map.setPaintProperty(l.id,'fill-color',sc);solid(l.id,'fill-opacity');try{map.setPaintProperty(l.id,'fill-outline-color',sc);}catch(e){}
-          this.dayPaint.push([l.id,'fill-color',sc,TN.NIGHTCOL[c]||TN.mix(c,'#1a2030',0.8)]);
+          this.dayPaint.push([l.id,'fill-color',sc,TN.NIGHTCOL[c]||TN.mix(c,'#1a2030',0.8),c]);
           /* grass, parks and woods: a natural texture instead of one flat green (lighter and darker patches, a little
              dry grass and soil showing through), like Codriver */
           if(TN.GRASS[c]){const name=this.grassImg(c,sc,TN.winterK());if(name){try{map.setPaintProperty(l.id,'fill-pattern',name);this.texLayers=this.texLayers||[];this.texLayers.push([l.id,c]);}catch(e){}}}}
@@ -1005,7 +1005,7 @@ TN.Scene.prototype.styleMap=function(){
     map.addLayer({id:'tn-city',type:'fill',source:'openmaptiles','source-layer':'landuse',minzoom:12,
       filter:['match',['get','class'],['residential','industrial','garages','railway'],true,false],
       paint:{'fill-color':TN.seasonC(c),'fill-opacity':['interpolate',['linear'],['zoom'],12,0,13,1],'fill-antialias':false}},before);
-    this.dayPaint.push(['tn-city','fill-color',TN.seasonC(c),TN.NIGHTCOL[c]||TN.mix(c,'#1a2030',0.8)]);}}catch(e){}
+    this.dayPaint.push(['tn-city','fill-color',TN.seasonC(c),TN.NIGHTCOL[c]||TN.mix(c,'#1a2030',0.8),c]);}}catch(e){}
   /* (Nov 21, a test: real aerial photos on the ground instead of the painted grass and city ground, from Mapbox
      satellite. Only with ?sat=1 in the address for now; roads, buildings, trees and the car stay MapKoon's own) */
   try{if(typeof location!=='undefined'&&/[?&]sat=1/.test(location.search)&&TN.MBX&&!map.getLayer('tn-sat')){
@@ -1074,6 +1074,7 @@ TN.Scene.prototype.styleMap=function(){
 TN.GSEASON={'#c8c7bb':['#CBE2B8','#DDE6D0','#F2F5F8'],'#6cc24a':['#7CB368','#7CB368','#EAF0F6'],'#5dbb44':['#7fa463','#949a68','#EAF0F6'],'#3f9a3a':['#4f7d43','#5d6e3e','#56603f']};
 TN.groundSeason=function(dt){
   const q=typeof location!=='undefined'?location.search:'',m=q.match(/[?&]ground=(\w+)/),o=m&&m[1];
+  const eg=TN.env&&TN.env.ground;if(eg==='dry') return [0,0];if(eg==='snow') return [1,1];
   if(o==='bright') return null;if(o==='summer') return [0,0];if(o==='fall') return [1,0];if(o==='winter') return [1,1];
   dt=dt||new Date();const y=new Date(dt.getFullYear(),0,1),d=Math.floor((dt-y)/864e5)+1;
   const ramp=(a,b)=>Math.max(0,Math.min(1,(d-a)/(b-a)));
@@ -1096,7 +1097,7 @@ TN.Scene.prototype.applyGround=function(nt){
   if(!this.dayPaint||Math.abs((this.lastNt==null?-1:this.lastNt)-nt)<=0.01) return;this.lastNt=nt;
   /* snow on the ground: the land turns white (water stays water) */
   const sg=this.snowG||0;
-  for(const [id,prop,d,n] of this.dayPaint){const wat=d==='#2f9fd6';
+  for(const [id,prop,d0,n,raw] of this.dayPaint){const d=raw&&TN.GSEASON[raw]?TN.seasonC(raw):d0,wat=d==='#2f9fd6';   /* (the season's colour worked out again: the environment preview can switch the ground to summer or winter) */
     const dd=sg>0&&!wat?TN.mix(d,'#eef2f5',0.9*sg):d,nn=sg>0&&!wat?TN.mix(n,'#394150',0.8*sg):n;
     try{this.map.setPaintProperty(id,prop,TN.mix(dd,nn,nt));}catch(e){}}
   /* the grass texture follows the same day/night and snow colours (redrawn only when the colour really changes) */
@@ -1243,7 +1244,23 @@ TN.mix=function(a,b,t){
 };
 /* the time the sky is drawn for: now, or during a trip replay the moment of the drive being replayed (Nov 23: a 4:15 pm
    sunset drive replayed at night showed a dark sky, which didn't match the real video beside it) */
-TN.clock=function(){const R=TN.replay;return R&&R.t0?new Date(R.t0+R.t):new Date();};
+/* (Dec 22) Environment preview: ?sunTime=HH:MM (Montreal time) sets the sun's place, golden hour and night; ?weather=sunny|clear|cloudy|snow|heavy_snow
+   (also rain, fog) replaces the live weather; ?ground=snow|dry snow cover or a snow-free summer ground (green grass and trees). With none of them:
+   the real weather and the real sun, as always. Settings -> 3D world -> Environment preview sets them live (TN.Settings.envSet). */
+TN.env=(function(){const o={sunTime:null,weather:null,ground:null};
+  try{const q=new URLSearchParams(location.search),t=q.get('sunTime'),w=q.get('weather'),g=q.get('ground');
+    if(t&&/^\d{1,2}:\d{2}$/.test(t)) o.sunTime=t;if(w&&/^\w+$/.test(w)) o.weather=w;if(g==='snow'||g==='dry') o.ground=g;}catch(e){}
+  return o;})();
+/* today at HH:MM in Montreal (whatever the browser's own time zone) */
+TN.envDate=function(base,hm){
+  const p=hm.split(':'),h=+p[0],mi=+p[1];
+  try{const tz='America/Toronto',f=new Intl.DateTimeFormat('en-CA',{timeZone:tz,year:'numeric',month:'2-digit',day:'2-digit'}).format(base).split('-');
+    const guess=Date.UTC(+f[0],+f[1]-1,+f[2],h,mi);
+    const off=d=>{const s=new Date(d).toLocaleString('en-US',{timeZone:tz}),u=new Date(d).toLocaleString('en-US',{timeZone:'UTC'});return Date.parse(s)-Date.parse(u);};
+    return new Date(guess-off(guess));}
+  catch(e){const d=new Date(base);d.setHours(h,mi,0,0);return d;}
+};
+TN.clock=function(){const R=TN.replay;const d=R&&R.t0?new Date(R.t0+R.t):new Date();const st=TN.env&&TN.env.sunTime;return st?TN.envDate(d,st):d;};
 /* sun height (degrees) for night mode */
 TN.sunAlt=function(date,lat,lng){
   const d=(date.getTime()/86400000)-10957.5,g=(357.529+0.98560028*d)*TN.R,q=280.459+0.98564736*d;

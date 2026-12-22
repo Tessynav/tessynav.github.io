@@ -94,6 +94,9 @@ TN.Settings.prototype.build=function(){
   '#tn-set .phd{display:flex;align-items:center;gap:10px;margin-bottom:4px}#tn-set .pt{flex:1;font-size:21px;font-weight:700}'+
   '#tn-set .x{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:var(--tn-btn);color:var(--tn-text);font-size:18px;cursor:pointer}'+
   '#tn-set .chips{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 6px}#tn-set .ch{padding:10px 14px;border-radius:22px;background:var(--tn-btn);font-size:15px;cursor:pointer;user-select:none}#tn-set .ch.on{background:var(--tn-accent);color:var(--tn-on-accent);font-weight:600}'+
+  '#tn-set .envr{padding:8px 0 2px}#tn-set .envr .chips{margin:6px 0 4px}#tn-set .ech{padding:9px 13px;border-radius:22px;background:var(--tn-btn);font-size:14px;cursor:pointer;user-select:none}#tn-set .ech.on{background:var(--tn-accent);color:var(--tn-on-accent);font-weight:600}'+
+  '#tn-envurl{margin:10px 0 4px;padding:10px;border-radius:12px;background:rgba(0,0,0,.18);border:1px solid var(--tn-line)}#tn-envurl input{width:100%;box-sizing:border-box;border:0;border-radius:8px;padding:8px 10px;background:rgba(255,255,255,.07);color:var(--tn-text);font:13px ui-monospace,Consolas,monospace}'+
+  '#tn-envurl .eb{display:flex;gap:8px;margin-top:8px}#tn-envurl button{flex:1;border:0;border-radius:10px;padding:10px 12px;font:600 14px system-ui,sans-serif;cursor:pointer;background:var(--tn-btn);color:var(--tn-text)}#tn-envurl button.cp{background:var(--tn-accent);color:var(--tn-on-accent)}'+
   '@media (max-width:700px){#tn-set{flex-direction:column;height:calc(100% - 140px)}#tn-set .rail{width:auto;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:10px;gap:6px}#tn-set .rh{display:none}#tn-set .tab{flex:none;padding:10px 12px;font-size:14px}#tn-set .tab.adv{margin-top:0}}'+
 
   '#tn-set .h{font-size:11px;letter-spacing:.08em;color:var(--tn-sub);margin:16px 0 2px;font-weight:600}#tn-set .r{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--tn-line)}'+
@@ -137,7 +140,7 @@ TN.Settings.prototype.build=function(){
     {id:'look',t:'3D world',sum:()=>{const k=['buildings','trees','shadows','leaves','weather','water','lights','rem'];return k.filter(on).length+' of '+k.length+' on'+(on('rainbow')?' \u00b7 rainbow road':'');},
      html:()=>'<div class="h">THE CITY</div>'+tog('buildings','Detailed buildings')+tog('trees','Trees')+tog('rem','REM trains and labels')+tog('fuel','Gas stations','Simple 3D canopies, as landmarks')+tog('chg3d','Chargers in 3D','Charging posts and a sign beside the charger pins')+tog('buses','Bus stops and next buses','STM stops near you, with the next buses in minutes. Bus data: STM (unofficial)')+tog('water','Animated water')+
        '<div class="h">LIGHT AND SEASONS</div>'+tog('shadows','Shadows','Follow the real sun; the car always has a soft shadow')+tog('sunWalls','Sun-lit walls','The side of buildings facing the sun is brighter')+tog('lights','Street light glow','At night')+tog('weather','Real weather','Rain, snow, fog and clouds from the live weather \u00b7 Premium')+tog('leaves','Leaves and snow','Falling, on the ground and on the car (autumn leaves; snow when there is some)')+tog('screenDrops','Drops on the screen','Rain and snow land near the edges of the screen when it really rains or snows')+'<div class="h">THE CAR</div>'+tog('carMotion','Car moves on its springs','Dips when braking, leans in turns, front wheels steer')+
-       '<div class="h">FOR FUN</div>'+tog('rainbow','Rainbow road','The route line flows through the colours (hides traffic colours on it)')+tog('xmas','Christmas mode','Ornaments and a star on the conifers, holiday lights on houses at night, a Santa hat on the car')},
+       '<div class="h">FOR FUN</div>'+tog('rainbow','Rainbow road','The route line flows through the colours (hides traffic colours on it)')+tog('xmas','Christmas mode','Ornaments and a star on the conifers, holiday lights on houses at night, a Santa hat on the car')+TN.envHtml()},
     {id:'app',t:'Account',sum:()=>({rocco:'Rocco theme',tesla:'Tesla theme',futuristic:'Futuristic theme'})[S.theme||'rocco']+(TN.LANG==='fr'?' \u00b7 Français':' \u00b7 English')+' \u00b7 version, recording',
      html:()=>'<div class="h">PREMIUM</div><div class="r"><div>'+(TN.proLabel?TN.esc(TN.proLabel()):'Premium')+'<div class="sub">Plans, sign-in and billing</div></div><a class="lnk" href="../account.html" style="color:inherit;text-decoration:none">Account \u203a</a></div><div class="h">LANGUAGE</div><div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Language<div class="sub">Français · Québec: the way it’s spoken here, with the Canadian French voice</div></div><div class="seg notr" data-k="lang" style="flex:1 1 100%;display:flex"><span data-v="en" style="flex:1;text-align:center">English</span><span data-v="fr" style="flex:1.3;text-align:center">Français · Québec</span><span data-v="frfr" style="flex:1.3;text-align:center">Français · France</span></div></div><div class="h">TESLA</div><div class="r"><div>Tesla account<div class="sub">'+(TN.tesla&&TN.tesla.connected()?'Connected'+((TN.tesla.load()||{}).name?' \u00b7 '+TN.esc((TN.tesla.load()||{}).name):'')+(TN.carInfo&&TN.carInfo.model?' \u00b7 '+TN.esc(TN.carInfo.model+(TN.carInfo.color?', '+TN.carInfo.color:'')):''):'Not connected')+'</div></div><div class="lnk" id="tn-tesla">'+(TN.tesla&&TN.tesla.connected()?'Disconnect':'Connect ›')+'</div></div><div class="h">APP</div>'+tog('intro','Opening animation')+tog('record','Record and Trips buttons','For test drives (hidden while navigating)')+'<div class="r"><div>Version and updates</div><div class="lnk" id="tn-setver">Check \u203a</div></div>'}];
   {const o=['nav','alert','map','look','app','adv'];CATS.sort((x,y)=>o.indexOf(x.id)-o.indexOf(y.id));}
@@ -168,6 +171,11 @@ TN.Settings.prototype.build=function(){
       /* (Premium: the Tesla and Futuristic themes, Always day and Always night) */
       if(TN.isPro&&!TN.isPro()&&((key==='theme'&&x.dataset.v!=='rocco')||(key==='time'&&x.dataset.v!=='auto'))){try{TN.proHint('set',(TN.LANG==='fr'?'Avec Premium : ':'With Premium: ')+x.textContent,true);}catch(e){}return;}
       this.set(key,x.dataset.v);mark();});});
+    p.querySelectorAll('.ech').forEach(t=>t.onclick=()=>{this.envSet(t.parentNode.dataset.env,t.dataset.v);show(id);});
+    {const cp=p.querySelector('#tn-envurl .cp');if(cp) cp.onclick=()=>{const u=location.href,ok=()=>{cp.textContent='Copied \u2713';setTimeout(()=>{cp.textContent='Copy URL';},1600);};
+      const old=()=>{const i=p.querySelector('#tn-envurl input');i.select();try{document.execCommand('copy');ok();}catch(e){}};
+      try{navigator.clipboard.writeText(u).then(ok,old);}catch(e){old();}};
+     const rs=p.querySelector('#tn-envurl .rs');if(rs) rs.onclick=()=>{this.envSet(null);show(id);};}
     const rg=p.querySelector('input[type=range]');if(rg) rg.oninput=()=>this.set('nightLevel',rg.value/100);
     const tb=p.querySelector('#tn-tesla');if(tb) tb.onclick=()=>{if(!TN.tesla) return;if(TN.tesla.connected()){TN.tesla.signOut();show(id);}else TN.tesla.signIn();};
     /* (Nov 25) one tap: the version and update check, as before; 7 quick taps: Developer mode on / off (Record, Trips, GPS accuracy) */
@@ -184,6 +192,36 @@ TN.Settings.prototype.build=function(){
 
   /* the Version button lives in the menu now */
   const v=document.getElementById('ver');if(v) v.style.display='none';
+};
+/* (Dec 22) Environment preview (testing): the time of the sun, the weather and the ground, set from Settings -> 3D world. Each choice shows on the
+   map right away and goes into the address (?sunTime=, ?weather=, ?ground=), so the same view can be opened again from the URL shown under it.
+   Live (no parameter) = the real sun and the real weather, as always. */
+TN.ENVOPT={sunTime:[['','Live'],['12:30','Noon 12:30'],['15:30','Golden 15:30'],['22:00','Night 22:00']],
+  weather:[['','Live'],['sunny','Sunny'],['cloudy','Cloudy'],['heavy_snow','Heavy Snow']],ground:[['','Live'],['snow','Snow'],['dry','No Snow / Summer']]};
+TN.envHtml=function(){const E=TN.env||{},row=(k,label)=>{const o=TN.ENVOPT[k].slice(),cur=E[k]||'';if(cur&&!o.some(x=>x[0]===cur)) o.push([cur,cur]);
+    return '<div class="envr"><div>'+label+'</div><div class="chips" data-env="'+k+'">'+o.map(([v,l])=>'<span class="ech'+(v===cur?' on':'')+'" data-v="'+v+'">'+l+'</span>').join('')+'</div></div>';};
+  return '<div class="h">ENVIRONMENT PREVIEW (TESTING)</div><div class="sub">Shows the map at another time, weather or ground. Live: the real sun and weather.</div>'+
+    row('sunTime','Time')+row('weather','Weather')+row('ground','Ground')+
+    '<div id="tn-envurl"><div class="sub" style="margin-bottom:6px">Test URL</div><input readonly value="'+TN.esc(location.href)+'"><div class="eb"><button class="cp">Copy URL</button><button class="rs">Reset to Live</button></div></div>';};
+/* k: sunTime, weather or ground ('' or null = live); no k: everything back to live */
+TN.Settings.prototype.envSet=function(k,v){
+  const E=TN.env||(TN.env={sunTime:null,weather:null,ground:null}),keys=k?[k]:['sunTime','weather','ground'];
+  const was={};for(const n of keys){was[n]=E[n]||null;E[n]=k?(v||null):null;}
+  try{const u=new URLSearchParams(location.search);for(const n of ['sunTime','weather','ground']){if(E[n]) u.set(n,E[n]);else u.delete(n);}
+    const q=u.toString().replace(/%3A/gi,':');history.replaceState(null,'',location.pathname+(q?'?'+q:'')+location.hash);}catch(e){}
+  for(const n of keys) if(was[n]!==(E[n]||null)) this.envApply(n);
+};
+TN.Settings.prototype.envApply=function(k){
+  const m=this.m,sc=m.scene,E=TN.env;
+  try{
+    if(k==='sunTime'){sc.sunT=0;if(TN.shadows) TN.shadows.sunT=0;if(m.night) m.night();if(sc.sunTick) sc.sunTick(true);}
+    if(k==='weather'&&m.weather){const W=m.weather;W.test=E.weather;W.depthAsk=false;W.last=Date.now();
+      let c=null;try{c=sc.map.getCenter();}catch(e){}W.check(c?c.lat:45.5,c?c.lng:-73.56);}
+    if(k==='ground'){
+      const T=m.trees;if(T&&T.envSeason&&T.geo){T.envSeason();for(const c of [...T.cells.keys()]) T.free(c);}
+      const B=m.buildings;if(B&&B.on&&B.cells){for(const c of [...B.cells.keys()]) B.free(c);B.job=null;}   /* (rebuilt with snow-white or plain roofs) */
+      sc.lastNt=null;if(sc.wxNt!=null){sc.applyGround(sc.wxNt);sc.reapplyNight();}}
+  }catch(e){if(typeof console!=='undefined') console.warn('env preview',e);}
 };
 /* night level from the time-of-day choice and the brightness slider */
 TN.nightFrom=function(ntSun){

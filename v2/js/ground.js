@@ -71,8 +71,10 @@ TN.Ground.prototype.update=function(car,dt){
   /* (v5) a snowfall in progress whitens everything even while the measured depth is still 0 at its start */
   /* (v7) 100% real weather: no calendar floor any more. Snow shows only from the measured snow depth or a snowfall in progress;
      with neither, the ground goes back to its natural seasonal colour. */
-  const rawSnow=Math.max((w.snowDepth||0)/0.03,(TN.wx&&TN.wx.on?(TN.wx.snow||0)*0.85:0));
-  const target=on?Math.max(0,Math.min(1,rawSnow)):0;
+  const rawSnow=Math.max((w.snowDepth||0)/0.03,(TN.wx&&(TN.wx.on||TN.wx.test)?(TN.wx.snow||0)*0.85:0));
+  /* (Dec 22) the environment preview's ?ground=snow|dry: full snow cover, or none at all (even while it snows) */
+  const eg=TN.env&&TN.env.ground;
+  const target=eg==='snow'?1:eg==='dry'?0:on?Math.max(0,Math.min(1,rawSnow)):0;
   this.snow+=(target-this.snow)*Math.min(1,dt*0.5);
   const nt=S.night||0;TN.SNOWU.snowAmt.value=this.snow;TN.SNOWU.snowCol.value.setRGB(0.92-0.62*nt,0.94-0.62*nt,0.96-0.58*nt);
   /* (tire tracks show through the snow on the roads) */

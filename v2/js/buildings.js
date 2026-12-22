@@ -624,7 +624,7 @@ TN.Buildings.prototype.overRem=function(ring,meta){
    type: 1 house, 2 apartments, 3 commercial, 4 industrial, 5 religious, 6 school, 7 civic or hospital, 8 garage */
 TN.bMeta=function(m){if(!m||!Array.isArray(m)) return null;return {roof:m[0]|0,cls:m[1]|0,rh:(m[2]|0)/10,wc:m[3]==null?-1:m[3],rc:m[4]==null?-1:m[4]};};
 TN.rgbHex=v=>'#'+(v>>>0).toString(16).padStart(6,'0').slice(-6);
-TN.winterNow=function(){const m=new Date().getMonth()+1;return m===12||m<=3;};   /* (December to March) */
+TN.winterNow=function(){const g=TN.env&&TN.env.ground;if(g==='snow') return true;if(g==='dry') return false;const m=new Date().getMonth()+1;return m===12||m<=3;};   /* (December to March; the environment preview's ?ground=snow|dry decides when set) */
 TN.deepWinter=function(){const m=new Date().getMonth()+1;return m===1||m===2;};   /* (Dec 22) January and February: sloped roofs under snow */
 /* (Dec 22) the places that make a building a shop (from the map's points of interest), as local [x, z] points: a building the data does not call
    commercial gets storefront glass only with one of them inside it or within 12 m of its walls. Kept on this thread (TN.shopPts) and sent to the
@@ -1460,7 +1460,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
         const id=++RW.id,J={k:best.k,wait:true,t:now,tries:best.tries,hs:TN.hideSig(),lite:liteK,rd:this.roadsIn(best.k)};this.job=J;
         RW.pend.set(id,(R,err)=>{if(err||!R) J.fail=true;else{J.res=R;this.bgFails=0;}this.packKick=true;});
         /* (Nov 21: the areas to leave out (landmark models, gas station canopies) go along: the background builder has its own copy of everything and was building them anyway) */
-        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0})).concat(shopsIn(cx,cy).map(v=>({shop:1,x:v[0],z:v[1],r:0}))).concat(liteK?[{lite:1,x:0,z:0,r:0}]:[])});}catch(e){J.fail=true;}
+        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,gnd:(TN.env&&TN.env.ground)||null,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0})).concat(shopsIn(cx,cy).map(v=>({shop:1,x:v[0],z:v[1],r:0}))).concat(liteK?[{lite:1,x:0,z:0,r:0}]:[])});}catch(e){J.fail=true;}
         return;}}}}
   if(lowBudget) return;
   const tl=this.tileList(best.k,lng,lat,(+best.k.split(',')[0]+0.5)*TN.CELL,(+best.k.split(',')[1]+0.5)*TN.CELL);

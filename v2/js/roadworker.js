@@ -38,7 +38,7 @@ self.onmessage=e=>{const m=e.data;
         self.postMessage({t:'heights',ver:m.ver,hVer:net.hVer,h:H},[H.ids.buffer,H.meta.buffer,H.hs.buffer]);
       }else{indexOnly();net.applyHeights(m.h);net.ver=m.ver;net.remVer=m.remVer||0;net.changed=[];}
       self.postMessage({t:'synced',ver:m.ver,hVer:net.hVer});
-    }else if(m.t==='bld'){
+    }else if(m.t==='bld'){ self.TN.env=self.TN.env||{};self.TN.env.ground=m.gnd||null;   /* (the environment preview's ground: snow-white or plain roofs) */
       /* one area of buildings from our building tiles: decoded and built here, sent back as number arrays */
       const T2=self.TN,out=[],ox=m.o[0],oy=m.o[1];
       T2.landmarkHide=m.hide||[];   /* (areas left out: landmark models, gas station canopies) */
