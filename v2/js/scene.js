@@ -479,88 +479,251 @@ TN.Scene.prototype.addSantaHat=function(car){
   return hat;
 };
 /* (Christmas mode) the hat is built here, the first time the real car model is in (box.max.y > 0.3), and follows the setting every
-   frame; Santa's sleigh flies in a wide slow circle high in the sky while the setting is on. */
+   frame. Santa's sleigh (Dec 22, smooth model): while you drive it flies low beside the road, 14-18 m up, 14 m to the right of the
+   car's line and about 45 m ahead, so it is in the 3D view but never over the road ahead, the lights or the blue line. Stopped for
+   more than 2 s (under 1 km/h): it glides down onto the street 20 m ahead, the reindeer settle and 4 elves dance around it; from
+   2 km/h it lifts off again back to its side path. (The speed is how fast the car on screen moves, so it agrees with what you see.) */
 TN.Scene.prototype.updateXmas=function(){
   const on=!!(TN.settings&&TN.settings.xmas),T=this.three;if(!T) return;
   const now=performance.now();
   if(!this.xmasHat&&this.car3d&&now-(this.hatT||0)>400){this.hatT=now;try{this.addSantaHat(this.car3d);}catch(e){}}
   if(this.xmasHat){const hv=on&&!!this.car3d;if(this.xmasHat.visible!==hv) this.xmasHat.visible=hv;}
-  if(!on){if(this.sleigh&&this.sleigh.g.visible){this.sleigh.g.visible=false;this.sleigh.trail.visible=false;}return;}
+  if(!on){if(this.sleigh&&this.sleigh.g.visible){const Z=this.sleigh;Z.g.visible=false;Z.trail.visible=false;Z.elves.visible=false;Z.k=0;Z.land=false;Z.L=null;}return;}
   if(!this.car3d) return;
   if(!this.sleigh) this.sleigh=this.buildSleigh();
-  const Z=this.sleigh,t=now/1000,dt=Math.min(0.1,Math.max(0.001,t-(Z.t||t)));Z.t=t;
+  const Z=this.sleigh,t=now/1000,dt0=Math.max(0.001,t-(Z.t||t)),dt=Math.min(0.1,dt0);Z.t=t;
+  /* the map only redraws when something changes: keep it drawing about 30 times a second so the team keeps moving (parked too) */
+  if(!Z.rp){Z.rp=setTimeout(()=>{Z.rp=0;try{if(TN.settings&&TN.settings.xmas) this.map.triggerRepaint();}catch(e){}},33);}
   const cp=this.car3d.position;
-  if(!Z.c){Z.c=cp.clone();}
-  Z.c.lerp(cp,Math.min(1,dt*1.5));   /* the circle follows the car a little late */
-  /* the circle is ahead of the car (the car's front is toward -z at heading 0), so the sleigh is in front of the driving camera */
+  /* the car's speed on screen, smoothed (a jump of more than 40 m is a new position, not speed) */
+  if(!Z.p){Z.p=cp.clone();Z.vs=0;}
+  const mv=Math.hypot(cp.x-Z.p.x,cp.z-Z.p.z);Z.p.copy(cp);
+  if(mv<40) Z.vs+=(mv/dt0-Z.vs)*Math.min(1,dt0*2.5);
+  const kmh=Z.vs*3.6;
+  if(kmh<1){if(Z.st==null) Z.st=t;if(!Z.land&&t-Z.st>2) Z.land=true;}else Z.st=null;
+  if(kmh>=2&&Z.land) Z.land=false;
+  /* the car's way (smoothed) and its right side */
   const th=this.car3d.rotation.y,fx=-Math.sin(th),fz=-Math.cos(th);
-  if(Z.fx===undefined){Z.fx=fx;Z.fz=fz;}Z.fx+=(fx-Z.fx)*Math.min(1,dt*0.8);Z.fz+=(fz-Z.fz)*Math.min(1,dt*0.8);
-  const fl=Math.hypot(Z.fx,Z.fz)||1,ux=Z.fx/fl,uz=Z.fz/fl;
-  Z.a+=dt*0.12;   /* about 50 s a lap */
-  const rad=28,ahead=72,alt=28+2*Math.sin(t*0.21),x=Z.c.x+ux*ahead+Math.cos(Z.a)*rad,z=Z.c.z+uz*ahead+Math.sin(Z.a)*rad,y=cp.y+alt+Math.sin(t*1.3)*0.8;   /* 28 m up, 44-100 m ahead */
+  if(Z.fx===undefined){Z.fx=fx;Z.fz=fz;}Z.fx+=(fx-Z.fx)*Math.min(1,dt*3);Z.fz+=(fz-Z.fz)*Math.min(1,dt*3);
+  const fl=Math.hypot(Z.fx,Z.fz)||1,ux=Z.fx/fl,uz=Z.fz/fl,rx=-uz,rz=ux;
+  if(Z.land&&(!Z.L||Z.k<1)){   /* the landing spot: 20 m ahead, the team across the street (angled a little away) and centred, so it is seen side-on; it follows the car until touchdown, then stays */
+    let dx=ux*0.25+rx,dz=uz*0.25+rz;const dl=Math.hypot(dx,dz);dx/=dl;dz/=dl;
+    Z.L={x:cp.x+ux*20-dx*3.4,z:cp.z+uz*20-dz*3.4,y:cp.y,yaw:-Math.atan2(dz,dx)};}
+  /* descend in about 3 s, lift off in about 2.5 s */
+  Z.k=Math.max(0,Math.min(1,Z.k+(Z.land?dt/3:-dt/2.5)));
+  if(Z.k===0&&!Z.land) Z.L=null;
+  const e=Z.k*Z.k*(3-2*Z.k);
+  /* the side flight path: 41-49 m ahead (farther is lower on the screen, under the top edge), 14 m right of the car's line, 14-18 m up, gently weaving */
+  const ah=45+4*Math.sin(t*0.23),sd=14+0.8*Math.sin(t*0.37),alt=16+2*Math.sin(t*0.41);
+  let x=cp.x+ux*ah+rx*sd,z=cp.z+uz*ah+rz*sd,y=cp.y+alt;
+  let yaw=-Math.atan2(uz,ux)+0.42+0.06*Math.sin(t*0.37);   /* (turned 24 degrees toward the road, so the team is seen three-quarter, not end-on) */
+  if(Z.L){const L=Z.L;
+    /* on the way down it swoops: a little higher than a straight line in the middle, then a soft touchdown */
+    x+=(L.x-x)*e;z+=(L.z-z)*e;y+=(L.y-y)*e+Math.sin(Math.PI*e)*1.5;
+    let dy=L.yaw-yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));yaw+=dy*e;}
   const g=Z.g;
-  if(!g.visible){g.visible=true;Z.trail.visible=true;g.position.set(x,y,z);}
-  const dx=x-g.position.x,dz=z-g.position.z;g.position.set(x,y,z);
-  const tx=-Math.sin(Z.a),tz=Math.cos(Z.a);   /* the way round the circle (the car's own drift is left out of the heading) */
-  g.rotation.y=-Math.atan2(tz,tx);g.rotation.z=Math.sin(t*1.3)*0.04;
-  /* stardust: a new golden speck every 0.1 s a little behind the sleigh, fading with age, twinkling */
-  const N=Z.n,P=Z.pos,C=Z.col;
-  if(t-Z.ts>0.1){Z.ts=t;Z.h=(Z.h+1)%N;const k=Z.h*3,bx=-(1.6+Math.random()*0.8)*1.7;
-    P[k]=x+tx*bx+(Math.random()-0.5)*1.4;P[k+1]=y+0.5+(Math.random()-0.5)*1.2;P[k+2]=z+tz*bx+(Math.random()-0.5)*1.4;}
-  for(let i=0;i<N;i++){const age=((Z.h-i+N)%N)/N,f=Math.pow(1-age,1.6)*(0.65+0.35*Math.sin(t*9+i*1.9));
-    C[i*3]=1.0*f;C[i*3+1]=0.78*f;C[i*3+2]=0.28*f;}
+  if(!g.visible){g.visible=true;Z.trail.visible=true;}
+  g.position.set(x,y+(1-e)*Math.sin(t*1.3)*0.5,z);g.rotation.y=yaw;
+  g.rotation.z=(1-e)*(Math.sin(t*1.3)*0.035+0.05);g.rotation.x=(1-e)*Math.sin(t*0.37)*0.05;
+  g.scale.setScalar(1.8-0.8*e);   /* bigger in the sky so it reads from afar, life-size on the street */
+  /* the reindeer: a gallop in the air (front legs reach, hind legs push), standing and nodding on the ground */
+  const run=1-e;
+  for(const d of Z.deer){
+    const p=t*7.2+d.ph;
+    d.g.position.y=d.y0+run*Math.sin(p*2)*0.07+run*Math.sin(t*1.7+d.ph)*0.12;
+    d.g.rotation.z=run*(Math.sin(p)*0.06+0.05);
+    d.head.rotation.z=run*Math.sin(p+0.6)*0.08+e*(Math.sin(t*1.3+d.ph*2)*0.12-0.08);
+    for(const L of d.legs){
+      const q=p+L.o;
+      const hip=run*(L.f?0.45+Math.sin(q)*0.55:-0.35+Math.sin(q)*0.5)+e*(L.f?0.02:0)*Math.sin(t*0.9+d.ph);
+      const knee=run*(L.f?-(0.5+0.6*Math.max(0,Math.sin(q+1.1))):(0.35+0.5*Math.max(0,Math.sin(q-0.4))));
+      L.hip.rotation.z=hip;L.knee.rotation.z=knee;}
+  }
+  Z.santa.rotation.z=run*Math.sin(t*2.6)*0.04+e*Math.sin(t*1.1)*0.03;
+  Z.arm.rotation.z=e>0.85?1.3+0.25*Math.sin(t*5.5):0;Z.arm.rotation.x=e>0.85?-0.35*Math.sin(t*5.5):0;   /* he waves when landed */
+  Z.halo.material.opacity=0.32+0.14*Math.sin(t*5);Z.halo.scale.setScalar(1+0.12*Math.sin(t*5));
+  /* the elves: pop out once the sleigh has touched down, hop, spin, wave */
+  const ev=Z.L&&e>0.75,es=ev?Math.min(1,(e-0.75)/0.25):0;
+  if(Z.elves.visible!==ev) Z.elves.visible=ev;
+  if(ev){const L=Z.L;Z.elves.position.set(L.x,L.y,L.z);Z.elves.rotation.y=L.yaw;
+    for(const E of Z.elf){const q=t*(E.fast?7.5:6.2)+E.ph;
+      E.g.position.set(E.x+Math.cos(t*0.8+E.ph)*0.35,Math.abs(Math.sin(q))*0.28,E.z+Math.sin(t*0.8+E.ph)*0.35);
+      E.g.rotation.y=E.ry+Math.sin(t*1.6+E.ph)*0.9+(E.spin?t*2.2:0);
+      E.g.scale.setScalar(es*(1+0.04*Math.sin(q*2)));
+      E.aL.rotation.x=2.5+0.45*Math.sin(q*1.4);E.aR.rotation.x=E.wave?-2.4-0.5*Math.sin(q*1.4):-0.6-0.6*Math.sin(q);
+      E.lL.rotation.z=0.45*Math.sin(q);E.lR.rotation.z=-0.45*Math.sin(q);}}
+  /* sparkles: golden and white specks a little behind the sleigh in the air, a soft shimmer around it on the ground */
+  const N=Z.n,P=Z.pos,C=Z.col,s=g.scale.x,cy=Math.cos(yaw),sy=-Math.sin(yaw);
+  if(t-Z.ts>0.06){Z.ts=t;Z.h=(Z.h+1)%N;const k=Z.h*3;
+    if(e<0.6){const bx=-(1.8+Math.random()*1.2)*s;P[k]=x+cy*bx+(Math.random()-0.5)*1.6;P[k+1]=y+0.6*s+(Math.random()-0.5)*1.4;P[k+2]=z+sy*bx+(Math.random()-0.5)*1.6;}
+    else{const a=Math.random()*6.283,r=2+Math.random()*4;P[k]=x+cy*2.5+Math.cos(a)*r;P[k+1]=y+0.3+Math.random()*3;P[k+2]=z+sy*2.5+Math.sin(a)*r;}
+    Z.tw[Z.h]=Math.random()<0.35?1:0;}
+  for(let i=0;i<N;i++){const age=((Z.h-i+N)%N)/N,f=Math.pow(1-age,1.5)*(0.6+0.4*Math.sin(t*11+i*2.3));
+    if(Z.tw[i]){C[i*3]=f;C[i*3+1]=f;C[i*3+2]=0.92*f;}else{C[i*3]=1.0*f;C[i*3+1]=0.8*f;C[i*3+2]=0.32*f;}}
   Z.trail.geometry.attributes.position.needsUpdate=true;Z.trail.geometry.attributes.color.needsUpdate=true;
-  Z.halo.material.opacity=0.28+0.12*Math.sin(t*5);
 };
+/* the sleigh, Santa, 4 reindeer and 4 elves, built once from smooth shapes (extruded and turned profiles, tubes along curves).
+   The still parts of each piece are merged into one mesh with vertex colours, so the whole team is about 60 draws. Faces +x. */
 TN.Scene.prototype.buildSleigh=function(){
-  const geo={box:new THREE.BoxGeometry(1,1,1).toNonIndexed(),sph:new THREE.SphereGeometry(1,8,6).toNonIndexed(),oct:new THREE.OctahedronGeometry(1,0)};
-  const cn=new THREE.ConeGeometry(1,1,8);cn.translate(0,0.5,0);geo.cone=cn.toNonIndexed();
-  const cy=new THREE.CylinderGeometry(1,1,1,6);cy.translate(0,0.5,0);geo.cyl=cy.toNonIndexed();
-  const lit=[],glow=[],cols={};
-  const col=c=>cols[c]||(cols[c]=new THREE.Color(c));
-  const add=(L,shape,x,y,z,sx,sy,sz,c,rx,ry,rz)=>L.push([shape,x,y,z,sx,sy,sz,c,rx||0,ry||0,rz||0]);
-  const merge=(L,mat)=>{const P=[],N=[],C=[],m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler(),sc=new THREE.Vector3(),ps=new THREE.Vector3(),nm=new THREE.Matrix3(),v=new THREE.Vector3();
-    for(const a of L){const g=geo[a[0]],pa=g.attributes.position,na=g.attributes.normal,c=col(a[7]);e.set(a[8],a[9],a[10]);q.setFromEuler(e);ps.set(a[1],a[2],a[3]);sc.set(a[4],a[5],a[6]);m.compose(ps,q,sc);nm.getNormalMatrix(m);
-      for(let i=0;i<pa.count;i++){v.set(pa.getX(i),pa.getY(i),pa.getZ(i)).applyMatrix4(m);P.push(v.x,v.y,v.z);v.set(na.getX(i),na.getY(i),na.getZ(i)).applyMatrix3(nm).normalize();N.push(v.x,v.y,v.z);C.push(c.r,c.g,c.b);}}
-    const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(new Float32Array(P),3));G.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(N),3));G.setAttribute('color',new THREE.BufferAttribute(new Float32Array(C),3));
-    const o=new THREE.Mesh(G,mat);o.frustumCulled=false;return o;};
-  /* the sleigh (faces +x): red body, a curled front, a tall back, gold runners and trim */
-  add(lit,'box',0,0.55,0,2.2,0.5,1.0,'#c7242f');add(lit,'box',1.2,0.72,0,0.55,0.5,1.0,'#c7242f',0,0,0.55);add(lit,'box',-1.1,1.0,0,0.15,0.9,1.0,'#b01f29');
-  add(glow,'box',0,0.82,0,2.3,0.08,1.06,'#f4c430');add(glow,'box',0,0.14,0.48,2.8,0.08,0.08,'#f4c430');add(glow,'box',0,0.14,-0.48,2.8,0.08,0.08,'#f4c430');
-  add(glow,'box',1.5,0.32,0.48,0.5,0.08,0.08,'#f4c430',0,0,0.9);add(glow,'box',1.5,0.32,-0.48,0.5,0.08,0.08,'#f4c430',0,0,0.9);
-  add(glow,'box',0,0.35,0.48,0.06,0.3,0.06,'#f4c430');add(glow,'box',0,0.35,-0.48,0.06,0.3,0.06,'#f4c430');
-  add(glow,'sph',1.55,0.95,0,0.1,0.1,0.1,'#ffd34a');   /* a lantern */
-  /* Santa */
-  add(lit,'sph',-0.15,1.1,0,0.42,0.46,0.42,'#d6283a');add(lit,'cyl',-0.15,0.98,0,0.43,0.08,0.43,'#15151a');add(glow,'box',-0.15,1.0,0,0.45,0.1,0.45,'#f4c430');
-  add(lit,'sph',-0.02,1.68,0,0.21,0.21,0.21,'#f3c9a0');add(lit,'sph',0.1,1.52,0,0.19,0.22,0.22,'#f6f6f2');
-  add(lit,'cone',-0.04,1.82,0,0.2,0.46,0.2,'#d6283a',0,0,0.3);add(lit,'sph',-0.2,2.3,0,0.07,0.07,0.07,'#f6f6f2');add(lit,'box',-0.02,1.82,0,0.4,0.07,0.4,'#f6f6f2');
-  add(lit,'box',0.35,1.2,-0.3,0.45,0.12,0.12,'#d6283a',0,0,-0.4);add(lit,'box',0.35,1.2,0.3,0.45,0.12,0.12,'#d6283a',0,0,-0.4);   /* arms holding the reins */
-  /* the sack of gifts behind him */
-  add(lit,'sph',-1.45,1.0,0.1,0.65,0.7,0.6,'#8a5a32');add(lit,'box',-1.3,1.7,0.15,0.35,0.3,0.35,'#2f6fe4',0,0.5,0);add(lit,'box',-1.55,1.65,-0.15,0.3,0.28,0.3,'#1f9d55',0,0.2,0.2);add(glow,'box',-1.3,1.7,0.15,0.37,0.05,0.37,'#f4c430',0,0.5,0);
-  /* reins and harness */
-  for(const zz of [-0.7,0,0.7]) add(glow,'box',6.0,0.9,zz,11.2,0.04,0.04,'#f4c430');
-  /* the reindeer: two pairs and Rudolph in front */
-  const deer=(x,z,lead)=>{
-    add(lit,'box',x,0.95,z,1.3,0.5,0.5,'#8b5a2b');add(lit,'box',x+0.62,1.3,z,0.3,0.6,0.3,'#8b5a2b',0,0,-0.45);add(lit,'box',x+0.95,1.62,z,0.45,0.3,0.28,'#9b6a38');
-    for(const dx of [-0.5,0.5]) for(const dz of [-0.17,0.17]) add(lit,'box',x+dx,0.38,z+dz,0.1,0.76,0.1,'#6b4423');
-    add(lit,'sph',x-0.68,1.05,z,0.14,0.14,0.14,'#f6f6f2');
-    for(const dz of [-0.1,0.1]){add(lit,'cyl',x+0.88,1.74,z+dz,0.03,0.55,0.03,'#d9c9a3',0,0,dz*3);add(lit,'cyl',x+0.9,2.1,z+dz*2.4,0.025,0.3,0.025,'#d9c9a3',0.5*Math.sign(dz),0,0.5);}
-    if(lead) add(glow,'sph',x+1.2,1.58,z,0.14,0.14,0.14,'#ff2a2a');else add(lit,'sph',x+1.2,1.58,z,0.08,0.08,0.08,'#3a2415');};
-  deer(3.4,-0.7);deer(3.4,0.7);deer(6.6,-0.7);deer(6.6,0.7);deer(9.8,0,true);
-  const g=new THREE.Group(),sl=new THREE.MeshLambertMaterial({vertexColors:true}),sg=new THREE.MeshBasicMaterial({vertexColors:true});
-  g.add(merge(lit,sl));g.add(merge(glow,sg));
-  /* Rudolph's nose glows: a soft red halo (the lantern and nose are unlit shapes) */
-  const halo=new THREE.Mesh(new THREE.SphereGeometry(0.55,10,8),new THREE.MeshBasicMaterial({color:0xff2a2a,transparent:true,opacity:0.3,blending:THREE.AdditiveBlending,depthWrite:false}));
-  halo.position.set(11.0,1.58,0);halo.frustumCulled=false;g.add(halo);
-  g.scale.setScalar(1.7);g.visible=false;
-  /* the stardust trail (positions are in the world, not in the sleigh) */
-  const N=72,pos=new Float32Array(N*3),cl=new Float32Array(N*3);
+  const V3=(a,b,c)=>new THREE.Vector3(a,b,c),C3=c=>new THREE.Color(c);
+  const mx=(x,y,z,rx,ry,rz,sx,sy,sz)=>new THREE.Matrix4().compose(V3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx||0,ry||0,rz||0)),V3(sx||1,sy||sx||1,sz||sx||1));
+  /* merge [geometry, matrix, colour] parts into one geometry with vertex colours */
+  const merge=parts=>{let n=0;const gs=[];
+    for(const [g0,m,c] of parts){const g=(g0.index?g0.toNonIndexed():g0.clone());if(m) g.applyMatrix4(m);if(!g.attributes.normal) g.computeVertexNormals();gs.push([g,C3(c)]);n+=g.attributes.position.count;}
+    const P=new Float32Array(n*3),Nn=new Float32Array(n*3),Cc=new Float32Array(n*3);let o=0;
+    for(const [g,c] of gs){const pa=g.attributes.position,na=g.attributes.normal;
+      for(let i=0;i<pa.count;i++,o++){P[o*3]=pa.getX(i);P[o*3+1]=pa.getY(i);P[o*3+2]=pa.getZ(i);Nn[o*3]=na.getX(i);Nn[o*3+1]=na.getY(i);Nn[o*3+2]=na.getZ(i);Cc[o*3]=c.r;Cc[o*3+1]=c.g;Cc[o*3+2]=c.b;}
+      g.dispose();}
+    const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(P,3));G.setAttribute('normal',new THREE.BufferAttribute(Nn,3));G.setAttribute('color',new THREE.BufferAttribute(Cc,3));
+    G.computeBoundingSphere();return G;};
+  const mesh=(parts,mat)=>{const o=new THREE.Mesh(merge(parts),mat);o.frustumCulled=false;return o;};
+  const tube=(pts,r,seg,rs)=>new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p=>V3(p[0],p[1],p[2]))),seg||24,r,rs||8,false);
+  const lathe=(pr,seg)=>new THREE.LatheGeometry(pr.map(p=>new THREE.Vector2(p[0],p[1])),seg||20);
+  const sph=new THREE.SphereGeometry(1,20,14),sphS=new THREE.SphereGeometry(1,10,8);
+  const cyl=(r0,r1,h)=>{const c=new THREE.CylinderGeometry(r1,r0,h,12,1);c.translate(0,h/2,0);return c;};   /* (r0 at the bottom) */
+  const rod=(a,b,r)=>{const A=V3(...a),B=V3(...b),d=B.clone().sub(A),c=new THREE.CylinderGeometry(r,r,d.length(),6,1);
+    c.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0,1,0),d.clone().normalize()));c.translate((A.x+B.x)/2,(A.y+B.y)/2,(A.z+B.z)/2);return c;};
+  /* materials: glossy crimson lacquer, metallic gold (with a faint glow of its own so it stays gold without reflections), soft cloth and fur */
+  const red=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.24,metalness:0.12});
+  const gold=new THREE.MeshStandardMaterial({color:0xe0ac3c,metalness:0.75,roughness:0.3,emissive:0x5a3a08});
+  const soft=new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.78,metalness:0});
+  const g=new THREE.Group();
+  /* ---- the sleigh body: a side profile with a curled prow and a tall scrolled back, extruded 1.2 m wide with rounded edges ---- */
+  const sh=new THREE.Shape();
+  sh.moveTo(-1.35,0.42);sh.lineTo(0.95,0.42);sh.quadraticCurveTo(1.6,0.42,1.72,0.92);sh.bezierCurveTo(1.82,1.34,1.38,1.5,1.28,1.18);
+  sh.quadraticCurveTo(1.22,0.98,1.02,0.96);sh.quadraticCurveTo(0.3,0.84,-0.55,0.96);sh.bezierCurveTo(-0.85,1.02,-0.92,1.72,-1.22,1.78);
+  sh.quadraticCurveTo(-1.58,1.82,-1.52,1.42);sh.quadraticCurveTo(-1.42,0.9,-1.35,0.42);
+  const body=new THREE.ExtrudeGeometry(sh,{depth:1.1,curveSegments:18,bevelEnabled:true,bevelThickness:0.07,bevelSize:0.06,bevelSegments:4});
+  body.translate(0,0,-0.55);
+  const bodyParts=[[body,null,'#b3121f'],
+    [new THREE.BoxGeometry(1.5,0.12,1.0),mx(-0.25,0.93,0),'#5e0b12'],   /* the velvet seat */
+    [sph,mx(-0.55,1.05,0,0,0,0.35,0.22,0.32,0.5),'#6e0d16']];   /* its padded back */
+  g.add(mesh(bodyParts,red));
+  /* gold: the trim along both top edges, a stripe along each side, scrolls on the prow and the back, curved runners with struts */
+  const goldG=[];
+  const edge=[[-1.22,1.8],[-0.95,1.5],[-0.6,0.99],[0.3,0.87],[1.02,0.98],[1.24,1.12],[1.42,1.42],[1.72,1.22],[1.76,0.92]];
+  for(const zz of [-0.63,0.63]){
+    goldG.push([tube(edge.map(p=>[p[0],p[1],zz]),0.045,48),null,'#fff']);
+    goldG.push([tube([[-1.38,0.62,zz],[-0.4,0.6,zz],[0.6,0.6,zz],[1.45,0.64,zz],[1.62,0.78,zz]],0.03,24),null,'#fff']);
+    goldG.push([new THREE.TorusGeometry(0.14,0.03,8,20,4.6),mx(1.45,1.22,zz,0,0,1.2),'#fff']);
+    goldG.push([new THREE.TorusGeometry(0.12,0.03,8,20,4.6),mx(-1.3,1.55,zz,0,0,-0.4),'#fff']);
+    const rz=zz*0.8;
+    goldG.push([tube([[-1.7,0.12,rz],[-1.4,0.04,rz],[0,0.04,rz],[1.5,0.04,rz],[2.15,0.18,rz],[2.42,0.55,rz],[2.3,0.86,rz],[2.05,0.82,rz],[2.0,0.62,rz]],0.06,64),null,'#fff']);
+    for(const sx of [-1.0,0,1.0]) goldG.push([rod([sx,0.04,rz],[sx,0.45,rz],0.035),null,'#fff']);
+  }
+  goldG.push([sph,mx(1.9,1.2,0,0,0,0,0.11),'#fff']);
+  g.add(mesh(goldG,gold));
+  /* a lantern on the prow, glowing warm */
+  const lan=new THREE.Mesh(new THREE.SphereGeometry(0.11,12,10),new THREE.MeshBasicMaterial({color:0xffd56a}));lan.position.set(1.9,1.38,0);lan.frustumCulled=false;g.add(lan);
+  /* ---- Santa, sitting, turned toward the reindeer ---- */
+  const santa=new THREE.Group();santa.position.set(-0.2,0.98,0);
+  const sp=[];
+  sp.push([lathe([[0,0],[0.42,0],[0.47,0.12],[0.46,0.42],[0.4,0.62],[0.28,0.76],[0.12,0.84],[0,0.85]],24),null,'#c8102e']);   /* coat */
+  sp.push([new THREE.TorusGeometry(0.46,0.07,10,28),mx(0,0.05,0,Math.PI/2),'#f8f6f0']);   /* fur hem */
+  sp.push([cyl(0.465,0.455,0.1),mx(0,0.36,0),'#16161a']);   /* belt */
+  sp.push([new THREE.BoxGeometry(0.06,0.13,0.15),mx(0.47,0.41,0),'#e8b84a']);   /* buckle */
+  sp.push([rod([0.47,0.12,0],[0.43,0.8,0],0.05),null,'#f8f6f0']);   /* the coat's fur front */
+  sp.push([sph,mx(0.02,1.02,0,0,0,0,0.2,0.21,0.2),'#f2c7a5']);   /* head */
+  sp.push([sph,mx(0.18,1.04,0,0,0,0,0.04),'#e89a8a']);   /* nose */
+  for(const zz of [-0.07,0.07]) sp.push([sph,mx(0.17,1.1,zz,0,0,0,0.025),'#1a1a1a']);
+  sp.push([sph,mx(0.12,0.88,0,0,0,-0.25,0.14,0.24,0.2),'#fbfbf8']);   /* beard */
+  sp.push([sph,mx(0.18,1.0,0,0,0,0,0.05,0.04,0.14),'#fbfbf8']);   /* moustache */
+  sp.push([new THREE.TorusGeometry(0.2,0.06,10,24),mx(0,1.16,0,Math.PI/2),'#fbfbf8']);   /* hat band */
+  sp.push([lathe([[0.2,0],[0.17,0.15],[0.11,0.3],[0.05,0.42],[0.01,0.5]],16),mx(-0.03,1.17,0,0,0,0.55),'#c8102e']);   /* hat */
+  sp.push([sph,mx(-0.27,1.55,0,0,0,0,0.07),'#fbfbf8']);   /* pom-pom */
+  for(const zz of [-0.3]){   /* the left arm on the reins (the right one waves, below) */
+    sp.push([tube([[0.05,0.68,zz],[0.3,0.52,zz-0.03],[0.55,0.55,zz+0.05]],0.085,12),null,'#c8102e']);
+    sp.push([new THREE.TorusGeometry(0.08,0.035,8,16),mx(0.55,0.55,zz+0.05,0,Math.PI/2,0),'#f8f6f0']);
+    sp.push([sph,mx(0.62,0.56,zz+0.05,0,0,0,0.075),'#202024']);}
+  santa.add(mesh(sp,soft));
+  const arm=new THREE.Group();arm.position.set(0.05,0.68,0.3);
+  arm.add(mesh([[tube([[0,0,0],[0.25,-0.16,-0.03],[0.5,-0.13,0.05]],0.085,12),null,'#c8102e'],[new THREE.TorusGeometry(0.08,0.035,8,16),mx(0.5,-0.13,0.05,0,Math.PI/2,0),'#f8f6f0'],[sph,mx(0.57,-0.12,0.05,0,0,0,0.075),'#202024']],soft));
+  santa.add(arm);g.add(santa);
+  /* the gift sack behind him, tied at the top, with presents peeking out */
+  const sk=[[lathe([[0,0],[0.38,0.04],[0.52,0.3],[0.5,0.62],[0.34,0.9],[0.13,1.0],[0.11,1.06],[0.18,1.2],[0.1,1.28],[0,1.3]],22),mx(-1.0,0.9,0.05,0,0,0.12),'#8c5a2e'],
+    [new THREE.TorusGeometry(0.12,0.025,8,16),mx(-1.12,1.92,0.05,Math.PI/2,0,0.12),'#e8b84a'],
+    [new THREE.BoxGeometry(0.34,0.3,0.34),mx(-0.65,1.3,-0.38,0,0.5,0.2),'#1f7a46'],[new THREE.BoxGeometry(0.36,0.05,0.36),mx(-0.65,1.3,-0.38,0,0.5,0.2),'#f2c94c'],
+    [new THREE.BoxGeometry(0.28,0.26,0.28),mx(-1.42,1.25,0.45,0,0.3,-0.2),'#2c63c9'],[new THREE.BoxGeometry(0.05,0.27,0.3),mx(-1.42,1.25,0.45,0,0.3,-0.2),'#f8f6f0'],
+    [new THREE.BoxGeometry(0.3,0.24,0.3),mx(-1.3,1.15,-0.42,0,-0.4,0.1),'#d63a8f']];
+  g.add(mesh(sk,soft));
+  /* ---- 4 reindeer: a pair next to the sleigh, then one, then Rudolph leading ---- */
+  const deer=[],D=[[3.3,-0.55,0],[3.3,0.55,0.9],[5.5,0,2.1],[7.7,0,3.0,true]];
+  const reins=[];
+  for(const [dx,dz,ph,lead] of D){
+    const dg=new THREE.Group();dg.position.set(dx,0,dz);
+    const tor=[],brown='#8a5634',dark='#5e3920',cream='#efe4cf',ant='#d8c39a';
+    tor.push([sph,mx(0,1.12,0,0,0,0.05,0.72,0.36,0.3),brown]);   /* body */
+    tor.push([sph,mx(0.42,1.12,0,0,0,0,0.3,0.32,0.27),brown]);   /* chest */
+    tor.push([sph,mx(0.5,1.06,0,0,0,0,0.2,0.24,0.2),cream]);   /* chest ruff */
+    tor.push([sph,mx(-0.05,0.95,0,0,0,0,0.6,0.2,0.24),'#a77a52']);   /* lighter belly */
+    tor.push([sph,mx(-0.72,1.25,0,0,0,0.6,0.1,0.06,0.08),cream]);   /* tail */
+    tor.push([tube([[0.48,1.24,0],[0.66,1.48,0],[0.8,1.66,0]],0.15,10,10),null,brown]);   /* neck */
+    tor.push([new THREE.TorusGeometry(0.17,0.045,8,20),mx(0.6,1.38,0,0,Math.PI/2,0.6),'#b3121f']);   /* red collar */
+    for(const a of [-0.9,-0.3,0.3,0.9]) tor.push([sph,mx(0.6+0.17*Math.sin(0.6)*Math.cos(a)*0,1.38+Math.cos(a)*0.17*Math.cos(0.6),Math.sin(a)*0.2,0,0,0,0.045),'#f2c14a']);   /* bells */
+    tor.push([new THREE.TorusGeometry(0.33,0.035,8,24),mx(0.1,1.12,0,0,Math.PI/2,0),'#b3121f']);   /* harness band */
+    const torso=mesh(tor,soft);dg.add(torso);
+    const head=new THREE.Group();head.position.set(0.8,1.66,0);
+    const hp=[[sph,mx(0.12,0.02,0,0,0,-0.3,0.2,0.14,0.13),brown],[sph,mx(0.3,-0.06,0,0,0,-0.3,0.12,0.09,0.09),'#7a4a2b'],
+      [new THREE.ConeGeometry(0.05,0.16,8),mx(-0.02,0.14,0.11,0.5,0,0.3),dark],[new THREE.ConeGeometry(0.05,0.16,8),mx(-0.02,0.14,-0.11,-0.5,0,0.3),dark]];
+    for(const zz of [-0.09,0.09]) hp.push([sph,mx(0.2,0.06,zz,0,0,0,0.025),'#111']);
+    for(const s of [-1,1]){   /* antlers: a curved main beam with three tines */
+      const b=[[0.02,0.12,0.05*s],[0.0,0.3,0.16*s],[-0.08,0.48,0.24*s],[-0.2,0.62,0.26*s],[-0.32,0.7,0.22*s]];
+      hp.push([tube(b,0.022,16,6),null,ant]);
+      hp.push([tube([[0,0.3,0.16*s],[0.1,0.42,0.18*s],[0.14,0.52,0.17*s]],0.016,8,5),null,ant]);
+      hp.push([tube([[-0.08,0.48,0.24*s],[0.0,0.6,0.3*s],[0.02,0.7,0.3*s]],0.015,8,5),null,ant]);
+      hp.push([tube([[-0.2,0.62,0.26*s],[-0.16,0.74,0.32*s],[-0.14,0.8,0.33*s]],0.013,8,5),null,ant]);}
+    if(!lead) hp.push([sph,mx(0.4,-0.08,0,0,0,0,0.04),'#221510']);
+    head.add(mesh(hp,soft));
+    let halo=null;
+    if(lead){const nose=new THREE.Mesh(new THREE.SphereGeometry(0.065,14,10),new THREE.MeshBasicMaterial({color:0xff2020}));nose.position.set(0.41,-0.08,0);nose.frustumCulled=false;head.add(nose);
+      halo=new THREE.Mesh(new THREE.SphereGeometry(0.26,14,10),new THREE.MeshBasicMaterial({color:0xff2a2a,transparent:true,opacity:0.35,blending:THREE.AdditiveBlending,depthWrite:false}));
+      halo.position.set(0.41,-0.08,0);halo.frustumCulled=false;head.add(halo);}
+    dg.add(head);
+    /* legs: hip and knee joints, upper and lower parts, dark hooves */
+    const legs=[];
+    for(const [lx,lz,f,o] of [[0.42,-0.15,1,0],[0.42,0.15,1,0.35],[-0.45,-0.15,0,Math.PI],[-0.45,0.15,0,Math.PI+0.35]]){
+      const hip=new THREE.Group();hip.position.set(lx,1.0,lz);
+      hip.add(mesh([[cyl(0.06,f?0.1:0.13,0.45),mx(0,-0.45,0),brown]],soft));
+      const knee=new THREE.Group();knee.position.set(0,-0.45,0);
+      knee.add(mesh([[cyl(0.04,0.055,0.48),mx(0,-0.5,0),dark],[cyl(0.05,0.045,0.08),mx(0,-0.55,0),'#2a1c14']],soft));
+      hip.add(knee);dg.add(hip);legs.push({hip:hip,knee:knee,f:f,o:o});}
+    g.add(dg);deer.push({g:dg,head:head,legs:legs,ph:ph,y0:0});
+    if(halo) g.userData.halo=halo;
+    /* the gold reins from Santa's hands to each harness */
+    for(const s of [-1,1]) reins.push([rod([0.48,1.55,0.0],[dx+0.62,1.4,dz+0.13*s],0.016),null,'#fff']);
+  }
+  reins.push([rod([2.0,0.62,-0.4],[3.3+0.1,1.12,-0.55],0.02),null,'#fff'],[rod([2.0,0.62,0.4],[3.3+0.1,1.12,0.55],0.02),null,'#fff']);   /* the traces */
+  reins.push([rod([3.75,1.15,0],[5.2,1.15,0],0.02),null,'#fff'],[rod([5.85,1.15,0],[7.4,1.15,0],0.02),null,'#fff']);
+  g.add(mesh(reins,gold));
+  g.visible=false;
+  /* ---- 4 elves (about 1 m tall), shown on the ground around the landed sleigh ---- */
+  const elves=new THREE.Group(),elf=[];elves.visible=false;
+  const ECOL=[['#1f8a4c','#c8102e'],['#c8102e','#1f8a4c'],['#1f8a4c','#c8102e'],['#2a6fd1','#1f8a4c']];
+  const EPOS=[[-2.4,1.7,0,1,0],[0.6,1.9,1.2,0,1],[2.6,-1.6,2.5,1,0],[-1.2,-1.8,3.7,0,1]];
+  EPOS.forEach(([ex,ez,ph,wave,spin],i)=>{
+    const [tun,hat]=ECOL[i],eg=new THREE.Group();
+    const bp=[[lathe([[0,0],[0.17,0],[0.22,0.06],[0.17,0.3],[0.12,0.42],[0,0.45]],18),mx(0,0.32,0),tun],
+      [new THREE.TorusGeometry(0.2,0.03,8,20),mx(0,0.36,0,Math.PI/2),'#f8f6f0'],[cyl(0.165,0.16,0.05),mx(0,0.5,0),'#16161a'],
+      [sph,mx(0,0.86,0,0,0,0,0.12,0.13,0.12),'#f4cfb0'],[sph,mx(0.11,0.86,0,0,0,0,0.025),'#e89a8a'],
+      [new THREE.ConeGeometry(0.035,0.12,8),mx(0,0.9,0.12,-1.2,0,0),'#f4cfb0'],[new THREE.ConeGeometry(0.035,0.12,8),mx(0,0.9,-0.12,1.2,0,0),'#f4cfb0'],
+      [new THREE.TorusGeometry(0.115,0.03,8,20),mx(0,0.95,0,Math.PI/2),'#f8f6f0'],
+      [lathe([[0.12,0],[0.09,0.12],[0.05,0.24],[0.015,0.34]],14),mx(0,0.96,0,0,0,-0.5),hat],[sph,mx(-0.16,1.24,0,0,0,0,0.04),'#f2c14a']];
+    for(const zz of [-0.04,0.04]) bp.push([sph,mx(0.1,0.89,zz,0,0,0,0.014),'#111']);
+    eg.add(mesh(bp,soft));
+    const leg=zz=>{const p=new THREE.Group();p.position.set(0,0.34,zz);p.add(mesh([[cyl(0.035,0.04,0.3),mx(0,-0.32,0),'#f8f6f0'],[cyl(0.04,0.04,0.12),mx(0,-0.2,0),hat],[sph,mx(0.04,-0.31,0,0,0,0,0.07,0.04,0.05),'#3b2a1c']],soft));eg.add(p);return p;};
+    const armF=zz=>{const p=new THREE.Group();p.position.set(0,0.68,zz);p.add(mesh([[cyl(0.035,0.045,0.26),mx(0,-0.28,0),tun],[sph,mx(0,-0.3,0,0,0,0,0.045),'#f4cfb0']],soft));eg.add(p);return p;};
+    const lL=leg(-0.07),lR=leg(0.07),aL=armF(-0.17),aR=armF(0.17);
+    elves.add(eg);eg.traverse(c=>{if(c.isMesh) c.frustumCulled=false;});
+    elf.push({g:eg,x:ex,z:ez,ph:ph,ry:-Math.atan2(-ez,-ex),wave:wave,spin:spin,fast:i%2,aL:aL,aR:aR,lL:lL,lR:lR});});
+  /* the sparkle trail (positions are in the world, not in the sleigh) */
+  const N=90,pos=new Float32Array(N*3),cl=new Float32Array(N*3);
   const tg=new THREE.BufferGeometry();tg.setAttribute('position',new THREE.BufferAttribute(pos,3));tg.setAttribute('color',new THREE.BufferAttribute(cl,3));
-  const cv=document.createElement('canvas');cv.width=cv.height=32;const cx2=cv.getContext('2d'),gr=cx2.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(0.35,'rgba(255,255,255,0.55)');gr.addColorStop(1,'rgba(255,255,255,0)');cx2.fillStyle=gr;cx2.fillRect(0,0,32,32);
-  const trail=new THREE.Points(tg,new THREE.PointsMaterial({size:2.4,map:new THREE.CanvasTexture(cv),vertexColors:true,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true}));
+  const cv=document.createElement('canvas');cv.width=cv.height=32;const cx2=cv.getContext('2d'),gr=cx2.createRadialGradient(16,16,0,16,16,16);gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(0.3,'rgba(255,255,255,0.6)');gr.addColorStop(1,'rgba(255,255,255,0)');cx2.fillStyle=gr;cx2.fillRect(0,0,32,32);
+  const trail=new THREE.Points(tg,new THREE.PointsMaterial({size:1.5,map:new THREE.CanvasTexture(cv),vertexColors:true,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true}));
   trail.frustumCulled=false;trail.visible=false;pos.fill(-99999);
-  this.three.scene.add(g);this.three.scene.add(trail);
-  return {g:g,trail:trail,halo:halo,n:N,pos:pos,col:cl,h:0,ts:0,a:Math.random()*6.28,c:null,t:0};
+  g.traverse(c=>{if(c.isMesh) c.frustumCulled=false;});
+  this.three.scene.add(g);this.three.scene.add(elves);this.three.scene.add(trail);
+  return {g:g,elves:elves,elf:elf,trail:trail,halo:g.userData.halo,santa:santa,arm:arm,deer:deer,n:N,pos:pos,col:cl,tw:new Uint8Array(N),h:0,ts:0,t:0,k:0,land:false,L:null};
 };
 TN.Scene.prototype.carMat=function(md){
   const m=this.carMat0(md),name=md.name||'';
