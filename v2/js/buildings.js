@@ -21,10 +21,11 @@ TN.Buildings=function(scene,net){
   if(this.on&&typeof localStorage!=='undefined'){try{const p=JSON.parse(localStorage.getItem('lastPos')||'null');
     if(p&&isFinite(p[0])&&isFinite(p[1])&&this.tilesIndex()) this.prefetchPacks(p[0],p[1]);}catch(e){}}
 };
-/* (Dec 22) five facade textures, painted once at start-up on 512 x 512 canvases (no images to download) and shared by every building:
-   0 warm limestone office (recessed dark glass, stone piers, spandrel bands), 1 heritage red brick (white double-hung windows, stone lintels,
-   blinds, a warm glow in some rooms), 2 blue-silver glass curtain wall (teal panes, aluminium mullions, floor-slab bands), 3 charcoal / slate
-   commercial (dark anodized frames, warm office lights), 4 residential brick and stone (balconies with railings, patio doors).
+/* (Dec 22) six facade textures, painted once at start-up on 512 x 512 canvases (no images to download) and shared by every building:
+   0 warm cream limestone office (recessed dark glass, stone piers, spandrel bands), 1 heritage terracotta brick (white double-hung windows, stone lintels,
+   blinds, a warm glow in some rooms), 2 steel-slate glass curtain wall (blue-grey panes, aluminium mullions, floor-slab bands), 3 charcoal / slate
+   commercial (dark anodized frames, warm office lights), 4 residential brick and stone (balconies with railings, patio doors),
+   5 light silver-grey architectural concrete (precast panels, wide punched windows, dark mullions).
    Each texture is 2 window bays (2 x 2.8 m) by 2 floors (2 x 3.4 m), repeated along the walls; it is mipmapped with anisotropic filtering
    so it stays crisp at a glancing angle and never shimmers far away. Canvas y = 0 is the ceiling of a floor, y = 256 its floor slab. */
 TN.facadeTex=function(renderer){
@@ -45,22 +46,22 @@ TN.facadeTex=function(renderer){
   const T=[];
   /* 0: warm limestone / beige office tower */
   T.push(mk((g,bx,by)=>{
-    rect(g,'#d5c6a8',0,0,256,256);grain(g,500,0.07,3);
-    g.fillStyle='rgba(150,132,104,0.35)';for(let y=32;y<256;y+=32) g.fillRect(0,y,256,1);for(let y=0;y<256;y+=32) for(let x=(y/32%2)*48;x<256;x+=96) g.fillRect(x,y,1,32);
+    rect(g,'#ddd6c8',0,0,256,256);grain(g,500,0.06,3);
+    g.fillStyle='rgba(140,130,112,0.32)';for(let y=32;y<256;y+=32) g.fillRect(0,y,256,1);for(let y=0;y<256;y+=32) for(let x=(y/32%2)*48;x<256;x+=96) g.fillRect(x,y,1,32);
     /* stone piers at the bay edges (lit from the upper left) */
-    rect(g,'#e0d3b8',0,0,28,256);rect(g,'#e0d3b8',228,0,28,256);rect(g,'rgba(255,255,255,0.25)',0,0,3,256);rect(g,'rgba(80,66,46,0.28)',25,0,3,256);rect(g,'rgba(255,255,255,0.2)',228,0,2,256);
+    rect(g,'#e6e0d4',0,0,28,256);rect(g,'#e6e0d4',228,0,28,256);rect(g,'rgba(255,255,255,0.25)',0,0,3,256);rect(g,'rgba(80,66,46,0.28)',25,0,3,256);rect(g,'rgba(255,255,255,0.2)',228,0,2,256);
     /* spandrel band at the floor slab, with a groove */
-    rect(g,'#c9b99a',28,198,200,58);rect(g,'#c9b99a',28,0,200,10);rect(g,'rgba(90,74,52,0.45)',0,204,256,2);rect(g,'rgba(255,255,255,0.35)',0,206,256,1);rect(g,'rgba(90,74,52,0.25)',0,250,256,2);
+    rect(g,'#cfc7b8',28,198,200,58);rect(g,'#cfc7b8',28,0,200,10);rect(g,'rgba(90,74,52,0.45)',0,204,256,2);rect(g,'rgba(255,255,255,0.35)',0,206,256,1);rect(g,'rgba(90,74,52,0.25)',0,250,256,2);
     /* deep window recess: stone reveal, then the dark glass with a soft sky streak */
-    rect(g,'#6f6556',38,24,180,170);
+    rect(g,'#625c53',38,24,180,170);
     g.fillStyle=lin(g,0,30,0,188,[[0,'#26323d'],[0.55,'#34434f'],[1,'#4a5d6c']]);g.fillRect(44,30,168,158);
     g.save();g.beginPath();g.rect(44,30,168,158);g.clip();g.fillStyle='rgba(190,215,235,0.13)';g.beginPath();g.moveTo(90,30);g.lineTo(150,30);g.lineTo(80,188);g.lineTo(20,188);g.fill();g.restore();
     rect(g,'rgba(0,0,0,0.45)',44,30,168,7);rect(g,'rgba(0,0,0,0.25)',44,30,5,158);
     rect(g,'#3a3833',126,30,4,158);rect(g,'#3a3833',44,66,168,3);rect(g,'rgba(255,255,255,0.12)',130,30,1,158);
-    rect(g,'#ebe2cd',36,188,184,7);rect(g,'rgba(70,58,40,0.4)',36,195,184,2);}));
+    rect(g,'#ebe6dc',36,188,184,7);rect(g,'rgba(70,58,40,0.4)',36,195,184,2);}));
   /* 1: heritage red brick */
   T.push(mk((g,bx,by)=>{
-    bricks(g,['#8e3b2c','#9c4433','#7f3427','#a54b37','#8a4030','#6f2e24','#93402f'],'#c9bcaa',8,256/12);
+    bricks(g,['#9b5a49','#8c4e3e','#a3614f','#925444','#864a3b','#a86754','#7f4536'],'#cdc3b4',8,256/12);
     /* stone lintel with a keystone, and a sill */
     rect(g,'#d8cdb9',68,28,120,15);rect(g,'#e6dcc9',120,24,16,20);rect(g,'rgba(0,0,0,0.25)',68,43,120,2);
     rect(g,'#d8cdb9',70,205,116,8);rect(g,'rgba(0,0,0,0.3)',70,213,116,3);
@@ -74,19 +75,19 @@ TN.facadeTex=function(renderer){
     rect(g,'#f2f0ea',78,122,100,7);rect(g,'#f2f0ea',127,52,3,146);
     g.fillStyle='rgba(255,255,255,0.10)';g.beginPath();g.moveTo(100,52);g.lineTo(125,52);g.lineTo(90,198);g.lineTo(85,198);g.lineTo(85,110);g.fill();
     rect(g,'rgba(0,0,0,0.25)',85,52,86,3);rect(g,'rgba(0,0,0,0.25)',85,129,86,3);}));
-  /* 2: modern blue-silver glass curtain wall */
+  /* 2: steel-slate / teal-grey reflective glass curtain wall (never baby blue) */
   T.push(mk((g,bx,by)=>{
-    g.fillStyle=lin(g,0,0,0,226,[[0,'#5f9bb2'],[0.45,'#3d7d97'],[1,'#2b6680']]);g.fillRect(0,0,256,226);
+    g.fillStyle=lin(g,0,0,0,226,[[0,'#5a6f82'],[0.45,'#4c6378'],[1,'#3e5569']]);g.fillRect(0,0,256,226);
     for(let k=0;k<4;k++){const a=(R()-0.45)*0.12;g.fillStyle=a>0?'rgba(255,255,255,'+a+')':'rgba(0,20,40,'+(-a)+')';g.fillRect(k*64,0,64,226);}
     /* sky and cloud reflections sweeping across the panes */
-    g.fillStyle='rgba(220,240,250,0.16)';g.beginPath();g.moveTo(40+bx*60,0);g.lineTo(140+bx*60,0);g.lineTo(60+bx*60,226);g.lineTo(-40+bx*60,226);g.fill();
+    g.fillStyle='rgba(225,232,238,0.13)';g.beginPath();g.moveTo(40+bx*60,0);g.lineTo(140+bx*60,0);g.lineTo(60+bx*60,226);g.lineTo(-40+bx*60,226);g.fill();
     g.fillStyle='rgba(255,255,255,0.08)';g.beginPath();g.moveTo(170,0);g.lineTo(200,0);g.lineTo(150,226);g.lineTo(120,226);g.fill();
     /* the floor-slab band: opaque spandrel glass, with a slab shadow just above it */
-    g.fillStyle=lin(g,0,196,0,226,[[0,'rgba(10,30,45,0)'],[1,'rgba(10,30,45,0.35)']]);g.fillRect(0,196,256,30);
-    rect(g,'#24495b',0,226,256,30);rect(g,'rgba(255,255,255,0.06)',0,232,256,10);
+    g.fillStyle=lin(g,0,196,0,226,[[0,'rgba(15,22,30,0)'],[1,'rgba(15,22,30,0.35)']]);g.fillRect(0,196,256,30);
+    rect(g,'#2e3d4b',0,226,256,30);rect(g,'rgba(255,255,255,0.06)',0,232,256,10);
     /* crisp aluminium mullions and transoms */
-    for(let k=0;k<=4;k++){const x=k*64;rect(g,'#c5cfd6',x-2,0,4,256);rect(g,'rgba(255,255,255,0.6)',x-2,0,1,256);rect(g,'rgba(10,30,45,0.55)',x+2,0,2,256);}
-    rect(g,'#c5cfd6',0,224,256,4);rect(g,'rgba(255,255,255,0.55)',0,224,256,1);rect(g,'#b8c3ca',0,254,256,2);}));
+    for(let k=0;k<=4;k++){const x=k*64;rect(g,'#c5cfd6',x-2,0,4,256);rect(g,'rgba(255,255,255,0.6)',x-2,0,1,256);rect(g,'rgba(15,22,30,0.55)',x+2,0,2,256);}
+    rect(g,'#c9d0d6',0,222,256,6);rect(g,'rgba(255,255,255,0.55)',0,224,256,1);rect(g,'#b8c3ca',0,254,256,2);}));
   /* 3: charcoal / slate commercial tower, warm office lights inside */
   T.push(mk((g,bx,by)=>{
     rect(g,'#363a40',0,0,256,256);grain(g,300,0.05,2);
@@ -113,6 +114,17 @@ TN.facadeTex=function(renderer){
     rect(g,'#2b2e33',24,174,208,5);rect(g,'#2b2e33',24,174,4,52);rect(g,'#2b2e33',228,174,4,52);
     rect(g,'#cfcac0',18,226,220,13);rect(g,'rgba(255,255,255,0.35)',18,226,220,2);
     g.fillStyle=lin(g,0,239,0,256,[[0,'rgba(40,25,15,0.45)'],[1,'rgba(40,25,15,0)']]);g.fillRect(18,239,220,17);}));
+  /* 5: light silver-grey architectural concrete: precast panels, wide punched windows with crisp dark mullions */
+  T.push(mk((g,bx,by)=>{
+    rect(g,'#c5cbd4',0,0,256,256);grain(g,450,0.05,3);
+    rect(g,'#b4bcc7',0,196,256,60);rect(g,'rgba(255,255,255,0.30)',0,196,256,2);rect(g,'rgba(40,48,58,0.30)',0,252,256,2);
+    rect(g,'rgba(60,68,80,0.35)',0,0,2,256);rect(g,'rgba(255,255,255,0.25)',2,0,1,256);
+    rect(g,'#8f97a2',26,36,204,164);
+    g.fillStyle=lin(g,0,40,0,196,[[0,'#27313b'],[0.6,'#33404c'],[1,'#3d4a56']]);g.fillRect(30,40,196,156);
+    g.save();g.beginPath();g.rect(30,40,196,156);g.clip();g.fillStyle='rgba(210,222,232,0.12)';g.beginPath();g.moveTo(70,40);g.lineTo(130,40);g.lineTo(70,196);g.lineTo(10,196);g.fill();g.restore();
+    rect(g,'rgba(0,0,0,0.40)',30,40,196,6);
+    for(const x of [30,126,222]) rect(g,'#22272d',x,40,4,156);rect(g,'#22272d',30,40,196,4);rect(g,'#22272d',30,192,196,4);rect(g,'#22272d',30,150,196,3);
+    rect(g,'rgba(255,255,255,0.16)',34,44,1,148);rect(g,'#d3d8df',26,200,204,5);}));
   TN._ftx=T;return T;
 };
 TN.Buildings.prototype.material=function(){
@@ -125,7 +137,7 @@ TN.Buildings.prototype.material=function(){
   if(!TN.SUNU) TN.SUNU={sunDir:{value:new THREE.Vector3(0,1,0)},sunK:{value:0}};
   this.mat=new THREE.ShaderMaterial({
     uniforms:Object.assign({night:{value:this.night},clean:{value:0},softN:{value:TN.SOFTNIGHT?1:0},xmas:{value:0},xt:{value:0},
-      ftA:{value:ftx[0]||null},ftB:{value:ftx[1]||null},ftC:{value:ftx[2]||null},ftD:{value:ftx[3]||null},ftE:{value:ftx[4]||null},ftOn:{value:ftx.length===5?1:0}},TN.CUTU||{},TN.SUNU,TN.SHU),
+      ftA:{value:ftx[0]||null},ftB:{value:ftx[1]||null},ftC:{value:ftx[2]||null},ftD:{value:ftx[3]||null},ftE:{value:ftx[4]||null},ftF:{value:ftx[5]||null},ftOn:{value:ftx.length===6?1:0}},TN.CUTU||{},TN.SUNU,TN.SHU),
     vertexColors:true,side:THREE.DoubleSide,extensions:{derivatives:true},
     /* (Dec 21) the map's plain copy of a building can still stand under ours (a merged map shape is hidden only once all its pieces' areas are built), its
        top 2 to 5 cm under our flat roof: past ~150 m the depth buffer could not tell them apart and the two fought, a diagonal checkerboard of our solid
@@ -147,7 +159,11 @@ TN.Buildings.prototype.material=function(){
       'uniform float night;uniform float clean;uniform float softN;uniform float xmas;uniform float xt;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;',
       'float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
       '#include <packing>',
-      'uniform sampler2D ftA;uniform sampler2D ftB;uniform sampler2D ftC;uniform sampler2D ftD;uniform sampler2D ftE;uniform float ftOn;',
+      'uniform sampler2D ftA;uniform sampler2D ftB;uniform sampler2D ftC;uniform sampler2D ftD;uniform sampler2D ftE;uniform sampler2D ftF;uniform float ftOn;',
+      /* (Dec 22) anti-aliased window rectangle and line coverage for far facades: a pixel's footprint w (in bays or floors) is box-filtered, so a pane or a
+         mullion smaller than a pixel turns to its true average instead of shimmering; lines are kept about a pixel wide so floors stay readable far away */
+      'float tnBox(float t,float a,float b,float w){w=clamp(w,1e-4,1.0);return clamp((min(t+0.5*w,b)-max(t-0.5*w,a))/w,0.0,1.0);}',
+      'float tnLine(float t,float hw,float w){float d=abs(fract(t+0.5)-0.5);float h=max(hw,0.5*min(w,0.5));return 1.0-smoothstep(h-0.5*w,h+0.5*w,d);}',
       'uniform sampler2D shMap;uniform float shK;uniform vec2 shTx;varying vec4 vShC;',
       '#if __VERSION__>=300',
       '#define TXG(s,u,a,b) textureGrad(s,u,a,b)',
@@ -176,9 +192,9 @@ TN.Buildings.prototype.material=function(){
          distance so it never shimmers, and is a little stronger in the Clean view so the lighter walls don't wash it out */
       '  float lod=1.0-smoothstep(70.0,260.0,length(cameraPosition-vCutW));float fd=lod*(1.0+0.3*clean);',
       '  vec3 nn=normalize(vN);',
-      /* (Dec 20) tall buildings keep their facade detail out to 450 m (full to 350 m, gone by 480 m): seen from the Champlain Bridge the
+      /* (Dec 20) tall buildings keep their facade detail out to 650 m (Dec 22: full to 560 m, gone by 700 m; was 350-480 m): seen from the Champlain Bridge the
          towers of Nuns' Island must not turn into plain blocks. Lines get a little wider with the distance so they never shimmer. */
-      '  float dcam=length(cameraPosition-vCutW);float lodT=1.0-smoothstep(350.0,480.0,dcam);float pw=dcam*0.0012;',
+      '  float dcam=length(cameraPosition-vCutW);float lodT=1.0-smoothstep(560.0,700.0,dcam);float pw=dcam*0.0012;',
       /* roofs and plain faces (z < 0): z < -1.5 is a sloped roof, -1.5 and up a flat roof, and the sides of a parapet or rooftop box */
       '  if(vUv.z<0.0){',
       '    vec3 rc=wall;',
@@ -215,29 +231,47 @@ TN.Buildings.prototype.material=function(){
       '  float zr=floor(vUv.z+0.5);float band=floor(zr/1000.0);float off=step(0.5,band)*step(band,1.5);float store=step(2.5,band);float pan=step(1.5,band)*(1.0-store);',
       '  float tall=max(off,pan*step(17.5,(vUv.z-zr)/0.015));float fdT=mix(fd,lodT*(1.0+0.3*clean),tall);float lodW=mix(lod,lodT,tall);',
       '  float sd=zr-band*1000.0;',
-      /* (Dec 22) seeds 4000-8999: one of the five painted facades (4 limestone, 5 heritage brick, 6 glass curtain wall, 7 charcoal, 8 residential) */
+      /* (Dec 22) seeds 4000-9999: one of the six painted facades (4 limestone, 5 heritage brick, 6 glass curtain wall, 7 charcoal, 8 residential, 9 concrete) */
       '  vec3 res;',
       '  if(band>3.5&&ftOn>0.5){',
       '    float st=band-4.0;vec3 tx;',
-      '    if(st<0.5) tx=TXG(ftA,ftu,ftx,fty).rgb;else if(st<1.5) tx=TXG(ftB,ftu,ftx,fty).rgb;else if(st<2.5) tx=TXG(ftC,ftu,ftx,fty).rgb;else if(st<3.5) tx=TXG(ftD,ftu,ftx,fty).rgb;else tx=TXG(ftE,ftu,ftx,fty).rgb;',
+      '    if(st<0.5) tx=TXG(ftA,ftu,ftx,fty).rgb;else if(st<1.5) tx=TXG(ftB,ftu,ftx,fty).rgb;else if(st<2.5) tx=TXG(ftC,ftu,ftx,fty).rgb;else if(st<3.5) tx=TXG(ftD,ftu,ftx,fty).rgb;else if(st<4.5) tx=TXG(ftE,ftu,ftx,fty).rgb;else tx=TXG(ftF,ftu,ftx,fty).rgb;',
+      '    vec2 bq=vec2(fract(vUv.x/2.8),fract(vUv.y/3.4));vec2 bc=vec2(floor(vUv.x/2.8),floor(vUv.y/3.4));',
+      '    vec4 wr=st<0.5?vec4(0.17,0.83,0.27,0.88):(st<1.5?vec4(0.33,0.67,0.23,0.80):(st<2.5?vec4(0.0,1.0,0.12,1.0):(st<3.5?vec4(0.06,0.94,0.22,0.91):(st<4.5?vec4(0.2,0.8,0.13,0.82):vec4(0.12,0.88,0.23,0.84)))));',
+      /* (Dec 22) far facades: once a bay is under ~16 pixels the texture's mipmaps blur it to one flat colour, so the window grid is redrawn from
+         its layout with pixel-footprint anti-aliasing (tnBox, tnLine): dark panes in light stone, concrete and brick; bright silver mullions every
+         1.4 m and floor-slab lines on the glass; full from about 4 pixels a bay, kept out to 650 m (gone by 760 m) */
+      '    vec2 bw=max(2.0*(abs(ftx)+abs(fty)),vec2(1e-4));float dcm=length(cameraPosition-vCutW);',
+      '    float fo=smoothstep(0.06,0.25,max(bw.x,bw.y))*(1.0-smoothstep(650.0,760.0,dcm));',
+      '    if(fo>0.001){',
+      '      float wcv=tnBox(bq.x,wr.x,wr.y,bw.x)*tnBox(bq.y,wr.z,wr.w,bw.y);float slab=tnLine(vUv.y/3.4,0.025,bw.y);vec3 ov;',
+      '      if(st>1.5&&st<2.5){float mu=max(tnLine(vUv.x/1.4,0.03,2.0*bw.x),tnLine(vUv.y/3.4,0.045,bw.y));ov=mix(vec3(0.27,0.35,0.43),vec3(0.78,0.81,0.84),mu);}',
+      '      else{vec3 fw=st<0.5?vec3(0.86,0.83,0.77):(st<1.5?vec3(0.60,0.36,0.29):(st<3.5?vec3(0.25,0.27,0.30):(st<4.5?vec3(0.66,0.50,0.38):vec3(0.77,0.80,0.84))));',
+      '        vec3 fg=st>2.5&&st<3.5?vec3(0.11,0.13,0.16):vec3(0.15,0.19,0.24);',
+      '        ov=mix(fw,fg,wcv);ov=mix(ov,st>2.5&&st<3.5?vec3(0.40,0.42,0.45):fw*0.72,slab*0.6);',
+      /* white-trimmed window frames on heritage brick */
+      '        if(st>0.5&&st<1.5) ov=mix(ov,vec3(0.92,0.91,0.88),0.5*max(tnBox(bq.x,wr.x-0.05,wr.y+0.05,bw.x)*tnBox(bq.y,wr.z-0.04,wr.w+0.04,bw.y)-wcv,0.0));}',
+      '      tx=mix(tx,ov,fo*0.88);}',
+      /* per building: limestone in warm cream or a greyer stone, charcoal in slate or anodized bronze, each a touch lighter or darker */
+      '    float tv=hh(vec2(sd,23.0));',
+      '    if(st<0.5) tx*=mix(vec3(1.0),vec3(0.94,0.93,0.92),step(0.5,tv));',
+      '    else if(st>2.5&&st<3.5) tx*=mix(vec3(1.0),vec3(1.14,1.02,0.90),step(0.55,tv));',
       '    tx*=0.93+0.14*hh(vec2(sd,11.0));',
       '    vec3 w2=mix(tx,mix(tx,vec3(0.93,0.92,0.89),0.12),clean)*sh*(1.0-0.62*night);w2=mix(w2,w2*vec3(0.86,0.9,1.25)+vec3(0.03,0.03,0.07),night*softN);',
       /* the glass of each window (from the painted layout), for the sky reflection by day and the lit rooms at night */
-      '    vec2 bq=vec2(fract(vUv.x/2.8),fract(vUv.y/3.4));vec2 bc=vec2(floor(vUv.x/2.8),floor(vUv.y/3.4));',
-      '    vec4 wr=st<0.5?vec4(0.17,0.83,0.27,0.88):(st<1.5?vec4(0.33,0.67,0.23,0.80):(st<2.5?vec4(0.0,1.0,0.12,1.0):(st<3.5?vec4(0.06,0.94,0.22,0.91):vec4(0.2,0.8,0.13,0.82))));',
       '    float wm=step(wr.x,bq.x)*step(bq.x,wr.y)*step(wr.z,bq.y)*step(bq.y,wr.w);',
-      '    float ofc=step(1.5,st)*step(st,3.5);vec2 lc2=(st>1.5&&st<2.5)?vec2(floor(vUv.x/0.7),bc.y):bc;',
+      '    float ofc=max(step(1.5,st)*step(st,3.5),step(4.5,st));vec2 lc2=(st>1.5&&st<2.5)?vec2(floor(vUv.x/0.7),bc.y):bc;',
       '    float lit=step(hh(lc2+vec2(sd,sd*1.7)),mix(0.36,0.55,ofc));float r=hh(lc2*1.37+vec2(sd*0.31,sd*2.3));',
       '    vec3 lc=ofc>0.5?(r<0.35?vec3(1.0,0.93,0.78):(r<0.75?vec3(0.84,0.90,1.0):vec3(1.0,0.77,0.36))):(r<0.55?vec3(1.0,0.77,0.36):(r<0.85?vec3(1.0,0.93,0.78):vec3(0.89,0.55,0.25)));',
       '    lc*=0.7+0.3*hh(lc2+vec2(sd*3.1,5.0));',
       '    vec3 vw=normalize(cameraPosition-vCutW);float fr=pow(1.0-abs(dot(vw,nn)),2.5);',
-      '    w2=mix(w2,vec3(0.70,0.82,0.93)*sh,(0.04+0.22*fr+0.10*step(1.5,st)*step(st,2.5))*(1.0-night)*wm*(1.0-clean*0.5));',
+      '    w2=mix(w2,vec3(0.72,0.77,0.82)*sh,(0.04+0.18*fr+0.05*step(1.5,st)*step(st,2.5))*(1.0-night)*wm*(1.0-clean*0.5));',
       '    w2=mix(w2,mix(vec3(0.07,0.08,0.11),lc,lit)*(0.55+0.45*smoothstep(0.05,0.35,dot(tx,vec3(0.33)))),wm*night*0.92);',
       /* limestone and charcoal towers: a tall glass lobby on the ground floor, under a stone or metal trim band */
       '    float eh3=(vUv.z-zr)/0.015;',
-      '    if((st<0.5||(st>2.5&&st<3.5))&&vUv.y<3.4&&eh3>9.0){',
+      '    if((st<0.5||(st>2.5&&st<3.5)||st>4.5)&&vUv.y<3.4&&eh3>9.0){',
       '      float lf=fract(vUv.x/2.8);float gx=step(0.05,lf)*step(lf,0.95)*step(0.25,vUv.y)*step(vUv.y,2.95);',
-      '      vec3 trim=(st<0.5?vec3(0.80,0.75,0.66):vec3(0.62,0.60,0.56))*sh*(1.0-0.62*night);',
+      '      vec3 trim=(st<0.5?vec3(0.82,0.79,0.73):(st>4.5?vec3(0.70,0.73,0.77):vec3(0.62,0.60,0.56)))*sh*(1.0-0.62*night);',
       '      vec3 lg=mix(vec3(0.06,0.08,0.10),vec3(0.22,0.28,0.33),0.4*(vUv.y/3.0)*(1.0-night));lg=mix(lg,vec3(1.0,0.86,0.6)*0.8,night*0.85);',
       '      w2=mix(trim*mix(0.85,1.0,step(3.05,vUv.y)),lg,gx);}',
       '    res=w2;',
@@ -251,10 +285,10 @@ TN.Buildings.prototype.material=function(){
       '    cwl=max(step(mu,mw),max(step(fl,fw),step(fl,max(0.12,fw*3.0))*0.55));',
       '    vec3 vw=normalize(cameraPosition-vCutW);float fr=pow(1.0-abs(dot(vw,nn)),2.5);',
       '    float gh=clamp(vUv.y/250.0,0.0,1.0);',
-      '    vec3 sky=mix(vec3(0.55,0.66,0.80),vec3(0.82,0.90,0.98),gh)*sh;',
+      '    vec3 sky=mix(vec3(0.60,0.66,0.72),vec3(0.80,0.84,0.88),gh)*sh;',
       '    wall=mix(wall,sky,(0.10+0.22*fr+0.12*gh)*(1.0-night));',
       /* a glass tower never reads as brick: whatever colour the map data gave the wall, it is pulled toward glass blue-grey */
-      '    wall=mix(wall,vec3(0.40,0.50,0.62)*sh*(1.0-0.62*night),0.45);',
+      '    wall=mix(wall,vec3(0.30,0.39,0.47)*sh*(1.0-0.62*night),0.45);',
       '  }else if(pan>0.5){',
       /* mid-rise: concrete or stone panels, joints between the window bays and at each floor, each panel a touch different */
       '    float jx=fract(vUv.x/3.2);float jy=fract(vUv.y/3.0);',
@@ -610,16 +644,17 @@ TN.Buildings.prototype.palette=function(H,seed,area,cls){
   if(cls===1) return pick(TN.Buildings.HOME);
   if(cls===2) return pick(TN.Buildings.APT);
   if(cls===3) return pick(['#E8E1CF','#D9D2BF','#C9B496','#EDE7D8','#DCCFB4']);
-  if(cls===4) return pick(['#5D738A','#C9B496','#7088A0','#E8E1CF']);
+  if(cls===4) return pick(['#DDD6C8','#C5CBD4','#4C6378','#CFC7B8','#B4BCC7']);
   if(cls===5) return pick(['#C9B496','#D6C8AC','#E8E1CF']);
   if(cls===6) return pick(['#A34B38','#C9B496','#B25A44','#D6C8AC']);
   if(cls===7) return pick(['#E8E1CF','#D9D2BF','#C9B496']);
   if(cls===8) return pick(['#C9B496','#D6C8AC']);
   /* low but large (a mall, a warehouse, a school): concrete/beige, not house brick */
-  if(H<=13&&area>900) return pick(['#E8E1CF','#C9B496','#D9D2BF','#5D738A']);
+  if(H<=13&&area>900) return pick(['#E8E1CF','#C9B496','#D9D2BF','#C5CBD4']);
   if(H<=13) return pick(area<450?TN.Buildings.HOME:TN.Buildings.APT);
-  if(H<=32) return pick(['#E8E1CF','#C9B496','#5D738A','#D9D2BF','#A34B38']);
-  return pick(['#5D738A','#6E8499','#7A90A6','#5D738A']);
+  /* (Dec 22) mid- and high-rise: cream limestone, silver-grey concrete, steel-slate glass, charcoal or bronze, terracotta brick (never baby blue) */
+  const hr=(seed*7919+13)%100;
+  return hr<30?pick(['#DDD6C8','#CFC7B8']):hr<55?pick(['#C5CBD4','#B4BCC7']):hr<75?pick(['#4C6378','#3E5569']):hr<90?pick(['#3A4048','#4A433D']):pick(['#9B5A49','#8C4E3E']);
 };
 TN.inRing=TN.inRing||function(x,z,R){let c=false;for(let i=0,j=R.length-1;i<R.length;j=i++){const a=R[i],b=R[j];if((a[1]>z)!==(b[1]>z)&&x<(b[0]-a[0])*(z-a[1])/((b[1]-a[1])||1e-9)+a[0]) c=!c;}return c;};
 /* (Dec 21) is a building (middle cx,cz, ring) left out by one hide area h (a landmark model, a gas station canopy)? Its middle within h.r; or, for a
@@ -721,14 +756,21 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
      (9 m, 150 m2) heritage or residential brick. Houses, sheds and storefronts keep their own drawn walls. */
   let fac=-1;
   if(!tiny&&!storeWall){const hs=(seed*7919+13)%100;
-    if(glassT) fac=b.sky?2:(hs<50?2:hs<80?3:0);
-    else if(panelWall) fac=reddish?1:(wallE>=18?(hs<40?0:hs<70?3:4):((mcls===1||mcls===2)?(hs<55?4:1):(hs<35?0:hs<65?4:hs<85?1:3)));
+    /* (Dec 22) mid- and high-rise (18 m and up): about 30 % cream limestone, 25 % silver-grey concrete, 20 % steel-slate glass, 15 % charcoal or bronze,
+       10 % heritage terracotta brick; a wall colour from the data picks the nearest of them instead (red: brick, very dark: charcoal, blue-grey: glass,
+       neutral grey: concrete, anything else: limestone) */
+    const mix5=()=>hs<30?0:hs<55?5:hs<75?2:hs<90?3:1;
+    const dataFac=()=>{const L=(col[0]+col[1]+col[2])/3,sp=Math.max(col[0],col[1],col[2])-Math.min(col[0],col[1],col[2]);
+      return reddish?1:L<0.3?3:(col[2]>col[0]*1.12&&L<0.6)?2:sp<0.07?5:0;};
+    const hasWC=!!(M&&M.wc>=0);
+    if(glassT) fac=b.sky?2:(hasWC?dataFac():mix5());
+    else if(panelWall) fac=wallE>=18?(hasWC?dataFac():mix5()):reddish?1:((mcls===1||mcls===2)?(hs<55?4:1):(hs<30?0:hs<50?5:hs<70?4:hs<88?1:3));
     else if(wallE>=9&&(mcls===0||mcls===2)&&wholeArea>=150) fac=hs<50?1:4;}
   const wallS=tiny?-1:seed+(fac>=0?(4+fac)*1000:glassT?1000:storeWall?3000:panelWall?2000:0)+Math.min(0.4,(top-vb)*0.015);
   /* (a tall building the map data coloured brick red is not painted brick red: its wall colour is turned to concrete grey) */
   /* (Dec 22) every glass piece of a tower (shaft, setbacks, crown) in the same tower glass tones, and its floors and mullions counted from the ground,
      so an upper tier lines up with the shaft below instead of starting its own pattern */
-  const wcol=glassT&&!(M&&M.wc>=0)?TN.hex(['#5D738A','#6E8499','#7A90A6','#647A90'][seed%4]):(wallE>=18&&reddish)?(()=>{const m=Math.max(0.6,(col[0]+col[1]+col[2])/3);return [m*1.04,m*1.02,m*0.98];})():col;
+  const wcol=glassT&&!(M&&M.wc>=0)?TN.hex(['#4C6378','#3E5569','#4C6378','#3E5569'][seed%4]):(wallE>=18&&reddish)?(()=>{const m=Math.max(0.6,(col[0]+col[1]+col[2])/3);return [m*1.04,m*1.02,m*0.98];})():col;
   let run=0;
   for(let i=0;i<n;i++){
     const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
@@ -836,7 +878,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     /* (Dec 22) mid and high-rise (10 m and up, not a storefront): a crisp cornice sticking out 0.42 m (0.22 m of metal on a glass tower) at the
        roofline, with a shaded underside, and a 1 m parapet with an inner face and a cap, in stone, brick trim or metal to suit the facade */
     const corn=!lite&&!tiny&&b.H>=10&&!storeWall&&n<=80,parH=corn?1.0:0.5;
-    const ccol=corn?TN.hex(glassT&&fac!==0&&fac!==3?'#a9b2ba':fac===3?'#5b6067':(fac===1||fac===4)?'#d6cbb6':'#e0d6c2'):rc;
+    const ccol=corn?TN.hex(fac===2||(glassT&&fac<0)?'#a9b2ba':fac===3?'#5b6067':fac===5?'#c3c9d1':(fac===1||fac===4)?'#d6cbb6':'#e0d9cc'):rc;
     for(let i=0;i<n&&!lite;i++){const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
       quadWall(a,c,top,top+parH,r2,len,corn?-1.25:-1,corn?ccol:rc);r2+=len;}
     if(corn){
@@ -846,7 +888,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
         const n1x=(p[1]-a[1])/l1,n1z=-(p[0]-a[0])/l1,n2x=(c[1]-p[1])/l2,n2z=-(c[0]-p[0])/l2;
         let mx=n1x+n2x,mz=n1z+n2z;const ml=Math.hypot(mx,mz);if(ml<1e-3){mx=n2x;mz=n2z;}else{mx/=ml;mz/=ml;}
         const k=d/Math.max(0.5,mx*n2x+mz*n2z);return [p[0]+mx*k,p[1]+mz*k];});
-      const d=glassT&&fac!==0&&fac!==3?0.22:0.42,t0=top-(glassT?0.45:0.6),t1=top+0.14,O=offR(d),I=offR(-0.28);
+      const d=fac===2||(glassT&&fac<0)?0.22:0.42,t0=top-(glassT?0.45:0.6),t1=top+0.14,O=offR(d),I=offR(-0.28);
       const flat=(p,q,r,s,y,ny,cc)=>{const i0=V(p[0],y,p[1],0,ny,0,0,0,-1.25,cc),i1=V(q[0],y,q[1],0,ny,0,0,0,-1.25,cc),i2=V(r[0],y,r[1],0,ny,0,0,0,-1.25,cc),i3=V(s[0],y,s[1],0,ny,0,0,0,-1.25,cc);G.i.push(i0,i1,i2,i0,i2,i3);};
       let u3=0;
       for(let i=0;i<n;i++){const j=(i+1)%n,a=out[i],c=out[j],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
