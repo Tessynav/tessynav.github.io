@@ -124,6 +124,7 @@ TN.Shadows.prototype.update=function(lng,lat,car){
     /* (Nov 23) sun-lit walls: the same sun for the detailed buildings, and for the map's own far buildings */
     try{const S=TN.settings||{},sk=S.sunWalls===false?0:up*(1-night)*(1-0.7*(w.cloud||0))*((w.rain||0)>0.2?0.3:1)*((w.fog||0)>0.3?0.4:1);
       const az=sp.az*Math.PI/180,el=Math.max(0,sp.el)*Math.PI/180;
+      if(!TN.SUNU) TN.SUNU={sunDir:{value:new THREE.Vector3(0,1,0)},sunK:{value:0}};   /* (Dec 22: made here if the buildings' material isn't yet, so the first sun is never lost: it stayed straight overhead for 30 s, flattening every sun shadow) */
       if(TN.SUNU){TN.SUNU.sunDir.value.set(Math.sin(az)*Math.cos(el),Math.sin(el),-Math.cos(az)*Math.cos(el)).normalize();TN.SUNU.sunK.value=sk;}
       const map=this.scene.map;if(map&&map.setLight){const sun=sk>0.05,pos=sun?[1.4,sp.az,Math.max(15,Math.min(55,90-sp.el))]:[1.15,210,30];
         const key=pos.map(v=>Math.round(v)).join(',');if(key!==this.lightKey){this.lightKey=key;map.setLight({anchor:sun?'map':'viewport',position:pos,intensity:sun?0.45+0.2*sk:0.5});}}}catch(e){}   /* (Dec 22: lit from at most 55 degrees off vertical, so the plain far roofs stay light like ours at a low winter sun, not grey) */
