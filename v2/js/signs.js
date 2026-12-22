@@ -347,11 +347,11 @@ TN.BusStop.dispose=function(g,scene){
   for(const x of own){try{if(x.isMaterial){x.dispose();}else if(x.dispose) x.dispose();}catch(e){}}
 };
 
-/* the map's own bus stops (poi layer): 260 m around the car and the camera centre, nearest 25; the stops buses.js (STM) already draws are left to it */
-TN.Signs.BUS_R=260;TN.Signs.BUS_MAX=25;
+/* the map's own bus stops (poi layer): 400 m around the car and the camera centre, nearest 30; the stops buses.js (STM) already draws are left to it */
+TN.Signs.BUS_R=400;TN.Signs.BUS_MAX=30;
 TN.Signs.prototype.updateBus=function(now){
   if(now-this.busT<1500) return;this.busT=now;
-  const S=this.scene,map=S.map,car=this.track.car;if(!map||!car||!TN.srcFeat) return;
+  const S=this.scene,map=S.map,tc=this.track&&this.track.car,car=tc&&tc.x!=null?tc:null;if(!map||!S.three||!TN.srcFeat) return;
   let cc=null;try{const mc=map.getCenter(),q=TN.toLocal(mc.lng,mc.lat);cc={x:q[0],z:q[1]};}catch(e){}
   const R=TN.Signs.BUS_R,cand=[];let fs=null;try{fs=TN.srcFeat(map,'poi');}catch(e){}
   const stm=[];try{if(TN.buses&&TN.buses.stops) for(const g of TN.buses.stops.values()) stm.push([g.position.x,g.position.z]);}catch(e){}
@@ -360,7 +360,7 @@ TN.Signs.prototype.updateBus=function(now){
     const p=f.properties||{},g=f.geometry;if(!g||g.type!=='Point') continue;
     if(!(p.class==='bus'||p.subclass==='bus_stop'||p.highway==='bus_stop')||p.subclass==='bus_station') continue;
     const q=TN.toLocal(g.coordinates[0],g.coordinates[1]);
-    let d=Math.hypot(q[0]-car.x,q[1]-car.z);if(cc) d=Math.min(d,Math.hypot(q[0]-cc.x,q[1]-cc.z));
+    let d=car?Math.hypot(q[0]-car.x,q[1]-car.z):1e9;if(cc) d=Math.min(d,Math.hypot(q[0]-cc.x,q[1]-cc.z));
     if(d>R) continue;
     if(stm.some(s=>Math.hypot(s[0]-q[0],s[1]-q[1])<30)) continue;   /* (buses.js draws this one) */
     if(seen.some(s=>Math.hypot(s[0]-q[0],s[1]-q[1])<6)) continue;seen.push(q);

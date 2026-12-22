@@ -1512,7 +1512,7 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
     yield* pause();
   }
   /* (Dec 21) green bike crossings where a cycle track crosses a street */
-  if(this.cycles&&this.cycles.size){try{this.drawBikeCrossings(L,cb,inCell);}catch(e){}yield* pause();}
+  if(this.cycles&&this.cycles.size){try{this.drawBikePaths(L,cb,inCell);}catch(e){}try{this.drawBikeCrossings(L,cb,inCell);}catch(e){}yield* pause();}
   const sigDone=new Set();let nmk=0;
   if(this.marks) for(const m of this.marks.values()){
     if(++nmk%2000===0) yield* pause();
@@ -3189,6 +3189,34 @@ TN.Net.prototype.drawBusLanes=function(L,w,a,b,P,N,H,hwJ){
       const hw=TN.width(w)/2,o=e*(hw-lw/2),cx=pm[0]+lx*o,cz=pm[1]+lz*o,y=(w.hs?w.hs[i]:0)+0.06;
       if(net.onCrossing(w,cx,cz,y-0.06,fx,fz)) continue;
       const lh=0.72*lw*1.4/3.56;TN.flatText(G,'BUS',cx,y,cz,-fz,fx,fx,fz,lh,0.2,TN.C.white,0,2.4/lh);
+    }
+  }
+};
+/* (Dec 22) the cycle tracks themselves (highway=cycleway, from the live map): a 2.4 m green ribbon along the track, in 3 m pieces. Pieces
+   on a street's asphalt are left out (the crossing band below covers them); pieces over a sidewalk are lifted onto it. */
+TN.Net.prototype.drawBikePaths=function(L,cb,inCell){
+  const G=L.mark,hw=1.2;
+  /* ground height at a point: null on a street's asphalt, the sidewalk top on a sidewalk, else just above the ground */
+  const lvl=(x,z)=>{let y=0.05;
+    this.near(x,z,3,(w,i)=>{
+      if(w.tun||w.br||w.pa||w.dw||(w.hs&&w.hs[i]>0.3)) return;
+      const p=w.pts[i],q=w.pts[i+1],dx=q[0]-p[0],dz=q[1]-p[1],l2=dx*dx+dz*dz||1,t=Math.max(0,Math.min(1,((x-p[0])*dx+(z-p[1])*dz)/l2));
+      const d=Math.hypot(x-p[0]-dx*t,z-p[1]-dz*t),rw=TN.width(w)/2;
+      if(d<rw-0.2&&!/service|parking/.test(w.cls||'')){y=null;return true;}
+      if(TN.WALK[w.cls]&&!w.ramp&&d<rw+2.4&&y!==null) y=0.165;});
+    return y;};
+  for(const c of this.cycles.values()){
+    if(c.bb[1]<cb[0]||c.bb[0]>cb[1]||c.bb[3]<cb[2]||c.bb[2]>cb[3]) continue;
+    const Q=c.pts;
+    for(let k=0;k<Q.length-1;k++){const A=Q[k],B=Q[k+1],dx=B[0]-A[0],dz=B[1]-A[1],sl=Math.hypot(dx,dz);if(sl<0.1) continue;
+      const ux=dx/sl,uz=dz/sl,nx=-uz*hw,nz=ux*hw,n=Math.max(1,Math.ceil(sl/3));
+      /* (each piece runs 0.6 m past its ends, so bends close without a gap) */
+      for(let m=0;m<n;m++){
+        const s0=sl*m/n,s1=sl*(m+1)/n,sm=(s0+s1)/2,mx=A[0]+ux*sm,mz=A[1]+uz*sm;if(!inCell(mx,mz)) continue;
+        const y=lvl(mx,mz);if(y===null) continue;
+        const e0=s0-(m===0?Math.min(0.6,hw):0.05),e1=s1+(m===n-1?Math.min(0.6,hw):0.05);
+        const x0=A[0]+ux*e0,z0=A[1]+uz*e0,x1=A[0]+ux*e1,z1=A[1]+uz*e1;
+        TN.quad(G,[x0+nx,y,z0+nz],[x1+nx,y,z1+nz],[x1-nx,y,z1-nz],[x0-nx,y,z0-nz],TN.BIKE_GREEN);}
     }
   }
 };

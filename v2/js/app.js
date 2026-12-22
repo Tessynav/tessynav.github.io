@@ -1033,6 +1033,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     const replayTrackingMs=replayTelemetry&&TN.replay?.play?performance.now()-t0:0;
     if(garage&&car){try{car=garage.frame(car,track.last?track.last.v:0);}catch(e){}}
     TN.prof('track',performance.now()-t0);
+    /* (Dec 22) no car position yet (no GPS fix, or browsing the map): bus stops and shelters are still drawn around the map centre */
+    if(signs&&!(car&&car.x!=null)) try{signs.updateBus(Date.now());}catch(e){}
     if(car&&car.x!=null){
       /* navigating: the car is drawn on the route path (smooth turns like Google Maps / Waze) */
       /* navigating: the car keeps its normal tracking (the same as without a route); gluing it onto the route line
