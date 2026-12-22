@@ -1606,21 +1606,44 @@ TN.Net.prototype.drawCaps=function(L,w,runs){
   for(const [a,b] of runs) for(let j=a;j<=b;j++){
     const H=w.hs?w.hs[j]:0;if(H>0.3) continue;
     if(j===0||j===n-1){
-      const c=this.capInfo(w,j);if(!c) continue;
-      TN.capFan(L.curb,c.x,c.z,0.02,0,c.hw+0.3,c.ux,c.uz,-hp,hp,C.curb);
+      const c=this.capInfo(w,j);
+      if(!c){if(j===n-1&&w.keys[0]===w.keys[n-1]) continue;}   /* (a closed loop's two ends are one node) */
+      else{
+      TN.capFan(L.curb,c.x,c.z,0.014,0,c.hw+0.3,c.ux,c.uz,-hp,hp,C.curb);
       TN.capFan(L.road,c.x,c.z,c.y,0,c.hw,c.ux,c.uz,-hp,hp,C.road);
       /* the sidewalk and curb top bent round the end (not across a road that leaves from there) */
-      if(TN.WALK[w.cls]){const sk=(x,z)=>this.nearOther(w,x,z,0.9);
+      if(TN.WALK[w.cls]&&c.dead){const sk=(x,z)=>this.nearOther(w,x,z,0.9);   /* (where other roads leave, the junction's flat ring does it) */
         TN.capFan(L.curb,c.x,c.z,0.15,c.hw+0.3,c.hw+2.3,c.ux,c.uz,-hp,hp,C.walk,sk);
         TN.capFan(L.curb,c.x,c.z,0.152,c.hw,c.hw+0.3,c.ux,c.uz,-hp,hp,C.curbtop,sk);}
-      continue;}
+      if(c.dead) continue;}}
     const all=(this.keys.get(w.keys[j])||[]).filter(([v])=>v!==w&&!v.tun&&!v.br&&!(v.hs&&Math.abs(v.hs[0]-H)>0.6));
     if(!all.length) continue;
-    /* a junction: a disc as wide as the narrowest road there (drawn by the road with the lowest id, once) */
-    if(all.some(([v])=>String(v.id)<String(w.id)||/motorway|trunk|_link/.test(v.cls||'')||v.ramp)) continue;
-    let r=TN.width(w)/2;for(const [v] of all) r=Math.min(r,TN.width(v)/2);
-    TN.capFan(L.road,P[j][0],P[j][1],H+TN.asphaltLift(w),0,r*0.98,1,0,0,Math.PI*2,C.road);
+    /* a junction (drawn once, by the road with the lowest id there) */
+    if(all.some(([v])=>String(v.id)<String(w.id)||/motorway|trunk|_link/.test(v.cls||'')||v.ramp||v.pa||v.dw)) continue;
+    this.junctionDisc(L,w,j,all,H);
   }
+};
+/* (Dec 22) round junctions, CoDriver style: at a node where streets meet, an asphalt disc as wide as the widest of them (as wide as the widest road
+   passing straight through, when one does, so it never bulges past a through street), with a 0.3 m curb top and a 2 m sidewalk ring round it where
+   the widest street has sidewalks; the ring is only laid where no road is, so a wide street running into a narrow cul-de-sac loop or a Y-split
+   flows into it with round corners and no square ends or bare notches in the sidewalk */
+TN.Net.prototype.junctionDisc=function(L,w,j,all,H){
+  const C=TN.C,x=w.pts[j][0],z=w.pts[j][1],ways=[[w,j]].concat(all);
+  let rMax=0,rThru=0,walk=null;
+  for(const [v,i] of ways){const h=TN.width(v)/2,through=i>0&&i<v.pts.length-1&&!(v.keys[0]===v.keys[v.keys.length-1]&&i===0);
+    if(h>rMax){rMax=h;walk=TN.WALK[v.cls]?v:null;}if(through&&h>rThru) rThru=h;}
+  /* (two pieces of one street simply carrying on, same width: nothing to fill) */
+  if(ways.length===2){const [a,ia]=ways[0],[b,ib]=ways[1];
+    const d=(v,i)=>{const k=i===0?1:i===v.pts.length-1?v.pts.length-2:i+1,dx=v.pts[k][0]-x,dz=v.pts[k][1]-z,l=Math.hypot(dx,dz)||1;return [dx/l,dz/l];};
+    const da=d(a,ia),db=d(b,ib);if(da[0]*db[0]+da[1]*db[1]<-0.97&&Math.abs(TN.width(a)-TN.width(b))<0.5) return;}
+  const r=rThru>0?Math.min(rMax,rThru):rMax,full=Math.PI*2;
+  TN.capFan(L.road,x,z,H+TN.asphaltLift(w)+0.004,0,r,1,0,0,full,C.road);
+  /* the curb top and the sidewalk ring lie flat UNDER the asphalt (y 0.02): every road leaving the junction covers them exactly, so they show only
+     where there is no road (the corners, a splitter island's nose), as one smooth round edge with no jagged steps */
+  if(walk&&H<=0.3&&!w.ramp&&!w.br){
+    TN.capFan(L.curb,x,z,0.02,r,r+0.3,1,0,0,full,C.curbtop);
+    TN.capFan(L.curb,x,z,0.018,r+0.3,r+2.3,1,0,0,full,C.walk);
+  }else TN.capFan(L.curb,x,z,0.02,0,r+0.3,1,0,0,full,C.curb);
 };
 /* round caps of other roads at this road's ends (the sidewalk of a cul-de-sac's loop stops where the street's round end begins) */
 TN.Net.prototype.capsTouching=function(w){
@@ -1641,12 +1664,21 @@ TN.Net.prototype.drawWalks=function(L,w,runs){
       const hw=u=>(WJ[i]+(WJ[i+1]-WJ[i])*u)/2+0.3;
       for(const sd of [1,-1]){
         const m=pt(um),q=nn(um),o=sd*(hw(um)+ww/2);
-        if(this.nearOther(w,m[0]+q[0]*o,m[1]+q[1]*o,1.3)) continue;
-        if(caps.length&&caps.some(c=>Math.hypot(m[0]+q[0]*o-c.x,m[1]+q[1]*o-c.z)<c.hw+1.6)) continue;   /* (inside another road's round end) */
+        const nearCap=caps.length?caps.filter(c=>Math.hypot(m[0]+q[0]*o-c.x,m[1]+q[1]*o-c.z)<c.hw+ww+len/n+1):null;
+        if(!(nearCap&&nearCap.length)&&this.nearOther(w,m[0]+q[0]*o,m[1]+q[1]*o,1.3)) continue;
         const v=(u,off,h)=>{const p=pt(u),c=nn(u);return [p[0]+c[0]*sd*off,h,p[1]+c[1]*sd*off];};
-        TN.quad(L.curb,v(u0,hw(u0),y),v(u1,hw(u1),y),v(u1,hw(u1)+ww,y),v(u0,hw(u0)+ww,y),TN.C.walk);
-        TN.quad(L.curb,v(u0,hw(u0)-0.3,y+0.002),v(u1,hw(u1)-0.3,y+0.002),v(u1,hw(u1),y+0.002),v(u0,hw(u0),y+0.002),TN.C.curbtop);
-        TN.quad(L.curb,v(u0,hw(u0)-0.3,0.03),v(u1,hw(u1)-0.3,0.03),v(u1,hw(u1)-0.3,y),v(u0,hw(u0)-0.3,y),TN.C.post);
+        const piece=(s0,s1)=>{
+          TN.quad(L.curb,v(s0,hw(s0),y),v(s1,hw(s1),y),v(s1,hw(s1)+ww,y),v(s0,hw(s0)+ww,y),TN.C.walk);
+          TN.quad(L.curb,v(s0,hw(s0)-0.3,y+0.002),v(s1,hw(s1)-0.3,y+0.002),v(s1,hw(s1),y+0.002),v(s0,hw(s0),y+0.002),TN.C.curbtop);
+          TN.quad(L.curb,v(s0,hw(s0)-0.3,0.03),v(s1,hw(s1)-0.3,0.03),v(s1,hw(s1)-0.3,y),v(s0,hw(s0)-0.3,y),TN.C.post);};
+        /* (Dec 22) by another road's round end: cut in 0.5 m steps, only what stays off its asphalt disc is kept (the flat ring under it shows
+           the rest), so an island's nose follows the round end instead of stopping square */
+        if(nearCap&&nearCap.length){const off=(s,k)=>v(s,k,0),outs=(s)=>[off(s,hw(s)-0.3),off(s,hw(s)+ww)].every(p=>nearCap.every(c=>Math.hypot(p[0]-c.x,p[2]-c.z)>c.hw+0.05));
+          const st=Math.max(1,Math.ceil(len/n/0.5));
+          for(let s=0;s<st;s++){const s0=u0+(u1-u0)*s/st,s1=u0+(u1-u0)*(s+1)/st;if(!(outs(s0)&&outs(s1))) continue;
+            const mm=v((s0+s1)/2,hw((s0+s1)/2)+ww/2,0);if(this.nearOther(w,mm[0],mm[2],0.3)) continue;piece(s0,s1);}
+          continue;}
+        piece(u0,u1);
       }
     }
   }
@@ -3640,7 +3672,13 @@ TN.Net.prototype.drawWay=function(L,w,runs){
        there is snow on the ground (hidden otherwise). Not in tunnels, not on the narrowest lanes. */
     if(L.trk&&!w.tun&&W>=4.5){const nL=w.lanes||Math.max(1,Math.round(W/3.4)),dyT=0.05+(w.ramp?rk*0.004-0.002:rk*0.004)+(Math.abs(w.id|0)%2)*0.001;
       for(let k=0;k<nL;k++){const c=j=>-hwJ(j)+(k+0.5)*WJ[j]/nL;
-        for(const sd of [-0.78,0.78]) strip(L.trk,a,b,j=>c(j)+sd+0.21,j=>c(j)+sd-0.21,dyT,[1,1,1]);}}
+        for(const sd of [-0.78,0.78]) strip(L.trk,a,b,j=>c(j)+sd+0.21,j=>c(j)+sd-0.21,dyT,[1,1,1]);}
+      /* (Dec 22) where the street ends round (a cul-de-sac neck, a Y-split), the tracks run on into the round end and taper to a point instead of stopping square */
+      for(const j of [a,b]) if((j===0||j===P.length-1)&&net.capInfo){let cp=null;try{cp=net.capInfo(w,j);}catch(e){}if(!cp) continue;
+        for(let k=0;k<nL;k++){const c=-hwJ(j)+(k+0.5)*WJ[j]/nL;
+          for(const sd of [-0.78,0.78]){const o=c+sd,bx=P[j][0]+N[j][0]*o,bz=P[j][1]+N[j][1]*o,tl=Math.min(cp.hw*0.9,4)*(1-Math.abs(o)/(cp.hw+1)*0.5);
+            const tx=bx+cp.ux*tl-N[j][0]*o*0.35,tz=bz+cp.uz*tl-N[j][1]*o*0.35;
+            TN.quad(L.trk,[bx+N[j][0]*0.21,dyT,bz+N[j][1]*0.21],[tx,dyT,tz],[tx,dyT,tz],[bx-N[j][0]*0.21,dyT,bz-N[j][1]*0.21],[1,1,1]);}}}}
     /* (Dec 21) reserved bus lanes: painted first, so the lane lines lie on top of them */
     if(this.busLanes&&this.busLanes.has(w.id)&&!w.tun) try{this.drawBusLanes(L,w,a,b,P,N,H,hwJ);}catch(e){}
     if(w.ow){

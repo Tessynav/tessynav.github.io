@@ -50,12 +50,12 @@ self.onmessage=e=>{const m=e.data;
       net._sg=out.length?net.segGrid([Math.min(a[0],b[0])-20,Math.max(a[0],b[0])+20,Math.min(a[1],b[1])-20,Math.max(a[1],b[1])+20]):null;
       T2.shadows=m.shadows&&T2.Shadows?{addBuilding:T2.Shadows.prototype.addBuilding}:null;
       const ctx={scene:{map:null},net:net,overRem:T2.Buildings.prototype.overRem,crossesRoad:T2.Buildings.prototype.crossesRoad,palette:T2.Buildings.prototype.palette};
-      const G={p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0}};
+      const G={p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0},dw:[]};
       for(const bd of out) T2.Buildings.prototype.addBuilding.call(ctx,G,bd,null);
       net._sg=null;
       const big=G.cnt>65535,R={cnt:G.cnt,n:out.length,p:new Float32Array(G.p),nm:new Float32Array(G.n),c:new Float32Array(G.c),w:new Float32Array(G.w),i:big?new Uint32Array(G.i):new Uint16Array(G.i),
-        s:{cnt:G.s.cnt,p:new Float32Array(G.s.p),h:new Float32Array(G.s.h),i:G.s.cnt>65535?new Uint32Array(G.s.i):new Uint16Array(G.s.i)}};
-      self.postMessage({t:'bld',k:m.k,id:m.id,R:R},[R.p.buffer,R.nm.buffer,R.c.buffer,R.w.buffer,R.i.buffer,R.s.p.buffer,R.s.h.buffer,R.s.i.buffer]);
+        dw:new Float32Array(G.dw),s:{cnt:G.s.cnt,p:new Float32Array(G.s.p),h:new Float32Array(G.s.h),i:G.s.cnt>65535?new Uint32Array(G.s.i):new Uint16Array(G.s.i)}};
+      self.postMessage({t:'bld',k:m.k,id:m.id,R:R},[R.dw.buffer,R.p.buffer,R.nm.buffer,R.c.buffer,R.w.buffer,R.i.buffer,R.s.p.buffer,R.s.h.buffer,R.s.i.buffer]);
     }else if(m.t==='cell'){
       const g=net.buildCellJob(m.x,m.y);let r;do{r=g.next();}while(!r.done);net._sg=null;
       const L=r.value,out={lamps:L.lamps||[],drivable:T.packDrivable(L)},tr=[out.drivable.spans.buffer];

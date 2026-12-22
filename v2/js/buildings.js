@@ -719,6 +719,8 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   const seed=(b.id!=null&&!b.idShared)?(Math.abs(Math.floor(Number(b.id)))%997)+1:(()=>{let sx=0,sz=0;for(const p of ring){sx+=p[0];sz+=p[1];}sx/=ring.length;sz/=ring.length;
     const h=Math.abs(Math.sin(sx*12.9898+sz*78.233+area*0.37)*43758.5453);return Math.floor((h-Math.floor(h))*997)+1;})();
   const wholeArea=Math.max(area,b.wa||0),pieces=b.parts||1;
+  /* (Dec 22) a detached house gets a driveway to its street when none is mapped */
+  if(G.dw&&!b.sky&&b.B<1&&!tiny&&wholeArea<280&&b.H<=10) try{TN.houseDriveway(this.net,ring,G.dw,seed);}catch(e){}
   const M=b.m||null;
   const col=TN.hex(M&&M.wc>=0?TN.rgbHex(M.wc):tiny?'#9a9ea3':this.palette(b.H,seed,wholeArea,M?M.cls:0));
   /* a roof shape from the data: the walls stop where the roof starts (the building's height includes its roof) */
@@ -920,6 +922,64 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     }
   }
 };
+/* (Dec 22) driveways for detached houses (a footprint under 280 m2 and up to 10 m tall) with no driveway mapped: a 2.6 m strip, #5A606A, from the wall
+   that faces the nearest local street (a residential street, not a service lane, bridge or parking aisle) straight across the yard and the sidewalk to the
+   asphalt's edge, when that wall stands 2-16 m back from the curb. It sits near one end of the wall (left or right by the house's seed), like a garage.
+   Left out when a mapped driveway lies within 14 m, or when the strip would cross another road or another building. Pushed as quads (4 corners each) to out. */
+TN.HOUSE_ST=/^(minor|residential|living_street|unclassified|street)$/;
+TN.dwGrid=function(net){
+  const key=(net.ver||0)+':'+(net.visualDriveways?net.visualDriveways.size:0);if(net._dwG&&net._dwG.k===key) return net._dwG.g;
+  const g=new Map();if(net.visualDriveways) for(const w of net.visualDriveways.values()) for(const p of w.pts){const k=Math.floor(p[0]/20)+','+Math.floor(p[1]/20);let l=g.get(k);if(!l){l=[];g.set(k,l);}l.push(p);}
+  net._dwG={k:key,g:g};return g;
+};
+TN.houseDriveway=function(net,ring,out,seed){
+  if(!net||!net.near||!net.idx) return;
+  const n=ring.length;let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1];}cx/=n;cz/=n;
+  const ok=w=>!w.tun&&!w.br&&!w.pa&&!w.dw&&!w.ramp&&TN.HOUSE_ST.test(w.cls||'')&&!(w.hs&&w.hs.some(h=>h>0.5));
+  let road=null,bd=1e9;
+  net.near(cx,cz,28,(w,i)=>{if(!ok(w)) return;const r=TN.seg(w,i,cx,cz);if(r.d<bd){bd=r.d;road=w;}});
+  if(!road) return;
+  const hw=TN.width(road)/2,P=road.pts;
+  const closest=(x,z)=>{let b=null;for(let i=0;i<P.length-1;i++){const r=TN.seg(road,i,x,z);if(!b||r.d<b.d) b=r;}return b;};
+  /* the street-facing wall: the longest edge whose outward side looks at the street */
+  let best=null;
+  for(let i=0;i<n;i++){const A=ring[i],B=ring[(i+1)%n],L=Math.hypot(B[0]-A[0],B[1]-A[1]);if(L<4) continue;
+    let nx=(B[1]-A[1])/L,nz=-(B[0]-A[0])/L;const mx=(A[0]+B[0])/2,mz=(A[1]+B[1])/2;
+    if(TN.pip(mx+nx*0.4,mz+nz*0.4,ring)){nx=-nx;nz=-nz;}
+    const q=closest(mx,mz);if(!q||q.d<0.1) continue;
+    const dot=((q.qx-mx)*nx+(q.qz-mz)*nz)/q.d;if(dot<0.75) continue;
+    const sc=dot*Math.min(L,12)-q.d*0.05;if(!best||sc>best.sc) best={A,B,L,nx,nz,sc};}
+  if(!best) return;
+  /* near one end of that wall */
+  const t=Math.min(0.5,1.9/best.L),f=(seed%2)?t:1-t;
+  const sx=best.A[0]+(best.B[0]-best.A[0])*f,sz=best.A[1]+(best.B[1]-best.A[1])*f;
+  const q=closest(sx,sz);if(!q) return;
+  let ux=(q.qx-sx)/q.d,uz=(q.qz-sz)/q.d;if(ux*best.nx+uz*best.nz<0.7){ux=best.nx;uz=best.nz;}
+  const gap=q.d-hw-0.3;if(gap<2||gap>16) return;
+  const len=q.d-hw+0.15,ex=sx+ux*len,ez=sz+uz*len;
+  /* no mapped driveway close by */
+  const G=TN.dwGrid(net),mx=(sx+ex)/2,mz=(sz+ez)/2;
+  for(let gx=Math.floor((mx-14)/20);gx<=Math.floor((mx+14)/20);gx++) for(let gz=Math.floor((mz-14)/20);gz<=Math.floor((mz+14)/20);gz++){
+    const l=G.get(gx+','+gz);if(l) for(const p of l) if(Math.hypot(p[0]-mx,p[1]-mz)<14) return;}
+  /* clear of other roads and other buildings */
+  const px=-uz,pz=ux;
+  for(let s=0.5;s<len-0.4;s+=1.2) for(const o of [-1.2,0,1.2]){const x=sx+ux*s+px*o,z=sz+uz*s+pz*o;let hit=false;
+    net.near(x,z,0.5,(w,i)=>{if(w===road||w.tun||w.br) return;if(TN.seg(w,i,x,z).d<TN.width(w)/2+0.3){hit=true;return true;}});
+    if(hit) return;
+    if(s>0.8&&TN.FOOT){const l=TN.FOOT.get(Math.floor(x/25)+','+Math.floor(z/25));if(l) for(const e of l) if(e.r!==ring&&x>=e.x0&&x<=e.x1&&z>=e.z0&&z<=e.z1&&TN.pip(x,z,e.r)) return;}}
+  const y=0.165,h=1.3,s0x=sx-ux*0.2,s0z=sz-uz*0.2;
+  out.push(s0x+px*h,y,s0z+pz*h, ex+px*h,y,ez+pz*h, ex-px*h,y,ez-pz*h, s0x-px*h,y,s0z-pz*h);
+};
+/* the driveways of an area as one flat mesh in the road's own asphalt (grain, snow and night like the streets) */
+TN.Buildings.prototype.dwMesh=function(D){
+  if(!D||D.length<12||!this.scene||!this.scene.mat) return null;
+  const c=[0x5a,0x60,0x6a].map(v=>{const k=v/255;return (k<=0.04045?k/12.92:Math.pow((k+0.055)/1.055,2.4))/0.82;});
+  const nq=D.length/12,C=new Float32Array(nq*12),I=[];
+  for(let q=0;q<nq;q++){for(let v=0;v<4;v++){C[q*12+v*3]=c[0];C[q*12+v*3+1]=c[1];C[q*12+v*3+2]=c[2];}const b=q*4;I.push(b,b+1,b+2,b,b+2,b+3);}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(D instanceof Float32Array?D:new Float32Array(D),3));
+  g.setAttribute('color',new THREE.BufferAttribute(C,3));g.setIndex(I);g.computeBoundingSphere();
+  const m=new THREE.Mesh(g,this.scene.mat('road'));m.frustumCulled=false;m.renderOrder=2;m.userData.tnDw=1;return m;
+};
 TN.Buildings.prototype.finish=function(G){
   if(!G.cnt) return null;
   const g=new THREE.BufferGeometry();
@@ -930,6 +990,7 @@ TN.Buildings.prototype.finish=function(G){
   g.setIndex(G.i);
   const m=new THREE.Mesh(g,this.material());m.frustumCulled=false;g.computeBoundingSphere();m.castShadow=true;m.userData.tnB=1;   /* (Dec 22: it casts real sun shadows when near the car, see scene.js sunShadow) */
   if(TN.shadows&&G.s){const sm=TN.shadows.mesh(G.s);if(sm) m.add(sm);}
+  {const dm=this.dwMesh(G.dw);if(dm) m.add(dm);}
   return m;
 };
 /* the shapes built in the background: already number arrays, straight onto the graphics card */
@@ -941,6 +1002,7 @@ TN.Buildings.prototype.finishTyped=function(R){
   g.setIndex(new THREE.BufferAttribute(R.i,1));
   const m=new THREE.Mesh(g,this.material());m.frustumCulled=false;g.computeBoundingSphere();m.castShadow=true;m.userData.tnB=1;   /* (Dec 22: it casts real sun shadows when near the car, see scene.js sunShadow) */
   if(TN.shadows&&R.s&&R.s.cnt){const sm=TN.shadows.mesh({p:R.s.p,h:R.s.h,i:Array.from(R.s.i),cnt:R.s.cnt});if(sm) m.add(sm);}
+  {const dm=this.dwMesh(R.dw);if(dm) m.add(dm);}
   return m;
 };
 TN.Buildings.prototype.free=function(k){
@@ -1044,7 +1106,7 @@ TN.Buildings.prototype.startSupplement=function(k,lng,lat){
   if(!keep.length){this.vsup.set(k,{mesh:null,n:0,t:now});this.vdone.add(k);return;}
   let sg=null;if(this.net){const [x,y]=k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
     sg=this.net.segGrid([Math.min(a[0],b[0])-20,Math.max(a[0],b[0])+20,Math.min(a[1],b[1])-20,Math.max(a[1],b[1])+20]);}
-  this.job={k:k,list:keep,i:0,tries:0,sup:true,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0}},ids:[],sg:sg};
+  this.job={k:k,list:keep,i:0,tries:0,sup:true,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0},dw:[]},ids:[],sg:sg};
 };
 TN.Buildings.prototype.packWaiting=function(ck){
   const [cx,cy]=ck.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4),P=(this.tp||(this.tp=new Map())).get(key);
@@ -1330,6 +1392,6 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   }
   let sg=null;if(this.net&&list.length){const [x,y]=best.k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
     sg=this.net.segGrid([Math.min(a[0],b[0])-20,Math.max(a[0],b[0])+20,Math.min(a[1],b[1])-20,Math.max(a[1],b[1])+20]);}
-  this.job={k:best.k,list:list,i:0,tries:best.tries,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0}},ids:[],sg:sg,lite:liteK,rd:this.roadsIn(best.k)};
+  this.job={k:best.k,list:list,i:0,tries:best.tries,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0},dw:[]},ids:[],sg:sg,lite:liteK,rd:this.roadsIn(best.k)};
   TN.prof('buildings',performance.now()-t0);
 };
