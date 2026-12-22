@@ -49,6 +49,21 @@ TN.Trees.prototype.setup=function(){
   this.mats={crown:new THREE.MeshLambertMaterial({vertexColors:true}),cone:new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),
     trunk:new THREE.MeshLambertMaterial({color:0x5b4636}),crownLo:new THREE.MeshLambertMaterial({flatShading:true}),coneLo:new THREE.MeshLambertMaterial({flatShading:true})};
   if(TN.cutPatch) for(const k in this.mats) TN.cutPatch(this.mats[k],{fade:true});
+  /* (Dec 22) thick snow caps in winter: the parts of a crown or cone that face the sky turn snow white (no extra shapes: the colour of the
+     same tree), in soft uneven patches; on a conifer each tier's lower rim stays green, so the tiers read as boughs bent under snow.
+     December to March always, other months only while snow lies on the ground (the real weather). */
+  const snowCap=(m,mode)=>{const prev=m.onBeforeCompile,pk=m.customProgramCacheKey?m.customProgramCacheKey.bind(m):null;
+    m.onBeforeCompile=(sh,r)=>{if(prev) prev(sh,r);sh.uniforms.tSnow=TN.TSNOW;
+      sh.vertexShader='varying vec3 vTsN;varying vec3 vTsP;\n'+sh.vertexShader.replace('#include <defaultnormal_vertex>','#include <defaultnormal_vertex>\n  vTsN=objectNormal;vTsP=position;');
+      sh.fragmentShader='uniform float tSnow;varying vec3 vTsN;varying vec3 vTsP;\n'+sh.fragmentShader.replace('#include <color_fragment>',
+        '#include <color_fragment>\n  if(tSnow>0.01){float up=normalize(vTsN).y;float nz=fract(sin(dot(floor(vTsP.xz*7.0+vTsP.y*5.0),vec2(12.9898,78.233)))*43758.5453);'+
+        (mode===2?'float y=vTsP.y;float rim=step(y,0.09)+step(0.32,y)*step(y,0.40)+step(0.60,y)*step(y,0.67);float sn=smoothstep(0.50,0.78,up-0.30*nz)*(1.0-0.9*rim);':
+         mode===1?'float sn=smoothstep(0.45,0.70,up-0.25*nz)*step(0.12,vTsP.y);':
+         'float sn=smoothstep(0.40,0.72,up-0.22*nz);')+
+        'diffuseColor.rgb=mix(diffuseColor.rgb,diffuse*vec3(0.95,0.97,1.0)*(0.92+0.08*nz),clamp(sn*tSnow,0.0,1.0));}');};
+    m.customProgramCacheKey=()=>(pk?pk():'')+'|tsnow'+mode;m.needsUpdate=true;};
+  if(!TN.TSNOW) TN.TSNOW={value:0};
+  snowCap(this.mats.crown,0);snowCap(this.mats.crownLo,0);snowCap(this.mats.cone,2);snowCap(this.mats.coneLo,1);
   /* (Christmas mode) the ornaments and stars fade away with their tree: they get the same cut as the tree materials (a tree
      near the camera or over the car is cut away; before, its ornaments stayed behind, floating in the air) */
   if(TN.cutPatch) for(const k in this.xmats) TN.cutPatch(this.xmats[k],{fade:true});
@@ -89,7 +104,7 @@ TN.inPoly=function(x,y,rings){if(!TN.inRing(x,y,rings[0])) return false;for(let 
 TN.Trees.prototype.greenFor=function(ck){
   const map=this.scene.map;if(!map||typeof map.querySourceFeatures!=='function') return [];
   const [cx,cy]=ck.split(',').map(Number),lo0=cx*TN.CELL,la0=cy*TN.CELL,lo1=lo0+TN.CELL,la1=la0+TN.CELL;
-  const polys=[];
+  const polys=[];this.lastParks=polys;   /* (the parks of this area, for the holiday gifts under their trees) */
   const add=(f,kind)=>{const g=f.geometry;if(!g) return;const list=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
     for(const rings of list){const r=rings[0];let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const p of r){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<y0)y0=p[1];if(p[1]>y1)y1=p[1];}
       if(x1<lo0||x0>lo1||y1<la0||y0>la1) continue;polys.push({rings:rings,kind:kind,bb:[x0,x1,y0,y1]});}};
@@ -170,7 +185,7 @@ TN.Trees.prototype.elevClose=function(x,z){
   return hit;
 };
 TN.Trees.prototype.buildTrees=function(ck){
-  const green=this.greenFor(ck);this.lastGreen=green.length;
+  this.lastParks=[];const green=this.greenFor(ck);this.lastGreen=green.length;
   let side=[];try{if(!(TN.settings&&TN.settings.roadsideTrees===false)) side=this.sideFor(ck);}catch(e){side=[];}
   const street=this.buckets.get(ck)||[],b=street.concat(green,side);if(!b.length) return null;
   const net=this.net,keep=[];
@@ -237,6 +252,24 @@ TN.Trees.prototype.buildTrees=function(ck){
     }
     orn.count=io;star.count=is;orn.frustumCulled=false;star.frustumCulled=false;grp.add(orn);grp.add(star);
   }
+  /* (Dec 22) the holidays (December 1 to January 6, or Christmas mode): wrapped gifts under one park or square tree in three (Square Victoria,
+     the parks), 2 to 4 boxes in red, green, blue and gold with ribbons and a bow, around the foot of the trunk. One mesh per area, at most 70 trees. */
+  const parks=(this.lastParks||[]).filter(p=>p.kind==='park'||(p.kind==='grass'&&(p.bb[1]-p.bb[0])<0.003&&(p.bb[3]-p.bb[2])<0.002));   /* (parks, and the small lawns of city squares: Square Victoria is mapped as lawns, not a park) */
+  const hol=(TN.settings&&TN.settings.xmas)||(()=>{const d=new Date(),mo=d.getMonth()+1;return mo===12||(mo===1&&d.getDate()<=6);})();
+  if(hol&&this.xmasSetup){try{
+    const sideK=new Set();for(let i=0;i<side.length;i+=4) sideK.add(side[i]+','+side[i+1]);
+    this.xmasSetup();const B={lit:this.xb(),glow:this.xb()};let ng=0;
+    for(let i=0;i<n&&ng<70;i++){const seed=keep[i*4+3];if(seed%3!==1) continue;
+      const x=keep[i*4],z=keep[i*4+1],s=keep[i*4+2],ll=TN.fromLocal(x,z);
+      if(sideK.has(x+','+z)) continue;   /* (never the trees beside highways) */
+      /* in a park or a lawn, or standing in a square: more than 9 m from the edge of any street */
+      if(!parks.some(p=>ll[0]>=p.bb[0]&&ll[0]<=p.bb[1]&&ll[1]>=p.bb[2]&&ll[1]<=p.bb[3]&&TN.inPoly(ll[0],ll[1],p.rings))){
+        let nearSt=false;net.near(x,z,12,(v,k)=>{if(v.br||v.tun) return;const q=TN.seg(v,k,x,z);if(q.d<TN.width(v)/2+9){nearSt=true;return true;}});if(nearSt) continue;}
+      const cnt=2+(seed>>2)%3;
+      for(let j=0;j<cnt;j++){const a=(seed%360)*TN.R+j*2.3,rr=(0.55+0.3*j)*Math.max(0.8,Math.min(1.3,s)),w=0.55+((seed>>j)&3)*0.13,h=0.42+((seed>>(j+2))&3)*0.11;
+        this.xGift(B,x+Math.cos(a)*rr,0.02,z+Math.sin(a)*rr,w,h,w*0.9,((seed>>4)+j)&3,a);}
+      ng++;}
+    const ml=B.lit.mesh(this.xp.lit),mg=B.glow.mesh(this.xp.glow);if(ml) grp.add(ml);if(mg) grp.add(mg);}catch(e){if(!TN._giftErr){TN._giftErr=1;console.warn('holiday gifts',e);}}}
   grp.userData.trees={D:D,lo:{crown:crowns,cone:cones},b:[bx0,bx1,bz0,bz1],NB:NB,hi:new Map()};
   if(TN.shadows&&TN.shadows.treeMesh){try{const sh=TN.shadows.treeMesh(shade);if(sh) grp.add(sh);}catch(e){}}   /* (their shadows) */
   return grp;
@@ -486,6 +519,7 @@ TN.Trees.prototype.update=function(lng,lat,fps){
   /* trees are small: drawn up to 60% of the buildings' distance */
   try{if(TN.lodApply&&performance.now()-(this.lodT||0)>500){this.lodT=performance.now();TN.lodApply(this.cells,lng,lat,(TN.lodFar||900)*(TN.viewClean?0.45:0.6),e=>e&&e.grp);   /* (Clean view: trees a little less far, a calmer picture) */}}catch(e){}
   this.setup();this.load(lng,lat);
+  {const sg=TN.SNOWU?TN.SNOWU.snowAmt.value:0;TN.TSNOW.value=this.season==='winter'?Math.max(0.9,sg):Math.min(1,sg*1.2);}   /* (the snow caps) */
   /* rounded trees only within about 170 m of the car (checked twice a second) */
   if(performance.now()-(this.lodT2||0)>500&&this.geo){this.lodT2=performance.now();const p=TN.toLocal(lng,lat);
     for(const e of this.cells.values()){if(e&&e.grp){this.lodTrees(e.grp,p);this.xmasVis(e.grp,p);}}

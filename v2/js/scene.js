@@ -20,6 +20,7 @@ TN.Scene.prototype.layer=function(){
       const sun=new THREE.DirectionalLight(0xFFFDF8,2.4);sun.position.set(-0.4,1,0.3);scene.add(sun);S.sunLight=sun;S.hemiLight=scene.children.find(o=>o.isHemisphereLight)||null;
       const renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});
       renderer.autoClear=false;
+      try{S.setupSunShadow(scene,renderer);}catch(e){console.warn('sun shadow',e);}
       const mc=maplibregl.MercatorCoordinate.fromLngLat(TN.ORIGIN,0),msc=mc.meterInMercatorCoordinateUnits();
       const model=new THREE.Matrix4().makeTranslation(mc.x,mc.y,mc.z).scale(new THREE.Vector3(msc,-msc,msc)).multiply(new THREE.Matrix4().makeRotationX(Math.PI/2));
       S.three={scene:scene,camera:camera,renderer:renderer,model:model};
@@ -44,11 +45,54 @@ TN.Scene.prototype.layer=function(){
         else TN.CUTU.cutR.value=0;
       }catch(e){}
       T.renderer.resetState();
+      /* (Dec 22) the real sun shadows: three.js draws its shadow map into its own target, then comes back to the map's screen with
+         its own idea of the screen size, so it is told the size of the map's drawing surface every frame */
+      if(S.sunSh){T.renderer.setViewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);try{S.sunShadow();}catch(e){if(!S.shErr){S.shErr=1;console.warn('sun shadow',e);}}}
       /* (for the recordings: how long the 3D drawing takes, and how many pieces and triangles it draws) */
       {const t0=performance.now();T.renderer.render(T.scene,T.camera);
        if(TN.prof){TN.prof('draw3d',performance.now()-t0);const ri=T.renderer.info&&T.renderer.info.render;if(ri){TN.prof('calls',ri.calls);TN.prof('ktris',ri.triangles/1000);TN.prof('far',TN.lodFar||0);}}}
     }
   };
+};
+/* ---------- (Dec 22) real sun shadows on the buildings ----------
+   A shadow-only sun (it adds no light, so nothing else changes colour) draws the buildings within about 220 m of the car into a 2048 x 2048
+   shadow map, seen from the real sun (shadows.js works out where the sun is). Buildings then read it with soft edges (buildings.js
+   tnShadow): towers shade their neighbours' walls and roofs, rooftop penthouses shade the snow on their roofs, and the walls facing away
+   from the sun are in cool shade. The map is drawn again only when it has to be: the car has moved 24 m, the sun has moved, or
+   buildings were added or rebuilt (at most 4 times a second), so it costs nothing while it stands still. Off at night, under clouds or
+   with Settings -> Shadows off, and with ?sunshadows=0 in the address. */
+TN.Scene.prototype.setupSunShadow=function(scene,renderer){
+  if(typeof location!=='undefined'&&/[?&]sunshadows=0/.test(location.search)) return;
+  if(renderer.capabilities&&renderer.capabilities.maxTextureSize<2048) return;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=true;
+  const L=new THREE.DirectionalLight(0xffffff,0);L.castShadow=true;
+  const sh=L.shadow;sh.mapSize.set(2048,2048);sh.autoUpdate=false;sh.needsUpdate=false;sh.bias=0;sh.normalBias=0;
+  const c=sh.camera;c.left=-220;c.right=220;c.top=220;c.bottom=-220;c.near=1;c.far=1500;c.updateProjectionMatrix();
+  scene.add(L);scene.add(L.target);
+  if(!TN.SHU) TN.SHU={shMap:{value:null},shMat:{value:new THREE.Matrix4()},shK:{value:0},shTx:{value:new THREE.Vector2(1/2048,1/2048)}};
+  TN.SHU.shMat.value=sh.matrix;TN.SHU.shTx.value.set(1/2048,1/2048);
+  this.sunSh={L:L,key:'',t:0};
+};
+TN.Scene.prototype.sunShadow=function(){
+  const Z=this.sunSh,L=Z.L,U=TN.SHU,sd=TN.SUNU&&TN.SUNU.sunDir.value;
+  const str=!(TN.settings&&TN.settings.shadows===false)&&TN.shadows?(TN.shadows.strength||0):0;
+  if(str<0.05||!sd||sd.y<0.06){U.shK.value=0;return;}
+  let px,pz;const c=this.car3d;
+  if(c&&c.visible!==false&&isFinite(c.position.x)){px=c.position.x;pz=c.position.z;}
+  else{const m=this.map.getCenter(),p=TN.toLocal(m.lng,m.lat);px=p[0];pz=p[1];}
+  const gx=Math.round(px/24)*24,gz=Math.round(pz/24)*24,B=TN.buildings;
+  let sig=0;if(B&&B.cells) for(const e of B.cells.values()) if(e&&e.mesh) sig+=e.mesh.id;
+  const key=gx+','+gz+','+sd.x.toFixed(3)+','+sd.y.toFixed(3)+','+sd.z.toFixed(3)+','+sig,now=performance.now();
+  if(key!==Z.key&&now-Z.t>250){
+    Z.key=key;Z.t=now;
+    L.target.position.set(gx,0,gz);L.position.set(gx+sd.x*700,sd.y*700,gz+sd.z*700);L.updateMatrixWorld();L.target.updateMatrixWorld();
+    /* only the buildings that can throw a shadow into the square are drawn into it */
+    const R=220+140;
+    if(B&&B.cells) for(const e of B.cells.values()){const m=e&&e.mesh;if(!m) continue;const bs=m.geometry.boundingSphere;
+      m.castShadow=!!bs&&Math.hypot(bs.center.x-gx,bs.center.z-gz)<R+bs.radius;}
+    L.shadow.needsUpdate=true;
+  }
+  U.shMap.value=L.shadow.map?L.shadow.map.texture:null;U.shK.value=L.shadow.map?Math.min(1,str):0;
 };
 /* ---------- road areas ---------- */
 TN.Scene.prototype.mat=function(k){
