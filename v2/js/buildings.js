@@ -495,7 +495,15 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   /* a station roof over the REM tracks, mapped as a solid building: left out (the REM station is drawn instead) */
   if(this.overRem(ring,b.m)){if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}return;}
   /* a building whose footprint crosses a street (a skybridge, a building over a road): room to drive underneath */
-  if(this.crossesRoad(ring)){const Bx=Math.max(b.B,b.H>=8?5.5:b.H*0.55);b={ring:ring,H:Math.max(b.H,Bx+2),B:Bx,id:b.id};
+  /* (Dec 22) a narrow one (its tightest box 16 m across or less: a skybridge, a covered walkway, like the Bell Campus link over Chemin de la Pointe-Nord,
+     which our tiles give no min_height) floats with 5.2 m of clearance and is at least 3.2 m thick, whatever height the data gives it; a 4 m link used
+     to be lifted only 55 % of its height, a 2 m slab hanging 2.3 m over the road. It is a glass link (sky) */
+  if(this.crossesRoad(ring)){
+    let thin=1e9;for(let i=0;i<n;i++){const a=ring[i],c=ring[(i+1)%n],l=Math.hypot(c[0]-a[0],c[1]-a[1]);if(l<0.5) continue;const ux=(c[0]-a[0])/l,uz=(c[1]-a[1])/l;
+      let w0=1e9,w1=-1e9;for(const p of ring){const w=-p[0]*uz+p[1]*ux;if(w<w0)w0=w;if(w>w1)w1=w;}if(w1-w0<thin) thin=w1-w0;}
+    const sky=thin<=16;
+    const Bx=sky?Math.max(b.B,5.2):Math.max(b.B,b.H>=8?5.5:b.H*0.55);
+    b={ring:ring,H:Math.max(b.H,Bx+(sky?3.2:2)),B:Bx,id:b.id,sky:sky};
     if(fs){try{map.setFeatureState(fs,{lift:Bx});}catch(e){}}}
   /* (Dec 20) a footprint that does not sit over a street but reaches onto its asphalt or sidewalk strip: the wall is pulled back
      to half the road width + 0.3 m from the street's line, the building stays on the ground (no legs) */
@@ -549,8 +557,8 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   /* (Christmas mode) the fraction of the seed carries the wall's height (0.015 per metre, at most 0.4), so the lights can hang from the eave; the whole part is the seed as before */
   /* (Dec 20) a wide low commercial building (over 450 m2, up to 14 m: strip mall, supermarket, shopping centre; 'commercial' in the data or not classified) gets a storefront facade: +3000 */
   const storeWall=!tiny&&!hiPart&&wallH>=3&&wallH<=14&&((mcls===3&&wholeArea>450)||(shopAt&&wholeArea>200));
-  const glassT=!tiny&&wallE>=25,vb=glassT&&hiPart?0:bot;
-  const wallS=tiny?-1:seed+(wallE>=25?1000:storeWall?3000:panelWall?2000:0)+Math.min(0.4,(top-vb)*0.015);
+  const glassT=!tiny&&(wallE>=25||!!b.sky),vb=glassT&&hiPart?0:bot;
+  const wallS=tiny?-1:seed+(glassT?1000:storeWall?3000:panelWall?2000:0)+Math.min(0.4,(top-vb)*0.015);
   /* (a tall building the map data coloured brick red is not painted brick red: its wall colour is turned to concrete grey) */
   /* (Dec 22) every glass piece of a tower (shaft, setbacks, crown) in the same tower glass tones, and its floors and mullions counted from the ground,
      so an upper tier lines up with the shaft below instead of starting its own pattern */
@@ -559,6 +567,14 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   for(let i=0;i<n;i++){
     const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
     quadWall(a,c,bot,top,run,len,wallS,wcol);run+=len;
+  }
+  /* (Dec 22) a building or part that starts above the ground (min_height: skybridges, walkways over a street, cantilevered upper floors, a tower's
+     setback tier): its bottom closed by a solid concrete ceiling at its base, facing down, so the open road below shows through under it and
+     nothing is hollow when seen from underneath */
+  if(bot>0.5){
+    let triU=[];try{triU=THREE.ShapeUtils.triangulateShape(out.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){triU=[];}
+    const sc=TN.hex('#8e9196'),baseU=G.cnt;for(const p of out) V(p[0],bot,p[1],0,-1,0,0,0,-1,sc);
+    for(const t of triU) G.i.push(baseU+t[0],baseU+t[1],baseU+t[2]);
   }
   /* a roof's middle point must see every wall (the roof is a fan from it): a bay-window or L-shaped house, whose middle can
      be outside the footprint or behind a corner, gets another point inside it, or none (then it stays flat). The first
@@ -871,6 +887,13 @@ TN.Buildings.prototype.swapOld=function(k){
   if(e.mesh){this.scene.three.scene.remove(e.mesh);e.mesh.geometry.dispose();for(const ch of e.mesh.children){if(ch.geometry) ch.geometry.dispose();if(TN.shadows) TN.shadows.forget(ch);}}
   this.cells.delete(k);return e.ids||[];};
 TN.LITE_FAR=450;TN.LITE_NEAR=380;
+/* (Dec 22) are any streets of the road map in this area yet? An area built before its streets arrived could not tell a skybridge from a building on
+   the ground (it stood on the road, walls down to the asphalt): it is built again, in place, once they are in (rd:false, checked every 2 s) */
+TN.Buildings.prototype.roadsIn=function(k){
+  const net=this.net;if(!net||!net.near) return false;const [x,y]=k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
+  let hit=false;try{net.near((a[0]+b[0])/2,(a[1]+b[1])/2,Math.hypot(b[0]-a[0],b[1]-a[1])/2+20,w=>{if(w&&!w.tun&&!w.br){hit=true;return true;}});}catch(e){}return hit;};
+TN.Buildings.prototype.roadsUp=function(k,e,now){
+  if(!e||e.rd!==false||!e.n||(this.job&&this.job.k===k)||now-(e.rdT||0)<2000) return false;e.rdT=now;return this.roadsIn(k);};
 TN.Buildings.prototype.update=function(lng,lat,fps){
   try{this.setClean();}catch(e){}
   try{const U=this.mat&&this.mat.uniforms;if(U&&U.xmas){const xm=TN.settings&&TN.settings.xmas?1:0;if(U.xmas.value!==xm) U.xmas.value=xm;if(xm) U.xt.value=(performance.now()/1000)%1000;}}catch(e){}   /* (Christmas mode) */
@@ -921,7 +944,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     /* (Dec 21) made with hide areas that have changed since (a canopy that arrived meanwhile): thrown away, the area is simply built again */
     if(J.res&&J.hs!==TN.hideSig()){this.job=null;return;}
     if(J.res){const t0=performance.now();this.job=null;try{this.footFromPack(J.k);}catch(e){}const mesh=this.finishTyped(J.res);const keepIds=this.swapOld(J.k);if(mesh) this.scene.three.scene.add(mesh);
-      this.cells.set(J.k,{mesh:mesh,n:J.res.n,t:now,tries:J.tries,ids:keepIds,lite:!!J.lite});TN.prof('buildings',performance.now()-t0);}
+      this.cells.set(J.k,{mesh:mesh,n:J.res.n,t:now,tries:J.tries,ids:keepIds,lite:!!J.lite,rd:J.rd});TN.prof('buildings',performance.now()-t0);}
     /* no answer yet: the background builder can be busy for a while (working out heights when a lot of map arrives,
        right after opening the app); the area is simply asked again later. Only after three real failures in a row
        are buildings built here for the next 2 minutes (it used to give up for the whole drive after one slow answer,
@@ -941,7 +964,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     this.net&&(this.net._sg=null);
     if(J.i>=J.list.length){
       const mesh=this.finish(J.G);if(mesh) this.scene.three.scene.add(mesh);
-      if(J.sup){this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});this.vdone.add(J.k);}else{const keepIds=this.swapOld(J.k);this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids.concat(keepIds),lite:!!J.lite});}this.job=null;
+      if(J.sup){this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});this.vdone.add(J.k);}else{const keepIds=this.swapOld(J.k);this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids.concat(keepIds),lite:!!J.lite,rd:J.rd});}this.job=null;
     }
     TN.prof('buildings',performance.now()-t0);
     return;
@@ -979,6 +1002,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     if(camPt&&!near){const rx=cx+dx+0.5-camPt[0],ry=cy+dy+0.5-camPt[1],rl=Math.hypot(rx,ry);d=Math.min(d,rx*rx+ry*ry)+((rx*fwx+ry*fwy)<-0.3*rl?1.5:0);}
     /* a light area that has come within 380 m: built again in full (the light one stays until then) */
     if(e0&&e0.lite&&e0.n&&!(this.job&&this.job.k===k)){if(this.cellDist(k,lng,lat,cam)<TN.LITE_NEAR&&(!best||d+0.5<best.d)) best={k:k,d:d+0.5,tries:0,up:true};continue;}
+    if(this.roadsUp(k,e0,now)){if(!best||d+0.5<best.d) best={k:k,d:d+0.5,tries:0,up:true,keepLite:!!e0.lite};continue;}
     const e=e0;
     /* an area that came out empty (often because its detailed map tiles, the ones with buildings, hadn't loaded
        yet: far away the map only loads simpler tiles) is tried again: every 4, 8, 16, then 30 s, and every 4 s
@@ -997,11 +1021,12 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
       if(!best||d<best.d){if(this.covered(lng,lat)&&this.covered((kx+0.5)*TN.CELL,(ky+0.5)*TN.CELL)&&this.packWaiting(k)) continue;best={k:k,d:d,tries:0};}}}
   /* (Dec 20) every area is built: now the buildings of the map that our tiles lack are added, as a second layer of the same area */
   /* (Dec 22) any other light area that has come within 380 m of the car or the camera's centre (around the camera, outside the car's range) */
-  if(!best||best.d>=5){for(const [k,e] of this.cells){if(e.lite&&e.n&&!(this.job&&this.job.k===k)&&this.cellDist(k,lng,lat,cam)<TN.LITE_NEAR){best={k:k,d:4,tries:0,up:true};break;}}}
+  if(!best||best.d>=5){for(const [k,e] of this.cells){if(e.lite&&e.n&&!(this.job&&this.job.k===k)&&this.cellDist(k,lng,lat,cam)<TN.LITE_NEAR){best={k:k,d:4,tries:0,up:true};break;}
+    if(this.roadsUp(k,e,now)){best={k:k,d:4,tries:0,up:true,keepLite:!!e.lite};break;}}}
   if(!best||best.d>=30){const sk=this.nextSupplement(cx,cy,R,camCell);if(sk&&!lowBudget){this.startSupplement(sk,lng,lat);return;}}
   if(!best) return;
   /* (Dec 22) built light when it lies 450 m or more from both the car and the camera's centre */
-  const liteK=!best.up&&this.cellDist(best.k,lng,lat,cam)>=TN.LITE_FAR;
+  const liteK=best.keepLite||(!best.up&&this.cellDist(best.k,lng,lat,cam)>=TN.LITE_FAR);
   /* inside the area covered by our own building tiles (Overture), the buildings come from there; elsewhere (or if
      the tiles can't be reached) from the map, as before */
   /* our building tiles, with the background builder running: the area is decoded and built there */
@@ -1016,7 +1041,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     if(P.st==='loading'){this.lastStart=now;return;}
     if(P.st==='ok'){const raw=P.raw.get(best.k);P.used=Date.now();
       if(raw&&!raw.done&&raw.recs&&raw.recs.length){this.lastStart=now;
-        const id=++RW.id,J={k:best.k,wait:true,t:now,tries:best.tries,hs:TN.hideSig(),lite:liteK};this.job=J;
+        const id=++RW.id,J={k:best.k,wait:true,t:now,tries:best.tries,hs:TN.hideSig(),lite:liteK,rd:this.roadsIn(best.k)};this.job=J;
         RW.pend.set(id,(R,err)=>{if(err||!R) J.fail=true;else{J.res=R;this.bgFails=0;}this.packKick=true;});
         /* (Nov 21: the areas to leave out (landmark models, gas station canopies) go along: the background builder has its own copy of everything and was building them anyway) */
         try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0})).concat(shopsIn(cx,cy).map(v=>({shop:1,x:v[0],z:v[1],r:0}))).concat(liteK?[{lite:1,x:0,z:0,r:0}]:[])});}catch(e){J.fail=true;}
@@ -1031,6 +1056,6 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   }
   let sg=null;if(this.net&&list.length){const [x,y]=best.k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
     sg=this.net.segGrid([Math.min(a[0],b[0])-20,Math.max(a[0],b[0])+20,Math.min(a[1],b[1])-20,Math.max(a[1],b[1])+20]);}
-  this.job={k:best.k,list:list,i:0,tries:best.tries,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0}},ids:[],sg:sg,lite:liteK};
+  this.job={k:best.k,list:list,i:0,tries:best.tries,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0}},ids:[],sg:sg,lite:liteK,rd:this.roadsIn(best.k)};
   TN.prof('buildings',performance.now()-t0);
 };
