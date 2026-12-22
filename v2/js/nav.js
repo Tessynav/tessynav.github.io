@@ -1118,7 +1118,7 @@ TN.Nav.prototype.drawArrows=function(CL){
     const a=CL[lo],b=CL[hi];if(a[4]||b[4])return null;const t=(s-a[3])/((b[3]-a[3])||1);let ux=b[0]-a[0],uz=b[2]-a[2];const l=Math.hypot(ux,uz)||1;
     return {x:a[0]+(b[0]-a[0])*t,y:a[1]+(b[1]-a[1])*t+0.03,z:a[2]+(b[2]-a[2])*t,ux:ux/l,uz:uz/l};};
   /* the next turn (and the one after it, when it comes within 150 m) */
-  const turns=R.steps.filter(st=>st.at>s0+8&&st.at<s1&&st.type!=='depart'&&st.type!=='arrive'&&st.type!=='new name'&&st.type!=='continue'&&!/straight/.test(st.mod||'')&&st.mod);
+  const turns=R.steps.filter(st=>st.at>s0+8&&st.at<s1&&st.type!=='depart'&&st.type!=='arrive'&&!this.endTurn(st,R)&&st.type!=='new name'&&st.type!=='continue'&&!/straight/.test(st.mod||'')&&st.mod);
   const use=turns.slice(0,1);if(turns[1]&&turns[1].at-turns[0].at<150) use.push(turns[1]);
   if(!use.length) return;
   const pos=[],idx=[];let n=0;
@@ -1947,9 +1947,13 @@ TN.Nav.prototype.showLimit=function(lim,kmh){
 /* the move right after this one, when it comes within 500 m (two forks close together: exit 22 on the A-10 East, then
    keep left toward Chambly 200 m later on the ramp, Nov 18: the second one was only announced on the ramp, 10 s
    before). Said and shown together from the start: "Take exit 22, then keep left toward Chambly". */
+/* (Dec 22) a turn in the last 35 m of the route (a cul-de-sac loop, a parking entrance, the map's address point just off the street)
+   is never shown or said: the card goes straight to the arrival. Stops in the middle of a trip keep their turns. */
+TN.Nav.prototype.endTurn=function(st,R){R=R||this.route;return !!(R&&st&&st.type!=='arrive'&&st.type!=='depart'&&!st.stop&&st.at>R.L-35);};
 TN.Nav.prototype.thenStep=function(nx){
   const R=this.route;if(!R||!nx||nx.type==='arrive') return null;
   const k=R.steps.indexOf(nx),n2=k>=0?R.steps[k+1]:null;
+  if(n2&&this.endTurn(n2,R)) return null;
   if(!n2||n2.type==='arrive'||n2.at-nx.at>500) return null;
   if(n2.type==='new name'||(n2.type==='continue'&&(!n2.mod||n2.mod==='straight'))) return null;
   const I2=this.instr(n2);let t=I2.t.charAt(0).toLowerCase()+I2.t.slice(1);
@@ -1974,7 +1978,7 @@ TN.Nav.prototype.instr=function(s){
     case 'off ramp':t='Take the exit'+(side?' on the '+side:'');break;
     case 'roundabout':case 'rotary':t='At the roundabout, take exit '+(s.exit||1);a='round';break;
     case 'exit roundabout':case 'exit rotary':t='Exit the roundabout';break;
-    case 'new name':case 'continue':t=m&&m!=='straight'?'Keep '+side:'Continue';break;
+    case 'new name':case 'continue':t=m==='uturn'?'Make a U-turn':m&&m!=='straight'?'Keep '+(side||'straight'):'Continue';break;
     default:t=m?'Turn '+m:'Continue';
   }
   let where=s.type==='off ramp'||s.type==='on ramp'?(s.dest||s.ref||s.name):(s.name||s.ref);
@@ -2111,7 +2115,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   /* a stop reached (passed its arrival point): dropped from the list, so a recalculation won't send you back */
   {const st=R.steps.find(q=>q.stop===1);if(st&&s>st.at+30&&this.stops.length){this.stops.shift();this.stopPins();for(const q of R.steps) if(q.stop) q.stop--;}}
   /* next step ahead */
-  let nx=null;for(const st of R.steps){if(st.at>s+8){nx=st;break;}}
+  let nx=null;for(const st of R.steps){if(st.at>s+8&&!this.endTurn(st,R)){nx=st;break;}}
   if(!nx) nx=R.steps[R.steps.length-1];
   const I=this.instr(nx),dNext=Math.max(0,nx.at-s);
   /* automatic blinkers: on the side of the next turn, exit or fork, from well before it (see below) until
@@ -2183,7 +2187,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
       const tn=this.thenStep(nx);if(tn&&!/\b(then|puis)\b/i.test(tx)) tx=tx.replace(/[.\s]+$/,'')+(TN.LANG==='fr'?', puis ':', then ')+tn.t;
       TN.voice.say(tx,true,due.d===lastD&&nx.type!=='arrive');}}   /* (the last one for a turn, at the turn, may get the chime) */
   /* the following turn ("Then: ...") */
-  {const k=R.steps.indexOf(nx),n2=k>=0?R.steps[k+1]:null;
+  {const k=R.steps.indexOf(nx);let n2=k>=0?R.steps[k+1]:null;if(n2&&this.endTurn(n2,R)) n2=R.steps[R.steps.length-1];
    let th='';if(n2&&nx.type!=='arrive'){const I2=this.instr(n2);th='Then: '+(n2.type==='arrive'?'arrive':I2.t.charAt(0).toLowerCase()+I2.t.slice(1))+(I2.where&&n2.type!=='arrive'?' onto '+I2.where:'');}
    const tn=this.thenStep(nx),soon=!!tn;if(tn) th=(TN.LANG==='fr'?'Juste après : ':'Right after: ')+tn.t;
    const te=this.bar.querySelector('.then');if(te.textContent!==th) te.textContent=th;if(soon!==te.classList.contains('soon')) te.classList.toggle('soon',soon);}
@@ -2219,8 +2223,9 @@ TN.Nav.prototype.update=function(dt,renderedCar){
     const near=this.dest&&G&&G.x!=null?TN.distLL(TN.fromLocal(G.x,G.z),[this.dest.lng,this.dest.lat]):(this.dest&&car&&car.x!=null?TN.distLL(TN.fromLocal(car.x,car.z),[this.dest.lng,this.dest.lat]):0);
     if(left<250&&left<R.L*0.5&&v<0.8&&near<200) this.parkT=(this.parkT||0)+dt;else this.parkT=0;
     this.parkNeed=main?120:15;}
-  if(left<30||(nx.type==='arrive'&&dNext<25)||this.parkT>(this.parkNeed||15)){this.arriveT+=dt;if(this.arriveT>3&&!this.saidArrive){this.saidArrive=true;try{this.roccoArrive();}catch(e){}if(TN.voice) TN.voice.say('You have arrived at '+(this.dest?this.dest.name:'your destination'),true);}
-    if(this.arriveT>3){this.bar.querySelector('.dist').textContent='You have arrived';this.bar.querySelector('.ins').textContent=TN.esc(this.dest.name);}
+  if(left<30||(nx.type==='arrive'&&dNext<25)||this.parkT>(this.parkNeed||15)){this.arriveT+=dt;
+    /* (Dec 22) within 25 m (or parked near it): the arrival card at once, not "30 m Turn left" for 3 more seconds; the voice still waits 3 s */
+    if(left<25||this.arriveT>3||this.parkT>(this.parkNeed||15)) this.arrivedCard();if(this.arriveT>3&&!this.saidArrive){this.saidArrive=true;try{this.roccoArrive();}catch(e){}if(TN.voice) TN.voice.say('You have arrived at '+(this.dest?this.dest.name:'your destination'),true);}
     if(this.arriveT>12) this.end('arrived');return;}
   /* left the route: find a new one (at most every 15 s) */
   const v=c.v!=null?c.v:5;
@@ -2254,10 +2259,20 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   if(this.offT>need&&!this.rerouting&&Date.now()-this.lastReroute>5000){this.reroute();}
 };
 /* the bar before the car is placed: the first turn from the route's start */
+/* (Dec 22) the arrived card: flag, "You have arrived", the place; no lanes, no "Then", no junction drawing */
+TN.Nav.prototype.arrivedCard=function(){
+  const b=this.bar;if(!b) return;
+  if(this.jvStep!=null){this.jvStep=null;b.classList.remove('jvon');}
+  if(this.lastIcon!=='flag'){b.querySelector('.a').innerHTML=TN.ICON('flag',42,'currentColor');this.lastIcon='flag';}
+  const dt=TN.LANG==='fr'?'Vous \u00eates arriv\u00e9':'You have arrived',nm=this.dest&&this.dest.name?this.dest.name:'';
+  const d=b.querySelector('.dist'),i=b.querySelector('.ins');if(d.textContent!==dt) d.textContent=dt;if(i.textContent!==nm) i.textContent=nm;
+  for(const q of ['.lanes','.then']){const e=b.querySelector(q);if(e&&e.textContent) e.textContent='';}
+  b.classList.remove('slim');
+};
 TN.Nav.prototype.idleBar=function(){
   const R=this.route;if(!R||!this.bar) return;
   const now=Date.now();if(now-(this.idleT||0)<1000) return;this.idleT=now;
-  let nx=null;for(const st of R.steps){if(st.type!=='depart'&&st.at>8){nx=st;break;}}
+  let nx=null;for(const st of R.steps){if(st.type!=='depart'&&st.at>8&&!this.endTurn(st,R)){nx=st;break;}}
   if(!nx) nx=R.steps[R.steps.length-1];if(!nx) return;
   const I=this.instr(nx);
   if(this.lastIcon!==I.a){this.bar.querySelector('.a').innerHTML=TN.ICON(I.a,42,'currentColor');this.lastIcon=I.a;}

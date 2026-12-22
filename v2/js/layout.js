@@ -117,6 +117,10 @@ TN.Layout=function(){
   /* Record / Trips: bottom left above the bottom bar in landscape; under the cards in portrait (tick sets the top) */
   'body.tn-l1.tn-lcol :is(#rec,#trips){top:auto!important;bottom:100px!important}body.tn-l1.tn-lcol #rec{left:12px!important;min-width:120px}body.tn-l1.tn-lcol #trips{left:146px!important;min-width:84px}'+
   'body.tn-l1.tn-pcol:not(.tn-routing) #rec{left:12px!important;min-width:120px}body.tn-l1.tn-pcol:not(.tn-routing) #trips{left:146px!important;min-width:84px}'+
+  /* (Dec 22) the current-street pill (bottom left, while navigating) showing: Record / Trips go 46 px higher, over it, never under it */
+  'body.tn-l1.tn-lcol:is(.tn-rnpill,.tn-routing) :is(#rec,#trips){bottom:146px!important;z-index:7!important}'+
+  /* (Dec 22) Trips stays on screen while navigating too (landscape), beside Record */
+  'body.tn-l1.tn-lcol.tn-routing #trips{display:flex!important}'+
   /* 768 px and wider: the speed bigger, the zoom buttons round like the others */
   'body.tn-l1.tn-lwide #speed{font-size:52px!important;min-width:150px!important;padding:6px 8px!important}'+
   'body.tn-l1.tn-lwide :is(#zin,#zout){width:60px!important;height:60px!important;min-width:0!important;padding:0!important;right:20px!important;left:auto!important;bottom:auto!important;border-radius:50%!important;display:flex;align-items:center;justify-content:center;background:rgb(var(--tn-panel-rgb) / var(--tn-gA,.94))!important}'+
@@ -137,6 +141,8 @@ TN.Layout.prototype.tick=function(){
   const mm=q=>!!(window.matchMedia&&matchMedia(q).matches),land=mm('(orientation:landscape)'),
     col=land&&innerWidth>=560,lwide=col&&innerWidth>=768,pcol=!land&&innerWidth<760;
   document.body.classList.toggle('tn-lcol',col);document.body.classList.toggle('tn-lwide',lwide);document.body.classList.toggle('tn-pcol',pcol);
+  /* (Dec 22) is the current-street pill showing? (Record / Trips move up over it) */
+  {const rn=document.getElementById('tn-roadname'),on=!!(rn&&rn.textContent&&getComputedStyle(rn).display!=='none');if(on!==document.body.classList.contains('tn-rnpill')) document.body.classList.toggle('tn-rnpill',on);}
   /* the arrival time, copied from the turn banner (which keeps doing the work) */
   try{const e=document.querySelector('#tn-bar .eta'),d=document.querySelector('#tn-bar .dst');
     let eh=e?e.innerHTML:'';
