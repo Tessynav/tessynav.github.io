@@ -135,6 +135,7 @@ TN.Buildings.prototype.material=function(){
   /* (Nov 23) sun-lit walls: the side facing the sun brighter, the far side a little darker, following the real sun
      (set by shadows.js every 30 s; softer when cloudy, off at night). Settings -> 3D world -> Sun-lit walls */
   if(!TN.SUNU) TN.SUNU={sunDir:{value:new THREE.Vector3(0,1,0)},sunK:{value:0}};
+  if(!TN.SUNU.sunCol) TN.SUNU.sunCol={value:new THREE.Vector3(1,1,1)};   /* (Dec 22: the sun's warmth on sunlit walls, golden at a low sun: scene.js sunTick) */
   this.mat=new THREE.ShaderMaterial({
     uniforms:Object.assign({night:{value:this.night},clean:{value:0},softN:{value:TN.SOFTNIGHT?1:0},xmas:{value:0},xt:{value:0},
       ftA:{value:ftx[0]||null},ftB:{value:ftx[1]||null},ftC:{value:ftx[2]||null},ftD:{value:ftx[3]||null},ftE:{value:ftx[4]||null},ftF:{value:ftx[5]||null},ftOn:{value:ftx.length===6?1:0}},TN.CUTU||{},TN.SUNU,TN.SHU),
@@ -145,18 +146,18 @@ TN.Buildings.prototype.material=function(){
     polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-4,
     vertexShader:[
       'attribute vec3 wuv;',
-      'uniform vec3 sunDir;uniform float sunK;uniform mat4 shMat;',
+      'uniform vec3 sunDir;uniform float sunK;uniform mat4 shMat;uniform vec3 sunCol;varying vec3 vSunC;',
       'varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vCutW;varying vec3 vP;varying vec3 vN;varying vec4 vShC;',
       'void main(){vCol=color;vUv=wuv;vP=position;vN=normal;vCutW=(modelMatrix*vec4(position,1.0)).xyz;',
       /* (Dec 22) where this point falls in the sun's shadow map, nudged 0.35 m off its surface so a sunlit wall never shades itself */
       '  vShC=shMat*vec4(vCutW+normalize(mat3(modelMatrix)*normal)*0.35,1.0);',
       '  vec3 n=normalize(normal);vShade=0.80+0.20*abs(n.x)+0.10*max(n.y,0.0);',
       /* sun-lit walls: up to 22% brighter facing the sun, at most 16% darker facing away */
-      '  float ds=dot(normalize(mat3(modelMatrix)*normal),sunDir);vShade*=1.0+sunK*(ds>0.0?0.22*ds:-0.16*min(1.0,0.4-ds));',
+      '  float ds=dot(normalize(mat3(modelMatrix)*normal),sunDir);vShade*=1.0+sunK*(ds>0.0?0.22*ds:-0.12*min(1.0,0.4-ds));vSunC=mix(vec3(1.0),sunCol,clamp(ds*1.6,0.0,1.0)*min(1.0,sunK*2.0)*(1.0-max(n.y,0.0)));',
       '  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}'].join('\n'),
     fragmentShader:[
       (TN.CUTGLSL||'varying vec3 vCutW;float tnCutK(){return 0.0;}'),
-      'uniform float night;uniform float clean;uniform float softN;uniform float xmas;uniform float xt;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;',
+      'uniform float night;uniform float clean;uniform float softN;uniform float xmas;uniform float xt;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;varying vec3 vSunC;',
       'float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
       '#include <packing>',
       'uniform sampler2D ftA;uniform sampler2D ftB;uniform sampler2D ftC;uniform sampler2D ftD;uniform sampler2D ftE;uniform sampler2D ftF;uniform float ftOn;',
@@ -181,7 +182,7 @@ TN.Buildings.prototype.material=function(){
       '  vec2 e=min(c.xy,1.0-c.xy);float fade=smoothstep(0.0,0.08,min(e.x,e.y));',
       '  return (1.0-lit/9.0)*shK*fade;}',
       /* in shadow: darker and cooler (slate blue), so sunlit walls stand out warm and bright */
-      'vec3 tnShade(vec3 c,float s){return mix(c,c*vec3(0.56,0.62,0.74),s);}',
+      'vec3 tnShade(vec3 c,float s){c*=mix(vSunC,vec3(1.0),s);return mix(c,c*vec3(0.60,0.66,0.76)+vec3(0.030,0.036,0.050)*(1.0-night),s);}',
       'void main(){',
       '  float tnK=tnCutK();if(tnK>0.97) discard;float al=1.0-tnK;',
       /* (texture coordinates of the facade: 2 bays of 2.8 m by 2 floors of 3.4 m; their slopes taken here, where every pixel runs the same code) */
@@ -223,6 +224,8 @@ TN.Buildings.prototype.material=function(){
       /* (Dec 22) a roof-edge cornice (-1.25): smooth stone or metal, its underside in shadow */
       '      if(vUv.z<-1.2&&vUv.z>-1.3){rc=wall*1.04;if(nn.y<-0.5) rc=wall*0.62;}',
       '    }',
+      /* (Dec 22) where a wall meets the ground (its bottom 1.5 m): a soft, cool contact shadow */
+      '    if(nn.y<0.5) rc*=1.0-(1.0-smoothstep(0.0,1.5,vP.y))*vec3(0.30,0.27,0.22);',
       '    gl_FragColor=vec4(tnShade(rc,shd),al);return;}',
       '  vec2 cell=vec2(floor(vUv.x/3.2),floor(vUv.y/3.0));vec2 f=vec2(fract(vUv.x/3.2),fract(vUv.y/3.0));',
       /* the kind of wall is in the seed: 0-999 brick, 1000s a tower (glass), 2000s concrete or stone panels */
@@ -267,13 +270,17 @@ TN.Buildings.prototype.material=function(){
       '    vec3 vw=normalize(cameraPosition-vCutW);float fr=pow(1.0-abs(dot(vw,nn)),2.5);',
       '    w2=mix(w2,vec3(0.72,0.77,0.82)*sh,(0.04+0.18*fr+0.05*step(1.5,st)*step(st,2.5))*(1.0-night)*wm*(1.0-clean*0.5));',
       '    w2=mix(w2,mix(vec3(0.07,0.08,0.11),lc,lit)*(0.55+0.45*smoothstep(0.05,0.35,dot(tx,vec3(0.33)))),wm*night*0.92);',
-      /* limestone and charcoal towers: a tall glass lobby on the ground floor, under a stone or metal trim band */
-      '    float eh3=(vUv.z-zr)/0.015;',
-      '    if((st<0.5||(st>2.5&&st<3.5)||st>4.5)&&vUv.y<3.4&&eh3>9.0){',
-      '      float lf=fract(vUv.x/2.8);float gx=step(0.05,lf)*step(lf,0.95)*step(0.25,vUv.y)*step(vUv.y,2.95);',
-      '      vec3 trim=(st<0.5?vec3(0.82,0.79,0.73):(st>4.5?vec3(0.70,0.73,0.77):vec3(0.62,0.60,0.56)))*sh*(1.0-0.62*night);',
-      '      vec3 lg=mix(vec3(0.06,0.08,0.10),vec3(0.22,0.28,0.33),0.4*(vUv.y/3.0)*(1.0-night));lg=mix(lg,vec3(1.0,0.86,0.6)*0.8,night*0.85);',
-      '      w2=mix(trim*mix(0.85,1.0,step(3.05,vUv.y)),lg,gx);}',
+      /* limestone and charcoal mid-rises: a glass lobby on the ground floor, under a stone or metal trim band. (Dec 22) Towers (18 m and up, every facade):
+         a double-height lobby podium, 0-7 m: tall dark glass in 2.8 m bays with thin mullions and a transom at 4.3 m, a stone or metal base course, and a
+         0.45 m trim band on top with a shadow line under it, so each tower stands on a clear storefront base */
+      '    float eh3=(vUv.z-zr)/0.015;float tw=step(18.0,eh3);float LH=mix(3.4,7.0,tw);',
+      '    if((tw>0.5||st<0.5||(st>2.5&&st<3.5)||st>4.5)&&vUv.y<LH&&eh3>9.0){',
+      '      float lf=fract(vUv.x/2.8);float gT=LH-0.45;float gx=step(0.05,lf)*step(lf,0.95)*step(0.25,vUv.y)*step(vUv.y,gT);',
+      '      vec3 trim=(st<0.5?vec3(0.82,0.79,0.73):(st>4.5?vec3(0.70,0.73,0.77):(st>1.5&&st<2.5?vec3(0.62,0.66,0.70):(st>0.5&&st<1.5?vec3(0.80,0.76,0.70):(st>3.5?vec3(0.74,0.71,0.66):vec3(0.62,0.60,0.56))))))*sh*(1.0-0.62*night);',
+      '      float tr=tw*step(abs(vUv.y-4.3),0.05);',
+      '      vec3 lg=mix(vec3(0.06,0.08,0.10),vec3(0.22,0.28,0.33),0.4*(vUv.y/gT)*(1.0-night));lg=mix(lg,vec3(1.0,0.86,0.6)*0.8,night*0.85);',
+      '      vec3 tb=trim*mix(0.85,1.0,step(gT+0.10,vUv.y));tb=mix(tb,tb*0.55,step(gT,vUv.y)*step(vUv.y,gT+0.08));',
+      '      w2=mix(tb,mix(lg,trim*0.7,tr),gx);}',
       '    res=w2;',
       '  }else{',
       '  float cwl=0.0;',
@@ -356,6 +363,8 @@ TN.Buildings.prototype.material=function(){
       '    res=rs;',
       '  }',
       '  }',
+      /* (Dec 22) ground contact: the bottom 1.5 m of every wall darkens softly (cooler toward the snow), so a building sits on the street instead of floating */
+      '  res*=1.0-(1.0-smoothstep(0.0,1.5,vP.y))*vec3(0.30,0.27,0.22);',
       '  res=tnShade(res,shd);',
       /* (Christmas mode) holiday string lights along the roofline of ALL buildings (houses, plexes, apartments, glass towers, commercial panels), at night: a thin
          dark wire in gentle swags (one every 2.4 m) right under the roofline, with a round bulb every 0.5 m that goes red, emerald
@@ -778,6 +787,26 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
     quadWall(a,c,bot,top,run,len,wallS,wcol);run+=len;
   }
+  /* (Dec 22) corner pilasters on mid- and high-rises (12 m and up, standing on the ground, not storefronts): at every real corner (turning more than
+     about 32 degrees, both walls 2.5 m and longer) a 0.55 m strip of stone or metal on each wall, standing 0.12 m proud, from the ground to just under the
+     cornice, so the corners read crisp and vertical. Stone on limestone, brick and residential walls, brushed metal on glass, dark metal on charcoal. */
+  if(!lite&&!tiny&&!storeWall&&wallH>=12&&bot<0.5&&n>=3&&n<=80){
+    let A2=0;for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n];A2+=a[0]*c[1]-c[0]*a[1];}
+    const sg=A2>0?1:-1;
+    const tc=fac===0?'#e6dfd2':fac===1?'#d6cbb6':fac===2||(glassT&&fac<0)?'#9aa3ab':fac===3?'#4f545b':fac===4?'#d0c6b4':fac===5?'#c9ced5':null;
+    const pcol=tc?(()=>{const t=TN.hex(tc);return [t[0]*0.75+wcol[0]*0.25,t[1]*0.75+wcol[1]*0.25,t[2]*0.75+wcol[2]*0.25];})():[wcol[0]*1.1,wcol[1]*1.1,wcol[2]*1.1];
+    const pw=0.55,pd=0.12,py1=top-(b.H>=10?0.65:0.05);
+    const qw=(p,q)=>{const l=Math.hypot(q[0]-p[0],q[1]-p[1]);if(l<0.02) return;if(sg>0) quadWall(p,q,bot,py1,0,l,-1.25,pcol);else quadWall(q,p,bot,py1,0,l,-1.25,pcol);};
+    for(let i=0;i<n;i++){const a=out[(i+n-1)%n],p=out[i],c=out[(i+1)%n];
+      const l1=Math.hypot(p[0]-a[0],p[1]-a[1]),l2=Math.hypot(c[0]-p[0],c[1]-p[1]);if(l1<2.5||l2<2.5) continue;
+      const e1=[(p[0]-a[0])/l1,(p[1]-a[1])/l1],e2=[(c[0]-p[0])/l2,(c[1]-p[1])/l2];
+      const cr=(e1[0]*e2[1]-e1[1]*e2[0])*sg,dt=e1[0]*e2[0]+e1[1]*e2[1];if(cr<=0||dt>0.85) continue;   /* (only outside corners that really turn) */
+      const n1=[e1[1]*sg,-e1[0]*sg],n2=[e2[1]*sg,-e2[0]*sg];
+      let mx=n1[0]+n2[0],mz=n1[1]+n2[1];const ml=Math.hypot(mx,mz)||1;mx/=ml;mz/=ml;const mk=pd/Math.max(0.35,mx*n1[0]+mz*n1[1]);
+      const A0=[p[0]-e1[0]*pw,p[1]-e1[1]*pw],A1=[A0[0]+n1[0]*pd,A0[1]+n1[1]*pd],P1=[p[0]+mx*mk,p[1]+mz*mk];
+      const B0=[p[0]+e2[0]*pw,p[1]+e2[1]*pw],B1=[B0[0]+n2[0]*pd,B0[1]+n2[1]*pd];
+      qw(A0,A1);qw(A1,P1);qw(P1,B1);qw(B1,B0);}
+  }
   /* (Dec 22) a building or part that starts above the ground (min_height: skybridges, walkways over a street, cantilevered upper floors, a tower's
      setback tier): its bottom closed by a solid concrete ceiling at its base, facing down, so the open road below shows through under it and
      nothing is hollow when seen from underneath */
@@ -870,8 +899,10 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
       G.i.push(i0,i2,i1);
     }
   }else{
-    /* flat roof a little above the walls, with a low parapet */
-    const rc=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):(TN.winterNow()?'#F4F6FA':'#E2E6EC'));   /* (Dec 21: snow-white in winter, light architectural grey the rest of the year) */
+    /* flat roof a little above the walls, with a low parapet. (Dec 22) Layered: the deck a light slate (#D6DFEC in winter, under thin snow), sitting
+       0.45-0.95 m down inside a crisp parapet whose cap is a bright snow-white rim (#F5F8FC), so every flat roof reads as a framed, recessed deck */
+    const wint=TN.winterNow();
+    const rc=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):(wint?'#D6DFEC':'#CDD3DB')),rim=TN.hex(wint?'#F5F8FC':'#E6E9EE');
     let tri=[];
     try{tri=THREE.ShapeUtils.triangulateShape(out.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri=[];}
     const base=G.cnt;for(const p of out) V(p[0],top+0.05,p[1],0,1,0,0,0,-1,rc);
@@ -880,45 +911,91 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     /* (Dec 22) mid and high-rise (10 m and up, not a storefront): a crisp cornice sticking out 0.42 m (0.22 m of metal on a glass tower) at the
        roofline, with a shaded underside, and a 1 m parapet with an inner face and a cap, in stone, brick trim or metal to suit the facade */
     const corn=!lite&&!tiny&&b.H>=10&&!storeWall&&n<=80,parH=corn?1.0:0.5;
-    const ccol=corn?TN.hex(fac===2||(glassT&&fac<0)?'#a9b2ba':fac===3?'#5b6067':fac===5?'#c3c9d1':(fac===1||fac===4)?'#d6cbb6':'#e0d9cc'):rc;
+    const ccol=corn?TN.hex(fac===2||(glassT&&fac<0)?'#a9b2ba':fac===3?'#5b6067':fac===5?'#c3c9d1':(fac===1||fac===4)?'#d6cbb6':'#e0d9cc'):rim;
     for(let i=0;i<n&&!lite;i++){const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
-      quadWall(a,c,top,top+parH,r2,len,corn?-1.25:-1,corn?ccol:rc);r2+=len;}
+      quadWall(a,c,top,top+parH,r2,len,corn?-1.25:-1,corn?ccol:rim);r2+=len;}
+    /* the ring moved out (d > 0) or in (d < 0) along each corner's mitred normal */
+    const offR=d=>out.map((p,i)=>{const a=out[(i+n-1)%n],c=out[(i+1)%n];
+      const l1=Math.hypot(p[0]-a[0],p[1]-a[1])||1,l2=Math.hypot(c[0]-p[0],c[1]-p[1])||1;
+      const n1x=(p[1]-a[1])/l1,n1z=-(p[0]-a[0])/l1,n2x=(c[1]-p[1])/l2,n2z=-(c[0]-p[0])/l2;
+      let mx=n1x+n2x,mz=n1z+n2z;const ml=Math.hypot(mx,mz);if(ml<1e-3){mx=n2x;mz=n2z;}else{mx/=ml;mz/=ml;}
+      const k=d/Math.max(0.5,mx*n2x+mz*n2z);return [p[0]+mx*k,p[1]+mz*k];});
+    const flat=(p,q,r,s,y,ny,cc)=>{const i0=V(p[0],y,p[1],0,ny,0,0,0,-1.25,cc),i1=V(q[0],y,q[1],0,ny,0,0,0,-1.25,cc),i2=V(r[0],y,r[1],0,ny,0,0,0,-1.25,cc),i3=V(s[0],y,s[1],0,ny,0,0,0,-1.25,cc);G.i.push(i0,i1,i2,i0,i2,i3);};
+    /* which way is in (the ring may wind either way): the side where most of a ring pulled 0.28 m lies inside the footprint */
+    const inw=lite||tiny||n>80?-1:(()=>{const t=offR(-0.28);let k=0;for(const q of t) if(TN.inRing(q[0],q[1],out)) k++;return k*2>=n?-1:1;})();
     if(corn){
-      /* the ring moved out (d > 0) or in (d < 0) along each corner's mitred normal */
-      const offR=d=>out.map((p,i)=>{const a=out[(i+n-1)%n],c=out[(i+1)%n];
-        const l1=Math.hypot(p[0]-a[0],p[1]-a[1])||1,l2=Math.hypot(c[0]-p[0],c[1]-p[1])||1;
-        const n1x=(p[1]-a[1])/l1,n1z=-(p[0]-a[0])/l1,n2x=(c[1]-p[1])/l2,n2z=-(c[0]-p[0])/l2;
-        let mx=n1x+n2x,mz=n1z+n2z;const ml=Math.hypot(mx,mz);if(ml<1e-3){mx=n2x;mz=n2z;}else{mx/=ml;mz/=ml;}
-        const k=d/Math.max(0.5,mx*n2x+mz*n2z);return [p[0]+mx*k,p[1]+mz*k];});
-      const d=fac===2||(glassT&&fac<0)?0.22:0.42,t0=top-(glassT?0.45:0.6),t1=top+0.14,O=offR(d),I=offR(-0.28);
-      const flat=(p,q,r,s,y,ny,cc)=>{const i0=V(p[0],y,p[1],0,ny,0,0,0,-1.25,cc),i1=V(q[0],y,q[1],0,ny,0,0,0,-1.25,cc),i2=V(r[0],y,r[1],0,ny,0,0,0,-1.25,cc),i3=V(s[0],y,s[1],0,ny,0,0,0,-1.25,cc);G.i.push(i0,i1,i2,i0,i2,i3);};
+      const d=fac===2||(glassT&&fac<0)?0.22:0.42,t0=top-(glassT?0.45:0.6),t1=top+0.14,O=offR(-inw*d),I=offR(inw*0.28);
       let u3=0;
       for(let i=0;i<n;i++){const j=(i+1)%n,a=out[i],c=out[j],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
         const oa=O[i],oc=O[j],ol=Math.hypot(oc[0]-oa[0],oc[1]-oa[1]);
         if(ol>0.05) quadWall(oa,oc,t0,t1,u3,ol,-1.25,ccol);u3+=len;
         flat(a,c,oc,oa,t0,-1,ccol);flat(a,c,oc,oa,t1,1,ccol);
-        /* the parapet's inner face (facing the roof) and its cap */
+        /* the parapet's inner face (facing the roof) and its cap: the cap snow-white */
         const ia=I[i],ic=I[j],il=Math.hypot(ic[0]-ia[0],ic[1]-ia[1]);
         if(il>0.05) quadWall(ic,ia,top+0.05,top+parH,0,il,-1.25,ccol);
-        flat(a,c,ic,ia,top+parH,1,ccol);}
+        flat(a,c,ic,ia,top+parH,1,rim);}
+    }else if(!lite&&!tiny&&n<=80){
+      /* (Dec 22) a low flat roof: the same snow-capped rim, 0.25 m wide, on its 0.5 m parapet */
+      const I=offR(inw*0.25);
+      for(let i=0;i<n;i++){const j=(i+1)%n,a=out[i],c=out[j],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
+        const ia=I[i],ic=I[j],il=Math.hypot(ic[0]-ia[0],ic[1]-ia[1]);
+        if(il>0.05) quadWall(ic,ia,top+0.05,top+parH,0,il,-1.25,rim);
+        flat(a,c,ic,ia,top+parH,1,rim);}
     }
     /* (Dec 19) big and tall flat-roofed buildings: a clean rooftop mechanical penthouse (elevator core), the footprint pulled
        0.28 of the way in to the middle, with concrete louvered sides (-1) and its own flat roof: a stepped skyline (Dec 22: its roof is plain flat roof, -1; as -3 it took the sloped-roof pattern, a 4 m checkerboard) */
-    /* (Dec 22) from 14 m and 300 m2 (was 18 m and 350 m2); a big roof (600 m2) also gets two louvered mechanical units near its corners */
-    if(!lite&&area>300&&b.H>=14&&!tiny&&seesAll(cx,cz)){
-      if(area>600){const far=out.map((p,i)=>[Math.hypot(p[0]-cx,p[1]-cz),i]).sort((x,y)=>y[0]-x[0]);const used=[];
-        for(const [dd,k] of far){if(used.length>=2||dd<14) break;if(used.some(u=>Math.hypot(out[u][0]-out[k][0],out[u][1]-out[k][1])<dd*0.8)) continue;
-          const px=cx+(out[k][0]-cx)*0.86,pz=cz+(out[k][1]-cz)*0.86,s=Math.min(1.7,0.06*dd),h=1.5+((seed+k)%3)*0.25;
-          const bx=[[px-s,pz-s*0.7],[px+s,pz-s*0.7],[px+s,pz+s*0.7],[px-s,pz+s*0.7]];if(!bx.every(q=>TN.inRing(q[0],q[1],out))) continue;used.push(k);
-          const uc=TN.hex('#b7babd');for(let e=0;e<4;e++){const a=bx[e],c=bx[(e+1)%4];quadWall(a,c,top+0.05,top+0.05+h,0,Math.hypot(c[0]-a[0],c[1]-a[1]),-1,uc);}
-          const bt=G.cnt;for(const q of bx) V(q[0],top+0.05+h,q[1],0,1,0,0,0,-1,TN.hex('#c9ccce'));G.i.push(bt,bt+1,bt+2,bt,bt+2,bt+3);}}
-      const ph=Math.min(4.2,Math.max(2.4,b.H*0.08)),k=0.28,y0=top+0.05,y1=y0+ph;
-      const pin=out.map(p=>[p[0]+(cx-p[0])*k,p[1]+(cz-p[1])*k]);
-      const pc=TN.hex(['#aeaca6','#a09e98','#b8b5ae'][seed%3]),pr=TN.hex(TN.winterNow()?'#F4F6FA':'#E2E6EC');
+    /* (Dec 22) from 14 m and 300 m2 (was 18 m and 350 m2) */
+    const PH=!lite&&area>300&&b.H>=14&&!tiny&&seesAll(cx,cz);
+    const ph=Math.min(4.2,Math.max(2.4,b.H*0.08)),y0=top+0.05,y1=y0+ph;
+    const pin=PH?out.map(p=>[p[0]+(cx-p[0])*0.28,p[1]+(cz-p[1])*0.28]):null;
+    const pc=TN.hex(['#aeaca6','#a09e98','#b8b5ae'][seed%3]);
+    if(PH){
       let u2=0;for(let i=0;i<n;i++){const a=pin[i],c=pin[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;quadWall(a,c,y0,y1,u2,len,-1,pc);u2+=len;}
       let tri2=[];try{tri2=THREE.ShapeUtils.triangulateShape(pin.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri2=[];}
-      const base2=G.cnt;for(const p of pin) V(p[0],y1+0.05,p[1],0,1,0,0,0,-1,pr);
+      const base2=G.cnt;for(const p of pin) V(p[0],y1+0.05,p[1],0,1,0,0,0,-1,rim);
       for(const t of tri2) G.i.push(base2+t[0],base2+t[2],base2+t[1]);
+    }
+    /* (Dec 22) rooftop equipment on mid- and high-rises (10 m and up, 120 m2 and more, not storefronts): louvered HVAC units (1-6, by roof size) with a
+       dark fan grille on their snowy tops, and a stair bulkhead (a small concrete room with a door) where there is no penthouse; on a penthouse, an
+       elevator overrun. Lined up with the longest wall, placed by the building's own number, 1.2 m clear of the parapet, never on the penthouse or on
+       each other. All of it is part of the area's one mesh, in the same material: one draw for every building of the area. */
+    if(!lite&&!tiny&&!storeWall&&b.H>=10&&area>=120&&n<=80){
+      let ux=1,uz=0,bl=0;for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n],l=Math.hypot(c[0]-a[0],c[1]-a[1]);if(l>bl){bl=l;ux=(c[0]-a[0])/l;uz=(c[1]-a[1])/l;}}
+      const vx=-uz,vz=ux;let U0=1e9,U1=-1e9,W0=1e9,W1=-1e9;
+      for(const p of out){const u=(p[0]-cx)*ux+(p[1]-cz)*uz,w=(p[0]-cx)*vx+(p[1]-cz)*vz;if(u<U0)U0=u;if(u>U1)U1=u;if(w<W0)W0=w;if(w>W1)W1=w;}
+      const edgeD=(x,z)=>{let m=1e9;for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n],dx=c[0]-a[0],dz=c[1]-a[1],L2=dx*dx+dz*dz||1;
+        const t=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/L2)),ex=a[0]+dx*t-x,ez=a[1]+dz*t-z,d=Math.hypot(ex,ez);if(d<m) m=d;}return m;};
+      const pinB=PH?out.map(p=>[p[0]+(cx-p[0])*0.22,p[1]+(cz-p[1])*0.22]):null;
+      const used=[];let rs=(seed*7907+31)%233280;const rnd=()=>{rs=(rs*9301+49297)%233280;return rs/233280;};
+      const corners=(px,pz,hu,hv)=>[[-hu,-hv],[hu,-hv],[hu,hv],[-hu,hv]].map(q=>[px+ux*q[0]+vx*q[1],pz+uz*q[0]+vz*q[1]]);
+      const fits=(px,pz,hu,hv,clr,R)=>{const cs=corners(px,pz,hu,hv);
+        if(!cs.every(q=>TN.inRing(q[0],q[1],R||out)&&(R||edgeD(q[0],q[1])>=clr))) return false;
+        if(!R&&pinB&&(cs.some(q=>TN.inRing(q[0],q[1],pinB))||TN.inRing(px,pz,pinB))) return false;
+        const r=Math.hypot(hu,hv);return used.every(o=>Math.hypot(o[0]-px,o[1]-pz)>o[2]+r+0.7);};
+      const box=(px,pz,hu,hv,yb,h,wc,s,tcol)=>{const cs=corners(px,pz,hu,hv);used.push([px,pz,Math.hypot(hu,hv)]);
+        for(let e=0;e<4;e++){const a=cs[e],c=cs[(e+1)%4];quadWall(a,c,yb,yb+h,0,Math.hypot(c[0]-a[0],c[1]-a[1]),s,wc);}
+        const bt=G.cnt;for(const q of cs) V(q[0],yb+h,q[1],0,1,0,0,0,-1,tcol);G.i.push(bt,bt+2,bt+1,bt,bt+3,bt+2);return cs;};
+      const snowTop=TN.hex(wint?'#EEF2F7':'#c9ccce'),unitC=TN.hex('#a9adb2'),fanC=TN.hex(wint?'#737b85':'#4d535b');
+      const pick=(hu,hv,clr)=>{for(let t=0;t<14;t++){const pu=U0+(U1-U0)*(0.12+0.76*rnd()),pw=W0+(W1-W0)*(0.12+0.76*rnd());
+        const px=cx+ux*pu+vx*pw,pz=cz+uz*pu+vz*pw;if(fits(px,pz,hu,hv,clr)) return [px,pz];}return null;};
+      if(!PH){
+        /* the stair bulkhead: 3.2 x 2.4 m, 2.7 m tall, smooth concrete, a dark door on its long side */
+        const q=pick(1.6,1.2,1.3);
+        if(q){const bc=TN.hex(['#b9b6ae','#aeb1b5','#c2bdb3'][seed%3]);box(q[0],q[1],1.6,1.2,y0,2.7,bc,-1.25,rim);
+          const dc=TN.hex('#3d434b'),o=1.23,da=[q[0]+vx*o-ux*0.45,q[1]+vz*o-uz*0.45],db=[q[0]+vx*o+ux*0.45,q[1]+vz*o+uz*0.45];
+          quadWall(db,da,y0,y0+2.1,0,0.9,-1.25,dc);quadWall(da,db,y0,y0+2.1,0,0.9,-1.25,dc);}
+      }else{
+        /* the elevator overrun on the penthouse roof */
+        const hu=Math.min(1.5,0.18*(U1-U0)),hv=Math.min(1.1,0.18*(W1-W0));
+        if(hu>0.6&&hv>0.5&&fits(cx,cz,hu,hv,0,pin)) box(cx,cz,hu,hv,y1+0.05,1.7,pc,-1.25,rim);
+      }
+      const nu=Math.max(1,Math.min(6,Math.round(area/260)));
+      for(let k=0;k<nu;k++){const hu=0.7+0.6*rnd(),hv=0.5+0.35*rnd(),h=1.0+0.5*rnd();const q=pick(hu,hv,1.2);if(!q) continue;
+        box(q[0],q[1],hu,hv,y0,h,unitC,-1,snowTop);
+        /* the fan grille: a dark octagon on top */
+        const fr=Math.min(hu,hv)*0.62,yf=y0+h+0.015,fc=G.cnt;V(q[0],yf,q[1],0,1,0,0,0,-1,fanC);
+        for(let e=0;e<8;e++){const an=e*Math.PI/4;V(q[0]+Math.cos(an)*fr,yf,q[1]+Math.sin(an)*fr,0,1,0,0,0,-1,fanC);}
+        for(let e=0;e<8;e++) G.i.push(fc,fc+1+((e+1)%8),fc+1+e);}
     }
   }
 };
@@ -1183,7 +1260,10 @@ TN.Buildings.prototype.syncPlain=function(){
      but our detailed buildings are filed by the building's MIDDLE, and a building cut in pieces by the map tiles has pieces in
      several areas. Near an area edge the plain copy was hidden while our detailed one was not there: the building vanished.
      Now a plain copy is hidden only when EVERY piece of it sits in an area that is on screen, filed the same way as the builder.) */
-  if(!P.keys) P.keys=new Map();
+  /* (Dec 22) between two readings of the map's list (6 s apart) there is nothing to do: an empty pass used to restart the 6 s each time, so after
+     the first reading at start-up (before our buildings were in) the list was never read again and no plain copy was ever hidden: downtown the
+     map's flat grey roofs sat over our detailed ones */
+  if(!P.keys){if(!P.f.length) return;P.keys=new Map();}
   while(P.i<P.f.length&&performance.now()-t0<2){const f=P.f[P.i++],id=f.id;if(id==null) continue;
     let rings=null;try{const g=f.geometry;rings=g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map(c=>c[0]):null;}catch(e){}
     if(!rings) continue;

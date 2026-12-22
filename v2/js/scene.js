@@ -3,6 +3,7 @@
    Road areas are built once and kept (one area at a time so nothing freezes); areas far behind are deleted.
    Roads have no lighting to compute: their colors are baked in, with a gentle darkening at night. */
 var TN=globalThis.TN||{};globalThis.TN=TN;
+TN.HEMI_I=0.9;TN.SUN_I=1.15;   /* (Dec 22) the cool fill and the sun, before clouds */
 
 TN.Scene=function(map,net){
   this.map=map;this.net=net;
@@ -16,8 +17,10 @@ TN.Scene.prototype.layer=function(){
     id:'tn3d',type:'custom',renderingMode:'3d',
     onAdd(m,gl){
       const scene=new THREE.Scene(),camera=new THREE.Camera();
-      scene.add(new THREE.HemisphereLight(0xDCEBFF,0xB8C4D0,1.2));   /* (Dec 21: cool sky #DCEBFF and ground #B8C4D0 fill, a little less of it, so the sunlit and shaded sides of a building differ clearly) */
-      const sun=new THREE.DirectionalLight(0xFFFDF8,2.4);sun.position.set(-0.4,1,0.3);scene.add(sun);S.sunLight=sun;S.hemiLight=scene.children.find(o=>o.isHemisphereLight)||null;
+      /* (Dec 22) soft winter light: a strong cool fill (sky #CFE0F5, snow bounce #9BA9BC) and a gentler sun, so the shaded side of anything lit is a soft
+         blue-grey, never black; the sun follows the real sun (sunTick) */
+      scene.add(new THREE.HemisphereLight(0xCFE0F5,0x9BA9BC,TN.HEMI_I));
+      const sun=new THREE.DirectionalLight(0xFFFDF8,TN.SUN_I);sun.position.set(-0.4,1,0.3);scene.add(sun);S.sunLight=sun;S.hemiLight=scene.children.find(o=>o.isHemisphereLight)||null;
       const renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});
       renderer.autoClear=false;
       try{S.setupSunShadow(scene,renderer);}catch(e){console.warn('sun shadow',e);}
@@ -36,6 +39,7 @@ TN.Scene.prototype.layer=function(){
         const inv=T.camera.projectionMatrix.clone().invert();
         TN.CUTU.cutCam.value.set(0,0,-1).applyMatrix4(inv);
         S.updateSky(TN.CUTU.cutCam.value);
+        try{S.sunTick();}catch(e){}
         try{S.updateXmas();}catch(e){if(!S.xmasErr){S.xmasErr=1;console.warn('xmas',e);}}   /* (Christmas mode: the hat follows the setting at once, every drawn frame) */
         const c=S.car3d;
         if(c&&TN.LIFTCAR) TN.LIFTCAR.value.set(c.position.x,c.position.y,c.position.z);   /* (the blue line keeps off the car: nav.js liftPatch) */
@@ -66,7 +70,7 @@ TN.Scene.prototype.setupSunShadow=function(scene,renderer){
   if(renderer.capabilities&&renderer.capabilities.maxTextureSize<2048) return;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=true;
   const L=new THREE.DirectionalLight(0xffffff,0);L.castShadow=true;
-  const sh=L.shadow;sh.mapSize.set(2048,2048);sh.autoUpdate=false;sh.needsUpdate=false;sh.bias=0;sh.normalBias=0;
+  const sh=L.shadow;sh.mapSize.set(2048,2048);sh.autoUpdate=false;sh.needsUpdate=false;sh.bias=-0.0004;sh.normalBias=0.03;
   const c=sh.camera;c.left=-220;c.right=220;c.top=220;c.bottom=-220;c.near=1;c.far=1500;c.updateProjectionMatrix();
   scene.add(L);scene.add(L.target);
   if(!TN.SHU) TN.SHU={shMap:{value:null},shMat:{value:new THREE.Matrix4()},shK:{value:0},shTx:{value:new THREE.Vector2(1/2048,1/2048)}};
@@ -1144,6 +1148,32 @@ TN.Scene.prototype.grassImg=function(kind,col,snow){
     this.grassCol[name]=col;return name;
   }catch(e){return null;}
 };
+/* (Dec 22) the sunlight follows the real sun: its azimuth and elevation (TN.sunPos, from the map's centre and the time) are worked out again every
+   60 s, and the light glides there over a few seconds instead of jumping. A low sun is warm: golden amber in the late afternoon (from 18 degrees
+   down, strongest at 2-6 degrees), a paler gold in the morning, less of it under clouds. The building walls get the same warmth on their sunlit
+   side (TN.SUNU.sunCol, buildings.js). */
+TN.Scene.prototype.sunTick=function(force){
+  const L=this.sunLight;if(!L) return;const now=performance.now();
+  if(force||!this.sunK||now-this.sunK.t>60000){
+    let sp=null;try{const c=this.map.getCenter();sp=TN.sunPos(TN.clock(),c.lat,c.lng);}catch(e){}
+    if(!sp) return;
+    const W=this.weather||{cloud:0,rain:0},cl=Math.min(1,(W.cloud||0)*0.85+(W.rain||0)*0.3);
+    const el=Math.max(8,sp.el)*TN.R,az=sp.az*TN.R,pm=sp.az>180;
+    const low=sp.el>-3?Math.max(0,Math.min(1,(18-sp.el)/12)):0;
+    const gk=low*(pm?1:0.6)*(1-0.8*cl);
+    const col=new THREE.Color(TN.mix('#FFFDF8',pm?'#FFB45E':'#FFC98A',Math.min(1,gk*0.9)));
+    const dir=new THREE.Vector3(Math.sin(az)*Math.cos(el),Math.sin(el),-Math.cos(az)*Math.cos(el));
+    const first=!this.sunK;
+    this.sunK={t:now,dir:dir,col:col,I:TN.SUN_I*(1-0.4*cl)*(0.8+0.2*Math.min(1,Math.max(0,(sp.el-2)/14))),H:TN.HEMI_I*(1+0.12*cl),gk:gk};
+    if(first){L.position.copy(dir);L.color.copy(col);L.intensity=this.sunK.I;if(this.hemiLight) this.hemiLight.intensity=this.sunK.H;}
+  }
+  /* glide toward it */
+  const K=this.sunK,k=0.04;
+  L.position.lerp(K.dir,k);L.color.lerp(K.col,k);L.intensity+=(K.I-L.intensity)*k;
+  if(this.hemiLight) this.hemiLight.intensity+=(K.H-this.hemiLight.intensity)*k;
+  if(TN.SUNU){if(!TN.SUNU.sunCol) TN.SUNU.sunCol={value:new THREE.Vector3(1,1,1)};
+    const w=TN.SUNU.sunCol.value,t=[1.0,1.0-0.13*K.gk,1.0-0.30*K.gk];w.x+=(t[0]-w.x)*k;w.y+=(t[1]-w.y)*k;w.z+=(t[2]-w.z)*k;}
+};
 TN.Scene.prototype.reapplyNight=function(){if(this.wxNt!=null) this.applyNight(this.wxNt);};
 TN.Scene.prototype.applyNight=function(nt){
   this.wxNt=nt;
@@ -1160,9 +1190,7 @@ TN.Scene.prototype.applyNight=function(nt){
     const sp=this.sunNow(),gold=sp?Math.max(0,1-Math.abs(sp.el-2)/8)*(1-0.8*cl):0;this.gold=gold;
     if(gold>0.02){sky=TN.mix(sky,'#56609a',gold*0.7);hor=TN.mix(hor,'#ffb07a',gold*0.85);}
     /* the light follows the real sun: direction, warmth at sunrise and sunset, softer under clouds */
-    try{const L=this.sunLight;if(L&&sp){const el=Math.max(8,sp.el)*TN.R,az=sp.az*TN.R;L.position.set(Math.sin(az)*Math.cos(el),Math.sin(el),-Math.cos(az)*Math.cos(el));
-      L.color.set(TN.mix('#FFFDF8','#ffc08a',gold));L.intensity=2.4*(1-0.4*cl);}
-      if(this.hemiLight) this.hemiLight.intensity=1.2*(1+0.12*cl);}catch(e){}   /* (night darkening stays as before, done elsewhere) */
+    try{this.sunTick(true);}catch(e){}   /* (Dec 22: the sun's direction, warmth and strength, see sunTick) */
     let fogc=TN.mix(TN.mix('#c6daec','#c9cdd1',cl),SN?TN.mix('#2e3358','#30344a',cl):TN.mix('#1c2638','#20252c',cl),nt);   /* (clear day: close to the horizon blue, so the map's edge and what's under it match) */
     if(gold>0.02) fogc=TN.mix(fogc,hor,gold*0.6);   /* (the haze warms up with the sunset too) */
     /* behind the map: where the map stops drawing (past its horizon, which sits higher than the 3D scene's when the

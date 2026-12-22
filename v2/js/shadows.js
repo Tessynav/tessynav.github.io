@@ -26,15 +26,31 @@ TN.Shadows=function(scene){
   this.u={sun:{value:new THREE.Vector2(0,0)},str:{value:0}};
   this.lenK=0;this.dir=[0,1];this.strength=0;this.sunT=0;this.mat=null;this.car=null;
 };
+/* (Dec 22) the shadows on the ground are cool slate, not a dark film. A building's shadow is several shapes on top of each other (its walls
+   stretched, its roof moved), so a darkening film got 2-3 times darker where they overlap. Now each building's shadow is drawn twice:
+   - "darkest wins" (MinEquation): nothing brighter than the slate shadow colour (#8E9DB2 at full sun) stays under it, so snow in shade is one even,
+     soft blue-grey however many shapes overlap, and anything already darker is left alone;
+   - a light cool filter (multiply, about 14 % a layer at full sun), so asphalt and darker ground in shade still turn a little darker and cooler, never black.
+   Tree shadows (small discs that hardly overlap) are the filter alone. */
+TN.SLATE_BLEND={blending:THREE.CustomBlending,blendEquation:THREE.AddEquation,blendSrc:THREE.ZeroFactor,blendDst:THREE.SrcColorFactor};
+TN.SLATE_MIN={blending:THREE.CustomBlending,blendEquation:THREE.MinEquation,blendSrc:THREE.OneFactor,blendDst:THREE.OneFactor};
+TN.Shadows.prototype.mulMaterial=function(){
+  if(this.mmat) return this.mmat;
+  this.mmat=new THREE.ShaderMaterial({uniforms:this.u,transparent:true,depthWrite:false,depthTest:true,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-6,...TN.SLATE_BLEND,
+    vertexShader:['attribute float hgt;uniform vec2 sun;',
+      'void main(){vec3 p=position;p.xz+=hgt*sun;p.y=0.22;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}'].join('\n'),
+    fragmentShader:['uniform float str;','void main(){gl_FragColor=vec4(mix(vec3(1.0),vec3(0.86,0.89,0.94),str),1.0);}'].join('\n')});
+  return this.mmat;
+};
 TN.Shadows.prototype.material=function(){
   if(this.mat) return this.mat;
   /* no depth writing: shadows never compete with each other at the same height (that made overlaps flicker as the
      camera moved); overlaps are just a little darker. Pulled slightly towards the camera so flat ground details
      (lots, markings) never fight with them either. */
-  this.mat=new THREE.ShaderMaterial({uniforms:this.u,transparent:true,depthWrite:false,depthTest:true,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-6,
+  this.mat=new THREE.ShaderMaterial({uniforms:this.u,transparent:true,depthWrite:false,depthTest:true,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-6,...TN.SLATE_MIN,
     vertexShader:['attribute float hgt;uniform vec2 sun;',
       'void main(){vec3 p=position;p.xz+=hgt*sun;p.y=0.22;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}'].join('\n'),
-    fragmentShader:['uniform float str;','void main(){gl_FragColor=vec4(0.04,0.06,0.10,0.22*str);}'].join('\n')});
+    fragmentShader:['uniform float str;','void main(){gl_FragColor=vec4(mix(vec3(1.0),vec3(0.557,0.616,0.698),str),1.0);}'].join('\n')});
   return this.mat;
 };
 /* a building's shadow shape: its walls stretched away from the sun, and its roof outline moved to where the sun puts it */
@@ -50,7 +66,8 @@ TN.Shadows.prototype.mesh=function(S){
   if(!S||!S.cnt) return null;
   const g=new THREE.BufferGeometry();
   g.setAttribute('position',new THREE.Float32BufferAttribute(S.p,3));g.setAttribute('hgt',new THREE.Float32BufferAttribute(S.h,1));g.setIndex(S.i);
-  const m=new THREE.Mesh(g,this.material());m.frustumCulled=false;m.renderOrder=1;m.visible=this.on&&this.strength>0.08;
+  const m=new THREE.Mesh(g,this.material());m.frustumCulled=false;m.renderOrder=1.2;m.visible=this.on&&this.strength>0.08;
+  {const f=new THREE.Mesh(g,this.mulMaterial());f.frustumCulled=false;f.renderOrder=1.1;m.add(f);}   /* (the light filter, first; same shape) */
   (this.meshes||(this.meshes=new Set())).add(m);
   return m;
 };
@@ -59,13 +76,13 @@ TN.Shadows.prototype.forget=function(m){if(this.meshes) this.meshes.delete(m);};
    sun's direction (a round crown's shadow at a low sun is a long oval); one instanced batch per tree area */
 TN.Shadows.prototype.treeMaterial=function(){
   if(this.tmat) return this.tmat;
-  this.tmat=new THREE.ShaderMaterial({uniforms:this.u,transparent:true,depthWrite:false,depthTest:true,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-6,
+  this.tmat=new THREE.ShaderMaterial({uniforms:this.u,transparent:true,depthWrite:false,depthTest:true,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-6,...TN.SLATE_BLEND,
     vertexShader:['attribute float th;uniform vec2 sun;varying float vE;',
       'void main(){vec4 w=instanceMatrix*vec4(position,1.0);vec2 c=(instanceMatrix*vec4(0.0,0.0,0.0,1.0)).xz;vec2 d=w.xz-c;',
       /* one long oval from the trunk to where the crown's shadow falls: centred halfway, stretched to cover both */
       '  float L=length(sun),r=max(0.3,length(instanceMatrix[0].xyz));if(L>0.001){vec2 sd=sun/L;d+=sd*dot(d,sd)*(0.45*L*th/r);}',
       '  w.xz=c+d+sun*th*0.5;w.y=0.23;vE=length(position.xz);gl_Position=projectionMatrix*viewMatrix*w;}'].join('\n'),
-    fragmentShader:['uniform float str;varying float vE;','void main(){float a=0.20*str*(1.0-smoothstep(0.6,1.0,vE));gl_FragColor=vec4(0.04,0.06,0.10,a);}'].join('\n')});
+    fragmentShader:['uniform float str;varying float vE;','void main(){float a=0.56*str*(1.0-smoothstep(0.6,1.0,vE));gl_FragColor=vec4(mix(vec3(1.0),vec3(0.557,0.616,0.698),a),1.0);}'].join('\n')});
   return this.tmat;
 };
 TN.Shadows.prototype.treeMesh=function(list){
@@ -108,8 +125,8 @@ TN.Shadows.prototype.update=function(lng,lat,car){
     try{const S=TN.settings||{},sk=S.sunWalls===false?0:up*(1-night)*(1-0.7*(w.cloud||0))*((w.rain||0)>0.2?0.3:1)*((w.fog||0)>0.3?0.4:1);
       const az=sp.az*Math.PI/180,el=Math.max(0,sp.el)*Math.PI/180;
       if(TN.SUNU){TN.SUNU.sunDir.value.set(Math.sin(az)*Math.cos(el),Math.sin(el),-Math.cos(az)*Math.cos(el)).normalize();TN.SUNU.sunK.value=sk;}
-      const map=this.scene.map;if(map&&map.setLight){const sun=sk>0.05,pos=sun?[1.4,sp.az,Math.max(15,Math.min(80,90-sp.el))]:[1.15,210,30];
-        const key=pos.map(v=>Math.round(v)).join(',');if(key!==this.lightKey){this.lightKey=key;map.setLight({anchor:sun?'map':'viewport',position:pos,intensity:sun?0.45+0.2*sk:0.5});}}}catch(e){}
+      const map=this.scene.map;if(map&&map.setLight){const sun=sk>0.05,pos=sun?[1.4,sp.az,Math.max(15,Math.min(55,90-sp.el))]:[1.15,210,30];
+        const key=pos.map(v=>Math.round(v)).join(',');if(key!==this.lightKey){this.lightKey=key;map.setLight({anchor:sun?'map':'viewport',position:pos,intensity:sun?0.45+0.2*sk:0.5});}}}catch(e){}   /* (Dec 22: lit from at most 55 degrees off vertical, so the plain far roofs stay light like ours at a low winter sun, not grey) */
     if(this.meshes) for(const m of this.meshes) m.visible=this.strength>0.08;
     this.sun=sp;}
   if(!car||car.x==null) return;
