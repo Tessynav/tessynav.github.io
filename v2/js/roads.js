@@ -2605,22 +2605,49 @@ TN.FONT=(function(){
     '-':{w:0.7,s:[[[0.1,0.7],[0.6,0.7]]]},
     '.':{w:0.3,s:[[[0.1,0],[0.1,0.1]]]},
     "'":{w:0.3,s:[[[0.15,1.4],[0.1,1.1]]]},
-    ' ':{w:0.6,s:[]}
+    ' ':{w:0.6,s:[]},
+    /* (Dec 22) small letters, for the street names painted on the road: x-height 1, ascenders 1.4, descenders -0.4 */
+    a:{w:0.8,s:[[[0.8,0.8],[0.6,1],[0.2,1],[0,0.8],[0,0.2],[0.2,0],[0.6,0],[0.8,0.2]],[[0.8,1],[0.8,0]]]},
+    b:{w:0.8,s:[[[0,1.4],[0,0]],[[0,0.8],[0.2,1],[0.6,1],[0.8,0.8],[0.8,0.2],[0.6,0],[0.2,0],[0,0.2]]]},
+    c:{w:0.8,s:[[[0.8,0.8],[0.6,1],[0.2,1],[0,0.8],[0,0.2],[0.2,0],[0.6,0],[0.8,0.2]]]},
+    d:{w:0.8,s:[[[0.8,0.8],[0.6,1],[0.2,1],[0,0.8],[0,0.2],[0.2,0],[0.6,0],[0.8,0.2]],[[0.8,1.4],[0.8,0]]]},
+    e:{w:0.8,s:[[[0,0.5],[0.8,0.5],[0.8,0.8],[0.6,1],[0.2,1],[0,0.8],[0,0.2],[0.2,0],[0.7,0]]]},
+    f:{w:0.6,s:[[[0.6,1.35],[0.45,1.4],[0.3,1.3],[0.25,1.1],[0.25,0]],[[0,0.95],[0.55,0.95]]]},
+    g:{w:0.8,s:[[[0.8,0.8],[0.6,1],[0.2,1],[0,0.8],[0,0.2],[0.2,0],[0.6,0],[0.8,0.2]],[[0.8,1],[0.8,-0.2],[0.6,-0.4],[0.1,-0.4]]]},
+    h:{w:0.8,s:[[[0,1.4],[0,0]],[[0,0.8],[0.2,1],[0.6,1],[0.8,0.8],[0.8,0]]]},
+    i:{w:0.3,s:[[[0.15,0],[0.15,1]],[[0.15,1.25],[0.15,1.35]]]},
+    j:{w:0.45,s:[[[0.35,1],[0.35,-0.2],[0.15,-0.4],[0,-0.4]],[[0.35,1.25],[0.35,1.35]]]},
+    k:{w:0.75,s:[[[0,1.4],[0,0]],[[0.75,1],[0,0.4]],[[0.25,0.6],[0.75,0]]]},
+    l:{w:0.3,s:[[[0.15,1.4],[0.15,0]]]},
+    m:{w:1.2,s:[[[0,0],[0,1]],[[0,0.8],[0.15,1],[0.45,1],[0.6,0.8],[0.6,0]],[[0.6,0.8],[0.75,1],[1.05,1],[1.2,0.8],[1.2,0]]]},
+    n:{w:0.8,s:[[[0,0],[0,1]],[[0,0.8],[0.2,1],[0.6,1],[0.8,0.8],[0.8,0]]]},
+    o:{w:0.8,s:[[[0.2,0],[0,0.2],[0,0.8],[0.2,1],[0.6,1],[0.8,0.8],[0.8,0.2],[0.6,0],[0.2,0]]]},
+    p:{w:0.8,s:[[[0,1],[0,-0.4]],[[0,0.8],[0.2,1],[0.6,1],[0.8,0.8],[0.8,0.2],[0.6,0],[0.2,0],[0,0.2]]]},
+    q:{w:0.8,s:[[[0.8,0.8],[0.6,1],[0.2,1],[0,0.8],[0,0.2],[0.2,0],[0.6,0],[0.8,0.2]],[[0.8,1],[0.8,-0.4]]]},
+    r:{w:0.6,s:[[[0,0],[0,1]],[[0,0.7],[0.3,1],[0.6,1]]]},
+    s:{w:0.75,s:[[[0.75,0.85],[0.55,1],[0.2,1],[0,0.85],[0,0.65],[0.2,0.52],[0.55,0.48],[0.75,0.35],[0.75,0.15],[0.55,0],[0.2,0],[0,0.15]]]},
+    t:{w:0.6,s:[[[0.25,1.3],[0.25,0.15],[0.4,0],[0.6,0]],[[0,1],[0.55,1]]]},
+    u:{w:0.8,s:[[[0,1],[0,0.2],[0.2,0],[0.6,0],[0.8,0.2]],[[0.8,1],[0.8,0]]]},
+    v:{w:0.8,s:[[[0,1],[0.4,0],[0.8,1]]]},
+    w:{w:1.1,s:[[[0,1],[0.25,0],[0.55,0.75],[0.85,0],[1.1,1]]]},
+    x:{w:0.8,s:[[[0,0],[0.8,1]],[[0,1],[0.8,0]]]},
+    y:{w:0.8,s:[[[0,1],[0.4,0]],[[0.8,1],[0.3,-0.4],[0.05,-0.4]]]},
+    z:{w:0.8,s:[[[0,1],[0.8,1],[0,0],[0.8,0]]]}
   };
   F.MARK={'\u0301':[[[0.3,1.62],[0.7,1.84]]],'\u0300':[[[0.3,1.84],[0.7,1.62]]],'\u0302':[[[0.2,1.62],[0.5,1.86],[0.8,1.62]]],
     '\u0308':[[[0.25,1.7],[0.3,1.7]],[[0.7,1.7],[0.75,1.7]]],'\u0327':[[[0.5,0],[0.42,-0.22]]]};
   return F;
 })();
 /* the letters of a text, with their positions, and its total width in letter units */
-TN.textLay=function(str){
-  const out=[];let x=0;const gap=0.28;
-  for(const ch of String(str).toUpperCase().normalize('NFD')){
+TN.textLay=function(str,keep){   /* (keep: small letters kept as they are, else all capitals) */
+  const out=[];let x=0;const gap=keep?0.24:0.28;
+  for(const ch of (keep?String(str):String(str).toUpperCase()).normalize('NFD')){
     if(TN.FONT.MARK[ch]){const l=out[out.length-1];if(l) l.m=ch;continue;}
-    const g=TN.FONT[ch]||TN.FONT[' '];out.push({g:g,x:x,m:null});x+=g.w+gap;}
+    const g=TN.FONT[ch]||TN.FONT[ch.toUpperCase()]||TN.FONT[' '];out.push({g:g,x:x,m:null,lc:keep&&ch!==ch.toUpperCase()});x+=g.w+gap;}
   return {l:out,w:Math.max(0,x-gap)};
 };
 /* the width in metres of a text whose capitals are lh metres tall */
-TN.textW=function(str,lh){return TN.textLay(str).w*lh/1.4;};
+TN.textW=function(str,lh,keep){return TN.textLay(str,keep).w*lh/1.4;};
 /* a quad on a vertical sign face: its winding is chosen so the face looks along (nx,nz), whatever order the corners were given in */
 TN.fq=function(G,A,B,C,D,col,nx,nz){
   const ux=B[0]-A[0],uy=B[1]-A[1],uz=B[2]-A[2],vx=C[0]-A[0],vy=C[1]-A[1],vz=C[2]-A[2];
@@ -3049,17 +3076,21 @@ TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
 /* lettering lying flat on the road: centred on (cx,cz) at height y, reading along (fx,fz), the letters' tops towards (ux,uz). lh sets the
    letter width (capitals lh wide per 1.4 units, like strokeText), st stretches them along (ux,uz): capitals are lh*st tall. th: stroke width.
    Squeezed (in its reading direction only) to maxW metres if wider. Returns the width. */
-TN.flatText=function(G,str,cx,y,cz,fx,fz,ux,uz,lh,th,col,maxW,st){
-  st=st||1;const lay=TN.textLay(str),u0=lh/1.4;let f=1;
+/* (Dec 22) o (optional): {keep: small letters as written, edge: an outline colour drawn first, under the letters, ew: its extra width} */
+TN.flatText=function(G,str,cx,y,cz,fx,fz,ux,uz,lh,th,col,maxW,st,o){
+  st=st||1;o=o||{};const lay=TN.textLay(str,o.keep),u0=lh/1.4;let f=1;
   if(maxW&&lay.w*u0>maxW) f=maxW/(lay.w*u0);
   const u=u0*f,vs=u0*st,h=1.4*vs,t=th,x0=-lay.w*u/2;
-  const Pt=(a,b)=>[cx+fx*a+ux*b,y,cz+fz*a+uz*b];
-  const seg=(xa,ya,xb,yb)=>{const dx=xb-xa,dy=yb-ya,l=Math.hypot(dx,dy);
+  let yy=y,t2=t,cc=col;const Pt=(a,b)=>[cx+fx*a+ux*b,yy,cz+fz*a+uz*b];
+  const seg=(xa,ya,xb,yb)=>{const t=t2,col=cc,dx=xb-xa,dy=yb-ya,l=Math.hypot(dx,dy);
     const ex=l>1e-6?dx/l*t/2:t/2,ey=l>1e-6?dy/l*t/2:0,px=l>1e-6?-dy/l*t/2:0,py=l>1e-6?dx/l*t/2:t/2;
     TN.quad(G,Pt(xa-ex+px,ya-ey+py),Pt(xb+ex+px,yb+ey+py),Pt(xb+ex-px,yb+ey-py),Pt(xa-ex-px,ya-ey-py),col);};
-  for(const it of lay.l){const strokes=it.g.s.slice();if(it.m) for(const m of TN.FONT.MARK[it.m]) strokes.push(m);
+  /* (an accent over a small letter sits lower and is scaled to its width) */
+  const passes=o.edge?[[y-0.004,t+(o.ew||0.1),o.edge],[y,t,col]]:[[y,t,col]];
+  for(const [py,pt,pc] of passes){yy=py;t2=pt;cc=pc;
+  for(const it of lay.l){const strokes=it.g.s.slice();if(it.m) for(const m of TN.FONT.MARK[it.m]) strokes.push(it.lc?m.map(p=>[p[0]*it.g.w,p[1]-0.42]):m);
     for(const line of strokes) for(let k=0;k<line.length-1;k++){const p=line[k],q=line[k+1];
-      seg(x0+(it.x+p[0])*u,p[1]*vs-h/2,x0+(it.x+q[0])*u,q[1]*vs-h/2);}}
+      seg(x0+(it.x+p[0])*u,p[1]*vs-h/2,x0+(it.x+q[0])*u,q[1]*vs-h/2);}}}
   return lay.w*u;
 };
 /* the name as painted: the usual Montréal short forms (Boul., Av., Ch., St-/Ste-), without Ouest/Est, "Rue" left out unless a particle follows it */
@@ -3068,6 +3099,12 @@ TN.roadLabel=function(n){let s=String(n||'').trim();
      .replace(/\bSainte-/g,'Ste-').replace(/\bSaint-/g,'St-').replace(/\s+(Ouest|Est|Nord|Sud)$/i,'');
   if(/^Rue\s+/i.test(s)&&!/^Rue\s+(de|du|des|la|le|les|l'|d')\b/i.test(s)) s=s.replace(/^Rue\s+/i,'');
   return s;};
+/* (Dec 22) Title Case for the painted names: a word the map gives in capitals is written with a capital and small letters (particles small) */
+TN.titleCase=function(s){let first=true;return String(s).replace(/[A-Za-zÀ-ÿ]+/g,w=>{const f0=first;first=false;
+  if(w.length<2||w!==w.toUpperCase()) return w;const lw=w.toLowerCase();if(!f0&&/^(de|du|des|la|le|les|et|d|l|en|aux?|sur)$/.test(lw)) return lw;return lw[0].toUpperCase()+lw.slice(1);});};
+/* (Dec 22) the painted names: muted light grey (#C8CED8 at 78 % over the asphalt, mixed here) with a thin dark asphalt outline, so they read as
+   set into the road surface rather than bright paint */
+TN.nameInk=function(){if(!TN._nameInk){const a=TN.hexLin('#C8CED8'),r=TN.C.road;TN._nameInk=[a.map((v,i)=>v*0.78+r[i]*0.22),TN.hexLin('#1C2026')];}return TN._nameInk;};
 TN.NAME_CLS=/^(primary|secondary|tertiary|minor)$/;
 TN.NAME_X=/^(motorway|trunk|primary|secondary|tertiary|minor)$/;
 /* the street's own name, painted in white along its lane before each junction with another street, read by the drivers coming up to it:
@@ -3077,11 +3114,11 @@ TN.NAME_X=/^(motorway|trunk|primary|secondary|tertiary|minor)$/;
    e.g. where a bus lane starts), up to the previous junction. */
 TN.Net.prototype.drawStreetNames=function(L,w,a,b,P,N,H,hwJ){
   if(!w.name||w.ramp||w.br||w.tun||w.pa||w.dw||!TN.NAME_CLS.test(w.cls||'')) return;
-  const txt=TN.roadLabel(w.name);if(!txt||txt.length>34) return;
+  const txt=TN.titleCase(TN.roadLabel(w.name));if(!txt||txt.length>34) return;
   const net=this,W=TN.width(w),nL=w.lanes||Math.max(1,Math.round(W/3.4));
   const lw=w.ow?W/nL:(W/2)/Math.max(1,Math.floor(nL/2));
   const lhA=Math.min(1.35,lw*0.42);if(lhA<1.0) return;   /* (letters 1-1.35 m across the lane) */
-  const SX=1.35,nat=TN.textW(txt,lhA*SX);   /* (letters 1.35 times longer along the road, so they read from the driver's seat) */
+  const SX=1.35,nat=TN.textW(txt,lhA*SX,true);   /* (letters 1.35 times longer along the road, so they read from the driver's seat) */
   const len=Math.min(nat,22);if(nat>len/0.62) return;   /* (22 m at most, squeezed at most to 62 %) */
   const hOf=(v,j)=>v.hs?v.hs[j]:(v.br?v.H:0);
   /* is point j of piece v a junction with another street (not the same street carrying on)? the crossing street's half width, or -1 */
@@ -3119,7 +3156,7 @@ TN.Net.prototype.drawStreetNames=function(L,w,a,b,P,N,H,hwJ){
       if(!bad&&this.marks) for(const m of this.marks.values()){if(m.kind!=='c') continue;const vx=m.x-cx,vz=m.z-cz;if(Math.abs(vx)>40||Math.abs(vz)>40) continue;
         if(Math.abs(vx*fx+vz*fz)<len/2+4&&Math.abs(vx*ux+vz*uz)<W/2+2){bad=true;break;}}
       if(bad) continue;
-      TN.flatText(L.mark,txt,cx,y,cz,fx,fz,ux,uz,lhA*SX,Math.max(0.2,lhA*0.19),TN.C.white,len,1/SX);
+      const ink=TN.nameInk();TN.flatText(L.mark,txt,cx,y,cz,fx,fz,ux,uz,lhA*SX,Math.max(0.15,lhA*0.14),ink[0],len,1/SX,{keep:true,edge:ink[1],ew:0.12});
     }
   }
 };

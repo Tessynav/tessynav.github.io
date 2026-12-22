@@ -210,17 +210,29 @@ TN.Buildings.prototype.collect=function(ck){
   if(this.scan&&nowT-this.scan.t<20000&&moved<800){var fs=this.scan.fs,byId=this.scan.byId,whole=this.scan.whole;}
   else{
   var fs=[];try{fs=TN.srcFeat(map,'building');}catch(e){return [];}
+  try{TN.refreshShops(map);}catch(e){}
   var byId=new Map(),whole=new Map();
   for(const f of fs){if(f.id==null||!f.geometry) continue;const a=byId.get(f.id);if(a) a.push(f);else byId.set(f.id,[f]);}
   this.scan={t:nowT,fs:fs,byId:byId,whole:whole,at:cp.slice()};}
   /* a building on a tile edge arrives in pieces (same id): its whole size, so each piece is styled as the whole
-     building (not as a small house); measured once per building, when first needed */
-  const wholeOf=id=>{let o=whole.get(id);if(o) return o;o={a:0,n:0};const seenPiece=new Set();
-    for(const f of byId.get(id)||[]){const g=f.geometry,list=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
-      for(const rings of list){const r=rings[0];if(!r||r.length<4) continue;const pk=r[0][0].toFixed(6)+','+r[0][1].toFixed(6);if(seenPiece.has(pk)) continue;seenPiece.add(pk);
-        let A=0;for(let i=0;i<r.length-1;i++){const p=TN.toLocal(r[i][0],r[i][1]),q=TN.toLocal(r[i+1][0],r[i+1][1]);A+=p[0]*q[1]-q[0]*p[1];}
-        o.a+=Math.abs(A)/2;o.n++;}}
-    whole.set(id,o);return o;};
+     building (not as a small house); measured once per building, when first needed.
+     (Dec 22, Rue des Mésanges: the map gives one id to hundreds of separate houses, so each 300 m2 house was styled as a
+     270 000 m2 building in 956 pieces: storefront glass, a flat roof, mall colours.) Only pieces that touch or overlap are
+     grouped now (their boxes within 0.5 m of each other); a piece standing apart is a building of its own. */
+  const wholeOf=(id,pk0)=>{let o=whole.get(id);
+    if(!o){o=new Map();const P=[],seenPiece=new Set();
+      for(const f of byId.get(id)||[]){const g=f.geometry,list=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
+        for(const rings of list){const r=rings[0];if(!r||r.length<4) continue;const pk=r[0][0].toFixed(6)+','+r[0][1].toFixed(6);if(seenPiece.has(pk)) continue;seenPiece.add(pk);
+          let A=0,x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;const L=r.map(p=>TN.toLocal(p[0],p[1]));
+          for(let i=0;i<L.length-1;i++){const p=L[i],q=L[i+1];A+=p[0]*q[1]-q[0]*p[1];if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
+          P.push({pk:pk,a:Math.abs(A)/2,x0:x0-0.5,x1:x1+0.5,z0:z0-0.5,z1:z1+0.5,up:-1});}}
+      const root=i=>{while(P[i].up>=0) i=P[i].up;return i;};
+      if(P.length<=400) for(let i=0;i<P.length;i++) for(let j=i+1;j<P.length;j++){const p=P[i],q=P[j];
+        if(p.x0>q.x1||q.x0>p.x1||p.z0>q.z1||q.z0>p.z1) continue;const ri=root(i),rj=root(j);if(ri!==rj) P[rj].up=ri;}
+      const C=new Map();for(let i=0;i<P.length;i++){const r=root(i);let c=C.get(r);if(!c){c={a:0,n:0};C.set(r,c);}c.a+=P[i].a;c.n++;}
+      for(let i=0;i<P.length;i++) o.set(P[i].pk,C.get(root(i)));o.nc=C.size;   /* (nc: how many separate buildings share this id) */
+      whole.set(id,o);}
+    const w=o.get(pk0)||null;return w?Object.assign({nc:o.nc},w):null;};
   for(const f of fs){
     const g=f.geometry;if(!g) continue;
     const list=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
@@ -231,8 +243,13 @@ TN.Buildings.prototype.collect=function(ck){
       /* each building belongs to the area its middle is in (no doubles) */
       if(Math.floor(sx/TN.CELL)!==cx||Math.floor(sy/TN.CELL)!==cy) continue;
       const key=r[0][0].toFixed(6)+','+r[0][1].toFixed(6)+','+H;if(seen.has(key)) continue;seen.add(key);
-      const wh=f.id!=null?wholeOf(f.id):null;
-      out.push({ring:r.slice(0,-1).map(p=>TN.toLocal(p[0],p[1])),H:H,B:B,id:f.id,wa:wh?wh.a:0,parts:wh?wh.n:1});
+      const ringL=r.slice(0,-1).map(p=>TN.toLocal(p[0],p[1]));let own=0;for(let i=0;i<ringL.length;i++){const p=ringL[i],q=ringL[(i+1)%ringL.length];own+=p[0]*q[1]-q[0]*p[1];}own=Math.abs(own)/2;
+      let wh=f.id!=null?wholeOf(f.id,r[0][0].toFixed(6)+','+r[0][1].toFixed(6)):null;const idShared=!!(wh&&wh.nc>1);
+      if(wh&&wh.n>1&&wh.a>own*2.5) wh=null;   /* (still far bigger than this piece: separate buildings that happen to touch, not one building cut by a tile edge) */
+      /* (Dec 22) a house-sized building the map gives no real height (its 5 m default): a two-storey house, 6.5-7.5 m */
+      let Hh=H;const wA=wh?wh.a:own;
+      if(H<6.5&&B<1&&wA>=40&&wA<=600) Hh=6.5+(Math.abs(Math.floor(r[0][0]*1e5+r[0][1]*7e5))%11)/10;
+      out.push({ring:ringL,H:Hh,B:B,id:f.id,idShared:idShared,wa:wh?wh.a:own,parts:wh?wh.n:1});
       this.idSeen=(this.idSeen||0)+1;if(f.id==null) this.idMissing=(this.idMissing||0)+1;
     }
   }
@@ -408,11 +425,33 @@ TN.Buildings.prototype.overRem=function(ring,meta){
 TN.bMeta=function(m){if(!m||!Array.isArray(m)) return null;return {roof:m[0]|0,cls:m[1]|0,rh:(m[2]|0)/10,wc:m[3]==null?-1:m[3],rc:m[4]==null?-1:m[4]};};
 TN.rgbHex=v=>'#'+(v>>>0).toString(16).padStart(6,'0').slice(-6);
 TN.winterNow=function(){const m=new Date().getMonth()+1;return m===12||m<=3;};   /* (December to March) */
+TN.deepWinter=function(){const m=new Date().getMonth()+1;return m===1||m===2;};   /* (Dec 22) January and February: sloped roofs under snow */
+/* (Dec 22) the places that make a building a shop (from the map's points of interest), as local [x, z] points: a building the data does not call
+   commercial gets storefront glass only with one of them inside it or within 12 m of its walls. Kept on this thread (TN.shopPts) and sent to the
+   background builder with each area of buildings. */
+TN.SHOP_CLS=/^(shop|grocery|supermarket|convenience|clothing_store|department_store|mall|marketplace|restaurant|fast_food|cafe|bar|pub|bank|pharmacy|chemist|alcohol_shop|bakery|butcher|hardware|doityourself|furniture|electronics|mobile_phone|car|car_parts|beauty|hairdresser|florist|gift|jewelry|shoes|sports|toys|optician|books|stationery|garden_centre|pet|laundry|dry_cleaning|ice_cream|cinema|fitness_centre|deli|variety_store|video_games|computer|bicycle|music|art|copyshop|travel_agency)$/;
+TN.refreshShops=function(map){const t=performance.now();if(TN.shopPts&&t-(TN._shopT||0)<15000) return TN.shopPts;TN._shopT=t;
+  const out=[];let fs=[];try{fs=map?TN.srcFeat(map,'poi')||[]:[];}catch(e){}
+  for(const f of fs){const p=f.properties||{},g=f.geometry;if(!g||g.type!=='Point') continue;
+    if(!(TN.SHOP_CLS.test(p.class||'')||TN.SHOP_CLS.test(p.subclass||'')||p.shop||p.brand)) continue;out.push(TN.toLocal(g.coordinates[0],g.coordinates[1]));}
+  TN.shopPts=out;return out;};
+TN.nearShop=function(out){const P=TN.shopPts||(TN.landmarkHide||[]).filter(h=>h.shop).map(h=>[h.x,h.z]);if(!P.length) return false;
+  let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of out){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
+  for(const q of P){if(q[0]<x0-12||q[0]>x1+12||q[1]<z0-12||q[1]>z1+12) continue;if(TN.inRing&&TN.inRing(q[0],q[1],out)) return true;
+    for(let i=0;i<out.length;i++){const a=out[i],c=out[(i+1)%out.length],dx=c[0]-a[0],dz=c[1]-a[1],L2=dx*dx+dz*dz;
+      const u=L2?Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dz)/L2)):0;if(Math.hypot(q[0]-a[0]-u*dx,q[1]-a[1]-u*dz)<=12) return true;}}
+  return false;};
+/* (Dec 22) sloped-roof shingles: charcoal, slate, warm dark brown, weathered grey */
+TN.SHINGLE=['#3B4048','#4D5560','#56453A','#686E78','#3B4048','#4D5560'];
+TN.Buildings.HOME=['#A34B38','#D8CBB0','#B9C2C9','#8E4A3A','#E3D7BE','#7C8B7A','#B25A44','#D9D4C7','#B08A6A','#EDEAE2','#8A6A55','#C9B496'];
+TN.Buildings.APT=['#A34B38','#D8CBB0','#8E4A3A','#E3D7BE','#B08A6A','#C9B496','#B25A44','#B9C2C9','#9A8F84','#D9D4C7'];
 TN.Buildings.prototype.palette=function(H,seed,area,cls){
   const pick=a=>a[seed%a.length];
   /* by type, when the data says what the building is */
   /* (Dec 21) richer walls: terracotta brick #A34B38, limestone cream #E8E1CF, slate-blue #5D738A, sandstone #C9B496 (and close shades of them) */
-  if(cls===1) return pick(['#A34B38','#C9B496','#E8E1CF','#B25A44','#A34B38','#D6C8AC','#5D738A','#C9B496']);
+  /* (Dec 22) houses, townhouses and apartments: red and brown brick, warm limestone, vinyl and wood siding */
+  if(cls===1) return pick(TN.Buildings.HOME);
+  if(cls===2) return pick(TN.Buildings.APT);
   if(cls===3) return pick(['#E8E1CF','#D9D2BF','#C9B496','#EDE7D8','#DCCFB4']);
   if(cls===4) return pick(['#5D738A','#C9B496','#7088A0','#E8E1CF']);
   if(cls===5) return pick(['#C9B496','#D6C8AC','#E8E1CF']);
@@ -421,7 +460,7 @@ TN.Buildings.prototype.palette=function(H,seed,area,cls){
   if(cls===8) return pick(['#C9B496','#D6C8AC']);
   /* low but large (a mall, a warehouse, a school): concrete/beige, not house brick */
   if(H<=13&&area>900) return pick(['#E8E1CF','#C9B496','#D9D2BF','#5D738A']);
-  if(H<=13) return pick(['#A34B38','#C9B496','#E8E1CF','#B25A44','#A34B38','#D6C8AC']);
+  if(H<=13) return pick(area<450?TN.Buildings.HOME:TN.Buildings.APT);
   if(H<=32) return pick(['#E8E1CF','#C9B496','#5D738A','#D9D2BF','#A34B38']);
   return pick(['#5D738A','#6E8499','#7A90A6','#5D738A']);
 };
@@ -438,7 +477,7 @@ TN.hideHit=function(h,cx,cz,ring){
 TN.hiddenRing=function(ring){
   const H=TN.landmarkHide;if(!H||!H.length||!ring||ring.length<3) return false;
   let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1];}cx/=ring.length;cz/=ring.length;
-  return H.some(h=>TN.hideHit(h,cx,cz,ring));};
+  return H.some(h=>!h.shop&&TN.hideHit(h,cx,cz,ring));};
 /* (the hide areas as they stand, to tell whether a building job finished in the background was made with the current ones) */
 TN.hideSig=function(){return (TN.landmarkHide||[]).map(h=>h.id+'@'+Math.round(h.x)+','+Math.round(h.z)).join('|');};
 TN.Buildings.prototype.addBuilding=function(G,b,J){
@@ -471,7 +510,10 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   if(b.B<1) TN.addFootprint(ring,b.H);   /* (Dec 20) the exact 3D polygon and height, for the signs, trees and the like */
   const tiny=area<40&&!(b.m&&b.m.roof>0);
   if(tiny&&b.H>b.B+3) b=Object.assign({},b,{H:b.B+3});
-  const seed=b.id!=null?(Math.abs(Math.floor(Number(b.id)))%997)+1:Math.abs(Math.floor(ring[0][0]*7+ring[0][1]*13))%997+1;
+  /* (Dec 22: a building without an id, or whose id the map also gives to other buildings, is told apart by a hash of its middle and size; the old sum of its first corner gave the same seed, and so the same
+     wall colour, to a whole street of houses built in the background) */
+  const seed=(b.id!=null&&!b.idShared)?(Math.abs(Math.floor(Number(b.id)))%997)+1:(()=>{let sx=0,sz=0;for(const p of ring){sx+=p[0];sz+=p[1];}sx/=ring.length;sz/=ring.length;
+    const h=Math.abs(Math.sin(sx*12.9898+sz*78.233+area*0.37)*43758.5453);return Math.floor((h-Math.floor(h))*997)+1;})();
   const wholeArea=Math.max(area,b.wa||0),pieces=b.parts||1;
   const M=b.m||null;
   const col=TN.hex(M&&M.wc>=0?TN.rgbHex(M.wc):tiny?'#9a9ea3':this.palette(b.H,seed,wholeArea,M?M.cls:0));
@@ -493,10 +535,13 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
      (glass curtain wall), +2000 concrete or stone panels (mid-rise, big low shops and warehouses, offices and civic
      buildings), nothing: brick (houses, plexes and low apartment blocks; mid-rise too when the wall colour is brick-red) */
   const wallH=top-bot,mcls=M?M.cls:0,reddish=col[0]>col[1]*1.15&&col[0]>col[2]*1.25;
-  const panelWall=wallH>=25?false:(wallH>=18?true:(wallH>=14?!reddish:(wholeArea>900||mcls===3||mcls===4||mcls===7||mcls===8)));   /* (Dec 20) from 18 m up never brick: 18-25 m concrete panels, 25 m and up glass curtain wall */
+  /* (Dec 22) a low building the data calls a house or apartments, or does not classify, is never storefront glass or concrete panels unless a shop is
+     in it or at its walls (a map point of interest); an unclassified box over 1500 m2 (no house is that big) still gets panels */
+  const homeCls=mcls===0||mcls===1||mcls===2,shopAt=homeCls&&!tiny&&wholeArea>120&&wallH<14&&!!(TN.nearShop&&TN.nearShop(out));
+  const panelWall=wallH>=25?false:(wallH>=18?true:(wallH>=14?!reddish:(mcls===3||mcls===4||mcls===7||mcls===8||(homeCls&&(shopAt?wholeArea>900:mcls===0&&wholeArea>1500)))));   /* (Dec 20) from 18 m up never brick: 18-25 m concrete panels, 25 m and up glass curtain wall */
   /* (Christmas mode) the fraction of the seed carries the wall's height (0.015 per metre, at most 0.4), so the lights can hang from the eave; the whole part is the seed as before */
   /* (Dec 20) a wide low commercial building (over 450 m2, up to 14 m: strip mall, supermarket, shopping centre; 'commercial' in the data or not classified) gets a storefront facade: +3000 */
-  const storeWall=!tiny&&wholeArea>450&&wallH>=3&&wallH<=14&&(mcls===3||mcls===0);
+  const storeWall=!tiny&&wallH>=3&&wallH<=14&&((mcls===3&&wholeArea>450)||(shopAt&&wholeArea>200));
   const wallS=tiny?-1:seed+(wallH>=25?1000:storeWall?3000:panelWall?2000:0)+Math.min(0.4,wallH*0.015);
   /* (a tall building the map data coloured brick red is not painted brick red: its wall colour is turned to concrete grey) */
   const wcol=(wallH>=18&&reddish)?(()=>{const m=Math.max(0.6,(col[0]+col[1]+col[2])/3);return [m*1.04,m*1.02,m*0.98];})():col;
@@ -520,11 +565,24 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   /* pitched roof: a shape from the data, or (no data) a whole small house in one piece */
   /* (Dec 19) houses and plexes up to 14 m, 420 m2 and 12 corners (bay windows, L shapes) get a sloped roof; shops, warehouses and garages don't */
   const mid=roofMid();
-  const pitched=dataRoof||(!tiny&&b.H<=14&&wholeArea<420&&pieces===1&&n<=12&&bot<1&&!(M&&(M.cls===3||M.cls===4||M.cls===8))&&!!mid);
+  /* (Dec 22) every low home gets a sloped roof: houses, townhouse rows and plexes (in the data as houses or apartments, or not classified and
+     with no shop at it) up to 14 m, 750 m2 and 14 corners; others (schools, churches, civic) up to 420 m2. Shops, warehouses and garages don't. */
+  const capA=(mcls<=2)?750:420;
+  /* the footprint's tightest box (its long direction ex,ez): long rows get a ridge along it, near-square and L-shaped houses a hip roof */
+  let obb=null;for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n],l=Math.hypot(c[0]-a[0],c[1]-a[1]);if(l<0.5) continue;const ex=(c[0]-a[0])/l,ez=(c[1]-a[1])/l;
+    let u0=1e9,u1=-1e9,w0=1e9,w1=-1e9;for(const p of out){const u=p[0]*ex+p[1]*ez,w=-p[0]*ez+p[1]*ex;if(u<u0)u0=u;if(u>u1)u1=u;if(w<w0)w0=w;if(w>w1)w1=w;}
+    const A=(u1-u0)*(w1-w0);if(!obb||A<obb.A) obb={A:A,ex:ex,ez:ez,u0:u0,u1:u1,w0:w0,w1:w1};}
+  if(obb&&(obb.u1-obb.u0)<(obb.w1-obb.w0)) obb={A:obb.A,ex:-obb.ez,ez:obb.ex,u0:obb.w0,u1:obb.w1,w0:-obb.u1,w1:-obb.u0};   /* (ex,ez along the long side) */
+  const elong=obb?(obb.u1-obb.u0)/Math.max(0.1,obb.w1-obb.w0):1;
+  const pitched=dataRoof||(!tiny&&b.H<=14&&wholeArea<capA&&pieces<=2&&n<=14&&bot<1&&!storeWall&&!(M&&(M.cls===3||M.cls===4||M.cls===8))&&(!!mid||!!obb));
   const rm=mid||[cx,cz];
-  const rcol=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):['#F5F7FA','#E4E8EE','#F5F7FA'][seed%3]);
+  /* (Dec 22) shingles (charcoal, slate, dark brown, weathered grey); snow-dusted only on a light roof from the data, or in deep winter */
+  const rcData=M&&M.rc>=0?TN.hex(TN.rgbHex(M.rc)):null,rcLight=rcData&&(rcData[0]*0.3+rcData[1]*0.55+rcData[2]*0.15)>0.7;
+  const rcol=(rcLight||TN.deepWinter())?TN.hex('#DCE3EC'):rcData?rcData:TN.hex(TN.SHINGLE[(seed>>2)%TN.SHINGLE.length]);
+  const hipWant=dataRoof&&(M.roof===2||M.roof===3||M.roof===4);
+  const useRidge=pitched&&!!obb&&!(hipWant&&mid)&&(!mid||(M&&M.roof===1)||elong>=1.3);
   /* a gable roof (two slopes and a ridge) on a four-cornered building: from the data, or the guess for a house */
-  const gable=pitched&&out.length===4&&(M&&(M.roof===1||M.roof===9));
+  const gable=useRidge&&out.length===4&&elong>=1.05;
   if(gable){
     const rise=dataRoof?rise0:Math.min(3.2,0.32*Math.sqrt(area));
     /* the ridge runs along the longer sides, from the middle of one short side to the other */
@@ -540,7 +598,30 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     face(P3(B2,top),P3(C,top),R2,rcol,-2);face(P3(B2,top),R2,R1,rcol,-2);
     face(P3(D,top),P3(A,top),R1,rcol,-2);face(P3(D,top),R1,R2,rcol,-2);
     face(P3(A,top),P3(B2,top),R1,col,-1);face(P3(C,top),P3(D,top),R2,col,-1);
-  }else if(pitched){
+  }else if(useRidge){
+    /* (Dec 22) a ridge roof on any footprint (townhouse rows, bay windows, notched rows): the ridge runs down the middle of the tightest box,
+       each half of the footprint is one flat slope, and where a wall stands below the slope (a gable end, a notch) the wall goes up to meet it */
+    const ex=obb.ex,ez=obb.ez,wc=(obb.w0+obb.w1)/2,hw=Math.max(1,(obb.w1-obb.w0)/2);
+    const rise=dataRoof?rise0:Math.min(3.4,Math.max(1.4,0.55*hw));
+    const dOf=p=>(-p[0]*ez+p[1]*ex)-wc,yOf=d=>top+rise*Math.max(0,1-Math.abs(d)/hw);
+    for(const sg of [1,-1]){
+      const half=[];for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n],da=sg*dOf(a),dc=sg*dOf(c);if(da>=0) half.push(a);
+        if((da>0&&dc<0)||(da<0&&dc>0)){const t=da/(da-dc);half.push([a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t]);}}
+      if(half.length<3) continue;
+      let tri=[];try{tri=THREE.ShapeUtils.triangulateShape(half.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri=[];}
+      /* the slope's normal leans downhill: away from the ridge, +sg along (-ez,ex) */
+      const k=rise/hw*sg;let nx=-k*ez,ny=1,nz=k*ex;const l=Math.hypot(nx,ny,nz);nx/=l;ny/=l;nz/=l;
+      const base=G.cnt;for(const p of half) V(p[0],yOf(dOf(p)),p[1],nx,ny,nz,0,0,-2,rcol);
+      for(const t of tri) G.i.push(base+t[0],base+t[1],base+t[2]);
+    }
+    for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
+      const da=dOf(a),dc=dOf(c),pts=[a];if((da>0&&dc<0)||(da<0&&dc>0)){const t=da/(da-dc);pts.push([a[0]+(c[0]-a[0])*t,a[1]+(c[1]-a[1])*t]);}pts.push(c);
+      const nx=(c[1]-a[1])/len,nz=-(c[0]-a[0])/len;
+      for(let j=0;j<pts.length-1;j++){const p=pts[j],q=pts[j+1],yp=yOf(dOf(p)),yq=yOf(dOf(q));if(yp-top<0.03&&yq-top<0.03) continue;
+        const i0=V(p[0],top,p[1],nx,0,nz,0,0,-1,col),i1=V(q[0],top,q[1],nx,0,nz,0,0,-1,col),i2=V(q[0],yq,q[1],nx,0,nz,0,0,-1,col),i3=V(p[0],yp,p[1],nx,0,nz,0,0,-1,col);
+        G.i.push(i0,i2,i1,i0,i3,i2);}}
+  }else if(pitched&&mid){
+
     /* low-poly hip roof up to the middle (hipped, pyramidal and dome roofs, and other house shapes) */
     const rise=dataRoof?(M.roof===4?Math.max(rise0,0.5*Math.sqrt(area/Math.PI)):rise0):Math.min(3.2,0.32*Math.sqrt(area)),rc=rcol;
     for(let i=0;i<n;i++){
@@ -867,6 +948,10 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   if(this.bgOff&&now-(this.bgOffT||0)>120000) this.bgOff=false;   /* (tries the background builder again after 2 minutes) */
   {const RW=TN.RW;if(RW&&RW.ready&&!RW.failed&&!this.bgOff&&this.covered(lng,lat)&&this.covered((+best.k.split(',')[0]+0.5)*TN.CELL,(+best.k.split(',')[1]+0.5)*TN.CELL)){
     const [cx,cy]=best.k.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4),P=(this.tp||(this.tp=new Map())).get(key);
+    /* (Dec 22) the shops in and around this area (for the storefront rule), 60 m beyond its edges: they ride along in the hide list (as
+       shop:1 entries, never hiding anything), so the background builder, loaded once with its own fixed version, needs no change */
+    const shopsIn=(x,y)=>{const L=TN.refreshShops(this.scene&&this.scene.map),p=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),q=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
+      const x0=Math.min(p[0],q[0])-60,x1=Math.max(p[0],q[0])+60,z0=Math.min(p[1],q[1])-60,z1=Math.max(p[1],q[1])+60;return L.filter(v=>v[0]>x0&&v[0]<x1&&v[1]>z0&&v[1]<z1);};
     if(!P){this.loadPack(key);this.lastStart=now;return;}
     if(P.st==='loading'){this.lastStart=now;return;}
     if(P.st==='ok'){const raw=P.raw.get(best.k);P.used=Date.now();
@@ -874,7 +959,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
         const id=++RW.id,J={k:best.k,wait:true,t:now,tries:best.tries,hs:TN.hideSig()};this.job=J;
         RW.pend.set(id,(R,err)=>{if(err||!R) J.fail=true;else{J.res=R;this.bgFails=0;}});
         /* (Nov 21: the areas to leave out (landmark models, gas station canopies) go along: the background builder has its own copy of everything and was building them anyway) */
-        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0}))});}catch(e){J.fail=true;}
+        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0})).concat(shopsIn(cx,cy).map(v=>({shop:1,x:v[0],z:v[1],r:0})))});}catch(e){J.fail=true;}
         return;}}}}
   const tl=this.tileList(best.k,lng,lat,(+best.k.split(',')[0]+0.5)*TN.CELL,(+best.k.split(',')[1]+0.5)*TN.CELL);
   if(tl===null){this.lastStart=now;return;}   /* (that tile is still on its way: try again shortly) */
