@@ -477,11 +477,15 @@ TN.hideHit=function(h,cx,cz,ring){
 TN.hiddenRing=function(ring){
   const H=TN.landmarkHide;if(!H||!H.length||!ring||ring.length<3) return false;
   let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1];}cx/=ring.length;cz/=ring.length;
-  return H.some(h=>!h.shop&&TN.hideHit(h,cx,cz,ring));};
+  return H.some(h=>!h.shop&&!h.lite&&TN.hideHit(h,cx,cz,ring));};
 /* (the hide areas as they stand, to tell whether a building job finished in the background was made with the current ones) */
 TN.hideSig=function(){return (TN.landmarkHide||[]).map(h=>h.id+'@'+Math.round(h.x)+','+Math.round(h.z)).join('|');};
 TN.Buildings.prototype.addBuilding=function(G,b,J){
   let ring=b.ring;let n=ring.length;if(n<3) return;
+  /* (Dec 22) an area 450 m and more from the camera is built light: walls and a plain roof cap only (no parapets, rooftop penthouses, ridge
+     roofs, gable walls or ground shadows, no pulling walls back from the streets); it is built again in full once it comes within 380 m.
+     In the background builder the flag rides along in the hide list as a {lite:1} entry */
+  const lite=J?!!J.lite:!!(TN.landmarkHide&&TN.landmarkHide.some(h=>h.lite));
   const map=this.scene.map,fs=b.id!=null?{source:'openmaptiles',sourceLayer:'building',id:b.id}:null;
   /* a building where one of our landmark models stands (the stadium's stands, for example), or under a gas station canopy: left out */
   /* (Nov 21: for a canopy, also any building the canopy's middle stands inside: the map's outline of a canopy is often a little off from OpenStreetMap's) */
@@ -495,7 +499,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     if(fs){try{map.setFeatureState(fs,{lift:Bx});}catch(e){}}}
   /* (Dec 20) a footprint that does not sit over a street but reaches onto its asphalt or sidewalk strip: the wall is pulled back
      to half the road width + 0.3 m from the street's line, the building stays on the ground (no legs) */
-  else{const ir=TN.Buildings.prototype.insetFromRoads.call(this,ring);   /* (called through the prototype: the road worker builds its own small 'this' without it) */if(ir){ring=ir;n=ring.length;}}
+  else if(!lite){const ir=TN.Buildings.prototype.insetFromRoads.call(this,ring);   /* (called through the prototype: the road worker builds its own small 'this' without it) */if(ir){ring=ir;n=ring.length;}}
   /* clockwise rings in local x/z (z points south) give outward walls with this winding */
   let area=0;for(let i=0;i<n;i++){const a=ring[i],c=ring[(i+1)%n];area+=a[0]*c[1]-c[0]*a[1];}
   if(area<0) ring=ring.slice().reverse();area=Math.abs(area)/2;
@@ -521,14 +525,14 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   const dataRoof=M&&M.roof>0&&M.roof!==5&&b.B<b.H-2;
   const rise0=dataRoof?(M.rh>0?Math.min(M.rh,b.H*0.6):Math.min(4,0.35*Math.sqrt(area))):0;
   const top=dataRoof?Math.max(b.B+2,b.H-rise0):b.H,bot=b.B,ex=0.3;   /* slightly outside the map's own building, so it is covered */
-  if(TN.shadows&&G.s) TN.shadows.addBuilding(G.s,ring,top);   /* (its shadow on the ground, stretched later by the sun) */
+  if(TN.shadows&&G.s&&!lite) TN.shadows.addBuilding(G.s,ring,top);   /* (its shadow on the ground, stretched later by the sun) */
   let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1];}cx/=n;cz/=n;
   const out=ring.map(p=>{const dx=p[0]-cx,dz=p[1]-cz,l=Math.hypot(dx,dz)||1;return [p[0]+dx/l*ex,p[1]+dz/l*ex];});
   const V=(x,y,z,nx,ny,nz,u,v,s,c)=>{G.p.push(x,y,z);G.n.push(nx,ny,nz);G.c.push(c[0],c[1],c[2]);G.w.push(u,v,s);return G.cnt++;};
   const quadWall=(a,c,y0,y1,u0,len,s,cc)=>{
     const nx=(c[1]-a[1])/len,nz=-(c[0]-a[0])/len;
-    const i0=V(a[0],y0,a[1],nx,0,nz,u0,y0-bot,s,cc),i1=V(c[0],y0,c[1],nx,0,nz,u0+len,y0-bot,s,cc);
-    const i2=V(c[0],y1,c[1],nx,0,nz,u0+len,y1-bot,s,cc),i3=V(a[0],y1,a[1],nx,0,nz,u0,y1-bot,s,cc);
+    const i0=V(a[0],y0,a[1],nx,0,nz,u0,y0-vb,s,cc),i1=V(c[0],y0,c[1],nx,0,nz,u0+len,y0-vb,s,cc);
+    const i2=V(c[0],y1,c[1],nx,0,nz,u0+len,y1-vb,s,cc),i3=V(a[0],y1,a[1],nx,0,nz,u0,y1-vb,s,cc);
     G.i.push(i0,i2,i1,i0,i3,i2);
   };
   /* (Dec 19) what the walls are made of, told to the graphics program through the seed: +1000 an office-height building
@@ -538,13 +542,19 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   /* (Dec 22) a low building the data calls a house or apartments, or does not classify, is never storefront glass or concrete panels unless a shop is
      in it or at its walls (a map point of interest); an unclassified box over 1500 m2 (no house is that big) still gets panels */
   const homeCls=mcls===0||mcls===1||mcls===2,shopAt=homeCls&&!tiny&&wholeArea>120&&wallH<14&&!!(TN.nearShop&&TN.nearShop(out));
-  const panelWall=wallH>=25?false:(wallH>=18?true:(wallH>=14?!reddish:(mcls===3||mcls===4||mcls===7||mcls===8||(homeCls&&(shopAt?wholeArea>900:mcls===0&&wholeArea>1500)))));   /* (Dec 20) from 18 m up never brick: 18-25 m concrete panels, 25 m and up glass curtain wall */
+  /* (Dec 22) a tower's upper setback or crown piece (a part starting 60-120 m up, only 10-20 m thick) is judged by where its roof is, not by its
+     own thickness: from 25 m up it is the same glass as the shaft below (it was beige concrete panels, a pale band on every glass tower) */
+  const topH=Math.max(top,b.H),hiPart=bot>=3,wallE=hiPart?Math.max(wallH,topH):wallH;
+  const panelWall=wallE>=25?false:(wallE>=18?true:(wallE>=14?!reddish:(mcls===3||mcls===4||mcls===7||mcls===8||(homeCls&&(shopAt?wholeArea>900:mcls===0&&wholeArea>1500)))));   /* (Dec 20) from 18 m up never brick: 18-25 m concrete panels, 25 m and up glass curtain wall */
   /* (Christmas mode) the fraction of the seed carries the wall's height (0.015 per metre, at most 0.4), so the lights can hang from the eave; the whole part is the seed as before */
   /* (Dec 20) a wide low commercial building (over 450 m2, up to 14 m: strip mall, supermarket, shopping centre; 'commercial' in the data or not classified) gets a storefront facade: +3000 */
-  const storeWall=!tiny&&wallH>=3&&wallH<=14&&((mcls===3&&wholeArea>450)||(shopAt&&wholeArea>200));
-  const wallS=tiny?-1:seed+(wallH>=25?1000:storeWall?3000:panelWall?2000:0)+Math.min(0.4,wallH*0.015);
+  const storeWall=!tiny&&!hiPart&&wallH>=3&&wallH<=14&&((mcls===3&&wholeArea>450)||(shopAt&&wholeArea>200));
+  const glassT=!tiny&&wallE>=25,vb=glassT&&hiPart?0:bot;
+  const wallS=tiny?-1:seed+(wallE>=25?1000:storeWall?3000:panelWall?2000:0)+Math.min(0.4,(top-vb)*0.015);
   /* (a tall building the map data coloured brick red is not painted brick red: its wall colour is turned to concrete grey) */
-  const wcol=(wallH>=18&&reddish)?(()=>{const m=Math.max(0.6,(col[0]+col[1]+col[2])/3);return [m*1.04,m*1.02,m*0.98];})():col;
+  /* (Dec 22) every glass piece of a tower (shaft, setbacks, crown) in the same tower glass tones, and its floors and mullions counted from the ground,
+     so an upper tier lines up with the shaft below instead of starting its own pattern */
+  const wcol=glassT&&!(M&&M.wc>=0)?TN.hex(['#5D738A','#6E8499','#7A90A6','#647A90'][seed%4]):(wallE>=18&&reddish)?(()=>{const m=Math.max(0.6,(col[0]+col[1]+col[2])/3);return [m*1.04,m*1.02,m*0.98];})():col;
   let run=0;
   for(let i=0;i<n;i++){
     const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
@@ -580,7 +590,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   const rcData=M&&M.rc>=0?TN.hex(TN.rgbHex(M.rc)):null,rcLight=rcData&&(rcData[0]*0.3+rcData[1]*0.55+rcData[2]*0.15)>0.7;
   const rcol=(rcLight||TN.deepWinter())?TN.hex('#DCE3EC'):rcData?rcData:TN.hex(TN.SHINGLE[(seed>>2)%TN.SHINGLE.length]);
   const hipWant=dataRoof&&(M.roof===2||M.roof===3||M.roof===4);
-  const useRidge=pitched&&!!obb&&!(hipWant&&mid)&&(!mid||(M&&M.roof===1)||elong>=1.3);
+  const useRidge=!lite&&pitched&&!!obb&&!(hipWant&&mid)&&(!mid||(M&&M.roof===1)||elong>=1.3);
   /* a gable roof (two slopes and a ridge) on a four-cornered building: from the data, or the guess for a house */
   const gable=useRidge&&out.length===4&&elong>=1.05;
   if(gable){
@@ -641,11 +651,11 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     const base=G.cnt;for(const p of out) V(p[0],top+0.05,p[1],0,1,0,0,0,-1,rc);
     for(const t of tri) G.i.push(base+t[0],base+t[2],base+t[1]);
     let r2=0;
-    for(let i=0;i<n;i++){const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
+    for(let i=0;i<n&&!lite;i++){const a=out[i],c=out[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;
       quadWall(a,c,top,top+0.5,r2,len,-1,rc);r2+=len;}
     /* (Dec 19) big and tall flat-roofed buildings: a clean rooftop mechanical penthouse (elevator core), the footprint pulled
        0.28 of the way in to the middle, with concrete louvered sides (-1) and its own flat roof (-3): a stepped skyline */
-    if(area>350&&b.H>=18&&!tiny&&seesAll(cx,cz)){
+    if(!lite&&area>350&&b.H>=18&&!tiny&&seesAll(cx,cz)){
       const ph=Math.min(4.2,Math.max(2.4,b.H*0.08)),k=0.28,y0=top+0.05,y1=y0+ph;
       const pin=out.map(p=>[p[0]+(cx-p[0])*k,p[1]+(cz-p[1])*k]);
       const pc=TN.hex(['#aeaca6','#a09e98','#b8b5ae'][seed%3]),pr=TN.hex(TN.winterNow()?'#F4F6FA':'#E2E6EC');
@@ -831,6 +841,18 @@ TN.Buildings.prototype.syncPlain=function(){
     if(want&&cur!==kk){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:true});}catch(x){}this.plainHid.set(id,kk);const e=this.cells.get(first);if(e) (e.ids||(e.ids=[])).push(id);}
     else if(!want&&cur){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:false});}catch(x){}this.plainHid.delete(id);}}
 };
+/* (Dec 22) the distance in metres from an area (its nearest edge) to the car or the camera's centre, whichever is closer */
+TN.Buildings.prototype.cellDist=function(k,lng,lat,cam){
+  const [cx,cy]=k.split(',').map(Number),C=TN.CELL,a=TN.toLocal(cx*C,cy*C),b=TN.toLocal(cx*C+C,cy*C+C);
+  const x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),z0=Math.min(a[1],b[1]),z1=Math.max(a[1],b[1]);
+  const dd=q=>Math.hypot(q[0]<x0?x0-q[0]:q[0]>x1?q[0]-x1:0,q[1]<z0?z0-q[1]:q[1]>z1?q[1]-z1:0);
+  let d=dd(TN.toLocal(lng,lat));if(cam) d=Math.min(d,dd(TN.toLocal(cam[0],cam[1])));return d;};
+/* (Dec 22) a light area rebuilt in full: the light mesh stays on screen until the full one is ready, then is swapped out (its map ids are kept) */
+TN.Buildings.prototype.swapOld=function(k){
+  const e=this.cells.get(k);if(!e) return [];
+  if(e.mesh){this.scene.three.scene.remove(e.mesh);e.mesh.geometry.dispose();for(const ch of e.mesh.children){if(ch.geometry) ch.geometry.dispose();if(TN.shadows) TN.shadows.forget(ch);}}
+  this.cells.delete(k);return e.ids||[];};
+TN.LITE_FAR=450;TN.LITE_NEAR=380;
 TN.Buildings.prototype.update=function(lng,lat,fps){
   try{this.setClean();}catch(e){}
   try{const U=this.mat&&this.mat.uniforms;if(U&&U.xmas){const xm=TN.settings&&TN.settings.xmas?1:0;if(U.xmas.value!==xm) U.xmas.value=xm;if(xm) U.xt.value=(performance.now()/1000)%1000;}}catch(e){}   /* (Christmas mode) */
@@ -877,8 +899,8 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     const J=this.job;
     /* (Dec 21) made with hide areas that have changed since (a canopy that arrived meanwhile): thrown away, the area is simply built again */
     if(J.res&&J.hs!==TN.hideSig()){this.job=null;return;}
-    if(J.res){const t0=performance.now();this.job=null;try{this.footFromPack(J.k);}catch(e){}const mesh=this.finishTyped(J.res);if(mesh) this.scene.three.scene.add(mesh);
-      this.cells.set(J.k,{mesh:mesh,n:J.res.n,t:now,tries:J.tries,ids:[]});TN.prof('buildings',performance.now()-t0);}
+    if(J.res){const t0=performance.now();this.job=null;try{this.footFromPack(J.k);}catch(e){}const mesh=this.finishTyped(J.res);const keepIds=this.swapOld(J.k);if(mesh) this.scene.three.scene.add(mesh);
+      this.cells.set(J.k,{mesh:mesh,n:J.res.n,t:now,tries:J.tries,ids:keepIds,lite:!!J.lite});TN.prof('buildings',performance.now()-t0);}
     /* no answer yet: the background builder can be busy for a while (working out heights when a lot of map arrives,
        right after opening the app); the area is simply asked again later. Only after three real failures in a row
        are buildings built here for the next 2 minutes (it used to give up for the whole drive after one slow answer,
@@ -891,12 +913,14 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   if(this.job){
     const t0=performance.now(),J=this.job;
     this.net&&(this.net._sg=J.sg);
-    const bud=Math.min(this.camBoost?6:3,TN.workLeft?TN.workLeft():3);if(bud<0.5) return;
-    while(J.i<J.list.length&&performance.now()-t0<bud){this.addBuilding(J.G,J.list[J.i++],J);}
+    /* (Dec 22) up to 8 ms of each frame, counted from the frame's start (what the map and the other layers used comes off it); 5 ms when the
+       screen is already slow (under 40 fps, the Tesla in a dense area). Was 3 ms from this call: dense downtown areas took 3-4 times longer */
+    const fs0=TN.frameT0&&t0-TN.frameT0<16?TN.frameT0:t0,cap=fps&&fps<40?5:8;if(t0-fs0>cap-0.5) return;
+    while(J.i<J.list.length&&performance.now()-fs0<cap){this.addBuilding(J.G,J.list[J.i++],J);}
     this.net&&(this.net._sg=null);
     if(J.i>=J.list.length){
       const mesh=this.finish(J.G);if(mesh) this.scene.three.scene.add(mesh);
-      if(J.sup){this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});this.vdone.add(J.k);}else this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids});this.job=null;
+      if(J.sup){this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});this.vdone.add(J.k);}else{const keepIds=this.swapOld(J.k);this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids.concat(keepIds),lite:!!J.lite});}this.job=null;
     }
     TN.prof('buildings',performance.now()-t0);
     return;
@@ -907,7 +931,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   if(camCell0){const qa=TN.toLocal(lng,lat),qb=TN.toLocal(cam[0],cam[1]);camFar=Math.hypot(qa[0]-qb[0],qa[1]-qb[1])>200;
     if(camFar) for(let dx=-1;dx<=1&&!camUnbuilt;dx++) for(let dy=-1;dy<=1;dy++) if(!this.cells.has((camCell0[0]+dx)+','+(camCell0[1]+dy))){camUnbuilt=true;break;}}
   this.camBoost=camUnbuilt;
-  if(now-(this.lastStart||0)<(camUnbuilt?80:400)) return;
+  if(now-(this.lastStart||0)<(camUnbuilt?80:fps&&fps<40?400:150)) return;
   if(TN.workLeft&&TN.workLeft()<4) return;   /* starting a new area is the heavy part: only with budget left */
   let best=null;const tileHere=this.covered(lng,lat);const E=moving?R+3:R;
   if(camFar){
@@ -919,11 +943,18 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
       if(!best||d<best.d){if(this.covered(lng,lat)&&this.covered((kx+0.5)*TN.CELL,(ky+0.5)*TN.CELL)&&this.packWaiting(k)) continue;best={k:k,d:d,tries:0};}}
     if(!best){const sk=this.nextSupplement(cx,cy,R,camCell0,{camOnly:true,rad:1});if(sk){this.startSupplement(sk,lng,lat);return;}}
   }
+  /* (Dec 22) parked or slow: the areas nearest the camera's centre (where you are looking) first, and those ahead of the view before those behind it */
+  const camPt=!moving&&cam?[cam[0]/TN.CELL,cam[1]/TN.CELL]:null;let fwx=0,fwy=0;
+  if(camPt){try{const br=this.scene.map.getBearing()*Math.PI/180;fwx=Math.sin(br);fwy=Math.cos(br);}catch(e){}}
   for(let dx=-E;dx<=E;dx++) for(let dy=-E;dy<=E;dy++){
     if((Math.abs(dx)>R||Math.abs(dy)>R)&&!ahead(dx,dy)) continue;
     /* priority: nearest to where you'll be soon (or to you, when parked); your own area and its neighbours first */
-    const k=(cx+dx)+','+(cy+dy),e=this.cells.get(k),near=Math.max(Math.abs(dx),Math.abs(dy))<=1;
-    const d=near?(dx*dx+dy*dy)*0.25:(moving?Math.pow(cx+dx+0.5-ax,2)+Math.pow(cy+dy+0.5-ay,2):dx*dx+dy*dy);
+    const k=(cx+dx)+','+(cy+dy),e0=this.cells.get(k),near=Math.max(Math.abs(dx),Math.abs(dy))<=1;
+    let d=near?(dx*dx+dy*dy)*0.25:(moving?Math.pow(cx+dx+0.5-ax,2)+Math.pow(cy+dy+0.5-ay,2):dx*dx+dy*dy);
+    if(camPt&&!near){const rx=cx+dx+0.5-camPt[0],ry=cy+dy+0.5-camPt[1],rl=Math.hypot(rx,ry);d=Math.min(d,rx*rx+ry*ry)+((rx*fwx+ry*fwy)<-0.3*rl?1.5:0);}
+    /* a light area that has come within 380 m: built again in full (the light one stays until then) */
+    if(e0&&e0.lite&&e0.n&&!(this.job&&this.job.k===k)){if(this.cellDist(k,lng,lat,cam)<TN.LITE_NEAR&&(!best||d+0.5<best.d)) best={k:k,d:d+0.5,tries:0,up:true};continue;}
+    const e=e0;
     /* an area that came out empty (often because its detailed map tiles, the ones with buildings, hadn't loaded
        yet: far away the map only loads simpler tiles) is tried again: every 4, 8, 16, then 30 s, and every 4 s
        once the car is in it or next to it, so it never stays empty by mistake */
@@ -940,8 +971,12 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
       if(e){const wait=Math.min(30000,4000*Math.pow(2,Math.min(e.tries,3)));if(e.n||now-e.t<wait) continue;this.free(k);if(!best||d<best.d) best={k:k,d:d,tries:e.tries+1};continue;}
       if(!best||d<best.d){if(this.covered(lng,lat)&&this.covered((kx+0.5)*TN.CELL,(ky+0.5)*TN.CELL)&&this.packWaiting(k)) continue;best={k:k,d:d,tries:0};}}}
   /* (Dec 20) every area is built: now the buildings of the map that our tiles lack are added, as a second layer of the same area */
+  /* (Dec 22) any other light area that has come within 380 m of the car or the camera's centre (around the camera, outside the car's range) */
+  if(!best||best.d>=5){for(const [k,e] of this.cells){if(e.lite&&e.n&&!(this.job&&this.job.k===k)&&this.cellDist(k,lng,lat,cam)<TN.LITE_NEAR){best={k:k,d:4,tries:0,up:true};break;}}}
   if(!best||best.d>=30){const sk=this.nextSupplement(cx,cy,R,camCell);if(sk){this.startSupplement(sk,lng,lat);return;}}
   if(!best) return;
+  /* (Dec 22) built light when it lies 450 m or more from both the car and the camera's centre */
+  const liteK=!best.up&&this.cellDist(best.k,lng,lat,cam)>=TN.LITE_FAR;
   /* inside the area covered by our own building tiles (Overture), the buildings come from there; elsewhere (or if
      the tiles can't be reached) from the map, as before */
   /* our building tiles, with the background builder running: the area is decoded and built there */
@@ -956,10 +991,10 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     if(P.st==='loading'){this.lastStart=now;return;}
     if(P.st==='ok'){const raw=P.raw.get(best.k);P.used=Date.now();
       if(raw&&!raw.done&&raw.recs&&raw.recs.length){this.lastStart=now;
-        const id=++RW.id,J={k:best.k,wait:true,t:now,tries:best.tries,hs:TN.hideSig()};this.job=J;
+        const id=++RW.id,J={k:best.k,wait:true,t:now,tries:best.tries,hs:TN.hideSig(),lite:liteK};this.job=J;
         RW.pend.set(id,(R,err)=>{if(err||!R) J.fail=true;else{J.res=R;this.bgFails=0;}});
         /* (Nov 21: the areas to leave out (landmark models, gas station canopies) go along: the background builder has its own copy of everything and was building them anyway) */
-        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0})).concat(shopsIn(cx,cy).map(v=>({shop:1,x:v[0],z:v[1],r:0})))});}catch(e){J.fail=true;}
+        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0})).concat(shopsIn(cx,cy).map(v=>({shop:1,x:v[0],z:v[1],r:0}))).concat(liteK?[{lite:1,x:0,z:0,r:0}]:[])});}catch(e){J.fail=true;}
         return;}}}}
   const tl=this.tileList(best.k,lng,lat,(+best.k.split(',')[0]+0.5)*TN.CELL,(+best.k.split(',')[1]+0.5)*TN.CELL);
   if(tl===null){this.lastStart=now;return;}   /* (that tile is still on its way: try again shortly) */
@@ -970,6 +1005,6 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   }
   let sg=null;if(this.net&&list.length){const [x,y]=best.k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
     sg=this.net.segGrid([Math.min(a[0],b[0])-20,Math.max(a[0],b[0])+20,Math.min(a[1],b[1])-20,Math.max(a[1],b[1])+20]);}
-  this.job={k:best.k,list:list,i:0,tries:best.tries,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0}},ids:[],sg:sg};
+  this.job={k:best.k,list:list,i:0,tries:best.tries,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0}},ids:[],sg:sg,lite:liteK};
   TN.prof('buildings',performance.now()-t0);
 };
