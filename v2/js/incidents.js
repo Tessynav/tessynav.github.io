@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v31 Dec 23: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -178,6 +178,8 @@ TN.Incidents.prototype.build=function(){
   document.addEventListener('tn-roccopics',()=>{for(const m of this.markers.values()){try{m.remove();}catch(e){}}this.markers.clear();this.drawMarkers();
     if(this.grid.style.display==='grid') this.openReport(this.repAt);this.cardBase=null;});
   setTimeout(()=>TN.roccoPicLoad(),300);
+  /* (Dec 23) licence plate reader cameras from OpenStreetMap / DeFlock: 3D poles and beams, tap for their card */
+  if(typeof THREE!=="undefined"&&!TN.alpr){try{TN.alpr=new TN.Alpr(this.api);}catch(e){console.warn("alpr",e);}}
   /* drivers' reports said gone, confirmed or made offline in another tab: shown here at once */
   try{addEventListener('storage',e=>{if(e.key===TN.REP_STORE&&this.reports.compose()) this.merge();});}catch(e){}
 };
@@ -573,3 +575,155 @@ TN.Incidents.prototype.radarPill=function(r){
   p.classList.toggle('near',d<250);
   if(p.style.display!=='flex'){p.style.display='flex';try{if(TN.layout) TN.layout.radarPos();}catch(e){}}
 };
+
+/* ---------- (Dec 23) licence plate reader cameras (ALPR) from OpenStreetMap, as mapped by DeFlock contributors ----------
+   Asked from Overpass for each ~2 km area (0.02 x 0.03 degrees) once the map is zoomed in to 14.5 or more and Settings ->
+   Speed cameras is on: man_made=surveillance with surveillance:type ALPR (or ANPR). Each area's answer is kept on the device
+   for 7 days (and in memory), one question at a time, at most one every 3 s, a failed area tried again after 45 s.
+   Drawn in 3D (scene.js TN.alprParts): a dark pole with a yellow camera badge, and an orange beam on the ground, 45 m long and
+   35 degrees wide, along camera:direction / direction (or along the nearest road when not mapped). The 40 nearest within 900 m
+   of the map's centre. Tap a pole or its badge: a card with who runs it, the way it faces and the source. */
+TN.ALPR_EP=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
+TN.ALPR_STORE='tn2_alpr';TN.ALPR_DY=0.02;TN.ALPR_DX=0.03;TN.ALPR_TTL=7*86400000;
+TN.Alpr=function(api){
+  this.api=api;this.cells=new Map();this.fail=new Map();this.busy=false;this.lastQ=0;this.ep=0;this.list=[];this.sig='';this.open=null;
+  try{const L=JSON.parse(localStorage.getItem(TN.ALPR_STORE)||'null');if(L&&L.v===1) for(const k in L.c){const c=L.c[k];if(Date.now()-c.t<TN.ALPR_TTL) this.cells.set(k,c);}}catch(e){}
+  this.tickT=setInterval(()=>{try{this.tick();}catch(e){if(!this.err){this.err=1;console.warn('alpr',e);}}},1000);
+};
+TN.Alpr.prototype.on=function(){const m=this.api.map;return !(TN.settings&&TN.settings.cameras===false)&&m&&m.getZoom()>=14.5;};
+TN.Alpr.prototype.save=function(){
+  try{const ks=[...this.cells.keys()].sort((a,b)=>this.cells.get(b).t-this.cells.get(a).t).slice(0,60),c={};for(const k of ks) c[k]=this.cells.get(k);
+    localStorage.setItem(TN.ALPR_STORE,JSON.stringify({v:1,c:c}));}catch(e){}};
+/* compass bearings from a tag: "104", "0;72;145", "NE", "90-180" (its middle) */
+TN.alprDirs=function(t){
+  const C={N:0,NNE:22.5,NE:45,ENE:67.5,E:90,ESE:112.5,SE:135,SSE:157.5,S:180,SSW:202.5,SW:225,WSW:247.5,W:270,WNW:292.5,NW:315,NNW:337.5},out=[];
+  for(let s of String(t||'').split(';')){s=s.trim().toUpperCase();if(!s) continue;let v=null;
+    const r=s.match(/^(-?\d+(?:\.\d+)?)\s*-\s*(-?\d+(?:\.\d+)?)$/);
+    if(r){let a=+r[1],b=+r[2];if(b<a) b+=360;v=(a+b)/2;}else if(C[s]!=null) v=C[s];else if(isFinite(+s)) v=+s;
+    if(v!=null) out.push(((v%360)+360)%360);if(out.length>=6) break;}
+  return out;
+};
+TN.alprCompass=function(b){return ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(b/22.5)%16];};
+TN.Alpr.prototype.fetchCell=async function(k){
+  this.busy=true;this.lastQ=Date.now();
+  const [iy,ix]=k.split('_').map(Number),s=iy*TN.ALPR_DY,w=ix*TN.ALPR_DX,n=s+TN.ALPR_DY,e=w+TN.ALPR_DX;
+  const q='[out:json][timeout:20];node["man_made"="surveillance"]["surveillance:type"~"^(ALPR|ANPR)$",i]('+s.toFixed(4)+','+w.toFixed(4)+','+n.toFixed(4)+','+e.toFixed(4)+');out;';
+  let ok=false;
+  for(let t=0;t<TN.ALPR_EP.length&&!ok;t++){const ep=(this.ep+t)%TN.ALPR_EP.length;
+    const ctl=typeof AbortController!=='undefined'?new AbortController():null,tm=ctl?setTimeout(()=>ctl.abort(),12000):0;
+    try{const r=await fetch(TN.ALPR_EP[ep]+'?data='+encodeURIComponent(q),ctl?{signal:ctl.signal}:{});if(!r.ok) throw new Error('HTTP '+r.status);
+      const j=await r.json(),a=[];
+      for(const el of j.elements||[]){if(el.type!=='node') continue;const g=el.tags||{};
+        a.push([el.id,+el.lat.toFixed(6),+el.lon.toFixed(6),TN.alprDirs(g['camera:direction']||g.direction),g.operator||'',g.name||'',g['surveillance:zone']||'',g['camera:mount']||'']);}
+      this.cells.set(k,{t:Date.now(),a:a});this.fail.delete(k);this.ep=ep;ok=true;this.save();
+    }catch(err){this.perr='overpass '+String(err&&err.message||err).slice(0,40);}
+    if(tm) clearTimeout(tm);}
+  if(!ok) this.fail.set(k,Date.now());
+  this.busy=false;this.sig='';
+};
+TN.Alpr.prototype.tick=function(){
+  if(typeof document!=='undefined'&&document.hidden) return;
+  const m=this.api.map,S=this.api.scene;if(!m||!S||!S.three) return;
+  if(!this.on()){if(this.mesh&&this.mesh.visible){this.show(false);}if(this.open) this.close();return;}
+  const c=m.getCenter(),iy=Math.floor(c.lat/TN.ALPR_DY),ix=Math.floor(c.lng/TN.ALPR_DX),now=Date.now();
+  /* the areas within 900 m of the map's centre: asked for, nearest first */
+  const need=[];
+  for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){const y0=(iy+dy)*TN.ALPR_DY,x0=(ix+dx)*TN.ALPR_DX;
+    const ny=Math.max(y0,Math.min(y0+TN.ALPR_DY,c.lat)),nx=Math.max(x0,Math.min(x0+TN.ALPR_DX,c.lng)),d=TN.distLL([c.lng,c.lat],[nx,ny]);
+    if(d<900) need.push([d,(iy+dy)+'_'+(ix+dx)]);}
+  need.sort((a,b)=>a[0]-b[0]);
+  if(!this.busy&&now-this.lastQ>3000) for(const [d,k] of need){if(this.cells.has(k)) continue;if(now-(this.fail.get(k)||0)<45000) continue;this.fetchCell(k);break;}
+  /* the 40 nearest cameras within 900 m */
+  const q=TN.toLocal(c.lng,c.lat),near=[];
+  for(const [d,k] of need){const cl=this.cells.get(k);if(!cl) continue;
+    for(const e of cl.a){const p=TN.toLocal(e[2],e[1]),dd=Math.hypot(p[0]-q[0],p[1]-q[1]);if(dd<900) near.push([dd,e,p]);}}
+  near.sort((a,b)=>a[0]-b[0]);const pick=near.slice(0,40);
+  const sig=pick.map(n=>n[1][0]).sort().join(',');
+  if(sig!==this.sig||!this.mesh){this.sig=sig;this.build(pick.map(n=>this.cam(n[1],n[2])));}
+  else if(!this.mesh.visible) this.show(true);
+};
+/* one camera: where it stands (on the road it watches, at that road's height) and the ways it looks */
+TN.Alpr.prototype.cam=function(e,p){
+  const old=this.list.find(o=>o.id===e[0]);if(old) return old;
+  const net=this.api.net;let best=null;
+  if(net&&net.near) net.near(p[0],p[1],30,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d<30&&(!best||r.d<best.r.d)) best={r:r,w:w};});
+  let h=0,dirs=e[3].slice(),along=false;
+  if(best){try{h=TN.heightAt?TN.heightAt(best.w,best.r.s)||0:0;}catch(err){}
+    if(!dirs.length){dirs=[((Math.atan2(best.r.tx,-best.r.tz)*180/Math.PI)+360)%360];along=true;}}
+  if(!dirs.length) dirs=[0],along=true;
+  return {id:e[0],ll:[e[2],e[1]],x:p[0],z:p[1],h:h,dirs:dirs,along:along,op:e[4],name:e[5],zone:e[6],mount:e[7]};
+};
+TN.Alpr.prototype.build=function(list){
+  const S=this.api.scene,T=S.three,P=TN.alprParts();this.list=list;
+  if(!this.mesh){
+    this.mesh=new THREE.InstancedMesh(P.pole,P.poleM,40);this.badge=new THREE.InstancedMesh(P.badge,P.badgeM,40);
+    this.cone=new THREE.Mesh(new THREE.BufferGeometry(),P.coneM);
+    for(const o of [this.mesh,this.badge,this.cone]){o.frustumCulled=false;T.scene.add(o);}
+    this.cone.renderOrder=5;this.mesh.renderOrder=6;this.badge.renderOrder=7;}
+  this.cone.geometry.dispose();this.cone.geometry=TN.alprConeGeo(list);
+  this.mesh.count=this.badge.count=list.length;this.sc=-1;this.place(S.alprScale());this.show(true);
+  if(this.open&&!list.includes(this.open)) this.close();
+};
+TN.Alpr.prototype.show=function(v){for(const o of [this.mesh,this.badge,this.cone]) if(o) o.visible=v;try{this.api.map.triggerRepaint();}catch(e){}};
+/* the instances: at each camera, turned the way it (first) looks, scaled for the zoom */
+TN.Alpr.prototype.place=function(sc){
+  if(Math.abs(sc-this.sc)<0.01) return;this.sc=sc;
+  const M=this.mat||(this.mat=new THREE.Matrix4()),Q=this.qt||(this.qt=new THREE.Quaternion()),V=this.vs||(this.vs=new THREE.Vector3()),Pp=this.vp||(this.vp=new THREE.Vector3()),Y=new THREE.Vector3(0,1,0);
+  this.list.forEach((c,i)=>{Q.setFromAxisAngle(Y,-c.dirs[0]*Math.PI/180);V.set(sc,sc,sc);Pp.set(c.x,c.h,c.z);M.compose(Pp,Q,V);
+    this.mesh.setMatrixAt(i,M);this.badge.setMatrixAt(i,M);});
+  this.mesh.instanceMatrix.needsUpdate=true;this.badge.instanceMatrix.needsUpdate=true;
+};
+/* a tap at map point (px,py): on a pole or its badge (within 20 px of the pole, 28 px of the badge), its card; true if so */
+TN.Alpr.prototype.tap=function(px,py){
+  const S=this.api.scene,T=S&&S.three;
+  if(!T||!this.mesh||!this.mesh.visible||!this.list.length){if(this.open) this.close();return false;}
+  const cv=this.api.map.getCanvas(),W=cv.clientWidth,H=cv.clientHeight,sc=this.sc>0?this.sc:1,v=new THREE.Vector4();
+  const scr=(x,y,z)=>{v.set(x,y,z,1).applyMatrix4(T.camera.projectionMatrix);return v.w>0?[(v.x/v.w+1)/2*W,(1-v.y/v.w)/2*H]:null;};
+  let best=null;
+  for(const c of this.list){const a=scr(c.x,c.h,c.z),b=scr(c.x,c.h+7.05*sc,c.z);if(!a||!b) continue;
+    const ex=b[0]-a[0],ey=b[1]-a[1],l2=ex*ex+ey*ey||1,f=Math.max(0,Math.min(1,((px-a[0])*ex+(py-a[1])*ey)/l2));
+    const d=Math.min(Math.hypot(px-a[0]-ex*f,py-a[1]-ey*f)*(28/20),Math.hypot(px-b[0],py-b[1]));
+    if(d<28&&(!best||d<best.d)) best={c:c,d:d};}
+  if(!best){if(this.open){this.close();return true;}return false;}   /* (a tap beside it closes an open card, and drops no pin) */
+  this.openCard(best.c);return true;
+};
+TN.Alpr.prototype.cardEl=function(){
+  if(this.card) return this.card;
+  const st=document.createElement('style');
+  st.textContent='#tn-alpr{position:absolute;z-index:6;display:none;width:300px;max-width:calc(100vw - 24px);box-sizing:border-box;padding:12px 14px 11px;border-radius:16px;'+
+    'background:rgb(var(--tn-panel-rgb,24 27 33) / .97);color:var(--tn-text,#f3f4f6);box-shadow:0 8px 28px rgba(0,0,0,.42);border:1px solid rgba(250,204,21,.55);font:500 14px system-ui,sans-serif;transform:translate(-50%,-100%);pointer-events:auto}'+
+    '#tn-alpr:after{content:"";position:absolute;left:50%;bottom:-7px;width:12px;height:12px;margin-left:-6px;transform:rotate(45deg);background:inherit;border-right:1px solid rgba(250,204,21,.55);border-bottom:1px solid rgba(250,204,21,.55)}'+
+    '#tn-alpr .hd{display:flex;align-items:center;gap:10px;padding-right:26px}#tn-alpr .ic{flex:none;width:38px;height:38px;border-radius:10px;background:#facc15;display:flex;align-items:center;justify-content:center}'+
+    '#tn-alpr b{display:block;font:700 17px system-ui,sans-serif;line-height:1.2}#tn-alpr .op{display:block;color:var(--tn-sub,#aeb4bd);font-size:13px;line-height:1.3;margin-top:2px}'+
+    '#tn-alpr .br{display:flex;align-items:center;gap:7px;margin:10px 0 0;font-weight:600}#tn-alpr .br i{flex:none;width:10px;height:10px;border-radius:50%;background:#fb923c;box-shadow:0 0 0 3px rgba(251,146,60,.25)}'+
+    '#tn-alpr .src{margin-top:8px;padding-top:7px;border-top:1px solid rgba(127,140,160,.25);font-size:12px;color:var(--tn-sub,#aeb4bd)}'+
+    '#tn-alpr .x{position:absolute;top:8px;right:8px;width:28px;height:28px;border:0;border-radius:50%;background:rgba(127,140,160,.18);color:inherit;font:600 16px system-ui;cursor:pointer;line-height:28px;padding:0}';
+  document.head.appendChild(st);
+  const c=this.card=document.createElement('div');c.id='tn-alpr';c.className='hud';
+  c.innerHTML='<button class="x" aria-label="Close">\u00d7</button><div class="hd"><div class="ic"><svg width="24" height="24" viewBox="0 0 24 24"><rect x="2" y="7" width="13" height="10" rx="2" fill="#111827"/><path d="M15 10.5l6-3.5v10l-6-3.5z" fill="#111827"/><circle cx="8.5" cy="12" r="2.3" fill="#facc15"/></svg></div>'+
+    '<div><b>License plate reader</b><span class="op"></span></div></div><div class="br"><i></i><span class="bt"></span></div><div class="src">OpenStreetMap \u00b7 DeFlock</div>';
+  document.body.appendChild(c);
+  for(const ev of ['mousedown','touchstart','click','dblclick','wheel']) c.addEventListener(ev,e=>e.stopPropagation(),{passive:true});
+  c.querySelector('.x').onclick=()=>this.close();
+  this.api.map.on('render',()=>{if(this.open) this.placeCard();});
+  return c;
+};
+TN.Alpr.prototype.openCard=function(cam){
+  const c=this.cardEl();this.open=cam;
+  const sub=[cam.op,cam.name||cam.zone].filter(Boolean).join(' \u00b7 ')||'Operator not mapped';
+  const D=cam.dirs.map(b=>TN.alprCompass(b)+' ('+Math.round(b)+'\u00b0)');
+  const bt=cam.along?'Faces along the road, '+D[0]:D.length===1?'Faces '+D[0]:D.length===2?'Faces '+D[0]+' and '+D[1]:'Looks '+D.length+' ways: '+cam.dirs.map(b=>TN.alprCompass(b)).join(', ');
+  c.querySelector('.op').textContent=sub;c.querySelector('.bt').textContent=bt;
+  c.style.display='block';this.placeCard();
+};
+TN.Alpr.prototype.placeCard=function(){
+  const cam=this.open,S=this.api.scene,T=S&&S.three;if(!cam||!T) return;
+  const v=new THREE.Vector4(cam.x,cam.h+8.1*(this.sc>0?this.sc:1),cam.z,1).applyMatrix4(T.camera.projectionMatrix);
+  const cv=this.api.map.getCanvas(),r=cv.getBoundingClientRect();
+  if(v.w<=0){this.card.style.visibility='hidden';return;}
+  let x=(v.x/v.w+1)/2*cv.clientWidth+r.left,y=(1-v.y/v.w)/2*cv.clientHeight+r.top-12;
+  const w=this.card.offsetWidth||300,hh=this.card.offsetHeight||120;
+  x=Math.max(w/2+8,Math.min(innerWidth-w/2-8,x));y=Math.max(hh+8,Math.min(innerHeight-8,y));
+  this.card.style.visibility='';this.card.style.left=x+'px';this.card.style.top=y+'px';
+};
+TN.Alpr.prototype.close=function(){this.open=null;if(this.card) this.card.style.display='none';};

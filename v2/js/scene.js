@@ -48,6 +48,7 @@ TN.Scene.prototype.layer=function(){
         try{S.sunTick();}catch(e){}
         try{S.updatePin();}catch(e){if(!S.pinErr){S.pinErr=1;console.warn('pin',e);}}
         try{S.updateXmas();}catch(e){if(!S.xmasErr){S.xmasErr=1;console.warn('xmas',e);}}   /* (Christmas mode: the hat follows the setting at once, every drawn frame) */
+        try{S.alprFrame();}catch(e){if(!S.alprErr){S.alprErr=1;console.warn('alpr',e);}}   /* (Dec 23: the licence plate reader poles keep their size on screen) */
         const c=S.car3d;
         if(c&&TN.LIFTCAR) TN.LIFTCAR.value.set(c.position.x,c.position.y,c.position.z);   /* (the blue line keeps off the car: nav.js liftPatch) */
         if(c&&c.visible!==false&&S.cutOn!==false){TN.CUTU.cutCar.value.set(c.position.x,c.position.y+1.2,c.position.z);TN.CUTU.cutR.value=4.5;
@@ -1882,3 +1883,55 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
   roots.set(name,g);this.three.scene.add(g);
  }
 };
+
+/* ---------- (Dec 23) licence plate reader cameras (ALPR, from OpenStreetMap / DeFlock: incidents.js TN.Alpr) ----------
+   All the cameras around are drawn in three pieces whatever their number: the dark poles with their camera housings
+   (one instanced mesh), the yellow camera badges on top (one instanced mesh) and the orange beams on the ground
+   (one merged mesh). The pole and its badge keep about the same size on the screen at any zoom (like the dropped pin);
+   the beam is the camera's real reach: 45 m, 35 degrees wide, along the way it faces. */
+TN.ALPR_R=45;TN.ALPR_BEAM=35;TN.ALPR_POLE=8.0;   /* (metres; degrees; the height of the badge's top at scale 1) */
+TN.alprParts=function(){
+  if(TN.alprP) return TN.alprP;
+  const box=(x0,x1,y0,y1,z0,z1)=>{const g=new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0);g.translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);return g.toNonIndexed();};
+  const cyl=(r0,r1,y0,y1)=>{const g=new THREE.CylinderGeometry(r1,r0,y1-y0,10);g.translate(0,(y0+y1)/2,0);return g.toNonIndexed();};
+  const merge=list=>{let k=0;for(const g of list) k+=g.attributes.position.count;const P=new Float32Array(k*3),N=new Float32Array(k*3);let o=0;
+    for(const g of list){P.set(g.attributes.position.array,o*3);N.set(g.attributes.normal.array,o*3);o+=g.attributes.position.count;g.dispose();}
+    const m=new THREE.BufferGeometry();m.setAttribute('position',new THREE.BufferAttribute(P,3));m.setAttribute('normal',new THREE.BufferAttribute(N,3));m.computeBoundingSphere();return m;};
+  /* the pole (front toward -z: the way the camera looks), a short arm and the camera housing with its hood */
+  const pole=merge([cyl(0.2,0.13,0,6.4),cyl(0.32,0.32,0,0.25),box(-0.07,0.07,5.85,6.0,-0.9,0),box(-0.28,0.28,5.45,5.9,-1.55,-0.75),box(-0.32,0.32,5.88,5.95,-1.7,-0.7)]);
+  /* the badge: a rounded yellow square with a black camera, on all four sides of a small block */
+  const cv=document.createElement('canvas');cv.width=cv.height=128;const x=cv.getContext('2d');
+  x.fillStyle='#111827';x.fillRect(0,0,128,128);x.fillStyle='#facc15';x.beginPath();if(x.roundRect) x.roundRect(6,6,116,116,24);else x.rect(6,6,116,116);x.fill();
+  x.fillStyle='#111827';x.beginPath();if(x.roundRect) x.roundRect(22,42,58,44,8);else x.rect(22,42,58,44);x.fill();
+  x.beginPath();x.moveTo(80,56);x.lineTo(106,42);x.lineTo(106,86);x.lineTo(80,72);x.closePath();x.fill();
+  x.fillStyle='#facc15';x.beginPath();x.arc(51,64,11,0,7);x.fill();x.fillStyle='#111827';x.beginPath();x.arc(51,64,6,0,7);x.fill();
+  const tex=new THREE.CanvasTexture(cv);tex.anisotropy=4;if(THREE.SRGBColorSpace) tex.colorSpace=THREE.SRGBColorSpace;   /* (as drawn: not brightened as if linear) */
+  const badge=new THREE.BoxGeometry(1.9,1.9,1.9);badge.translate(0,7.05,0);
+  /* the beam: bright near the camera, fading out at its reach, with a brighter rim */
+  const gc=document.createElement('canvas');gc.width=gc.height=128;const y=gc.getContext('2d'),gr=y.createRadialGradient(64,64,0,64,64,64);
+  gr.addColorStop(0,'rgba(255,110,0,0.9)');gr.addColorStop(0.65,'rgba(255,115,0,0.55)');gr.addColorStop(0.9,'rgba(255,120,0,0.5)');gr.addColorStop(0.96,'rgba(255,150,20,0.95)');gr.addColorStop(1,'rgba(255,140,20,0)');
+  y.fillStyle=gr;y.fillRect(0,0,128,128);
+  const ctex=new THREE.CanvasTexture(gc);if(THREE.SRGBColorSpace) ctex.colorSpace=THREE.SRGBColorSpace;
+  TN.alprP={pole:pole,badge:badge,
+    poleM:new THREE.MeshLambertMaterial({color:0x2b3038,emissive:0x0d1014}),
+    badgeM:new THREE.MeshBasicMaterial({map:tex}),
+    coneM:new THREE.MeshBasicMaterial({map:ctex,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})};
+  return TN.alprP;
+};
+/* the beams of these cameras as one mesh: each a fan on the ground (just above the road), 16 steps across */
+TN.alprConeGeo=function(list){
+  const R=TN.ALPR_R,half=TN.ALPR_BEAM/2*Math.PI/180,S=16,P=[],U=[];
+  for(const c of list) for(const b of c.dirs){const br=b*Math.PI/180,y=c.h+0.35;
+    for(let i=0;i<S;i++){const a0=br-half+2*half*i/S,a1=br-half+2*half*(i+1)/S;
+      const p0=[Math.sin(a0),-Math.cos(a0)],p1=[Math.sin(a1),-Math.cos(a1)];
+      P.push(c.x,y,c.z, c.x+p0[0]*R,y,c.z+p0[1]*R, c.x+p1[0]*R,y,c.z+p1[1]*R);
+      U.push(0.5,0.5, 0.5+p0[0]/2,0.5+p0[1]/2, 0.5+p1[0]/2,0.5+p1[1]/2);}}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.computeBoundingSphere();return g;
+};
+/* how much bigger the pole and badge are drawn at this zoom: about 50 px tall on the screen, never smaller than real */
+TN.Scene.prototype.alprScale=function(){
+  const m=this.map,lat=m.getCenter().lat,mpp=40075016.686*Math.cos(lat*Math.PI/180)/(512*Math.pow(2,m.getZoom()));
+  return Math.max(1,Math.min(14,50*mpp/TN.ALPR_POLE));
+};
+/* (every drawn frame) the poles follow the zoom */
+TN.Scene.prototype.alprFrame=function(){const A=TN.alpr;if(A&&A.mesh&&A.mesh.visible) A.place(this.alprScale());};

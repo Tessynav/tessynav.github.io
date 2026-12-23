@@ -513,6 +513,8 @@ TN.DropPin.prototype.allowed=function(){
 };
 /* a tap at map point (px,py) */
 TN.DropPin.prototype.tap=function(px,py){
+  /* (Dec 23) a licence plate reader's pole or badge: its card instead of a pin (also while driving a route) */
+  try{if(TN.alpr&&TN.alpr.tap(px,py)) return true;}catch(e){}
   if(!this.allowed()) return false;
   const S=this.scene;let p=null;try{p=S.pickAt(px,py);}catch(e){}
   if(!p){const ll=this.map.unproject([px,py]),q=TN.toLocal(ll.lng,ll.lat);p={x:q[0],y:0,z:q[1],bld:false};}
