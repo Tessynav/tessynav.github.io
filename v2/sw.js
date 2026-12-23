@@ -13,7 +13,7 @@ const V='tn-v2-first-dev-3',APP=V+'-app',MAP=V+'-map',IDX=V+'-idx',MAPMAX=1500,A
 const LIBS=['maplibre-gl.js','maplibre-gl.css','three.min.js'].map(f=>new URL('../vendor/'+f,self.registration.scope).href);
 const SCOPE=self.registration.scope;   /* (…/v2/) */
 /* (Dec 23) the 3D model of every Tesla in Settings -> My Tesla, so switching works offline too (Tessy's ../model3.glb is the fallback) */
-const CARS=['../model3.glb','assets/model3.glb','assets/modely.glb','assets/modely-juniper.glb','assets/models.glb','assets/modelx.glb','assets/cybertruck.glb'];
+const CARS=['../model3.glb','assets/model3.glb','assets/model3-highland.glb','assets/modely.glb','assets/modely-juniper.glb','assets/models.glb','assets/modelx.glb','assets/cybertruck.glb'];
 
 /* the app's own file list, read from the page itself (the same list the page loads) */
 const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>new URL(m[1],SCOPE).href);

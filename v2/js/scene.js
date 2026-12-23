@@ -473,7 +473,7 @@ TN.Scene.prototype.loadCar=async function(){
   this.carSwapDone(root);
 };
 /* the car's length in metres, per model: every file is scaled to it, whatever unit it was made in */
-TN.CAR_LEN={model3:4.72,modely:4.75,modelyj:4.79,models:4.97,modelx:5.06,cybertruck:5.68};
+TN.CAR_LEN={model3:4.72,model3h:4.72,modely:4.75,modelyj:4.79,models:4.97,modelx:5.06,cybertruck:5.68};
 TN.CAR_LIFT=0.05;   /* the tyres rest this far above the road surface, clear of the road paint and kerbs */
 /* a car file's bytes, checked to be a glTF binary; gives up after 20 s */
 TN.carFetch=async function(u){
@@ -560,15 +560,15 @@ TN.Scene.prototype.carSwapDone=function(root){
 /* (Dec 23) My Tesla vehicle and paint, from Settings -> Appearance & Map: each model is its own file in assets/ (made small for the car's
    browser: under 3 MB, textures at most 1024 px). 'auto' = the connected Tesla's model. If a file can't be loaded, the Model 3 (assets/model3.glb), else Tessy's own Model 3
    (../model3.glb), is shown, reshaped to the chosen car's proportions (TN.CAR_SHAPE). Paint swatches tint only the body paint. */
-TN.CAR_GLB={model3:'assets/model3.glb',modely:'assets/modely.glb',modelyj:'assets/modely-juniper.glb',
+TN.CAR_GLB={model3:'assets/model3.glb',model3h:'assets/model3-highland.glb',modely:'assets/modely.glb',modelyj:'assets/modely-juniper.glb',
   models:'assets/models.glb',modelx:'assets/modelx.glb',cybertruck:'assets/cybertruck.glb'};
 TN.CAR_FALLBACK='../model3.glb';
-TN.CAR_SHAPE={model3:[1,1,1],modely:[1.02,1.13,1.01],modelyj:[1.02,1.12,1.02],models:[1.04,0.97,1.07],modelx:[1.06,1.16,1.07],cybertruck:[1.1,1.24,1.2]};
+TN.CAR_SHAPE={model3:[1,1,1],model3h:[1,1,1],modely:[1.02,1.13,1.01],modelyj:[1.02,1.12,1.02],models:[1.04,0.97,1.07],modelx:[1.06,1.16,1.07],cybertruck:[1.1,1.24,1.2]};
 /* the paint's shine per model (metalness, roughness); the Cybertruck's own brushed stainless when no colour is chosen */
 TN.CAR_FINISH={cybertruck:[0.62,0.42]};
 TN.CAR_SWATCH={white:0xe6e6e2,black:0x141518,grey:0x5b6067,blue:0x1d3b70,red:0xa3161f};
 TN.carModelKey=function(){const s=TN.settings||{};let k=s.carModel||'auto';
-  if(k==='auto'){let c=null;try{const a=TN.tesla&&TN.tesla.load();c=a&&a.cfg;}catch(e){}k=(c&&c.car_type)||'model3';}
+  if(k==='auto'){let c=null;try{const a=TN.tesla&&TN.tesla.load();c=a&&a.cfg;}catch(e){}k=(c&&c.car_type)||'model3h';if(k==='model3') k='model3h';}   /* (Dec 23: Auto = the Model 3 Highland, for a connected Model 3 or no Tesla yet) */
   return TN.CAR_GLB[k]?k:'model3';};
 TN.carPaintHex=function(){const s=TN.settings||{};if(TN.CAR_SWATCH[s.carColor]!=null) return TN.CAR_SWATCH[s.carColor];
   if(TN.carModelKey()==='cybertruck') return 0xc9cdd1;

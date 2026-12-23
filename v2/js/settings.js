@@ -238,7 +238,7 @@ TN.Settings.prototype.build=function(){
   const v=document.getElementById('ver');if(v) v.style.display='none';
 };
 /* (Dec 23) My Tesla: side views of each model, painted in the chosen colour (the same paint as the 3D car on the map) */
-TN.CAR_MODELS=[['auto','Auto from Tesla'],['model3','Model 3'],['modely','Model Y'],['modelyj','Model Y Juniper'],['models','Model S'],['modelx','Model X'],['cybertruck','Cybertruck']];
+TN.CAR_MODELS=[['auto','Auto from Tesla'],['model3','Model 3'],['model3h','Model 3 Highland'],['modely','Model Y'],['modelyj','Model Y Juniper'],['models','Model S'],['modelx','Model X'],['cybertruck','Cybertruck']];
 /* (each model is its own 3D file, assets/*.glb) */
 TN.CAR_COLORS=[['white','Pearl White'],['black','Solid Black'],['grey','Stealth Grey'],['blue','Deep Blue'],['red','Ultra Red']];
 TN.CAR_SIDE={
@@ -247,14 +247,14 @@ TN.CAR_SIDE={
   models:{b:'M4 33Q4 27 12 26L30 25Q46 14 62 13Q78 13 90 20Q96 24 104 25L113 27Q118 28 118 33L118 35Q118 37 115 37L107 37A11 11 0 0 0 85 37L36 37A11 11 0 0 0 14 37L8 37Q4 37 4 35Z',w:'M34 24.6Q48 16.5 62 16Q76 16 87 22L89 24.6Z',x:[25,96]},
   modelx:{b:'M4 32Q4 25 12 24L26 23Q40 10 60 9Q78 9 90 17Q96 21 104 23L113 25Q118 26 118 31L118 35Q118 37 115 37L107 37A11 11 0 0 0 85 37L36 37A11 11 0 0 0 14 37L8 37Q4 37 4 35Z',w:'M30 22.6Q43 12 60 11.5Q76 11.5 87 18.5L90 22.6Z',x:[25,96]},
   cybertruck:{b:'M4 35L4 22L72 7L118 20L118 35L108 35L106 29L86 29L84 35L36 35L34 29L14 29L12 35Z',w:'M44 17.5L72 9.8L99 17.5Z',x:[24,96],ct:1}};
-TN.CAR_SIDE.modelyj=TN.CAR_SIDE.modely;
+TN.CAR_SIDE.modelyj=TN.CAR_SIDE.modely;TN.CAR_SIDE.model3h=TN.CAR_SIDE.model3;
 TN.hexCss=function(h){return '#'+(h>>>0).toString(16).padStart(6,'0').slice(-6);};
 TN.carSideSVG=function(k,hex,id,w){const c=TN.CAR_SIDE[k]||TN.CAR_SIDE.model3,col=TN.hexCss(hex),g='tg'+id;
   const wheel=x=>'<circle cx="'+x+'" cy="'+(c.ct?36:37)+'" r="8" fill="#141518"/><circle cx="'+x+'" cy="'+(c.ct?36:37)+'" r="4.6" fill="'+(c.ct?'#8d9297':'#5d6168')+'"/><circle cx="'+x+'" cy="'+(c.ct?36:37)+'" r="1.4" fill="#2a2c30"/>';
   return '<svg viewBox="0 0 122 46" width="'+(w||'100%')+'" aria-hidden="true"><defs><linearGradient id="'+g+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></linearGradient></defs>'+
     '<ellipse cx="61" cy="43.5" rx="56" ry="2.2" fill="#000" opacity=".28"/><path d="'+c.b+'" fill="'+col+'" stroke="rgba(0,0,0,.35)" stroke-width=".6" stroke-linejoin="round"/><path d="'+c.b+'" fill="url(#'+g+')"/>'+
     '<path d="'+c.w+'" fill="#20252c" stroke="rgba(255,255,255,.25)" stroke-width=".5"/>'+wheel(c.x[0])+wheel(c.x[1])+'</svg>';};
-TN.carPickHtml=function(){const s=TN.settings||{},sel=TN.CAR_MODELS.some(x=>x[0]===s.carModel)?s.carModel:'auto',paint=TN.carPaintHex?TN.carPaintHex():0x60656c,auto=TN.carModelKey?TN.carModelKey():'model3';
+TN.carPickHtml=function(){const s=TN.settings||{},sel=TN.CAR_MODELS.some(x=>x[0]===s.carModel)?s.carModel:'auto',paint=TN.carPaintHex?TN.carPaintHex():0x60656c,auto=TN.carModelKey?TN.carModelKey():'model3h';
   const nm=(TN.CAR_MODELS.find(x=>x[0]===(sel==='auto'?auto:sel))||[0,'Model 3'])[1],cn=(TN.CAR_COLORS.find(x=>x[0]===s.carColor)||[])[1]||(auto==='cybertruck'?'Brushed stainless':(TN.tesla&&TN.tesla.connected()&&TN.carInfo&&TN.carInfo.color)?TN.carInfo.color+' (your Tesla)':'Standard grey');
   return '<div id="tn-carprev">'+TN.carSideSVG(auto,paint,'p')+'<div><b>'+TN.esc(nm)+'</b><span>'+TN.esc(cn)+'</span></div></div>'+
     '<div id="tn-cars">'+TN.CAR_MODELS.map(([k,l])=>'<div class="car'+(k===sel?' on':'')+'" data-car="'+k+'">'+TN.carSideSVG(k==='auto'?auto:k,paint,k)+'<b>'+l+'</b>'+(k==='auto'?'<span>'+TN.esc((TN.CAR_MODELS.find(x=>x[0]===auto)||[0,''])[1])+'</span>':'')+'</div>').join('')+'</div>'+
