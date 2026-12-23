@@ -745,7 +745,28 @@ TN.SNOW_SIM=typeof location!=='undefined'&&/[?&]snow=sim\b/.test(location.search
 TN.SNOW_RED=[0.937,0.267,0.267];TN.SNOW_GREEN=[0.133,0.773,0.369];   /* #EF4444, #22C55E */
 TN.Snow=function(api){
   this.api=api;this.rows=[];this.src=null;this.loadedAt=0;this.busy=null;this.sig='';this.mesh=null;
+  this.seen=new Map();this.arr=null;   /* (streets already noticed this trip; the arrival watch) */
   this.tickT=setInterval(()=>{try{this.tick();}catch(e){if(!this.err){this.err=1;console.warn('snow',e);}}},1000);
+};
+/* (Dec 23) the notice is never shown while driving or waiting in traffic mid-route: only for a tap, a chosen address
+   or arriving, and then only when stopped. Speed from GPS (m/s); no reading counts as stopped. */
+TN.SNOW_STOP=3/3.6;
+TN.Snow.speed=function(){try{const N=TN.nav,G=N&&N.api&&N.api.gps&&N.api.gps();return G&&G.v!=null&&isFinite(G.v)?G.v:0;}catch(e){return 0;}};
+/* driving: a route under way (not yet arriving at its end), or moving at 3 km/h or more */
+TN.Snow.driving=function(){const N=TN.nav;if(N&&N.active&&!(N.arriveT>0)) return true;return TN.Snow.speed()>=TN.SNOW_STOP;};
+/* a new trip (a route started or ended): each street may be noticed once again */
+TN.Snow.prototype.newTrip=function(dest){this.seen.clear();this.arr=dest&&dest.lng!=null?{lng:dest.lng,lat:dest.lat,until:0}:null;if(this.shown) this.hideCard();};
+/* the route ended: the arrival watch stays on 5 minutes when it ended by arriving (parking after the route closed) */
+TN.Snow.prototype.endTrip=function(why){if(this.arr&&why==='arrived') this.arr.until=Date.now()+300000;else this.arr=null;this.seen.clear();};
+/* every second: the arrival notice once you are stopped within 40 m of the trip's final destination, at the end of the route */
+TN.Snow.prototype.arrWatch=function(){
+  const A=this.arr;if(!A) return;const N=TN.nav;
+  if(A.until&&Date.now()>A.until){this.arr=null;return;}
+  if(N&&N.active){const R=N.route;if(!R||!R.cum) return;const left=R.L-(R.cum[N.idx]||0);if(left>150) return;}
+  else if(!A.until) return;
+  let here=null;try{const G=N&&N.api.gps&&N.api.gps();if(G&&G.x!=null) here=TN.fromLocal(G.x,G.z);else{const c=N&&N.api.getCar&&N.api.getCar();if(c&&c.x!=null) here=TN.fromLocal(c.x,c.z);}}catch(e){}
+  if(!here||TN.distLL(here,[A.lng,A.lat])>40||TN.Snow.speed()>=TN.SNOW_STOP) return;
+  this.arr=null;this.noticeAt(A.lng,A.lat,'arrive');
 };
 TN.Snow.prototype.enabled=function(){return !(TN.settings&&TN.settings.snow===false);};
 TN.Snow.inBox=function(lng,lat){const b=TN.SNOW_BOX;return lng>b[0]&&lng<b[2]&&lat>b[1]&&lat<b[3];};
@@ -771,6 +792,9 @@ TN.Snow.prototype.kind=function(r,now){now=now||Date.now();
   return null;};
 TN.Snow.prototype.tick=function(){
   if(typeof document!=='undefined'&&document.hidden) return;
+  try{this.arrWatch();}catch(e){}
+  /* (a notice still up from a tap: away once you drive off) */
+  if(this.shown&&this.shown.why!=='arrive'&&TN.Snow.speed()>=2.5) this.hideCard();
   const m=this.api.map,S=this.api.scene;if(!m||!S||!S.three) return;
   const c=m.getCenter(),on=this.enabled()&&TN.Snow.inBox(c.lng,c.lat)&&m.getZoom()>=TN.SNOW_ZOOM-0.5;
   if(on) this.load();
@@ -814,11 +838,18 @@ TN.Snow.prototype.at=function(lng,lat,r){
 /* a dropped pin, a searched address or arrival: the notice when the street there has loading scheduled or under way */
 TN.Snow.prototype.noticeAt=async function(lng,lat,why){
   if(!this.enabled()||lng==null||!TN.Snow.inBox(lng,lat)) return false;
+  /* never while driving or in traffic mid-route; arriving needs a stop (checked by arrWatch, and again here) */
+  if(why==='arrive'?TN.Snow.speed()>=TN.SNOW_STOP:TN.Snow.driving()) return false;
   const my=this.nq=(this.nq||0)+1;
   await this.load();if(my!==this.nq) return false;
+  if(why!=='arrive'&&TN.Snow.driving()) return false;
   const hit=this.at(lng,lat,40);if(!hit.length){if(why==='pin') this.hideCard();return false;}
   /* the nearest side, and the other side of the same street if it is listed too */
   const a=hit[0],o=hit.find(h=>h!==a&&h.w.street===a.w.street&&h.w.side!==a.w.side&&h.d<a.d+25);
+  /* once per street per trip (and a street noticed over 3 hours ago may come back) */
+  const key=String(a.w.street||a.w.id).toLowerCase(),now=Date.now(),t=this.seen.get(key);
+  if(t&&now-t<3*3600e3) return false;
+  this.seen.set(key,now);
   this.card(o?[a,o]:[a],why);return true;
 };
 TN.snowFmt=function(t,o){try{return new Intl.DateTimeFormat(TN.LANG==='fr'?'fr-CA':'en-CA',Object.assign({timeZone:'America/Toronto'},o)).format(new Date(t));}catch(e){return '';}};

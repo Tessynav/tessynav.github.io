@@ -1900,7 +1900,9 @@ TN.Nav.prototype.go=function(){
   this.clearAlts();if(TN.dropPin) TN.dropPin.clear();
   /* while driving, the 3D line shows the route; the flat map line was only for the overview */
   try{for(const id of ['tn-route-casing','tn-route-line']) if(this.api.map.getLayer(id)) this.api.map.setLayoutProperty(id,'visibility','none');}catch(e){}
-  this.ov.style.display='none';this.active=true;TN.navActive=true;{const self=this;TN.routeNear=(x,z)=>self.routeDist(x,z);}this.saidArrive=false;this.parkT=0;this.latGo=false;document.body.classList.add('tn-routing');
+  this.ov.style.display='none';this.active=true;TN.navActive=true;{const self=this;TN.routeNear=(x,z)=>self.routeDist(x,z);}this.saidArrive=false;this.arriveT=0;this.parkT=0;this.latGo=false;document.body.classList.add('tn-routing');
+  /* (Dec 23) a new trip for the snow notice: hidden while driving; shown on arrival, stopped within 40 m of the final destination */
+  try{if(TN.snow) TN.snow.newTrip(this.dest);}catch(e){}
   if(TN.voice&&this.route){TN.voice.say('Starting route to '+(this.dest?this.dest.name:'your destination'),true);}
   if(this.route) this.note('go',{dest:this.dest&&this.dest.name,km:+(this.route.L/1000).toFixed(2),pts:this.route.pts.length},true);
   this.bar.style.display='flex';this.endBtn.style.display='block';this.roadName.style.display='block';
@@ -1917,7 +1919,8 @@ TN.Nav.prototype.routeDist=function(x,z){
   return Math.sqrt(m);
 };
 TN.Nav.prototype.end=function(why){
-  if(why==='arrived') TN.arrivedAt=Date.now();   /* (the parking rules show right after arriving) */
+  if(why==='arrived') TN.arrivedAt=Date.now();
+  try{if(TN.snow) TN.snow.endTrip(why);}catch(e){}   /* (the parking rules show right after arriving) */
   TN.navActive=false;TN.routeNear=null;TN.blink=0;try{if(TN.rrCard) TN.rrCard(0);}catch(e){}this.blk=null;try{this.wx=null;this.wxSaid={};this.wxChip(null);this.bar.classList.remove('slim');}catch(e){}try{this.clearAlts();}catch(e){}this.alts=null;
   /* moments flagged on the way: Rocco offers to add details, after his arrival animation */
   if(TN.fb) setTimeout(()=>{try{TN.fb.afterTrip();}catch(e){}},why==='arrived'?10500:2500);
@@ -2440,7 +2443,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
     this.parkNeed=main?120:15;}
   if(left<30||(nx.type==='arrive'&&dNext<25)||this.parkT>(this.parkNeed||15)){this.arriveT+=dt;
     /* (Dec 22) within 25 m (or parked near it): the arrival card at once, not "30 m Turn left" for 3 more seconds; the voice still waits 3 s */
-    if(left<25||this.arriveT>3||this.parkT>(this.parkNeed||15)) this.arrivedCard();if(this.arriveT>3&&!this.saidArrive){this.saidArrive=true;try{const D=this.dest;if(TN.snow&&D) TN.snow.noticeAt(D.lng,D.lat,'arrive');}catch(e){}try{this.roccoArrive();}catch(e){}if(TN.voice) TN.voice.say('You have arrived at '+(this.dest?this.dest.name:'your destination'),true);}
+    if(left<25||this.arriveT>3||this.parkT>(this.parkNeed||15)) this.arrivedCard();if(this.arriveT>3&&!this.saidArrive){this.saidArrive=true;try{this.roccoArrive();}catch(e){}if(TN.voice) TN.voice.say('You have arrived at '+(this.dest?this.dest.name:'your destination'),true);}
     if(this.arriveT>12) this.end('arrived');return;}
   /* left the route: find a new one (at most every 15 s) */
   const v=c.v!=null?c.v:5;
