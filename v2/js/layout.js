@@ -1,4 +1,4 @@
-/* MapKoon v2 — layout.js (v22 Nov 25: round map buttons, End in the column, Rerouting card, speed-radar pill; v21 Nov 25: calmer screen (Record/Trips/GPS only in Developer mode, short credits, lighter buttons); v20: map credit line above the bottom bar; v19: badge lower, moon after sunset; v18: street name box stops before the search box; v17: weather as a see-through badge on the map while navigating; v16: weather inside the arrival box while navigating; v15: weather while navigating (button, Arrival tab, Rocco rain/snow warnings); v14: 7-day bars coloured by the real temperature; v13: coloured weather icons; v12: tighter fit in the normal (not full-screen) view; v11: Rocco weather tip, smaller Set Work; v10: weather card (today / 7 days), music shrinks for Home/Work/weather; v9: weather without GPS; v8: weather no longer hidden by the music's empty space; v7: Home/Work/weather when idle, scrolling song names; v1, Nov 22 2026: the cleaner main screen, "style 1")
+/* MapKoon v2 — layout.js (v36 Dec 23: the "Hey Rocco" mic button in the map buttons; on a phone the buttons stack above the open route card and fade out under the snow notice or the voice pill; v22 Nov 25: round map buttons, End in the column, Rerouting card, speed-radar pill; v21 Nov 25: calmer screen (Record/Trips/GPS only in Developer mode, short credits, lighter buttons); v20: map credit line above the bottom bar; v19: badge lower, moon after sunset; v18: street name box stops before the search box; v17: weather as a see-through badge on the map while navigating; v16: weather inside the arrival box while navigating; v15: weather while navigating (button, Arrival tab, Rocco rain/snow warnings); v14: 7-day bars coloured by the real temperature; v13: coloured weather icons; v12: tighter fit in the normal (not full-screen) view; v11: Rocco weather tip, smaller Set Work; v10: weather card (today / 7 days), music shrinks for Home/Work/weather; v9: weather without GPS; v8: weather no longer hidden by the music's empty space; v7: Home/Work/weather when idle, scrolling song names; v1, Nov 22 2026: the cleaner main screen, "style 1")
    Everything you need while driving in clear places, in the same look as the settings:
    - one bar across the bottom: your speed and the limit on the left, the music in the middle, and while navigating
      the arrival time, "Faster?" and "End" on the right;
@@ -68,8 +68,8 @@ TN.Layout=function(){
   '#tn-rcol{position:absolute;right:16px;top:84px;width:68px;border-radius:18px;background:'+P+';z-index:4;display:none;box-shadow:0 2px 10px rgba(0,0,0,.25);pointer-events:none}'+
   'body.tn-intro #tn-rcol{opacity:0}'+
   'body.tn-l1 .tn-incol{right:22px!important;left:auto!important;bottom:auto!important;width:56px!important;height:56px!important;min-width:0!important;padding:0!important;border-radius:14px!important;background:transparent!important;box-shadow:none!important;border:0!important;margin:0!important;transform:none!important}'+
-  'body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#tn-end).tn-incol{width:60px!important;height:60px!important;border-radius:50%!important;background:rgb(var(--tn-panel-rgb) / var(--tn-gA,.94))!important;border:1px solid rgba(255,255,255,.14)!important;box-shadow:0 4px 14px rgba(0,0,0,.4)!important;right:20px!important}'+
-  'html[data-theme="teslaDay"] body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#tn-end).tn-incol{border-color:rgba(0,0,0,.1)!important;box-shadow:0 3px 10px rgba(0,0,0,.18)!important}'+
+  'body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#tn-mic,#tn-end).tn-incol{width:60px!important;height:60px!important;border-radius:50%!important;background:rgb(var(--tn-panel-rgb) / var(--tn-gA,.94))!important;border:1px solid rgba(255,255,255,.14)!important;box-shadow:0 4px 14px rgba(0,0,0,.4)!important;right:20px!important}'+
+  'html[data-theme="teslaDay"] body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#tn-mic,#tn-end).tn-incol{border-color:rgba(0,0,0,.1)!important;box-shadow:0 3px 10px rgba(0,0,0,.18)!important}'+
   'body.tn-l1 #tn-end.tn-incol{bottom:auto!important;padding:0!important;font-size:0!important;color:transparent!important;text-shadow:none!important;background:#d64545 url("data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 24 24%27%3E%3Cpath d=%27M6 6l12 12M18 6L6 18%27 stroke=%27white%27 stroke-width=%273%27 stroke-linecap=%27round%27/%3E%3C/svg%3E") center/26px no-repeat!important;border-color:#d64545!important}'+
   'body.tn-l1 #tn-end.tn-incol::after{content:"End";position:absolute;left:0;right:0;bottom:-15px;text-align:center;font:700 10px system-ui,sans-serif;color:var(--tn-text);text-shadow:0 1px 3px rgba(0,0,0,.8)}'+
   /* the Rerouting card (over the turn card) and the speed-radar pill */
@@ -97,8 +97,8 @@ TN.Layout=function(){
      the cards stacked at the top). Each card goes under the one before it, 10 px apart. */
   '';
   const ALL=
-  'body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#zin,#zout,#rec,#trips){min-width:48px;min-height:48px;border:1px solid rgba(255,255,255,.22)!important;box-shadow:0 3px 12px rgba(0,0,0,.35)!important}'+
-  'html[data-theme="teslaDay"] body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#zin,#zout,#rec,#trips){border-color:rgba(0,0,0,.14)!important;box-shadow:0 3px 10px rgba(0,0,0,.18)!important}'+
+  'body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#tn-mic,#zin,#zout,#rec,#trips){min-width:48px;min-height:48px;border:1px solid rgba(255,255,255,.22)!important;box-shadow:0 3px 12px rgba(0,0,0,.35)!important}'+
+  'html[data-theme="teslaDay"] body.tn-l1 :is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#tn-mic,#zin,#zout,#rec,#trips){border-color:rgba(0,0,0,.14)!important;box-shadow:0 3px 10px rgba(0,0,0,.18)!important}'+
   'body.tn-l1 :is(#tn-fbbtn,#tn-report,#tn-compass b,#btn){font-weight:700!important}body.tn-l1 .tn-incol[data-lbl]::after{font-size:11px;font-weight:700;color:var(--tn-text);opacity:.9}'+
   'body.tn-l1 :is(#zin,#zout){font-size:28px!important;font-weight:600}'+
   'body.tn-l1 :is(#rec,#trips){display:flex;align-items:center;justify-content:center;box-sizing:border-box;height:48px;padding:0 18px!important;font-size:16px!important;font-weight:700;border-radius:24px!important}'+
@@ -145,7 +145,7 @@ TN.Layout=function(){
   this.tick();setInterval(()=>this.tick(),700);
 };
 /* the right column: the map buttons that are showing right now, one under the other */
-TN.Layout.COL=[['tn-viewbtn',''],['tn-compass',''],['btn','Me'],['tn-mute',''],['tn-report','Alert'],['tn-fbbtn',''],['tn-end','']];
+TN.Layout.COL=[['tn-viewbtn',''],['tn-compass',''],['btn','Me'],['tn-mute',''],['tn-report','Alert'],['tn-fbbtn',''],['tn-mic','Voice'],['tn-end','']];
 TN.Layout.prototype.tick=function(){
   if(!this.on) return;
   const wide=innerWidth>=760;
@@ -227,16 +227,21 @@ TN.Layout.prototype.tick=function(){
         const rc=document.getElementById('rec'),tp=document.getElementById('trips');
         for(const e of [rc,tp]){if(!e) continue;if(B.classList.contains('tn-routing')) e.style.removeProperty('top');else e.style.setProperty('top',yy+'px','important');}}
       /* (portrait phone) the right buttons: a stack from the bottom up, above the speed, never under the cards; into a second column when it is too tall */
-      if(!wide){const order=['zout','zin','tn-end','tn-fbbtn','tn-report','tn-mute','btn','tn-compass','tn-viewbtn'],ih=innerHeight/k,start=pcol?ih-96:ih-52,lim=pcol?yy+4:70;let yb=start,c2=0;
+      if(!wide){const order=['zout','zin','tn-end','tn-mic','tn-fbbtn','tn-report','tn-mute','btn','tn-compass','tn-viewbtn'],ih=innerHeight/k,ovr=(()=>{const o=document.getElementById('tn-ov');if(!o||getComputedStyle(o).display==='none') return 0;const r=o.getBoundingClientRect();return r.height&&r.top/k<ih-96?r.top/k-8:0;})(),start=ovr||(pcol?ih-96:ih-52),lim=pcol?yy+4:70;   /* (Dec 23: the route card open at the bottom of a phone: the buttons stack above it, not under it) */let yb=start,c2=0;
         for(const id of order){const e=document.getElementById(id);if(!e) continue;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden') continue;
           const h=e.getBoundingClientRect().height/k||56;if(yb-h<lim&&yb<start-1){yb=start;c2++;}
           e.style.setProperty('top',(yb-h)+'px','important');e.style.setProperty('bottom','auto','important');e.style.setProperty('right',(12+c2*66)+'px','important');yb-=h+8;}}
+      /* (Dec 23) on a phone, the map buttons (on a wide screen, Record / Trips) under Rocco's snow notice or the "Hey Rocco" pill fade out while it is open (like a sheet), and come back after */
+      {const cov=(wide?['tn-snow']:['tn-snow','tn-vpill']).map(id=>{const e=document.getElementById(id);if(!e||getComputedStyle(e).display==='none') return null;const r=e.getBoundingClientRect();return r.width&&r.height?r:null;}).filter(Boolean);
+        for(const id of (wide?['rec','trips']:['zout','zin','tn-end','tn-mic','tn-fbbtn','tn-report','tn-mute','btn','tn-compass','tn-viewbtn','rec','trips'])){const e=document.getElementById(id);if(!e) continue;const r=e.getBoundingClientRect(),hit=r.width&&cov.some(q=>q.left<r.right&&q.right>r.left&&q.top<r.bottom&&q.bottom>r.top);
+          if(hit&&!e.dataset.tnCov){e.dataset.tnCov='1';e.style.setProperty('opacity','0','important');e.style.setProperty('pointer-events','none','important');}
+          else if(!hit&&e.dataset.tnCov){delete e.dataset.tnCov;e.style.removeProperty('opacity');e.style.removeProperty('pointer-events');}}}
       /* the zoom buttons just under the round buttons, or beside them when the column is long (768 px and wider) */
       const zi=document.getElementById('zin'),zo=document.getElementById('zout');
       if(lwide&&wide&&zi&&zo){putc(zi,0,20);putc(zo,0,20);}
       this.colWas=true;}
     else if(this.colWas){this.colWas=false;   /* (changed shape: the cards go back to their own places) */
-      for(const id of ids.concat(['tn-res','zin','zout','rec','trips','tn-end','tn-fbbtn','tn-report','tn-mute','btn','tn-compass','tn-viewbtn'])){const e=document.getElementById(id);if(e) for(const p of S.concat(['top'])) e.style.removeProperty(p);}}}catch(e){}
+      for(const id of ids.concat(['tn-res','zin','zout','rec','trips','tn-end','tn-mic','tn-fbbtn','tn-report','tn-mute','btn','tn-compass','tn-viewbtn'])){const e=document.getElementById(id);if(e) for(const p of S.concat(['top'])) e.style.removeProperty(p);}}}catch(e){}
   this.rcol.style.display='none';   /* (v22: round buttons, no panel behind them) */
   try{this.radarPos();}catch(e){}
   this.bbar.style.display=wide?'block':'none';

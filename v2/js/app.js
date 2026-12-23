@@ -550,7 +550,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     watchId=-1;   /* (the real GPS stays off; Recenter just recentres) */
     const FILM_G=[
       /* (Nov 21: Film chooses what stays on screen, for the videos; remembered on this device. The map credits always stay) */
-      ['ui','Buttons & search','#tn-search,#status,#tag,#rec,#trips,#ver,#btn,#zin,#zout,#panel,#tn-viewbtn,#tn-compass,#tn-gear,#tn-set,#tn-fbbtn,#tn-report,#tn-mute,#tn-upd,#tn-updpill,#tn-updbar,#tn-savemenu,#tn-park,#tn-chgcard,#tn-garage',false],
+      ['ui','Buttons & search','#tn-search,#status,#tag,#rec,#trips,#ver,#btn,#zin,#zout,#panel,#tn-viewbtn,#tn-compass,#tn-gear,#tn-set,#tn-fbbtn,#tn-mic,#tn-vpill,#tn-report,#tn-mute,#tn-upd,#tn-updpill,#tn-updbar,#tn-savemenu,#tn-park,#tn-chgcard,#tn-garage',false],
       ['turn','Next turn (top card)','#tn-bar',true],
       ['dest','Destination & arrival time','#tn-ov,#tn-end,#tn-stopbtn',false],
       ['spd','Speed & speed limit','#speed,#tn-limit,#tn-roadname',false],

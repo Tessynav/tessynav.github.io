@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -396,19 +396,23 @@ TN.Incidents.prototype.toast=function(msg){const t=document.createElement('div')
 TN.Incidents.prototype.openReport=function(at){
   const g=this.grid;g.style.display='grid';document.body.classList.add('tn-reporting');this.repAt=at;TN.roccoPicLoad();
   g.innerHTML=TN.REPORT_KINDS.map(k=>'<button data-k="'+k+'" aria-label="'+TN.esc(TN.ROCCO_TITLE[k])+'">'+TN.roccoIcon(k,TN.reportPic(k)?64:52)+'<span>'+TN.esc(TN.ROCCO_TITLE[k])+'</span></button>').join('')+'<button class="x" data-k="">Cancel</button>';
-  g.querySelectorAll('button').forEach(b=>b.onclick=async()=>{g.style.display='none';document.body.classList.remove('tn-reporting');const k=b.dataset.k;if(!k) return;
-    const c=this.api.getCar&&this.api.getCar(),ll=at&&at.lng!=null?[at.lng,at.lat]:(c&&c.x!=null?TN.fromLocal(c.x,c.z):null);if(!ll){this.toast('Waiting for GPS\u2026');return;}
+  g.querySelectorAll('button').forEach(b=>b.onclick=()=>{g.style.display='none';document.body.classList.remove('tn-reporting');const k=b.dataset.k;if(!k) return;this.sendReport(k,at);});
+};
+/* (Dec 23, v37) send one report of a kind, at a dropped pin or where the car is, after 5 seconds to undo; shared by the Alert grid
+   and the "Hey Rocco" voice commands. Resolves to sent / offline / undone / nogps / failed */
+TN.Incidents.prototype.sendReport=async function(k,at){
+    const c=this.api.getCar&&this.api.getCar(),ll=at&&at.lng!=null?[at.lng,at.lat]:(c&&c.x!=null?TN.fromLocal(c.x,c.z):null);if(!ll){this.toast('Waiting for GPS\u2026');return 'nogps';}
     /* (5 seconds to undo before it's shared: alerts were sent by accidental taps while driving) */
     const undone=await new Promise(res=>{const t=document.createElement('div');t.className='hud';
       t.style.cssText='left:50%;top:84px;transform:translateX(-50%);z-index:9;font-size:15px;padding:8px 10px 8px 16px;display:flex;gap:12px;align-items:center';
       t.innerHTML='<span>'+TN.esc(TN.ROCCO_TITLE[k]||k)+' alert in 5 s</span><button style="font:600 15px system-ui;padding:8px 16px;border-radius:10px;border:0;background:#2f6fe4;color:#fff">Undo</button>';
       document.body.appendChild(t);let done=false;const fin=v=>{if(done) return;done=true;try{t.parentNode&&t.parentNode.removeChild(t);}catch(e){}res(v);};
       t.querySelector('button').onclick=ev=>{ev.stopPropagation();fin(true);};setTimeout(()=>fin(false),5000);});
-    if(undone){this.toast('Alert cancelled');if(this.api.note) this.api.note('report cancelled',{kind:k});return;}
+    if(undone){this.toast('Alert cancelled');if(this.api.note) this.api.note('report cancelled',{kind:k});return 'undone';}
     try{const sent=await this.reports.send(k,ll[0],ll[1],at?0:((c&&c.hd)||0));this.merge();
       this.toast(sent.offline?'Saved: Rocco will share it as soon as you are back online':'Thanks! Rocco will warn other drivers.');this.repFetch=sent.offline?Date.now():0;
-      if(this.api.note) this.api.note('report sent',{kind:k});}
-    catch(e){this.toast('Could not send the report right now');if(this.api.note) this.api.note('report failed',{err:String(e.message||e)});}});
+      if(this.api.note) this.api.note('report sent',{kind:k});return sent.offline?'offline':'sent';}
+    catch(e){this.toast('Could not send the report right now');if(this.api.note) this.api.note('report failed',{err:String(e.message||e)});return 'failed';}
 };
 TN.Incidents.prototype.update=function(car,lng,lat){
   if(TN.settings&&TN.settings.incidents===false){if(this.markers.size) this.clear();return;}
@@ -972,7 +976,11 @@ TN.Snow.prototype.placeCard=function(){
   const ov=document.getElementById('tn-ov'),oc=ov&&getComputedStyle(ov);
   const or=oc&&oc.display!=='none'&&oc.visibility!=='hidden'?ov.getBoundingClientRect():null;
   if(or&&or.width&&or.height){
-    if(innerWidth>=760&&or.top<H/2&&or.bottom+10+h<=H-16){c.style.left=Math.round(or.left+W/2)+'px';top=or.bottom+10;}
+    /* (v37) the room below ends at the bottom bar / speed, not the screen's edge (968 x 756: it ran over them); no room: beside the route card */
+    let fl=H-16;for(const id of ['tn-bbar','speed']){const e=document.getElementById(id),r=e&&getComputedStyle(e).display!=='none'?e.getBoundingClientRect():null;if(r&&r.height&&r.top>H/2) fl=Math.min(fl,r.top-10);}
+    let rc=innerWidth-12;for(const id of ['tn-viewbtn','tn-mic','tn-fbbtn']){const e=document.getElementById(id),r=e&&getComputedStyle(e).display!=='none'?e.getBoundingClientRect():null;if(r&&r.width&&r.left>innerWidth/2) rc=Math.min(rc,r.left-12);}
+    if(innerWidth>=760&&or.top<H/2&&or.bottom+10+h<=fl){c.style.left=Math.round(or.left+W/2)+'px';top=or.bottom+10;}
+    else if(innerWidth>=760&&or.top<H/2&&or.right+12+W<=rc&&or.top+h<=fl){c.style.left=Math.round(or.right+12+W/2)+'px';top=or.top;}
     else{const l=innerWidth/2-W/2;
       if(or.right>l&&or.left<l+W&&or.bottom>top&&or.top<top+h){if(or.top-10-h>=8) top=Math.min(top,or.top-10-h);else if(or.bottom+10+h<=H-8) top=or.bottom+10;}}
     if(!this.ovOn){this.ovOn=true;try{new ResizeObserver(()=>{if(this.shown) this.placeCard();}).observe(ov);}catch(e){}}}
