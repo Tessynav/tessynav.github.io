@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v25 Nov 25: speed-radar pill counting down to the next camera on your way)
+/* TessyNav v2 — incidents.js (v30 Dec 23: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -92,6 +92,57 @@ TN.ROCCO=function(kind,size,night){
   return '<svg width="'+z+'" height="'+z+'" viewBox="-80 -80 160 160" aria-hidden="true">'+head+face+extra+'</svg>';
 };
 
+/* ---------- (Dec 23) the 15 report pictures: Rocco in 3D, from one sheet (assets/rocco-reports.png, 5 across, 3 down, in the order of
+   TN.REPORT_KINDS). Cut once when the app starts, on a canvas: the paper-white background around each Rocco is made see-through (only
+   the white reaching the tile's edge, so his eyes and the barrier's stripes stay white; the soft edges unblended from the white), then
+   trimmed and kept as a picture of its own. Until the sheet is in (or if it can't be loaded), the drawn Rocco (TN.ROCCO) is shown. ---------- */
+TN.ROCCO_SHEET='assets/rocco-reports.png';
+TN.roccoPics=null;
+TN.roccoPicLoad=function(){
+  if(TN.roccoPicP) return TN.roccoPicP;
+  TN.roccoPicP=new Promise(res=>{if(typeof Image==='undefined'){res(null);return;}const im=new Image();
+    im.onload=()=>{try{TN.roccoPics=TN.roccoSlice(im);}catch(e){TN.roccoPics=null;}res(TN.roccoPics);
+      try{document.dispatchEvent(new Event('tn-roccopics'));}catch(e){}};
+    im.onerror=()=>{TN.roccoPicP=null;res(null);};im.src=TN.ROCCO_SHEET;});
+  return TN.roccoPicP;};
+TN.roccoSlice=function(im){
+  const C=5,R=3,W=im.naturalWidth,H=im.naturalHeight,cw=W/C,ch=H/R,S=192,out={};
+  const cv=document.createElement('canvas'),g=cv.getContext('2d',{willReadFrequently:true});
+  for(let r=0;r<R;r++) for(let c=0;c<C;c++){
+    const kind=TN.REPORT_KINDS[r*C+c];if(!kind) continue;
+    const x0=Math.round(c*cw),y0=Math.round(r*ch),w=Math.round((c+1)*cw)-x0,h=Math.round((r+1)*ch)-y0,n=w*h;
+    cv.width=w;cv.height=h;g.clearRect(0,0,w,h);g.drawImage(im,x0,y0,w,h,0,0,w,h);
+    const d=g.getImageData(0,0,w,h),p=d.data;
+    /* how close to paper white each pixel is: 0 (a colour) to 1 (white); greys lighter than about 214 count, coloured pixels never */
+    const wh=new Float32Array(n);
+    for(let i=0;i<n;i++){const a=p[i*4],b=p[i*4+1],e=p[i*4+2],mn=Math.min(a,b,e),mx=Math.max(a,b,e);wh[i]=mx-mn>24?0:Math.max(0,Math.min(1,(mn-214)/(247-214)));}
+    /* the background: the light pixels reached from the tile's edge */
+    const bg=new Uint8Array(n),st=[];
+    for(let x=0;x<w;x++) st.push(x,(h-1)*w+x);for(let y=0;y<h;y++) st.push(y*w,y*w+w-1);
+    while(st.length){const i=st.pop();if(bg[i]||wh[i]<0.2) continue;bg[i]=1;const x=i%w;
+      if(x>0) st.push(i-1);if(x<w-1) st.push(i+1);if(i>=w) st.push(i-w);if(i<n-w) st.push(i+w);}
+    let x1=w,y1=h,x2=-1,y2=-1;
+    for(let i=0;i<n;i++){if(!bg[i]) continue;const al=1-wh[i],q=i*4;
+      if(al<0.04){p[q+3]=0;continue;}
+      for(let k=0;k<3;k++) p[q+k]=Math.max(0,Math.min(255,Math.round((p[q+k]-255*(1-al))/al)));   /* (unblended from the white) */
+      p[q+3]=Math.round(255*al);}
+    for(let i=0;i<n;i++) if(p[i*4+3]>24){const x=i%w,y=(i-x)/w;if(x<x1) x1=x;if(x>x2) x2=x;if(y<y1) y1=y;if(y>y2) y2=y;}
+    if(x2<x1) continue;
+    g.putImageData(d,0,0);
+    /* trimmed, centred in a square, 192 px (sharp on the car's screen and on phones) */
+    const bw=x2-x1+1,bh=y2-y1+1,sc=(S-8)/Math.max(bw,bh),o=document.createElement('canvas');o.width=o.height=S;
+    const og=o.getContext('2d');og.imageSmoothingQuality='high';og.drawImage(cv,x1,y1,bw,bh,(S-bw*sc)/2,(S-bh*sc)/2,bw*sc,bh*sc);
+    out[kind]=o.toDataURL('image/png');}
+  return out;
+};
+/* a picture of Rocco for an incident kind ('stand' for a standstill): the 3D one when it is there, else the drawing */
+TN.roccoPic=function(kind){return (TN.roccoPics&&TN.roccoPics[kind])||null;};
+TN.roccoIcon=function(kind,size,night,cls){const u=TN.roccoPic(kind);
+  return u?'<img class="tn-rpic'+(cls?' '+cls:'')+'" src="'+u+'" width="'+size+'" height="'+size+'" alt="" draggable="false">':TN.ROCCO(kind,size,night);};
+/* a soft chime for an alert, by Settings -> Alert style (Voice + Chime and Chime only: the chime; Visual only: nothing) */
+TN.alertChime=function(){const V=TN.voice,st=(TN.settings&&TN.settings.alertStyle)||'voice';if(!V||st==='visual'||!V.chime) return;
+  try{if(V.unlock) V.unlock();if(!V.busy) V.chime(()=>{});}catch(e){}};
+
 /* ---------- the incidents ---------- */
 TN.Incidents=function(api){
   this.api=api;this.list=[];this.tt=[];this.reports=new TN.Reports(this);this.repFetch=0;this.markers=new Map();this.lastFetch=0;this.lastPos=null;this.alertFor=null;this.on=true;
@@ -109,12 +160,26 @@ TN.Incidents.prototype.build=function(){
     '#tn-repgrid{left:50%;top:50%;transform:translate(-50%,-50%);display:none;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding:12px;z-index:10;width:min(94vw,560px)}'+
     '#tn-repgrid{background:rgb(var(--tn-panel-rgb) / .98)!important}body.tn-reporting #tn-report{display:none!important}'+
     '#tn-repgrid button{display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px;border:0;border-radius:12px;background:rgba(255,255,255,.06);color:var(--tn-text);font:600 14px system-ui,sans-serif;cursor:pointer}'+
-    '#tn-repgrid button.x{justify-content:center;color:var(--tn-sub)}';
+    '#tn-repgrid button.x{justify-content:center;color:var(--tn-sub)}'+
+    /* (Dec 23) the 3D Rocco pictures: in the Alert grid (the name under each), on the map badges and in the alert banner */
+    '.tn-rpic{display:block;object-fit:contain;pointer-events:none;user-select:none;-webkit-user-drag:none}'+
+    '#tn-repgrid button .tn-rpic{width:64px;height:64px}#tn-repgrid button span{text-align:center;line-height:1.15;font-size:13px}#tn-repgrid button:active{background:rgba(255,255,255,.14)}'+
+    '.tn-inc.pic{width:44px;height:44px;background:#fff}.tn-inc.pic .tn-rpic{width:40px;height:40px;margin-top:2px}'+
+    '#tn-alert .tn-rpic{width:60px;height:60px;flex:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}'+
+    '#tn-alert .vq{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}#tn-alert .vq span{font:600 14px system-ui,sans-serif;color:var(--tn-text);margin-right:2px}#tn-alert .vq .v{margin-left:0;min-width:64px;padding:9px 14px}'+
+    '#tn-alert.rep{border:2px solid #f59e0b;box-shadow:0 0 18px rgba(245,158,11,.3),0 4px 14px rgba(0,0,0,.35)}'+
+    '@media (max-width:520px){#tn-alert{max-width:calc(100vw - 24px)!important;box-sizing:border-box}#tn-alert b{font-size:17px}#tn-repgrid{gap:6px;padding:10px}#tn-repgrid button .tn-rpic{width:56px;height:56px}#tn-repgrid button span{font-size:12px}}';
   document.head.appendChild(st);
   this.card=document.createElement('div');this.card.id='tn-alert';this.card.className='hud';document.body.appendChild(this.card);
   this.btn=document.createElement('button');this.btn.id='tn-report';this.btn.className='hud';this.btn.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 L22.5 20.5 H1.5 Z" fill="#f59e0b" stroke="#7a4a06" stroke-width="1.2" stroke-linejoin="round"/><rect x="11" y="9" width="2" height="6" rx="1" fill="#2b1a08"/><circle cx="12" cy="17.4" r="1.2" fill="#2b1a08"/></svg>'+TN.ROCCO('hazard',26)+'<span>Alert</span>';   /* ("Alert": warn other drivers; "Report" is for the TessyNav team) */document.body.appendChild(this.btn);
   this.btn.onclick=()=>this.openReport();
   this.grid=document.createElement('div');this.grid.id='tn-repgrid';this.grid.className='hud';document.body.appendChild(this.grid);
+  /* the 3D Rocco pictures: cut from their sheet once; then the badges, the grid and the banner use them */
+  document.addEventListener('tn-roccopics',()=>{for(const m of this.markers.values()){try{m.remove();}catch(e){}}this.markers.clear();this.drawMarkers();
+    if(this.grid.style.display==='grid') this.openReport(this.repAt);this.cardBase=null;});
+  setTimeout(()=>TN.roccoPicLoad(),300);
+  /* drivers' reports said gone, confirmed or made offline in another tab: shown here at once */
+  try{addEventListener('storage',e=>{if(e.key===TN.REP_STORE&&this.reports.compose()) this.merge();});}catch(e){}
 };
 /* fetch the incidents around the car (every 2 minutes, or after moving 3 km) */
 TN.Incidents.prototype.fetch=async function(lng,lat){
@@ -214,7 +279,8 @@ TN.Incidents.prototype.drawMarkers=function(){
   for(const [id,m] of this.markers) if(!keep.has(id)){try{m.remove();}catch(e){}this.markers.delete(id);}
   const night=(this.api.scene&&this.api.scene.night||0)>0.45;
   for(const it of shown){if(this.markers.has(it.id)) continue;
-    const el=document.createElement('div');el.className='tn-inc '+it.kind+(it.user?' user':'')+(it.sev===3?' stand':'');el.innerHTML=TN.ROCCO(it.sev===3?'stand':it.kind,40,night);
+    const el=document.createElement('div');const rk=it.sev===3?'stand':it.kind,pic=TN.roccoPic(rk);
+    el.className='tn-inc '+it.kind+(it.user?' user':'')+(it.sev===3?' stand':'')+(pic?' pic':'');el.innerHTML=TN.roccoIcon(rk,40,night);
     el.title=it.title||TN.ROCCO_TITLE[it.kind];el.onclick=e=>{e.stopPropagation();this.show(it,null,true);};
     this.markers.set(it.id,new maplibregl.Marker({element:el}).setLngLat(it.ll).addTo(this.api.map));}
 };
@@ -270,13 +336,14 @@ TN.Incidents.prototype.ahead=function(car,moderate,only){
     /* (quick skip: nothing of it near the way ahead) */
     const p0=it.pts[0];if(Math.hypot(p0[0]-car.x,p0[1]-car.z)>maxD+3000) continue;
     if(it.mtq&&it.dirH!=null&&Math.abs((((car.hd||0)-it.dirH)+540)%360-180)>80) continue;   /* (the other direction) */
+    if(it.user&&it.hd&&Math.abs((((car.hd||0)-it.hd)+540)%360-180)>100) continue;   /* (reported by a driver going the other way) */
     const follows=it.pts.length>=2&&!it.rail&&!it.cam&&!it.user&&!it.school&&!it.mtq;
     let d=null;
     for(let k=0;k<it.pts.length;k++){const p=it.pts[k];
       let ix=0,iz=0;if(follows){const q=it.pts[Math.min(it.pts.length-1,k+1)],o=it.pts[Math.max(0,k-1)];ix=q[0]-o[0];iz=q[1]-o[1];const l=Math.hypot(ix,iz)||1;ix/=l;iz/=l;}
       for(let i=0;i<P.length-1;i++){const a=P[i],b=P[i+1],sx=b[0]-a[0],sz=b[1]-a[1],l2=sx*sx+sz*sz||1;
         const u=Math.max(0,Math.min(1,((p[0]-a[0])*sx+(p[1]-a[1])*sz)/l2)),qx=a[0]+sx*u,qz=a[1]+sz*u;
-        if(Math.hypot(p[0]-qx,p[1]-qz)>(it.school?(it.point?60:45):it.mtq?30:12)) continue;
+        if(Math.hypot(p[0]-qx,p[1]-qz)>(it.school?(it.point?60:45):it.mtq?30:it.user?22:12)) continue;   /* (a driver's report: where the car was, a lane or two off the line) */
         if(follows){const l=Math.sqrt(l2);if((ix*sx+iz*sz)/l<0.7) continue;}   /* (cross street or the other direction) */
         const dd=C[i]+(C[i+1]-C[i])*u;
         if(it.school&&dd<25) continue;   /* (a school you're already beside or past doesn't alert) */
@@ -287,33 +354,44 @@ TN.Incidents.prototype.ahead=function(car,moderate,only){
   return best;
 };
 TN.Incidents.prototype.fun=function(){return !(TN.settings&&TN.settings.fun===false);};
+/* the alert banner: Rocco for the incident (the 3D picture), what and how far, the details, his one-liner; for a driver's report
+   within 400 m ahead (or a tapped one) "Still there? [Yes] [No]". Built once per incident; after that only the distance counts down */
+TN.cntDist=function(d){d=Math.max(0,+d||0);return !TN.isMi()&&d<950?Math.max(10,Math.round(d/10)*10)+' m':TN.fmtDist(Math.max(50,d));};
 TN.Incidents.prototype.show=function(it,d,tapped){
-  const key=it.id+':'+(d==null?'':Math.round(d/50))+':'+this.fun();if(this.cardKey===key&&this.card.style.display==='flex') return;this.cardKey=key;
   const night=(this.api.scene&&this.api.scene.night||0)>0.45;
   if(this.alertFor!==it.id){this.joke=(TN.ROCCO_JOKES[it.sev===3?'stand':it.kind]||TN.ROCCO_JOKES.unknown);this.joke=this.joke[Math.floor(Math.random()*this.joke.length)];this.alertFor=it.id;
     /* said once per incident, when it first comes up ahead */
     if(!tapped&&TN.voice&&d!=null&&!(this.spoken||(this.spoken=new Set())).has(it.id)){this.spoken.add(it.id);
       TN.alertSay((it.user?(it.title||TN.ROCCO_TITLE[it.kind])+' reported':(it.title||TN.ROCCO_TITLE[it.kind]))+' ahead, '+TN.sayDist(d));}}
-  const dist=d==null?'':' \u00b7 '+TN.fmtDist(Math.max(50,d));
+  const name=it.title||TN.ROCCO_TITLE[it.kind]||'Incident';
+  const head=(it.user?name+(d!=null?' reported ahead':' reported'):name)+(d==null?'':' \u00b7 '+TN.cntDist(d));
+  const canVote=!!(it.user&&!it.mine&&!this.reports.voted.has(it.id)&&(d==null||d<=TN.REPORT_NEAR));
+  const rk=it.sev===3?'stand':it.kind,pic=TN.roccoPic(rk);
+  const base=it.id+':'+this.fun()+':'+canVote+':'+(d==null)+':'+night+':'+!!pic;
+  if(this.cardBase===base&&this.card.style.display==='flex'){const b=this.card.querySelector('b');if(b&&b.textContent!==head) b.textContent=head;return;}
+  this.cardBase=base;
   const jamInfo=it.kind==='jam'?[(it.delay>=60?'+'+Math.round(it.delay/60)+' min':''),(it.len?TN.fmtDist(it.len)+' long':'')].filter(Boolean).join(' \u00b7 '):'';
   const detail=[jamInfo,it.kind==='jam'?'':it.desc,it.road,it.from&&it.to?it.from+' \u2192 '+it.to:it.from].filter(Boolean).join(' \u00b7 ');
   const who=it.user?'Reported by a driver \u00b7 '+Math.max(1,Math.round((Date.now()-it.t)/60000))+' min ago'+(it.up?' \u00b7 '+it.up+' confirmed':''):'';
-  const canVote=it.user&&!it.mine&&!this.reports.voted.has(it.id)&&(d==null||d<500);
-  this.card.innerHTML=(this.fun()?(TN.roccoSVG?TN.roccoSVG(50):TN.ROCCO(it.sev===3?'stand':it.kind,50,night)):'')+'<div style="min-width:0;flex:1"><b>'+TN.esc((it.title||TN.ROCCO_TITLE[it.kind])+dist)+'</b>'+
-    (detail?'<small>'+TN.esc(detail)+'</small>':'')+(who?'<small>'+TN.esc(who)+'</small>':'')+(this.fun()&&(!TN.isPro||TN.isPro())?'<small class="joke">'+TN.esc(this.joke)+'</small>':'')+'</div>'+
-    (canVote?'<button class="v up">Still there</button><button class="v down">Gone</button>':'');
-  if(canVote){this.card.querySelector('.up').onclick=()=>{this.reports.vote(it.id,true);this.toast('Thanks! Rocco updated it.');this.hide();};
-    this.card.querySelector('.down').onclick=()=>{this.reports.vote(it.id,false);this.toast('Thanks! Rocco crossed it out.');this.hide();};}
+  /* (the 3D picture says what it is, so it stays when Fun mode is off; the drawn mascot only in Fun mode, as before) */
+  const icon=pic?TN.roccoIcon(rk,60):(this.fun()?(TN.roccoSVG?TN.roccoSVG(50):TN.ROCCO(rk,50,night)):'');
+  this.card.innerHTML=icon+'<div style="min-width:0;flex:1"><b>'+TN.esc(head)+'</b>'+
+    (detail?'<small>'+TN.esc(detail)+'</small>':'')+(who?'<small>'+TN.esc(who)+'</small>':'')+(this.fun()&&!canVote&&(!TN.isPro||TN.isPro())?'<small class="joke">'+TN.esc(this.joke)+'</small>':'')+
+    (canVote?'<div class="vq"><span>Still there?</span><button class="v up">Yes</button><button class="v down">No</button></div>':'')+'</div>';
+  this.card.classList.toggle('rep',canVote);
+  if(canVote){const done=(msg)=>{(this.dismissed||(this.dismissed=new Set())).add(it.id);this.toast(msg);this.hide();this.tapped=false;};
+    this.card.querySelector('.up').onclick=e=>{e.stopPropagation();this.reports.vote(it.id,true);this.merge();done('Thanks! Rocco keeps it up '+TN.REPORT_YES+' more minutes.');};
+    this.card.querySelector('.down').onclick=e=>{e.stopPropagation();this.reports.vote(it.id,false);this.merge();done('Thanks! Rocco cleared it from the map.');};}
   this.card.style.display='flex';this.shownAt=Date.now();this.tapped=!!tapped;
 };
-TN.Incidents.prototype.hide=function(){if(this.card) this.card.style.display='none';this.alertFor=null;this.cardKey=null;};
+TN.Incidents.prototype.hide=function(){if(this.card){this.card.style.display='none';this.card.classList.remove('rep');}this.alertFor=null;this.cardKey=null;this.cardBase=null;};
 TN.Incidents.prototype.toast=function(msg){const t=document.createElement('div');t.className='hud tn-toast';t.style.cssText='left:50%;top:'+(TN.toastTop?TN.toastTop():84)+'px;transform:translateX(-50%);z-index:9;font-size:15px;padding:10px 16px;max-width:calc(100vw - 32px);box-sizing:border-box';
   t.textContent=msg;document.body.appendChild(t);setTimeout(()=>{try{t.parentNode&&t.parentNode.removeChild(t);}catch(e){}},3500);};
 /* the Report button and its grid of Rocco buttons */
 /* (Dec 22) at: {lng,lat} to report at a dropped pin instead of where the car is */
 TN.Incidents.prototype.openReport=function(at){
-  const g=this.grid;g.style.display='grid';document.body.classList.add('tn-reporting');
-  g.innerHTML=TN.REPORT_KINDS.map(k=>'<button data-k="'+k+'">'+TN.ROCCO(k,52)+'<span>'+TN.ROCCO_TITLE[k]+'</span></button>').join('')+'<button class="x" data-k="">Cancel</button>';
+  const g=this.grid;g.style.display='grid';document.body.classList.add('tn-reporting');this.repAt=at;TN.roccoPicLoad();
+  g.innerHTML=TN.REPORT_KINDS.map(k=>'<button data-k="'+k+'" aria-label="'+TN.esc(TN.ROCCO_TITLE[k])+'">'+TN.roccoIcon(k,TN.roccoPic(k)?64:52)+'<span>'+TN.esc(TN.ROCCO_TITLE[k])+'</span></button>').join('')+'<button class="x" data-k="">Cancel</button>';
   g.querySelectorAll('button').forEach(b=>b.onclick=async()=>{g.style.display='none';document.body.classList.remove('tn-reporting');const k=b.dataset.k;if(!k) return;
     const c=this.api.getCar&&this.api.getCar(),ll=at&&at.lng!=null?[at.lng,at.lat]:(c&&c.x!=null?TN.fromLocal(c.x,c.z):null);if(!ll){this.toast('Waiting for GPS\u2026');return;}
     /* (5 seconds to undo before it's shared: alerts were sent by accidental taps while driving) */
@@ -323,7 +401,8 @@ TN.Incidents.prototype.openReport=function(at){
       document.body.appendChild(t);let done=false;const fin=v=>{if(done) return;done=true;try{t.parentNode&&t.parentNode.removeChild(t);}catch(e){}res(v);};
       t.querySelector('button').onclick=ev=>{ev.stopPropagation();fin(true);};setTimeout(()=>fin(false),5000);});
     if(undone){this.toast('Alert cancelled');if(this.api.note) this.api.note('report cancelled',{kind:k});return;}
-    try{await this.reports.send(k,ll[0],ll[1],at?0:((c&&c.hd)||0));this.toast('Thanks! Rocco will warn other drivers.');this.repFetch=0;
+    try{const sent=await this.reports.send(k,ll[0],ll[1],at?0:((c&&c.hd)||0));this.merge();
+      this.toast(sent.offline?'Saved: Rocco will share it as soon as you are back online':'Thanks! Rocco will warn other drivers.');this.repFetch=sent.offline?Date.now():0;
       if(this.api.note) this.api.note('report sent',{kind:k});}
     catch(e){this.toast('Could not send the report right now');if(this.api.note) this.api.note('report failed',{err:String(e.message||e)});}});
 };
@@ -336,11 +415,12 @@ TN.Incidents.prototype.update=function(car,lng,lat){
   if(now-(this.railT||0)>2000){this.railT=now;this.findRails(car);this.findSchools(car);}
   if(now-(this.mtqT||0)>300000) this.loadMtq(car);
   if(now-this.repFetch>60000){this.repFetch=now;this.reports.fetch(lng,lat).then(()=>this.merge());}
+  else if(now-(this.repT||0)>1000){this.repT=now;if(this.reports.compose()) this.merge();}   /* (a report's time ran out: off the map now) */
   if(!car||car.x==null) return;
   /* a tapped badge shows its card for 8 s; otherwise the next incident ahead within reach */
   if(this.tapped&&now-this.shownAt<8000) return;
   /* the trip list or the route overview is open: alerts wait until it's closed */
-  {const nv=this.api.nav;if(nv&&nv.ov&&nv.ov.style.display!=='none'){if(this.card.style.display!=='none') this.hide();return;}}
+  {const nv=this.api.nav;if(nv&&nv.ov&&(nv.ov.style.display||getComputedStyle(nv.ov).display)!=='none'){   /* (its inline display is empty until first opened: hidden by its style) */if(this.card.style.display!=='none') this.hide();return;}}
   const a=this.ahead(car),am=this.ahead(car,true);
   /* (v Nov 25) the speed-radar pill: the next camera, radar zone or police report on your way, counting down */
   if(now-(this.radT||0)>500){this.radT=now;try{this.radarPill(this.ahead(car,false,it=>TN.RADAR_KINDS[it.kind]));}catch(e){}}
@@ -351,7 +431,11 @@ TN.Incidents.prototype.update=function(car,lng,lat){
     if(!L.first){L.first=now;}
     if(a.d<250&&!L.near) L.near=now;
     life.set(a.it.id,L);
-    showIt=now-L.first<8000||(L.near&&now-L.near<6000);}
+    showIt=now-L.first<8000||(L.near&&now-L.near<6000);
+    /* (Dec 23) a driver's report within 400 m ahead: the banner stays up, counting down, with "Still there?" until you answer or pass it */
+    const rep=a.it.user&&!a.it.mine&&a.d<=TN.REPORT_NEAR;
+    if(rep&&!this.reports.voted.has(a.it.id)){showIt=true;if(!L.chimed){L.chimed=now;TN.alertChime();}}
+    if(this.dismissed&&this.dismissed.has(a.it.id)) showIt=false;}
   if(am&&TN.voice&&!(this.spoken||(this.spoken=new Set())).has(am.it.id)){this.spoken.add(am.it.id);
     TN.alertSay('Moderate traffic ahead, '+TN.sayDist(am.d));}
   if(showIt) this.show(a.it,a.d,false);else if(this.card&&this.card.style.display!=='none') this.hide();
@@ -360,9 +444,13 @@ TN.Incidents.prototype.update=function(car,lng,lat){
 };
 
 /* ---------- driver reports (Firebase over the web: anonymous sign-in + the reports database) ---------- */
-TN.Reports=function(inc){this.inc=inc;this.list=[];this.lastFetch=0;this.voted=new Set();};
+TN.Reports=function(inc){this.inc=inc;this.list=[];this.rows=[];this.lastFetch=0;this.voted=new Set();
+  try{const L=this.store();for(const id in L.vote) this.voted.add(id);if(L.rows) this.rows=L.rows.filter(r=>r.exp>Date.now());this.compose();}catch(e){}};
 TN.REPORT_KINDS=['police','accident','jam','stand','closed','lane','works','breakdown','pothole','hazard','ice','fog','flood','rain','wind'];
-TN.REPORT_LIFE={police:60,accident:120,jam:30,stand:30,breakdown:60,fog:120,rain:120,wind:120,flood:180};   /* minutes (traffic changes quickly) */   /* minutes a report stays up (default 4 h) */
+TN.REPORT_LIFE={police:60,accident:120,jam:30,stand:30,breakdown:60,fog:120,rain:120,wind:120,flood:180};   /* minutes a report stays up (default 4 h; traffic changes quickly) */
+TN.REPORT_YES=20;   /* minutes each "Still there? Yes" adds */
+TN.REPORT_NEAR=400;   /* metres ahead: the approach banner, with "Still there?" */
+TN.REP_STORE='tn2_reps';
 TN.Reports.prototype.token=async function(){
   /* an anonymous identity for this car, kept between drives; its pass is renewed when it expires (1 hour) */
   let a=null;try{a=JSON.parse(localStorage.getItem('tn2_fb')||'null');}catch(e){}
@@ -376,48 +464,96 @@ TN.Reports.prototype.token=async function(){
   return a;
 };
 TN.Reports.prototype.base=function(){return 'https://firestore.googleapis.com/v1/projects/'+TN.FB.projectId+'/databases/(default)/documents';};
-/* send a report at the car's position (the time is stamped by the server). Reports are deleted 30 days after they're
-   posted by a nightly job in the private feedback repository (alert-cleanup.yml), as the privacy policy promises */
-TN.Reports.prototype.send=async function(kind,lng,lat,hd){
-  const a=await this.token(),id='r'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
-  const name='projects/'+TN.FB.projectId+'/databases/(default)/documents/reports/'+id;
-  const body={writes:[{update:{name:name,fields:{uid:{stringValue:a.uid},kind:{stringValue:kind},lat:{doubleValue:lat},lng:{doubleValue:lng},hd:{doubleValue:Math.round(hd||0)},up:{integerValue:'0'},down:{integerValue:'0'}}},
-    currentDocument:{exists:false},updateTransforms:[{fieldPath:'t',setToServerValue:'REQUEST_TIME'},{fieldPath:'last',setToServerValue:'REQUEST_TIME'}]}]};
-  const r=await fetch(this.base()+':commit',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.id},body:JSON.stringify(body)});
-  if(!r.ok) throw new Error('report '+r.status);
-  this.lastFetch=0;return id;
+/* (Dec 23) this device's share of the drivers' reports, common to all its tabs (localStorage, TN.REP_STORE): reports made while the
+   server couldn't be reached (sent when it can be), "Still there" extensions, reports said gone, your answers, and the last list from
+   the server (for a new tab or offline). Everything carries its end time and is dropped once past it. */
+TN.Reports.prototype.store=function(){let L=null;try{L=JSON.parse(localStorage.getItem(TN.REP_STORE)||'null');}catch(e){}
+  L=L&&typeof L==='object'?L:{};L.own=L.own||[];L.ext=L.ext||{};L.gone=L.gone||{};L.vote=L.vote||{};return L;};
+TN.Reports.prototype.save=function(L){const now=Date.now();L.own=L.own.filter(r=>r.exp>now);
+  for(const k of ['ext','gone','vote']) for(const id in L[k]) if(!(L[k][id]>now)) delete L[k][id];
+  if(L.rows) L.rows=L.rows.filter(r=>r.exp>now).slice(0,300);
+  try{localStorage.setItem(TN.REP_STORE,JSON.stringify(L));}catch(e){}};
+TN.Reports.prototype.myId=function(){if(this.me) return this.me;try{const a=JSON.parse(localStorage.getItem('tn2_fb')||'null');if(a&&a.uid) return a.uid;}catch(e){}return 'local';};
+/* how long a report lasts: its kind's life from when it was made, plus 20 minutes for each "Still there? Yes" */
+TN.repExp=function(kind,t,up){return t+(TN.REPORT_LIFE[kind]||240)*60000+(up||0)*TN.REPORT_YES*60000;};
+/* the reports to show: the server's and this device's, less the expired, the cleared (2 "No" answers, or your own "No") and duplicates.
+   true when the list changed */
+TN.Reports.prototype.compose=function(){
+  const L=this.store(),now=Date.now(),me=this.myId(),out=[],seen=new Set();
+  for(const r of this.rows.concat(L.own)){
+    if(!r||seen.has(r.id)) continue;seen.add(r.id);
+    if(L.gone[r.id]||(r.down||0)>=2) continue;
+    const exp=Math.max(r.exp||0,L.ext[r.id]||0);if(exp<=now) continue;
+    /* driver traffic reports become jams: heavy traffic, or a standstill */
+    const isJam=r.kind==='jam'||r.kind==='stand';
+    out.push({id:r.id,kind:isJam?'jam':r.kind,sev:isJam?(r.kind==='stand'?3:2):0,title:isJam?TN.ROCCO_TITLE[r.kind]:null,
+      pts:[TN.toLocal(r.lng,r.lat)],ll:[r.lng,r.lat],hd:r.hd||0,desc:'',from:'',to:'',road:'',user:true,t:r.t,up:r.up||0,down:r.down||0,exp:exp,
+      mine:r.uid===me||!!r.local});}
+  const sig=out.map(o=>o.id+':'+o.up).join('|'),ch=sig!==this.sig;this.sig=sig;this.list=out;return ch;
 };
-/* "Still there" (+1 up) or "Gone" (+1 down) */
+/* writes one report to the server */
+TN.Reports.prototype.put=async function(a,r){
+  const name='projects/'+TN.FB.projectId+'/databases/(default)/documents/reports/'+r.id;
+  const body={writes:[{update:{name:name,fields:{uid:{stringValue:a.uid},kind:{stringValue:r.kind},lat:{doubleValue:r.lat},lng:{doubleValue:r.lng},hd:{doubleValue:Math.round(r.hd||0)},up:{integerValue:'0'},down:{integerValue:'0'}}},
+    currentDocument:{exists:false},updateTransforms:[{fieldPath:'t',setToServerValue:'REQUEST_TIME'},{fieldPath:'last',setToServerValue:'REQUEST_TIME'}]}]};
+  const q=await fetch(this.base()+':commit',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.id},body:JSON.stringify(body)});
+  if(!q.ok) throw new Error('report '+q.status);
+};
+/* send a report at the car's position (the time is stamped by the server). Reports are deleted 30 days after they're
+   posted by a nightly job in the private feedback repository (alert-cleanup.yml), as the privacy policy promises.
+   No server (offline, or none set up): kept on this device, shown in its other tabs, and sent once the server answers. */
+TN.Reports.prototype.send=async function(kind,lng,lat,hd){
+  const id='r'+Date.now().toString(36)+Math.random().toString(36).slice(2,7),now=Date.now();
+  const r={id:id,kind:kind,lat:lat,lng:lng,hd:Math.round(hd||0),t:now,up:0,down:0,uid:this.myId(),exp:TN.repExp(kind,now,0)};
+  try{if(!TN.FB||!TN.FB.projectId) throw new Error('no server');
+    const a=await this.token();this.me=a.uid;r.uid=a.uid;await this.put(a,r);
+    this.rows.push(r);const L=this.store();L.rows=this.rows;this.save(L);this.compose();this.lastFetch=0;return {id:id};}
+  catch(e){const L=this.store();r.local=true;r.pending=!!(TN.FB&&TN.FB.projectId);L.own.push(r);this.save(L);this.compose();return {id:id,offline:true};}
+};
+/* reports made offline: sent now (the first time the server answers again) */
+TN.Reports.prototype.flush=async function(a){
+  const L=this.store(),left=[];let sent=false;
+  for(const r of L.own){if(!r.pending||r.exp<=Date.now()){left.push(r);continue;}
+    try{await this.put(a,r);sent=true;}catch(e){left.push(r);}}
+  if(sent){const M=this.store();M.own=left;this.save(M);}
+};
+/* "Still there? Yes" (+1 up: 20 more minutes, for everyone) or "No" (+1 down; off this map at once, and off everyone's at 2) */
 TN.Reports.prototype.vote=async function(id,up){
   if(this.voted.has(id)) return;this.voted.add(id);
-  const a=await this.token(),name='projects/'+TN.FB.projectId+'/databases/(default)/documents/reports/'+id;
-  const body={writes:[{transform:{document:name,fieldTransforms:[{fieldPath:up?'up':'down',increment:{integerValue:'1'}},{fieldPath:'last',setToServerValue:'REQUEST_TIME'}]}}]};
-  await fetch(this.base()+':commit',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.id},body:JSON.stringify(body)});
+  const r=this.list.find(x=>x.id===id),exp=(r&&r.exp)||Date.now()+3600000,L=this.store();
+  L.vote[id]=exp+6*3600000;
+  if(up) L.ext[id]=Math.max(L.ext[id]||0,exp+TN.REPORT_YES*60000);else L.gone[id]=exp+6*3600000;
+  /* (a report still only on this device: changed here) */
+  const own=L.own.find(x=>x.id===id);if(own){if(up) own.up=(own.up||0)+1;else own.down=(own.down||0)+1;}
+  this.save(L);this.compose();
+  if(own) return;
+  try{const a=await this.token(),name='projects/'+TN.FB.projectId+'/databases/(default)/documents/reports/'+id;
+    const body={writes:[{transform:{document:name,fieldTransforms:[{fieldPath:up?'up':'down',increment:{integerValue:'1'}},{fieldPath:'last',setToServerValue:'REQUEST_TIME'}]},currentDocument:{exists:true}}]};   /* (only a report that is there) */
+    await fetch(this.base()+':commit',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.id},body:JSON.stringify(body)});}catch(e){}
   this.lastFetch=0;
 };
-/* the reports around the car (a band of latitude, then the rest filtered here), every minute */
+/* the reports around the car (a band of latitude, then the rest filtered here), every minute; kept for the other tabs and offline */
 TN.Reports.prototype.fetch=async function(lng,lat){
   try{
+    if(!TN.FB||!TN.FB.projectId) throw new Error('no server');
     const a=await this.token();this.me=a.uid;
+    await this.flush(a);
     const q={structuredQuery:{from:[{collectionId:'reports'}],where:{compositeFilter:{op:'AND',filters:[
       {fieldFilter:{field:{fieldPath:'lat'},op:'GREATER_THAN_OR_EQUAL',value:{doubleValue:lat-0.06}}},
       {fieldFilter:{field:{fieldPath:'lat'},op:'LESS_THAN_OR_EQUAL',value:{doubleValue:lat+0.06}}}]}},limit:300}};
     const r=await fetch(this.base()+':runQuery',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+a.id},body:JSON.stringify(q)});
-    if(!r.ok){this.err=r.status;return;}
+    if(!r.ok){this.err=r.status;this.compose();return;}
     const rows=await r.json(),now=Date.now(),out=[];
     for(const row of rows){const d=row.document;if(!d||!d.fields) continue;const f=d.fields;
       const g=k=>f[k]?(f[k].doubleValue!=null?+f[k].doubleValue:f[k].integerValue!=null?+f[k].integerValue:f[k].stringValue!=null?f[k].stringValue:f[k].timestampValue||null):null;
-      const kind=g('kind'),t=Date.parse(g('t')||''),last=Date.parse(g('last')||'')||t,up=g('up')||0,down=g('down')||0,rl=g('lat'),rn=g('lng');
-      if(!kind||!t||Math.abs(rn-lng)>0.09) continue;
-      const life=(TN.REPORT_LIFE[kind]||240)*60000;
-      if(now-last>life) continue;            /* expired (a "still there" keeps it alive) */
-      if(down>=2&&down>up) continue;         /* drivers said it's gone */
-      /* driver traffic reports become jams: heavy traffic, or a standstill */
-      const isJam=kind==='jam'||kind==='stand';
-      out.push({id:d.name.split('/').pop(),kind:isJam?'jam':kind,sev:isJam?(kind==='stand'?3:2):0,title:isJam?TN.ROCCO_TITLE[kind]:null,
-        pts:[TN.toLocal(rn,rl)],ll:[rn,rl],desc:'',from:'',to:'',road:'',user:true,t:t,up:up,down:down,mine:g('uid')===(this.me||'')});}
-    this.list=out;this.err=null;
+      const kind=g('kind'),t=Date.parse(g('t')||''),up=g('up')||0,down=g('down')||0,rl=g('lat'),rn=g('lng');
+      if(!kind||!t||rl==null||rn==null||Math.abs(rn-lng)>0.09) continue;
+      const exp=TN.repExp(kind,t,up);if(exp<=now||down>=2) continue;   /* (expired, or 2 drivers said it's gone) */
+      out.push({id:d.name.split('/').pop(),kind:kind,lat:rl,lng:rn,hd:g('hd')||0,t:t,up:up,down:down,uid:g('uid')||'',exp:exp});}
+    this.rows=out;this.err=null;
+    const L=this.store();L.rows=out;this.save(L);
   }catch(e){this.err='net';}
+  this.compose();
 };
 
 /* (Nov 25) the speed-radar pill: small, orange, under the turn card; "SPEED CAMERA · 400 m" */
