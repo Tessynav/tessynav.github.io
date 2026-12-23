@@ -104,7 +104,8 @@ return qrcode;})();
   if(settings) settings.m.weather=weather;
   /* (Dec 22) tap anywhere on the map (a tap, not a drag, and on the map itself, not a button or a pin): a 3D dropped pin there
      with its card (layout.js TN.DropPin); a long-press does the same */
-  const dropTap=(x,y)=>{try{if(!TN.DropPin) return false;if(!TN.dropPin) TN.dropPin=new TN.DropPin({map:map,scene:scene,net:net});return TN.dropPin.tap(x,y);}catch(e){console.warn('pin',e);return false;}};
+  const dropTap=(x,y)=>{if(TN.fly&&TN.fly.on) return true;   /* (3D replay: a tap only looks around) */
+    try{if(!TN.DropPin) return false;if(!TN.dropPin) TN.dropPin=new TN.DropPin({map:map,scene:scene,net:net});return TN.dropPin.tap(x,y);}catch(e){console.warn('pin',e);return false;}};
   {let tq=0;   /* (a double-tap zooms, it doesn't drop a pin: the drop waits 260 ms for a second tap) */
    map.on('click',e=>{const t=e.originalEvent&&e.originalEvent.target;if(t&&t!==map.getCanvas()) return;const x=e.point.x,y=e.point.y;
      if(tq){clearTimeout(tq);tq=0;return;}tq=setTimeout(()=>{tq=0;dropTap(x,y);},260);});
@@ -420,6 +421,7 @@ return qrcode;})();
       recTick=setInterval(()=>{if(rec.rec) $('rec').textContent='■ Stop '+recTime();},1000);return;}
     if(recTick){clearInterval(recTick);recTick=null;}
     const trip=rec.stop();$('rec').textContent='● Record';$('rec').style.color='';$('rec').classList.remove('on');
+    try{if(TN.trips) TN.trips.keep(TN.up.name(trip),trip);}catch(e){}   /* (a small copy of the trace stays here, for 3D Replay and Share Card) */
     uploadTrip(trip);
   };
   async function uploadTrip(trip){
@@ -427,6 +429,7 @@ return qrcode;})();
     try{if(trip.info?.video)await rec.videoDone;const name=await TN.up.upload(trip);
       /* remember it in this car's list of recordings (Trips button) */
       try{localStorage.removeItem('tn2_rec');}catch(e){}
+      try{const own=TN.up.name(trip);if(TN.trips){await TN.trips.keep(name,trip);if(name!==own) await TN.trips.del(own);}}catch(e){}
   try{const L=JSON.parse(localStorage.getItem('tn2_trips')||'[]');L.unshift({n:name,t:Date.now(),d:Math.round((trip.dur||0)/60000)});localStorage.setItem('tn2_trips',JSON.stringify(L.slice(0,40)));}catch(e){}
 panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>Send this name to Claude.</small>',[['Phone QR',()=>showTripQR(name)],['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);}
     catch(e){panel('Upload failed:<br><small>'+String(e.message||e)+'</small><br><small>Your drive is kept in this car, it will be offered again next time.</small>',[['Try again',()=>uploadTrip(trip)],['Set up',()=>upCode(trip)],['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);}
@@ -476,13 +479,14 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
      The recorded GPS goes through the same tracking, map and 3D as a live drive, so it looks like it did that day.
      Play / pause, a timeline to jump anywhere, 1x 2x 4x, and Film mode: every button hidden, only the map, car and
      buildings (tap the screen to bring the bar back for 3 s). The real GPS is ignored while replaying; X reloads the app. */
-  async function replay(n,passTry,exportOnly=false){
-    if(rec.rec){panel('Stop the recording first, then replay.',[['Close',hide]]);return;}
+  /* a trip from the trips repository, unlocked with the trip password (asked for when it isn't known: again(password) starts over); null when it
+     couldn't be opened, and then the panel says why */
+  async function fetchTrip(n,passTry,again){
     let pass=passTry||TN.up.get('pass');try{if(!pass) pass=sessionStorage.getItem('tn_rp_pass')||'';}catch(e){}
     if(!pass){
       panel('Trip password<br><small>The password the recordings are locked with (kept only until this page closes).</small><br><input id="tn-rpp" type="password" style="margin-top:10px;width:90%;font-size:18px;padding:10px;border-radius:10px;border:1px solid var(--tn-line);background:transparent;color:inherit">',
-        [['Open',()=>{const v=($('tn-rpp')||{}).value||'';if(v) replay(n,v,exportOnly);}],['Cancel',hide]]);
-      setTimeout(()=>{try{$('tn-rpp').focus();}catch(e){}},50);return;}
+        [['Open',()=>{const v=($('tn-rpp')||{}).value||'';if(v) again(v);}],['Cancel',hide]]);
+      setTimeout(()=>{try{$('tn-rpp').focus();}catch(e){}},50);return null;}
     panel('Loading '+n+'…',[]);
     let trip=null;
     try{const token=TN.up.get('token');const r=await fetch('https://api.github.com/repos/Tessynav/tessynav-trips/contents/trips/'+encodeURIComponent(n)+'.json',{cache:'no-store',headers:{Accept:'application/vnd.github.raw+json',...(token?{Authorization:'Bearer '+token}:{})}});
@@ -491,11 +495,28 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass),'PBKDF2',false,['deriveKey']);
       const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:b(e.salt),iterations:e.iter||200000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
       let d;try{d=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:b(e.iv)},key,b(e.data)));}
-      catch(x){try{sessionStorage.removeItem('tn_rp_pass');}catch(y){}panel('That password doesn’t open this trip.',[['Try again',()=>replay(n,'',exportOnly)],['Close',hide]]);return;}
+      catch(x){try{sessionStorage.removeItem('tn_rp_pass');}catch(y){}panel('That password doesn’t open this trip.',[['Try again',()=>again('')],['Close',hide]]);return null;}
       if(e.gz) d=new Uint8Array(await new Response(new Blob([d]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer());
       trip=JSON.parse(new TextDecoder().decode(d));
       try{sessionStorage.setItem('tn_rp_pass',pass);}catch(x){}
-    }catch(err){panel('Couldn’t load this trip: '+String(err.message||err).replace(/[<>&]/g,''),[['Back',showTrips],['Close',hide]]);return;}
+    }catch(err){panel('Couldn’t load this trip: '+String(err.message||err).replace(/[<>&]/g,''),[['Back',showTrips],['Close',hide]]);return null;}
+    return trip;
+  }
+  /* 3D Replay / Share Card (trip3d.js): the trace kept here, else the trip downloaded once */
+  async function openTrip(n,kind,passTry){
+    if(kind==='fly'&&rec.rec){panel('Stop the recording first, then replay.',[['Close',hide]]);return;}
+    const go=t=>{if(kind==='card'){TN.driveCard.open(t);return;}
+      if(nav&&(nav.active||nav.route)){panel(TN.LANG==='fr'?'La relecture 3D terminera l\u2019itin\u00e9raire en cours.':'3D Replay will end your current route.',[[TN.LANG==='fr'?'Terminer et relire':'End route and replay',()=>{hide();nav.end('replay');TN.fly.open(t);}],['Cancel',hide]]);return;}
+      TN.fly.open(t);};
+    if(n===TN.trips.DEMO){go(TN.trips.demo());return;}
+    let t=await TN.trips.get(n);
+    if(!t){const trip=await fetchTrip(n,passTry,p=>openTrip(n,kind,p));if(!trip) return;t=await TN.trips.keep(n,trip);}
+    if(!t){panel('This trip has no GPS to replay.',[['Back',showTrips],['Close',hide]]);return;}
+    hide();go(t);
+  }
+  async function replay(n,passTry,exportOnly=false){
+    if(rec.rec){panel('Stop the recording first, then replay.',[['Close',hide]]);return;}
+    const trip=await fetchTrip(n,passTry,p=>replay(n,p,exportOnly));if(!trip) return;
     if(exportOnly){
       const data={v:trip.v,start:trip.start,dur:trip.dur,g:trip.g,f:trip.f,p:trip.p,e:trip.e,x:trip.x,n:trip.n,diag:trip.diag,video:trip.info?.video};
       const blob=new Blob([JSON.stringify(data)],{type:'application/json'});
@@ -519,6 +540,26 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     if(TN.tunnel){TN.tunnel.fixes=[];TN.tunnel.observation=null;}
     wireDiagnostic();rec.event('pose-reset',reason);
   }
+  /* 3D Replay takes the map over (trip3d.js TN.fly) and gives it back: the live GPS rests meanwhile, as in the other replay, and starts again after */
+  let flyWas=null;
+  TN.app.fly={
+    begin(R){
+      const old=document.querySelector('#tn-rp .x');if(old) old.click();
+      flyWas={follow:follow,gps:watchId!==null&&watchId!==-1,view:{center:map.getCenter(),zoom:map.getZoom(),pitch:map.getPitch(),bearing:map.getBearing(),padding:map.getPadding()},status:$('status').innerHTML,speed:$('speed').innerHTML};
+      stopGpsWatch();watchId=-1;follow=false;lastTouchT=0;if(TN.welcome) TN.welcome.done=true;TN.blink=0;TN.replay=R;resetTrack('fly-start');
+      try{scene.sunT=0;if(TN.shadows) TN.shadows.sunT=0;night();}catch(e){}},
+    ready:(lng,lat)=>!!idx&&net.packs.has(Math.floor(Math.floor(lng/idx.r3t)/idx.pack)+'_'+Math.floor(Math.floor(lat/idx.r3t)/idx.pack))&&!net.job,
+    end(){
+      const W=flyWas||{};flyWas=null;TN.replay=null;watchId=null;resetTrack('fly-end');
+      dX=dZ=dH=null;dispHd=camHd=null;TN._ys=null;TN.aheadDir=null;brk.t=0;brk.h=[];brk.d=0;brk.moved=0;userZoom=0;lastFollowView=null;last=performance.now();
+      /* (the car was left where the trip ended: it comes back with the first real position) */
+      for(const c of [scene.car3d,scene.carOld]) if(c&&c.parent) c.parent.remove(c);
+      try{scene.setBrake(0);scene.updateBeam(null);}catch(e){}
+      follow=!!W.follow;$('btn').classList.toggle('free',!follow);setLite(follow);if(W.view){map.jumpTo(W.view);wantPacks(W.view.center.lng,W.view.center.lat);}
+      if(W.status!=null){$('status').innerHTML=W.status;$('speed').innerHTML=W.speed;}
+      if(W.gps) restartGps();
+      try{scene.sunT=0;if(TN.shadows) TN.shadows.sunT=0;night();}catch(e){}}
+  };
   function startReplay(g,n,t0,events=[],initial=null){
     const routes=events.filter(e=>e[1]==='route line'&&Array.isArray(e[2]?.c)&&e[2].c.length>1).sort((a,b)=>a[0]-b[0]);
     let shownRoute=null;
@@ -669,11 +710,12 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   }
   async function showTrips(){
     let L=[];try{L=JSON.parse(localStorage.getItem('tn2_trips')||'[]');}catch(e){}
-    let more=null,repoErr='';const shaOf={};
+    let more=null,repoErr='',kept=[];const shaOf={};
     /* deleting a trip: from this car's list and from the trips repository (so it's gone everywhere) */
     const delTrip=async(n,row)=>{
       L=L.filter(x=>x.n!==n);try{localStorage.setItem('tn2_trips',JSON.stringify(L));}catch(e){}
       if(more) more=more.filter(m=>m!==n);
+      kept=kept.filter(m=>m!==n);try{await TN.trips.del(n);const old=rec.rec?null:rec.saved();if(old&&TN.up.name(old)===n) localStorage.removeItem('tn2_rec');}catch(e){}
       let ok=true;
       try{const tok=TN.up.get('token');
         if(tok){const h={'Accept':'application/vnd.github+json','Authorization':'Bearer '+tok};
@@ -684,15 +726,22 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       render();
       if(!ok) panel('Removed from this car\'s list.<br><small>It couldn\'t be removed from the trips repository right now (no connection?). Try again later.</small>',[['Back',showTrips],['Close',hide]]);
     };
+    const fr=TN.LANG==='fr',acts=n=>'<div class="notr" style="display:flex;gap:8px;margin-top:8px">'+[['fly','play',fr?'Relecture 3D':'3D Replay'],['card','share',fr?'Partager':'Share Card']].map(([k,i,l])=>
+      '<button data-act="'+k+'" data-n="'+n+'" style="flex:1;min-width:0;height:46px;padding:0 10px;border:0;border-radius:12px;background:'+(k==='fly'?'var(--tn-accent);color:var(--tn-on-accent)':'var(--tn-btn);color:var(--tn-text)')+';font:700 15px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;cursor:pointer">'+TN.tripIcon(i,18)+l+'</button>').join('')+'</div>';
+    /* the sample drive: always there, so both can be tried before the first recording */
+    const demoRow=()=>'<div style="padding:10px;text-align:left"><span class="notr">'+TN.trips.demoName()+'</span><br><small class="notr" style="color:var(--tn-sub)">'+(fr?'Vieux-Port \u2192 Griffintown \u2192 rue Peel \u00b7 exemple':'Old Port \u2192 Griffintown \u2192 Rue Peel \u00b7 example')+'</small>'+acts(TN.trips.DEMO)+'</div>';
+    const wire=()=>document.querySelectorAll('#panel [data-act]').forEach(b=>b.onclick=()=>openTrip(b.dataset.n,b.dataset.act));
     const render=()=>{
       const mine=new Set(L.map(x=>x.n));
-      const rows=L.map(x=>({n:x.n,sub:tripLabel(x.n)+(x.d?' \u00b7 '+x.d+' min':'')+' \u00b7 this car'})).concat((more||[]).filter(n=>!mine.has(n)).map(n=>({n:n,sub:tripLabel(n)})));
-      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(repoErr?repoErr:more===null?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div>',[['Reconnect',()=>upCode(null)],['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);return;}
+      const rows=L.map(x=>({n:x.n,sub:tripLabel(x.n)+(x.d?' \u00b7 '+x.d+' min':'')+' \u00b7 this car'})).concat((more||[]).filter(n=>!mine.has(n)).map(n=>({n:n,sub:tripLabel(n)})))
+        .concat(kept.filter(n=>!mine.has(n)&&!(more||[]).includes(n)).map(n=>({n:n,sub:tripLabel(n)+(fr?' \u00b7 sur cet appareil':' \u00b7 on this device')}))).sort((a,b)=>a.n<b.n?1:a.n>b.n?-1:0);
+      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(repoErr?repoErr:more===null?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div><div style="margin-top:12px;border:1px solid var(--tn-line);border-radius:14px">'+demoRow()+'</div>',[['Reconnect',()=>upCode(null)],['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);wire();return;}
       const bin='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
-      panel('<b>Recordings</b><div id="tn-trips" style="max-height:50vh;overflow:auto;margin-top:10px;text-align:left">'+
-        rows.slice(0,30).map((r,i)=>'<div data-row="'+i+'" style="display:flex;align-items:center;gap:8px;padding:8px 6px 8px 10px;border-bottom:1px solid var(--tn-line)">'+
+      const top=($('tn-trips')||{}).scrollTop||0;
+      panel('<b>Recordings</b><div id="tn-trips" style="max-height:50vh;overflow:auto;margin-top:10px;text-align:left;width:min(480px,72vw)">'+
+        rows.slice(0,30).map((r,i)=>'<div style="padding:8px 6px 12px 10px;border-bottom:1px solid var(--tn-line)"><div data-row="'+i+'" style="display:flex;align-items:center;gap:8px;border-radius:10px">'+
           '<div data-i="'+i+'" style="flex:1;min-width:0;padding:4px 0;cursor:pointer">'+r.n+'<br><small style="color:var(--tn-sub)">'+r.sub+'</small></div>'+
-          '<button data-del="'+i+'" aria-label="Delete trip" style="flex:none;width:48px;height:48px;border:none;border-radius:10px;background:transparent;color:#e5534b;display:flex;align-items:center;justify-content:center;cursor:pointer">'+bin+'</button></div>').join('')+'</div>',[['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);
+          '<button data-del="'+i+'" aria-label="Delete trip" style="flex:none;width:48px;height:48px;border:none;border-radius:10px;background:transparent;color:#e5534b;display:flex;align-items:center;justify-content:center;cursor:pointer">'+bin+'</button></div>'+acts(r.n)+'</div>').join('')+demoRow()+'</div>',[['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);wire();$('tn-trips').scrollTop=top;
       document.querySelectorAll('#tn-trips [data-i]').forEach(el=>el.onclick=()=>showTrip(rows[+el.dataset.i].n));
       /* the trash button asks first, right in that row */
       document.querySelectorAll('#tn-trips [data-del]').forEach(el=>el.onclick=()=>{
@@ -706,6 +755,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       });
     };
     render();
+    /* the traces kept here: a drive not uploaded yet (or saved when the app closed) can be replayed too */
+    (async()=>{try{const old=rec.rec?null:rec.saved();if(old&&old.g&&old.g.length>50&&!(await TN.trips.get(TN.up.name(old)))) await TN.trips.keep(TN.up.name(old),old);
+      kept=(await TN.trips.list()).map(t=>t.n);if(kept.length&&($('tn-trips')||$('tn-trips-empty'))) render();}catch(e){}})();
     /* also the latest ones in the trips repo (recordings from other devices) */
     try{const tok=TN.up.get('token'),h={'Accept':'application/vnd.github+json'};if(tok) h.Authorization='Bearer '+tok;
       const r=await fetch('https://api.github.com/repos/Tessynav/tessynav-trips/contents/trips?t='+Date.now(),{headers:h,cache:'no-store'});
@@ -1023,6 +1075,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       let r;do{r=RW.sj.next();}while(!r.done&&performance.now()-tn<Math.max(1,Math.min(3,TN.workLeft())));
       if(r.done){RW.sj=null;if(RW.sjVer===net.ver){try{r.value.msg.hVer=(net.hVer||0)+(r.value.msg.remote?1:0);RW.w.postMessage(r.value.msg,r.value.transfer);RW.note?.('requested',[net.ver,r.value.msg.hVer]);RW.syncVer=net.ver;RW.syncT=performance.now();}catch(e){if(TN.RWfail) TN.RWfail();}}}
       TN.prof('network',performance.now()-tn);}}
+    if(TN.fly&&TN.fly.on){flyFrame(dt);return;}
     const t0=performance.now();
     /* (a paused replay: the car stays exactly where it is. The tracking otherwise kept moving it ahead on its last
        speed for a few seconds, like a car whose GPS dropped out, and wobbled while it gave up) */
@@ -1304,6 +1357,25 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       if(season){try{const q=TN.toLocal(c.lng,c.lat);season.update(dt,q[0],0,q[1],lastFps);}catch(e){}}
       if(water){try{water.update(dt,c.lng,c.lat);}catch(e){}}
     }
+  }
+  /* one frame of the 3D replay (trip3d.js TN.fly): its car and camera, the city around them; no navigation, alerts, parking or live tracking */
+  function flyFrame(dt){
+    const F=TN.fly,p=F.step(dt),v=F.run?p.v:0,ll=TN.fromLocal(p.x,p.z),car={x:p.x,z:p.z,y:p.y,hd:p.hd,snapped:false,lat:0},go=f=>{try{f();}catch(e){if(loopErr++<5) console.warn('3D replay',e);}};
+    track.car=car;track.last={x:p.x,z:p.z,v:v,hd:p.hd,t:Date.now(),acc:5};TN.drawnCar={x:p.x,z:p.z};TN.carSlow=v<3;TN.carOffRoad=false;
+    TN.aheadDir=v>4?[Math.sin(p.hd*TN.R),Math.cos(p.hd*TN.R)]:null;
+    scene.update(ll[0],ll[1]);scene.placeCar(p.x,p.z,p.y,p.hd,v,dt);TN._ys=p.y;
+    if(ground) go(()=>ground.update({x:p.x,z:p.z,hd:p.hd},dt));
+    if(TN.shadows) go(()=>TN.shadows.update(ll[0],ll[1],{x:p.x,z:p.z,y:p.y,hd:p.hd}));
+    go(()=>scene.updateBeam(car));
+    if(signs) go(()=>signs.update());if(fsigns) go(()=>{fsigns.update();fsigns.frame();});if(names) go(()=>{names.update();names.frame();});
+    if(weather) go(()=>{weather.carV=v;weather.carHd=p.hd;weather.update(dt,ll[1],ll[0],p.x,p.y,p.z);});
+    F.camera(map,dt);if(ready) setLite(true);
+    /* what the car is about to reach is built first: further ahead the faster it plays */
+    const q=F.path.at(p.s+Math.min(350,v*8*Math.sqrt(F.k))),a=TN.fromLocal(q[0],q[1]);
+    if(trees) go(()=>trees.update(a[0],a[1],lastFps));if(buildings) go(()=>buildings.update(a[0],a[1],lastFps));if(landmarks) go(()=>landmarks.update(ll[0],ll[1]));
+    for(const m of [rem,buses,fuel,chg3d]) if(m) go(()=>m.update(dt,p.x,p.z));
+    if(water) go(()=>water.update(dt,a[0],a[1]));if(season) go(()=>season.update(dt,p.x,p.y,p.z,lastFps));
+    go(()=>{scene.setBrake(Math.round(F.brk*20)/20);scene.blinkTick(performance.now());});
   }
   requestAnimationFrame(loop);
   /* when not following, still load roads where the map is looked at */

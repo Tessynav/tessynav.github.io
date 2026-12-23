@@ -168,7 +168,8 @@ TN.Copilot.prototype.listen=function(){
 /* awake, the same for a tap on the mic and for "Hey Rocco": the chime (inside the tap itself, so the browser lets it play), the button, the card
    with the headphones (768 px and wider) or the pill; then 8 s of patience, again after each new word */
 TN.Copilot.prototype.onRoccoWakeUp=function(how){
-  if(this.mode==='cmd') return;const now=Date.now(),fr=this.fr();
+  if(this.mode==='cmd') return;if(TN.fly&&TN.fly.on) TN.fly.exit();   /* ("Hey Rocco" during a 3D replay: back to the live map first) */
+  const now=Date.now(),fr=this.fr();
   this.mode='cmd';this.how=how;this.carry='';this.cur='';this.fin=false;this.t0=this.tq=now;this.level=0.9;this.speaking=false;if(how==='tap') this.from=0;
   this.btn&&this.btn.classList.add('on');this.chime();
   this.showListening(fr?'\u00ab Aller \u00e0 \u2026 \u00bb, \u00ab Signaler police \u00bb\u2026':'\u201cTake me to\u2026\u201d, \u201cReport police\u201d\u2026',true);
