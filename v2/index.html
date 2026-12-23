@@ -29,7 +29,7 @@
 <link rel="preload" as="script" href="../vendor/three.min.js">
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <style>
-html,body,#map{margin:0;height:100%;background:#e9ece6}
+html,body,#map{margin:0;height:100%;background:#e9ece6}html,body{overflow:hidden;overscroll-behavior:none}
 :root{--tn-panel-rgb:43 45 49;--tn-text:#f3f1ec;--tn-sub:#b9b6ae;--tn-tip:#f2b55a;--tn-link:#f2b55a;--tn-accent:#e8913a;--tn-on-accent:#2b1a08;--tn-btn:#45474d;--tn-off:#55575d;--tn-line:rgba(255,255,255,.09);--tn-joke:#f2b55a;--tn-danger:#ff8a80}
 .hud{position:absolute;background:rgb(var(--tn-panel-rgb) / .88);color:var(--tn-text);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;border-radius:16px;padding:10px 16px;z-index:5;transition:opacity .6s;box-shadow:0 2px 10px rgba(0,0,0,.25)}
 body.tn-intro .hud:not(#panel){opacity:0;pointer-events:none}
@@ -170,13 +170,13 @@ window.TN_PROGRESS=function(){};
 <!-- the app's files (read by the loader below; also what the Version button compares) -->
 <template id="tn-files">
 <script src="js/roads.js?v=110"></script>
-<script src="js/store.js?v=2"></script>
+<script src="js/store.js?v=3"></script>
 <script src="js/i18n.js?v=37"></script>
 <script src="js/rocco.js?v=1"></script>
 <script src="js/track.js?v=55"></script>
 <script src="js/lanes-v3.js?v=10"></script>
 <script src="js/track-hybrid.js?v=37"></script>
-<script src="js/scene.js?v=109"></script>
+<script src="js/scene.js?v=110"></script>
 <script src="js/shadows.js?v=8"></script>
 <script src="js/trees.js?v=28"></script>
 <script src="js/buildings.js?v=69"></script>
@@ -184,7 +184,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/landmarks.js?v=8"></script>
 <script src="js/garage.js?v=6"></script>
 <script src="js/habits.js?v=3"></script>
-<script src="js/intro.js?v=9"></script>
+<script src="js/intro.js?v=10"></script>
 <script src="js/rem.js?v=15"></script>
 <script src="js/buses.js?v=9"></script>
 <script src="js/fuel.js?v=7"></script>
@@ -194,10 +194,10 @@ window.TN_PROGRESS=function(){};
 <script src="js/ground.js?v=8"></script>
 <script src="js/water.js?v=3"></script>
 <script src="js/weather.js?v=11"></script>
-<script src="js/settings.js?v=66"></script>
+<script src="js/settings.js?v=67"></script>
 <script src="js/voice.js?v=5"></script>
-<script src="js/nav.js?v=174"></script>
-<script src="js/incidents.js?v=26"></script>
+<script src="js/nav.js?v=175"></script>
+<script src="js/incidents.js?v=27"></script>
 <script src="js/chargers.js?v=3"></script>
 <script src="js/tesla.js?v=8"></script>
 <script src="js/bridges.js?v=6"></script>
@@ -205,11 +205,11 @@ window.TN_PROGRESS=function(){};
 <script src="js/floatsigns.js?v=3"></script>
 <script src="js/names.js?v=42"></script>
 <script src="js/tunnel.js?v=4"></script>
-<script src="js/feedback.js?v=9"></script>
+<script src="js/feedback.js?v=10"></script>
 <script src="js/video-queue.js?v=1"></script>
 <script src="js/rec.js?v=13"></script>
-<script src="js/app.js?v=213"></script>
-<script src="js/layout.js?v=28"></script>
+<script src="js/app.js?v=214"></script>
+<script src="js/layout.js?v=29"></script>
 <script src="js/music.js?v=15"></script>
 </template>
 <script>
@@ -220,7 +220,7 @@ window.TN_CHANNEL='v2-first-dev';
 window.addEventListener('error',function(e){
   try{const m=String(e&&e.message||''),f=String(e&&e.filename||'');
     if(!/Unexpected token '<'|expected expression, got '<'|Unexpected token <|Syntax error/i.test(m)) return;
-    if(/^https?:/.test(f)&&!/\/js\/[a-z0-9]+\.js/.test(f)) return;   /* (another site's file: not ours to fix) */
+    if(/^https?:/.test(f)&&!/\/js\/[a-z0-9-]+\.js/.test(f)) return;   /* (another site's file: not ours to fix) */
     if(sessionStorage.getItem('tn2_bust')) return;sessionStorage.setItem('tn2_bust','1');
     location.replace(location.pathname+'?local=1&bust='+Date.now());}catch(x){}
 },true);

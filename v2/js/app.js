@@ -22,6 +22,8 @@ return qrcode;})();
     ...(TN.MBXMODE?{projection:'mercator',config:{basemap:{showPointOfInterestLabels:false,showTransitLabels:false,show3dObjects:true}}}:{}),
     fadeDuration:0,pixelRatio:1,
     attributionControl:{customAttribution:'Roads: © OpenStreetMap contributors | Signs: Ville de Montréal'}});
+  /* (Dec 23) icons the map style asks for but its sprite doesn't have (gate, atm, bollard...): a 1x1 see-through pixel, so the console isn't flooded with 'could not be loaded' warnings */
+  map.on('styleimagemissing',e=>{try{if(e&&e.id&&!map.hasImage(e.id)) map.addImage(e.id,{width:1,height:1,data:new Uint8Array(4)});}catch(x){}});
   document.body.classList.add('tn-app');   /* (the buttons can show now) */
   const net=new TN.Net(),track=new TN.Track(net),scene=new TN.Scene(map,net),rec=new TN.Rec();
   // A model attaches when the owner supplies its first display pose.

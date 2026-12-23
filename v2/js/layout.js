@@ -87,6 +87,9 @@ TN.Layout=function(){
   'body.tn-l1t2 #tn-mus .prev,body.tn-l1t2 #tn-mus [aria-label=Previous]{display:none!important}'+
   'body.tn-l1 .maplibregl-ctrl-bottom-right,body.tn-l1 .maplibregl-ctrl-bottom-left{bottom:88px!important}'+   /* (the map credits stay visible, above the bar) */
   '}'+
+  /* (Dec 23) under 760 px the bottom bar and its pieces have no place (their rules above are wide-screen only): hidden, so they never
+     sit under the map and make the page taller than the screen */
+  '@media (max-width:759.98px){#tn-bbar,#tn-rcol,#tn-beta,#tn-quick,#tn-wxr{display:none!important}}'+
   'body.tn-film.tnh-ui :is(#tn-bbar,#tn-rcol,#tn-beta){visibility:hidden!important}'+
   /* (Dec 20) all screen sizes: glass buttons with a clear edge, bold labels, a bold speed, the map credit in the bottom-right corner.
      tick() adds body.tn-lcol (landscape, 560 px and wider: a driver-side column on the left, 320-340 px wide, 12 px from the edge),
@@ -121,6 +124,14 @@ TN.Layout=function(){
   'body.tn-l1.tn-lcol:is(.tn-rnpill,.tn-routing) :is(#rec,#trips){bottom:146px!important;z-index:7!important}'+
   /* (Dec 22) Trips stays on screen while navigating too (landscape), beside Record */
   'body.tn-l1.tn-lcol.tn-routing #trips{display:flex!important}'+
+  /* (Dec 23) portrait phone, navigating: the turn card stops before the Settings button (top right), the distance on one line;
+     End route is a compact button at the bottom of the right stack (not stretched across the screen), on top of the street pill and alerts */
+  'body.tn-l1.tn-pcol.tn-routing #tn-bar{width:calc(100vw - 86px)!important;max-width:calc(100vw - 86px)!important}body.tn-l1.tn-pcol #tn-bar .dist{white-space:nowrap}'+
+  'body.tn-l1.tn-pcol #tn-end{left:auto!important;width:auto!important;z-index:9!important;padding:12px 16px!important}'+
+  'body.tn-l1.tn-pcol #tn-roadname{max-width:calc(100vw - 180px);box-sizing:border-box;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
+  /* (Dec 23) landscape with the driver-side column: the alert card right of Record / Trips and the street pill, left of the round buttons */
+  'body.tn-l1.tn-lcol.tn-routing #tn-alert{left:auto!important;right:96px!important;transform:none!important;max-width:min(520px,calc(100vw - 460px))!important;box-sizing:border-box}'+
+  'body.tn-l1.tn-pcol.tn-routing #tn-alert{left:12px!important;transform:none!important;bottom:146px!important;max-width:calc(100vw - 96px)!important;box-sizing:border-box}'+
   /* 768 px and wider: the speed bigger, the zoom buttons round like the others */
   'body.tn-l1.tn-lwide #speed{font-size:52px!important;min-width:150px!important;padding:6px 8px!important}'+
   'body.tn-l1.tn-lwide :is(#zin,#zout){width:60px!important;height:60px!important;min-width:0!important;padding:0!important;right:20px!important;left:auto!important;bottom:auto!important;border-radius:50%!important;display:flex;align-items:center;justify-content:center;background:rgb(var(--tn-panel-rgb) / var(--tn-gA,.94))!important}'+
@@ -146,7 +157,7 @@ TN.Layout.prototype.tick=function(){
   /* the arrival time, copied from the turn banner (which keeps doing the work) */
   try{const e=document.querySelector('#tn-bar .eta'),d=document.querySelector('#tn-bar .dst');
     let eh=e?e.innerHTML:'';
-    const h=eh+(d&&d.textContent?'<div class="d">'+TN.esc(d.textContent)+'</div>':'');if(h!==this.lastEta){this.lastEta=h;this.beta.innerHTML=h;}}catch(e){}
+    const h=!document.body.classList.contains('tn-routing')?'':eh+(d&&d.textContent?'<div class="d">'+TN.esc(d.textContent)+'</div>':'');if(h!==this.lastEta){this.lastEta=h;this.beta.innerHTML=h;}}catch(e){}
   /* the right end of the bar: the arrival time sits just left of "Faster?" and "End", the music ends before it */
   /* the speed limit right after the speed (76 km/h is wider than 0 km/h), the music after them */
   if(wide){const k1=window.TN_UIK||1,sp=document.getElementById('speed'),lim=document.getElementById('tn-limit'),mus=document.getElementById('tn-mus');
@@ -432,12 +443,25 @@ TN.rrCard=function(st){
   TN.rrT=setTimeout(()=>{c.style.display='none';},st===2?2200:20000);
 };
 /* (v22) the speed-radar pill sits under the turn card while navigating, under the street name otherwise */
+/* (Dec 23) the bottom of the lowest card showing at the top left (CSS px), and where a toast goes: under the turn card / the card stack,
+   never over them */
+TN.Layout.cardsBottom=function(){const k=window.TN_UIK||1,B=document.body;let y=0;
+  const ids=B.classList.contains('tn-pcol')||B.classList.contains('tn-lcol')?['status','tn-bar','tn-search','tn-mus']:['tn-bar'];
+  for(const id of ids){const e=document.getElementById(id);if(!e) continue;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden') continue;
+    const r=e.getBoundingClientRect();if(r.width&&r.top<innerHeight/2&&r.bottom<innerHeight*0.7) y=Math.max(y,r.bottom/k);}
+  return y;};
+TN.toastTop=function(){let y=84;try{const B=document.body;if(B.classList.contains('tn-routing')||B.classList.contains('tn-pcol')){const b=TN.Layout.cardsBottom();if(b) y=Math.max(y,b+10);}
+  const rd=document.getElementById('tn-radar');if(rd&&getComputedStyle(rd).display!=='none'){const r=rd.getBoundingClientRect(),k=window.TN_UIK||1;if(r.width&&r.top/k<y+50) y=Math.max(y,r.bottom/k+8);}
+  /* a toast already showing: the new one goes under it */
+  for(const t of document.querySelectorAll('.tn-toast')){if(t.style.opacity==='0') continue;const r=t.getBoundingClientRect(),k=window.TN_UIK||1;if(r.height) y=Math.max(y,r.bottom/k+8);}}catch(e){}return y;};
 TN.Layout.prototype.radarPos=function(){
   const p=document.getElementById('tn-radar');if(!p||p.style.display==='none') return;
   const k=window.TN_UIK||1,B=document.body;
   let el=null;for(const id of (B.classList.contains('tn-routing')?['tn-bar','status']:['status'])){const e=document.getElementById(id);if(e&&getComputedStyle(e).display!=='none'&&e.getBoundingClientRect().width){el=e;break;}}
   const r=el?el.getBoundingClientRect():null;
-  p.style.left=(r?r.left/k:16)+'px';p.style.top=(r?r.bottom/k+12:76)+'px';
+  /* (Dec 23) portrait phone: the cards are stacked (turn card, search, Spotify), so under the lowest of them, never under the Spotify card */
+  const yb=B.classList.contains('tn-pcol')||B.classList.contains('tn-lcol')?TN.Layout.cardsBottom():0;
+  p.style.left=(r?r.left/k:16)+'px';p.style.top=Math.max(r?r.bottom/k+12:76,yb?yb+10:0)+'px';
 };
 
 /* ---------- (Dec 22) the dropped pin: tap anywhere on the map, like CoDriver or Apple Maps ----------
@@ -526,7 +550,7 @@ TN.DropPin.prototype.show=function(lng,lat,p,poi){
 /* above the pin (below it if there is no room up top); docked at the bottom on phones */
 TN.DropPin.prototype.place=function(){
   if(!this.at) return;const c=this.card,k=window.TN_UIK||1,W=window.innerWidth,H=window.innerHeight;
-  if(W<760){if(!c.classList.contains('dock')){c.classList.add('dock');c.classList.remove('below');c.style.left='';c.style.top='';c.style.bottom=(118/k)+'px';this.unhide();this.hideUnder();}return;}
+  if(W<760){if(!c.classList.contains('dock')){c.classList.add('dock');c.classList.remove('below');c.style.left='';c.style.top='';c.style.bottom=(118/k)+'px';this.unhide();this.hideUnder();clearTimeout(this.hu);this.hu=setTimeout(()=>{if(c.classList.contains('dock')&&c.classList.contains('on')) this.hideUnder();},320);}return;}   /* (Dec 23: again once its drop-in animation is over: measured mid-animation, it missed the buttons at its edges) */
   if(c.classList.contains('dock')){c.classList.remove('dock');c.style.bottom='';this.unhide();}
   /* the top of the pin's head as the 3D draws it (it may stand on a roof), else the spot on the ground */
   let pt=null;try{pt=this.scene.pinScreen();}catch(e){}

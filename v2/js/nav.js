@@ -419,7 +419,7 @@ TN.Nav.prototype.dropAt=async function(lng,lat){
 };
 /* ---------- live traffic around you (Mapbox traffic) ---------- */
 TN.Nav.prototype.toast=function(msg){
-  const t=document.createElement('div');t.className='hud';t.style.cssText='left:50%;top:84px;transform:translateX(-50%);z-index:9;font-size:15px;padding:10px 16px';
+  const t=document.createElement('div');t.className='hud tn-toast';t.style.cssText='left:50%;top:'+(TN.toastTop?TN.toastTop():84)+'px;transform:translateX(-50%);z-index:9;font-size:15px;padding:10px 16px;max-width:calc(100vw - 32px);box-sizing:border-box';
   t.textContent=msg;document.body.appendChild(t);setTimeout(()=>{t.style.opacity='0';setTimeout(()=>{try{t.parentNode&&t.parentNode.removeChild(t);}catch(e){}},700);},8000);
 };
 TN.Nav.prototype.traffic=function(show){
@@ -1980,7 +1980,7 @@ TN.Nav.prototype.showLimit=function(lim,kmh){
   const el=this.limit;if(!el) return;
   if(TN.settings&&TN.settings.limits===false) lim=null;
   if(!lim){if(el.style.display!=='none') el.style.display='none';return;}
-  el.style.display='flex';const sp=document.getElementById('speed');if(sp) el.style.left=(sp.offsetLeft+sp.offsetWidth+12)+'px';
+  el.style.display='flex';const sp=document.getElementById('speed');if(sp) el.style.setProperty('left',(sp.offsetLeft+sp.offsetWidth+12)+'px','important');   /* (Dec 23: important, as layout.js sets it; a plain value let the layout's 112 px win, over the speed) */
   const b=el.querySelector('b');if(b.textContent!==String(lim)) b.textContent=lim;
   el.classList.toggle('over',kmh>lim+3);
 };

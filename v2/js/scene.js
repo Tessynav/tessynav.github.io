@@ -36,9 +36,11 @@ TN.Scene.prototype.layer=function(){
       const T=S.three;if(!T) return;
       /* MapLibre 5 passes an object with the matrix, MapLibre 4 the matrix itself */
       const matrix=arg&&arg.modelViewProjectionMatrix?arg.modelViewProjectionMatrix:arg;
-      T.camera.projectionMatrix=new THREE.Matrix4().fromArray(matrix).multiply(T.model);
+      /* (Dec 23) the same two matrices every frame (no new ones: less garbage to collect on the car) */
+      if(!S.mPV){S.mPV=new THREE.Matrix4();S.mInv=new THREE.Matrix4();}
+      T.camera.projectionMatrix=S.mPV.fromArray(matrix).multiply(T.model);
       try{
-        const inv=T.camera.projectionMatrix.clone().invert();S.camInv=inv;   /* (also for a tap on the map: see pickAt) */
+        const inv=S.mInv.copy(S.mPV).invert();S.camInv=inv;   /* (also for a tap on the map: see pickAt) */
         TN.CUTU.cutCam.value.set(0,0,-1).applyMatrix4(inv);
         S.updateSky(TN.CUTU.cutCam.value);
         try{S.sunTick();}catch(e){}
@@ -496,6 +498,11 @@ TN.Scene.prototype.pickAt=function(px,py){
     /* stand on the roof: 0.6 m further into the building, then straight down from high above */
     const p=hit.point.clone().addScaledVector(dir,0.6),down=new THREE.Raycaster(new THREE.Vector3(p.x,2000,p.z),new THREE.Vector3(0,-1,0),0,2100);
     let top=hit.point.y;for(const e of B.cells.values()){const m=e&&e.mesh;if(!m||!m.visible) continue;const hs=down.intersectObject(m,false);if(hs.length) top=Math.max(top,hs[0].point.y);}
+    /* (Dec 23) a wall tapped close up (a tall building beside the low camera): its roof, with the pin on it, would be above the top of
+       the screen, so the pin goes at the foot of the wall instead, on the ground just in front of it (then snapped to the street) */
+    const sv=new THREE.Vector4(p.x,top+4.6,p.z,1).applyMatrix4(T.camera.projectionMatrix);
+    const sy=sv.w>0?(1-sv.y/sv.w)/2*H:-1;
+    if(top-hit.point.y>3&&sy<70){const hx=dir.x,hz=dir.z,hl=Math.hypot(hx,hz)||1;return {x:hit.point.x-hx/hl*1.2,y:0,z:hit.point.z-hz/hl*1.2,bld:false,wall:true};}
     return {x:p.x,y:top,z:p.z,bld:true};}
   return g?{x:g.x,y:0,z:g.z,bld:false}:null;
 };
@@ -527,6 +534,7 @@ TN.Scene.prototype.setPin=function(p){
   if(!p){P.g.visible=false;P.to=null;P.at=null;return;}
   const first=!P.g.visible||!P.at;P.to={x:p.x,y:p.y,z:p.z};
   if(first){P.at={x:p.x,y:p.y,z:p.z};P.t0=performance.now();}
+  P.tm=performance.now();   /* (the pulse starts again) */
   P.g.visible=true;try{this.map.triggerRepaint();}catch(e){}
 };
 TN.Scene.prototype.updatePin=function(){
@@ -541,10 +549,12 @@ TN.Scene.prototype.updatePin=function(){
   /* drop in: falls from 3 pin heights with a small bounce (0.55 s), the ring pulses */
   const u=Math.min(1,(now-P.t0)/550),fall=u<0.7?(1-u/0.7)*(1-u/0.7)*3:Math.sin((u-0.7)/0.3*Math.PI)*0.18;
   P.g.position.set(P.at.x,P.at.y,P.at.z);P.g.scale.setScalar(sc);P.stem.position.y=fall*4.6;
-  const q=(now%1600)/1600;P.ring.scale.setScalar(1+q*1.6);P.ring.material.opacity=0.6*(1-q);
+  /* (Dec 23) the ring pulses for 4 s after the pin lands or moves, then rests (no redraws at all while nothing changes) */
+  if(moving||u<1) P.tm=now;const puls=now-(P.tm||now)<4000;
+  if(puls){const q=(now%1600)/1600;P.ring.scale.setScalar(1+q*1.6);P.ring.material.opacity=0.6*(1-q);}else{P.ring.scale.setScalar(1.25);P.ring.material.opacity=0.42;}
   P.sh.material.opacity=0.35*(1-Math.min(1,fall/3));
-  /* every frame while it falls or glides; then about 16 times a second for the pulse (the map only redraws when asked) */
-  if(moving||u<1) m.triggerRepaint();else if(!P.rp) P.rp=setTimeout(()=>{P.rp=0;try{if(P.g.visible) m.triggerRepaint();}catch(e){}},60);
+  /* every frame while it falls or glides; then about 16 times a second for the pulse (the map only redraws when asked); then none */
+  if(moving||u<1) m.triggerRepaint();else if(puls&&!P.rp) P.rp=setTimeout(()=>{P.rp=0;try{if(P.g.visible) m.triggerRepaint();}catch(e){}},60);
 };
 /* (Christmas mode) a small low-poly Santa hat on the roof, red with a white band and pom-pom, leaning back a little. It is part of the
    car's body (it leans with it) and only shown while Settings -> Christmas mode is on (see placeCar). */
@@ -589,7 +599,8 @@ TN.Scene.prototype.updateXmas=function(){
   if(!this.sleigh) this.sleigh=this.buildSleigh();
   const Z=this.sleigh,t=now/1000,dt0=Math.max(0.001,t-(Z.t||t)),dt=Math.min(0.1,dt0);Z.t=t;
   /* the map only redraws when something changes: keep it drawing about 30 times a second so the team keeps moving (parked too) */
-  if(!Z.rp){Z.rp=setTimeout(()=>{Z.rp=0;try{if(TN.settings&&TN.settings.xmas) this.map.triggerRepaint();}catch(e){}},33);}
+  /* (Dec 23) parked with the sleigh landed (touchdown done): about 10 times a second, enough for the nodding reindeer and dancing elves */
+  if(!Z.rp){Z.rp=setTimeout(()=>{Z.rp=0;try{if(TN.settings&&TN.settings.xmas) this.map.triggerRepaint();}catch(e){}},Z.land&&Z.k>=1?100:33);}
   const cp=this.car3d.position;
   /* the car's speed on screen, smoothed (a jump of more than 40 m is a new position, not speed) */
   if(!Z.p){Z.p=cp.clone();Z.vs=0;}

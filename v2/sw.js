@@ -15,21 +15,36 @@ const SCOPE=self.registration.scope;   /* (…/v2/) */
 
 /* the app's own file list, read from the page itself (the same list the page loads) */
 const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>new URL(m[1],SCOPE).href);
-async function saveApp(html){
+/* (Dec 23) a new version of the page (changed=true): the files without a version number in their address (the 3D car, the map and 3D
+   libraries) are asked for again (a cheap "has it changed?" request), so a new car model reaches cars that already have one */
+async function saveApp(html,changed){
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
   const assets=['../model3.glb',
     'js/roadworker.js?v=11&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10',
     'js/record-snapshot-worker.js?v=1'];
   const c=await caches.open(APP),want=filesOf(html).concat(LIBS,assets.map(path=>new URL(path,SCOPE).href));
-  for(const u of want){try{if(await c.match(u)) continue;const r=await fetch(u,{mode:/^https:\/\/cdn\./.test(u)?'no-cors':'cors'});if(r.ok||r.type==='opaque') await c.put(u,r);}catch(e){}}
+  const plain=new Set(LIBS.concat([new URL('../model3.glb',SCOPE).href]));
+  for(const u of want){try{const again=changed&&plain.has(u);if(!again&&await c.match(u)) continue;
+    const r=await fetch(u,{mode:/^https:\/\/cdn\./.test(u)?'no-cors':'cors',cache:again?'no-cache':'default'});if(r.ok||r.type==='opaque') await c.put(u,r);}catch(e){}}
+  await pruneApp(new Set(want.concat([SCOPE])));
 }
+/* (Dec 23) the app's saved copy: only what the current page no longer uses goes (old versions of our files); the page, its files, the
+   3D car and the libraries are never evicted, however long ago they were saved (they used to be the first to go: saved once, never
+   saved again). Anything else (trees, other own files) is trimmed oldest first above APPMAX. */
+async function wantedApp(){try{const r=await (await caches.open(APP)).match(SCOPE);if(!r) return null;const html=await r.text();
+  const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
+  return new Set(filesOf(html).concat(LIBS,['../model3.glb','js/roadworker.js?v=11&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+    'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10','js/record-snapshot-worker.js?v=1'].map(p=>new URL(p,SCOPE).href),[SCOPE]));}catch(e){return null;}}
+async function pruneApp(keep){try{keep=keep||await wantedApp();if(!keep) return;const c=await caches.open(APP),ks=await c.keys(),js=new URL('js/',SCOPE).href,rest=[];
+  for(const k of ks){if(keep.has(k.url)) continue;if(k.url.startsWith(js)) await c.delete(k);else rest.push(k);}
+  if(rest.length>APPMAX) for(const k of rest.slice(0,rest.length-APPMAX+50)) await c.delete(k);}catch(e){}}
 self.addEventListener('install',e=>{self.skipWaiting();   /* (Dec 20) the new worker takes over at once, never waiting for the old page to close) */
   e.waitUntil((async()=>{
   /* the road and building pack lists too, so the packs already on the car can be found offline */
   try{const c=await caches.open(IDX);for(const u of ['https://tessynav.github.io/tessynav-roads/index.json','https://tessynav.github.io/tessynav-buildings/index.json']){
     try{const r=await fetch(u,{cache:'no-store'});if(r.ok) await c.put(u,r);}catch(x){}}}catch(x){}
-  try{const r=await fetch(SCOPE,{cache:'no-store'});if(r.ok){const h=await r.clone().text();await (await caches.open(APP)).put(SCOPE,r);await saveApp(h);}}catch(x){}
+  try{const r=await fetch(SCOPE,{cache:'no-store'});if(r.ok){const h=await r.clone().text();await (await caches.open(APP)).put(SCOPE,r);await saveApp(h,true);}}catch(x){}
   await self.skipWaiting();})());});
 /* (Dec 20) on activation: caches of older versions are deleted (only ours, "tn-..."), and the open pages are taken over at once */
 self.addEventListener('activate',e=>{e.waitUntil((async()=>{
@@ -48,12 +63,17 @@ self.addEventListener('fetch',e=>{
   const req=e.request;if(req.method!=='GET') return;
   const u=new URL(req.url);
   if(u.origin===location.origin&&u.href.startsWith(SCOPE)&&u.searchParams.has('check'))return;
-  /* the page: always the internet, never the browser's own saved copy (cache: 'no-store'), however slow; the saved copy only when the
-     internet cannot be reached at all */
+  /* the page: the internet first, never the browser's own saved copy (cache: 'no-store'); (Dec 23) no answer within 4 s (a weak signal,
+     a tunnel exit, a parking garage): the saved copy, while the download carries on and is saved for next time. With nothing saved
+     yet, it keeps waiting for the internet. */
   if(req.mode==='navigate'&&u.href.startsWith(SCOPE)&&/\/v2\/(index\.html)?$/.test(u.pathname)){
+    const net=fetch(req.url,{cache:'no-store',credentials:'same-origin'});
+    const keep=net.then(async r=>{if(!r.ok) return;const c=r.clone(),ac=await caches.open(APP),old=await ac.match(SCOPE),h=await c.clone().text();
+      const was=old?await old.text():'';await ac.put(SCOPE,c);await saveApp(h,!!was&&was!==h);}).catch(()=>{});
+    e.waitUntil(keep);
     e.respondWith((async()=>{
-      try{const r=await fetch(req.url,{cache:'no-store',credentials:'same-origin'});if(r.ok){const c=r.clone();e.waitUntil((async()=>{const h=await c.clone().text();await (await caches.open(APP)).put(SCOPE,c);await saveApp(h);})());}return r;}
-      catch(x){const hit=await caches.match(SCOPE);return hit||Response.error();}})());
+      try{return await timeout(net,4000);}
+      catch(x){const hit=await caches.match(SCOPE);if(hit) return hit;try{return await net;}catch(y){return Response.error();}}})());
     return;}
   /* the road / building / tree pack lists: internet first, the newest saved one otherwise */
   if(/^\/tessynav-(roads|buildings)\/index\.json$/.test(u.pathname)||/\/trees\/index\.json$/.test(u.pathname)){
@@ -68,7 +88,7 @@ self.addEventListener('fetch',e=>{
   if(own||lib){
     e.respondWith((async()=>{const c=await caches.open(APP),k=keyOf(req.url);
       const hit=await c.match(k);if(hit&&!u.searchParams.has('b')&&!u.searchParams.has('bust')) return hit;
-      try{const r=await fetch(req,{cache:u.searchParams.has('b')||u.searchParams.has('bust')?'no-store':'default'});if(r.ok||r.type==='opaque'){e.waitUntil(c.put(k,r.clone()).then(()=>{if(++puts%25===0) return trim(APP,APPMAX);}));}return r;}
+      try{const r=await fetch(req,{cache:u.searchParams.has('b')||u.searchParams.has('bust')?'no-store':'default'});if(r.ok||r.type==='opaque'){e.waitUntil(c.put(k,r.clone()).then(()=>{if(++puts%25===0) return pruneApp();}));}return r;}
       catch(x){return (await c.match(k,{ignoreSearch:true}))||Response.error();}})());
     return;}
   /* the base map (style, tiles, fonts, icons): the saved copy at once, refreshed in the background */

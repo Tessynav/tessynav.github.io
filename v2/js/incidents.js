@@ -307,7 +307,7 @@ TN.Incidents.prototype.show=function(it,d,tapped){
   this.card.style.display='flex';this.shownAt=Date.now();this.tapped=!!tapped;
 };
 TN.Incidents.prototype.hide=function(){if(this.card) this.card.style.display='none';this.alertFor=null;this.cardKey=null;};
-TN.Incidents.prototype.toast=function(msg){const t=document.createElement('div');t.className='hud';t.style.cssText='left:50%;top:84px;transform:translateX(-50%);z-index:9;font-size:15px;padding:10px 16px';
+TN.Incidents.prototype.toast=function(msg){const t=document.createElement('div');t.className='hud tn-toast';t.style.cssText='left:50%;top:'+(TN.toastTop?TN.toastTop():84)+'px;transform:translateX(-50%);z-index:9;font-size:15px;padding:10px 16px;max-width:calc(100vw - 32px);box-sizing:border-box';
   t.textContent=msg;document.body.appendChild(t);setTimeout(()=>{try{t.parentNode&&t.parentNode.removeChild(t);}catch(e){}},3500);};
 /* the Report button and its grid of Rocco buttons */
 /* (Dec 22) at: {lng,lat} to report at a dropped pin instead of where the car is */

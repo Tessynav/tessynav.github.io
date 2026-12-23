@@ -9,6 +9,12 @@ TN.Store={
   ok:typeof caches!=='undefined'&&typeof location!=='undefined'&&location.protocol==='https:',
   names:{},limit:{roads:900,bld:300},   /* (about 60 MB of roads: all of Greater Montréal; 300 building packs) */
   hits:0,miss:0,puts:{},queue:[],busy:0,
+  /* (Dec 23) when each saved pack was last used (per kind, kept in localStorage), so the size limit deletes the least recently used
+     packs, not the first ones saved (home and the daily commute, saved first and used every day, used to be the first to go) */
+  lru:{},lruDirty:{},
+  seen(kind,url){const L=this.lruOf(kind);if(url) L[url]=Math.floor(Date.now()/1000);
+    if(!this.lruDirty[kind]){this.lruDirty[kind]=setTimeout(()=>{this.lruDirty[kind]=0;try{localStorage.setItem('tn2_lru_'+kind,JSON.stringify(this.lru[kind]));}catch(e){}},5000);}},
+  lruOf(kind){if(!this.lru[kind]){let o={};try{o=JSON.parse(localStorage.getItem('tn2_lru_'+kind)||'{}')||{};}catch(e){}this.lru[kind]=o;}return this.lru[kind];},
   /* which version of a kind of data is current (older saved copies of that kind are deleted) */
   use(kind,version){
     if(!version) return;const name='tn-'+kind+'-'+version;if(this.names[kind]===name) return;this.names[kind]=name;
@@ -21,18 +27,24 @@ TN.Store={
     if(this.ok&&name){
       try{
         const c=await caches.open(name),hit=await c.match(url);
-        if(hit){this.hits++;return hit.status===404?{missing:true}:await hit.json();}
+        if(hit){this.hits++;this.seen(kind,url);return hit.status===404?{missing:true}:await hit.json();}
         const r=await fetch(url);this.miss++;
-        if(r.ok){c.put(url,r.clone()).then(()=>this.trim(kind,c)).catch(()=>{});}
+        if(r.ok){this.seen(kind,url);c.put(url,r.clone()).then(()=>this.trim(kind,c)).catch(()=>{});}
         return r.status===404?{missing:true}:(r.ok?await r.json():null);
       }catch(e){}
     }
     const r=await fetch(url);return r.status===404?{missing:true}:(r.ok?await r.json():null);
   },
-  /* the size limit: past it, the oldest saved packs of that kind are deleted, 100 at a time */
+  /* the size limit: past it, the least recently used packs of that kind are deleted, 100 at a time (never used since this was added:
+     oldest saved first, as before) */
   trim(kind,c){
     this.puts[kind]=(this.puts[kind]||0)+1;if(this.puts[kind]%40) return;
-    c.keys().then(ks=>{const over=ks.length-(this.limit[kind]||1000);if(over>0) for(const k of ks.slice(0,over+100)) c.delete(k);}).catch(()=>{});
+    c.keys().then(ks=>{const L=this.lruOf(kind),over=ks.length-(this.limit[kind]||1000);
+      if(over>0){const order=ks.map((k,i)=>[k,L[k.url]||0,i]).sort((a,b)=>a[1]-b[1]||a[2]-b[2]);
+        for(const [k] of order.slice(0,over+100)){c.delete(k);delete L[k.url];}}
+      /* (the list keeps only packs that are still saved) */
+      const have=new Set(ks.map(k=>k.url));for(const u in L) if(!have.has(u)) delete L[u];
+      this.seen(kind);}).catch(()=>{});
   },
   /* save packs in advance (the route ahead): only those not saved yet, two at a time */
   prefetch(kind,urls){
@@ -43,7 +55,7 @@ TN.Store={
   async pump(){
     while(this.busy<2&&this.queue.length){
       const [kind,u]=this.queue.shift();this.busy++;
-      (async()=>{try{const c=await caches.open(this.names[kind]);if(!(await c.match(u))){const r=await fetch(u);if(r.ok||r.status===404){await c.put(u,r);this.trim(kind,c);}}}catch(e){}
+      (async()=>{try{const c=await caches.open(this.names[kind]);if(!(await c.match(u))){const r=await fetch(u);if(r.ok||r.status===404){await c.put(u,r);this.seen(kind,u);this.trim(kind,c);}}}catch(e){}
         this.busy--;this.pump();})();
     }
   }
