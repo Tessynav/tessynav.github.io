@@ -69,7 +69,7 @@ TN.Nav.prototype.build=function(){
    '#tn-bar .wchip{position:absolute;left:0;top:calc(100% + 6px);max-width:100%;box-sizing:border-box;background:rgba(238,241,244,.95);color:#223;border-radius:10px;padding:5px 12px;font:13px system-ui,sans-serif;border-left:4px solid #e08a1a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;display:none}#tn-bar .wchip.on{display:block}'+
    '#tn-wcard{position:absolute;left:16px;bottom:120px;z-index:6;max-width:min(420px,calc(100vw - 32px));background:rgb(var(--tn-panel-rgb,24 26 30) / .94);color:var(--tn-text,#fff);border-radius:16px;padding:10px 14px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.3);border-left:5px solid #e08a1a;display:none;align-items:center;gap:10px}'+
    '.tn-wxstrip{display:flex;border-radius:8px;overflow:hidden;height:26px;font-size:11px;text-align:center;line-height:26px;margin-top:6px}.tn-wxstrip div{color:#223;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:2px solid rgba(255,255,255,.7)}'+
-   '#tn-bar .dline{display:flex;align-items:center;gap:14px}#tn-bar .lanes{display:flex;gap:3px}#tn-bar .lanes:empty{display:none}#tn-bar .lanes span{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:5px;background:var(--tn-line)}#tn-bar .lanes span.on{background:rgba(59,130,246,.35)}'+
+   '#tn-bar .dline{display:flex;align-items:center;gap:14px}#tn-bar .lanes{display:flex;gap:3px}#tn-bar .lanes:empty{display:none}#tn-bar .lanes span{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:5px;background:var(--tn-line)}#tn-bar .lanes span.on{background:rgba(56,189,248,.32);color:#e6f6ff;box-shadow:0 0 0 1px rgba(56,189,248,.65),0 0 10px rgba(56,189,248,.45)}#tn-bar .lanes .lt{align-self:center;margin-left:6px;font-size:13px;font-weight:700;color:#7dd3fc;white-space:nowrap;letter-spacing:.2px}@media (max-width:560px){#tn-bar .dline{flex-wrap:wrap;row-gap:4px}#tn-bar .lanes{flex-basis:100%;order:3}#tn-bar .lanes span{width:22px;height:22px}#tn-bar .lanes span svg{width:16px;height:16px}#tn-bar .lanes .lt{display:none}}'+
    '#tn-bar .pb{position:absolute;left:18px;right:18px;bottom:9px;height:6px;border-radius:3px;background:#2a3444}'+
    '#tn-bar .pb .car{position:absolute;top:50%;left:0;width:13px;height:13px;border-radius:50%;background:#fff;border:3px solid #3b82f6;transform:translate(-50%,-50%);box-sizing:border-box}'+
    '#tn-bar .etabox{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;max-width:40%}'+
@@ -1090,58 +1090,106 @@ TN.Nav.prototype.arTurn=function(nx,dNext,sNow){
 };
 /* turn arrows painted on the route line: three chevrons before your next turn, and a bent arrow at the turn whose stem
    follows the route's own curve through the intersection (so it bends the way you'll go) */
-/* (Nov 24) lane guidance on the road: before a turn or exit where only some lanes go the right way, those lanes glow on
-   the road itself (a soft cyan glow down the middle of each lane, from about 300 m before the turn to just before it),
-   so you see which lanes to be in, like in the newest car systems. Lanes come from the directions (Mapbox), placed
-   across our own road. Spoken once too: "Use the right 2 lanes". Only when it adds something: some lanes valid and some
-   not, and the road's width fits the number of lanes. Settings -> Driving -> Floating turn arrows also turns this off. */
+/* (Dec 23) the lanes to be in, worked out once for the banner, the arrows on the road and the voice alike: the lanes listed from
+   the left as the directions give them (Mapbox / OSRM intersections[].lanes), which are valid, and the arrow each one shows */
+TN.lanePick=function(l,mod){
+  const ind=(l.indications&&l.indications.length?l.indications:['straight']);
+  const mine=ind.find(x=>x===mod)||ind.find(x=>mod&&x.indexOf(mod.replace('slight ','').replace('sharp ',''))>=0);
+  return l.valid&&mine?mine:(l.valid&&l.valid_indication?l.valid_indication:(mine||ind[0]));
+};
+TN.laneAdvice=function(nx){
+  if(!nx||!nx.lanes||nx.lanes.length<2) return null;
+  if(nx._la&&nx._la.L===nx.lanes) return nx._la.v;
+  const L=nx.lanes,n=L.length,val=L.map(l=>!!l.valid),fr=TN.LANG==='fr';
+  let v=null;
+  if(val.some(x=>x)&&!val.every(x=>x)){
+    const k1=val.indexOf(true),k2=val.lastIndexOf(true),cnt=val.filter(x=>x).length;
+    let side=null,say=null,short=null;
+    if(k2===n-1&&k1>0){side='right';say=cnt===1?(fr?'Prends la voie de droite':'Use the right lane'):(fr?'Prends les '+cnt+' voies de droite':'Use the right '+cnt+' lanes');
+      short=cnt===1?(fr?'Voie de droite':'Right lane'):(fr?cnt+' voies de droite':'Right '+cnt+' lanes');}
+    else if(k1===0&&k2<n-1){side='left';say=cnt===1?(fr?'Prends la voie de gauche':'Use the left lane'):(fr?'Prends les '+cnt+' voies de gauche':'Use the left '+cnt+' lanes');
+      short=cnt===1?(fr?'Voie de gauche':'Left lane'):(fr?cnt+' voies de gauche':'Left '+cnt+' lanes');}
+    else if(k1>0&&k2<n-1){side='middle';say=fr?'Reste dans les voies du centre':'Stay in the middle lanes';short=fr?'Voies du centre':'Middle lanes';}
+    v={n,val,k1,k2,cnt,side,say,short,pick:L.map(l=>TN.lanePick(l,nx.mod))};}
+  nx._la={L,v};return v;
+};
+/* (Dec 23) 3D lane arrows on the asphalt before highway exits, forks and junctions where only some lanes go your way (from 450 m
+   before it): in each lane, rows of arrows every 75 m up to the turn. The lanes to be in get bright cyan-blue arrows with a soft
+   glow around them, pulsing forward toward the turn; the other lanes a faint translucent grey arrow (their own direction), so
+   you see at once which lanes are yours. The same lanes as the banner's lane icons (TN.laneAdvice). Drawn 0.30 m above the road
+   (above the route line, 0.28 m), never culled, after the road and its paint (renderOrder 36). Our road must fit that number of
+   lanes (1.6 to 5.2 m each), else only the banner shows them. Settings -> Driving -> Floating turn arrows also turns these off. */
 TN.Nav.prototype.laneGlow=function(nx,dNext,spd){
-  const R=this.route,S=this.api.scene,off=()=>{if(this.lg) this.lg.visible=false;};
-  if(!R||!R.fit||!nx||!nx.lanes||nx.lanes.length<2||(TN.settings&&TN.settings.arTurn===false)) return off();
-  const L=nx.lanes,n=L.length,val=L.map(l=>!!l.valid);
-  if(!val.some(v=>v)||val.every(v=>v)) return off();
-  if(dNext>420||dNext<6) return off();
+  const R=this.route,S=this.api.scene,off=()=>{if(this.lg) this.lg.visible=false;if(this.lgH) this.lgH.visible=false;};
+  if(!R||!R.fit||!nx||(TN.settings&&TN.settings.arTurn===false)) return off();
+  const A=TN.laneAdvice(nx);if(!A) return off();
+  if(dNext>450||dNext<4) return off();
+  const n=A.n,val=A.val;
   if(this.lgAt!==nx.at||this.lgR!==R){this.lgAt=nx.at;this.lgR=R;this.lgSaid=false;
-    if(this.lg){S.three.scene.remove(this.lg);this.lg.geometry.dispose();this.lg=null;}
-    /* the stretch of route before the turn */
-    const sA=Math.max(0,nx.at-320),sB=nx.at-10;let i0=0;while(i0<R.pts.length-1&&R.cum[i0]<sA) i0++;
+    for(const m of [this.lg,this.lgH]) if(m){S.three.scene.remove(m);m.geometry.dispose();}
+    this.lg=this.lgH=null;
+    const sA=Math.max(0,nx.at-460);let i0=0;while(i0<R.pts.length-1&&R.cum[i0]<sA) i0++;
     try{this.fitRange(Math.max(0,i0-1),Math.min(R.pts.length-1,i0+400));}catch(e){}
-    const pos=[],uv=[],idx=[];let nv=0;
-    for(let k=0;k<n;k++){if(!val[k]) continue;
-      let prev=null;
-      for(let i=i0;i<R.pts.length-1&&R.cum[i]<=sB;i++){const f=R.fit[i];if(!f||f.miss){prev=null;continue;}
-        const lw=(f.ow?2*f.hw:f.hw)/n;if(lw<2.3||lw>5.2){prev=null;continue;}   /* (our road doesn't fit that many lanes) */
-        const p=R.pts[i],q=R.pts[i+1],ux0=q[0]-p[0],uz0=q[1]-p[1],ul=Math.hypot(ux0,uz0)||1,ux=ux0/ul,uz=uz0/ul,rx=-uz,rz=ux;
-        const cx=p[0]+f.dx,cz=p[1]+f.dz,o=f.ow?-f.hw+(k+0.5)*lw:(k+0.5)*lw,hw=lw*0.36;
-        const x=cx+rx*o,z=cz+rz*o,y=f.h+0.06,t=(R.cum[i]-sA)/(sB-sA);
-        const a=[x-rx*hw,y,z-rz*hw],b=[x+rx*hw,y,z+rz*hw];
-        if(prev){pos.push(...prev[0],...prev[1],...b,...a);uv.push(0,prev[2],1,prev[2],1,t,0,t);idx.push(nv,nv+1,nv+2,nv,nv+2,nv+3);nv+=4;}
-        prev=[a,b,t];}}
-    /* (Dec 22) with the line on the centreline, lane guidance stays in the top banner only: no lane glow painted on the road */
-    if(nv&&!TN.centerLine()){const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);
-      if(!this.lgMat){this.lgMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,
-        uniforms:{tm:{value:0},op:{value:1},night:{value:0}},
-        vertexShader:'varying vec2 vU;void main(){vU=uv;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-        fragmentShader:'uniform float tm;uniform float op;uniform float night;varying vec2 vU;void main(){float x=abs(vU.x-0.5)*2.0;float edge=1.0-smoothstep(0.55,1.0,x);'+
-          'float fade=smoothstep(0.0,0.18,vU.y)*(1.0-smoothstep(0.92,1.0,vU.y));float pulse=0.75+0.25*sin(vU.y*40.0-tm*5.0);'+
-          'float a=edge*fade*pulse*op;gl_FragColor=vec4(mix(vec3(0.05,0.55,1.0),vec3(0.35,0.9,1.0),night),a*mix(0.78,0.9,night));}'});
-        if(TN.liftPatch) try{TN.liftPatch(this.lgMat,0.9);}catch(e){}}
-      this.lg=new THREE.Mesh(g,this.lgMat);this.lg.frustumCulled=false;this.lg.renderOrder=5;S.three.scene.add(this.lg);}}
-  if(this.lg){
-  this.lg.visible=true;this.lg.position.y=this.lineDy||0;
-  this.lgMat.uniforms.tm.value=performance.now()/1000;
-  this.lgMat.uniforms.night.value=(S&&S.night)||0;   /* (Nov 24: by day a solid bright blue, not a glow: added light vanished on the light grey road in daylight) */
-  this.lgMat.uniforms.op.value=Math.min(1,(420-dNext)/80)*Math.min(1,(dNext-6)/20);}
+    const ANG={'straight':0,'slight right':0.5,'right':1.0,'sharp right':1.25,'slight left':-0.5,'left':-1.0,'sharp left':-1.25,'uturn':-1.4};
+    const P=[],C=[],T=[],I=[],HP=[],HU=[],HT=[],HI=[];
+    /* a flat arrow in the lane, at (x,z) facing (ux,uz) (r = its right), bent by ang at 55% of its length */
+    const arrow=(x,y,z,ux,uz,ang,lw,on,row)=>{
+      const len=Math.min(14,Math.max(10,lw*3.4)),sw=on?1.05:0.8,hw=Math.min(lw*0.86,on?3.1:2.6),hl=on?3.8:3.2;
+      const rx=-uz,rz=ux,ca=Math.cos(ang),sa=Math.sin(ang);
+      const bx=ux*ca+rx*sa,bz=uz*ca+rz*sa;            /* the bent direction */
+      const bend=Math.abs(ang)>0.05,l1=bend?len*0.5:len-hl,l2=bend?Math.max(1.2,len-hl-l1):0;
+      const p0=[x-ux*len/2,z-uz*len/2],p1=[p0[0]+ux*l1,p0[1]+uz*l1],p2=bend?[p1[0]+bx*l2,p1[1]+bz*l2]:p1,dx=bend?bx:ux,dz=bend?bz:uz;
+      const col=on?[0.22,0.84,1.0]:[0.80,0.83,0.88],a=on?0.97:0.42,b=P.length/3;
+      const push=(px,pz)=>{P.push(px,y,pz);C.push(col[0],col[1],col[2],a);T.push(row);};
+      /* the stem: p0 -> p1 (-> p2), mitred at the bend */
+      const h=sw/2;push(p0[0]-rx*h,p0[1]-rz*h);push(p0[0]+rx*h,p0[1]+rz*h);
+      if(bend){const mx=rx+(-dz),mz=rz+dx,ml=Math.hypot(mx,mz)||1,k=h/Math.max(0.5,(mx*rx+mz*rz)/ml);
+        push(p1[0]-mx/ml*k,p1[1]-mz/ml*k);push(p1[0]+mx/ml*k,p1[1]+mz/ml*k);I.push(b,b+1,b+3,b,b+3,b+2);
+        push(p2[0]+dz*h,p2[1]-dx*h);push(p2[0]-dz*h,p2[1]+dx*h);I.push(b+2,b+3,b+5,b+2,b+5,b+4);
+        const c=b+6;push(p2[0]+dz*hw/2,p2[1]-dx*hw/2);push(p2[0]-dz*hw/2,p2[1]+dx*hw/2);push(p2[0]+dx*hl,p2[1]+dz*hl);I.push(c,c+1,c+2);}
+      else{push(p1[0]-rx*h,p1[1]-rz*h);push(p1[0]+rx*h,p1[1]+rz*h);I.push(b,b+1,b+3,b,b+3,b+2);
+        const c=b+4;push(p1[0]-rx*hw/2,p1[1]-rz*hw/2);push(p1[0]+rx*hw/2,p1[1]+rz*hw/2);push(p1[0]+ux*hl,p1[1]+uz*hl);I.push(c,c+1,c+2);}
+      /* the glow around the lanes to be in: a soft oval a little wider than the arrow */
+      if(on){const gw=Math.min(lw*0.5,2.0),gl=len/2+2.2,hb=HP.length/3,cx=x+(bend?(bx-ux)*len*0.12:0),cz=z+(bend?(bz-uz)*len*0.12:0);
+        for(const [s,t] of [[-1,-1],[1,-1],[1,1],[-1,1]]){HP.push(cx+rx*gw*s+ux*gl*t,y-0.01,cz+rz*gw*s+uz*gl*t);HU.push((s+1)/2,(t+1)/2);HT.push(row);}
+        HI.push(hb,hb+1,hb+2,hb,hb+2,hb+3);}
+    };
+    let rows=0;
+    for(let d=40,row=0;d<=430;d+=75,row++){const s=nx.at-d;if(s<0) break;
+      let i=i0;while(i<R.pts.length-2&&R.cum[i+1]<s) i++;
+      const f=R.fit[i];if(!f||f.miss) continue;
+      const lw=(f.ow?2*f.hw:f.hw)/n;if(lw<1.6||lw>5.2) continue;   /* (our road doesn't fit that many lanes; down to 1.6 m: turn bays and lanes our road data doesn't widen for, the arrows narrower) */
+      const p=R.pts[i],q=R.pts[i+1],ux0=q[0]-p[0],uz0=q[1]-p[1],ul=Math.hypot(ux0,uz0)||1,ux=ux0/ul,uz=uz0/ul,rx=-uz,rz=ux;
+      const t=Math.max(0,Math.min(1,(s-R.cum[i])/((R.cum[i+1]-R.cum[i])||1))),cx=p[0]+ux0*t+f.dx,cz=p[1]+uz0*t+f.dz,y=f.h+0.30;
+      for(let k=0;k<n;k++){const o=f.ow?-f.hw+(k+0.5)*lw:(k+0.5)*lw;
+        arrow(cx+rx*o,y,cz+rz*o,ux,uz,ANG[A.pick[k]]||0,lw,val[k],row);}
+      rows++;}
+    if(rows){
+      if(!this.lgMat){
+        const vs='attribute vec4 aC;attribute float aT;varying vec4 vC;varying float vT;void main(){vC=aC;vT=aT;\n#include <begin_vertex>\n#include <project_vertex>\n}';
+        this.lgMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms:{tm:{value:0},op:{value:1},night:{value:0}},vertexShader:vs,
+          fragmentShader:'uniform float tm;uniform float op;uniform float night;varying vec4 vC;varying float vT;void main(){'+
+            'float on=step(0.5,vC.a);float pulse=0.94+0.1*sin(tm*4.0+vT*1.3);vec3 c=mix(vC.rgb,vC.rgb*mix(1.0,1.2,night)*pulse+vec3(0.06)*pulse,on);'+
+            'gl_FragColor=vec4(min(c,vec3(1.0)),vC.a*op);}'});
+        this.lgHMat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,uniforms:{tm:{value:0},op:{value:1},night:{value:0}},
+          vertexShader:'attribute float aT;varying vec2 vU;varying float vT;void main(){vU=uv;vT=aT;\n#include <begin_vertex>\n#include <project_vertex>\n}',
+          fragmentShader:'uniform float tm;uniform float op;uniform float night;varying vec2 vU;varying float vT;void main(){vec2 q=(vU-0.5)*2.0;float r=length(q*vec2(1.0,1.0));'+
+            'float a=(1.0-smoothstep(0.25,1.0,r))*(0.72+0.28*sin(tm*4.0+vT*1.3));gl_FragColor=vec4(mix(vec3(0.05,0.5,1.0),vec3(0.3,0.85,1.0),night),a*mix(0.45,0.6,night)*op);}'});
+        if(TN.liftPatch&&TN.CUTU) for(const m of [this.lgMat,this.lgHMat]) try{TN.liftPatch(m,0.9);}catch(e){}}
+      const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('aC',new THREE.Float32BufferAttribute(C,4));
+      g.setAttribute('aT',new THREE.Float32BufferAttribute(T,1));g.setIndex(I);
+      this.lg=new THREE.Mesh(g,this.lgMat);this.lg.frustumCulled=false;this.lg.renderOrder=36;S.three.scene.add(this.lg);
+      if(HP.length){const h=new THREE.BufferGeometry();h.setAttribute('position',new THREE.Float32BufferAttribute(HP,3));h.setAttribute('uv',new THREE.Float32BufferAttribute(HU,2));
+        h.setAttribute('aT',new THREE.Float32BufferAttribute(HT,1));h.setIndex(HI);
+        this.lgH=new THREE.Mesh(h,this.lgHMat);this.lgH.frustumCulled=false;this.lgH.renderOrder=35;S.three.scene.add(this.lgH);}}
+    try{this.note('lane arrows',{n:n,valid:val.map(v=>v?1:0).join(''),rows:rows,pick:A.pick.join('|')});}catch(e){}}
+  const op=Math.min(1,(450-dNext)/70)*Math.min(1,(dNext-4)/16),tm=performance.now()/1000,nt=(S&&S.night)||0;
+  for(const [m,M] of [[this.lg,this.lgMat],[this.lgH,this.lgHMat]]) if(m){m.visible=op>0.01;m.position.y=this.lineDy||0;M.uniforms.tm.value=tm;M.uniforms.night.value=nt;M.uniforms.op.value=op;}
   /* spoken once, about 350 m before (sooner at highway speed), unless the instructions already speak of lanes */
   if(!this.lgSaid&&dNext<(spd&&spd>20?400:330)){this.lgSaid=true;
-    const k1=val.indexOf(true),k2=val.lastIndexOf(true),cnt=val.filter(v=>v).length,fr=TN.LANG==='fr';
-    let t=null;
-    if(k2===n-1&&k1>0) t=cnt===1?(fr?'Prends la voie de droite':'Use the right lane'):(fr?'Prends les '+cnt+' voies de droite':'Use the right '+cnt+' lanes');
-    else if(k1===0&&k2<n-1) t=cnt===1?(fr?'Prends la voie de gauche':'Use the left lane'):(fr?'Prends les '+cnt+' voies de gauche':'Use the left '+cnt+' lanes');
-    else if(k1>0&&k2<n-1) t=fr?'Reste dans les voies du centre':'Stay in the middle lanes';
     const said=((nx.ann||[]).map(a=>a.text||'').join(' ')).toLowerCase();
-    if(t&&!/lane|voie/.test(said)) try{if(TN.voice&&TN.voice.say) TN.voice.say(t);}catch(e){}
-    try{this.note('lane glow',{n:n,valid:val.map(v=>v?1:0).join(''),said:t});}catch(e){}}
+    if(A.say&&!/lane|voie/.test(said)) try{if(TN.voice&&TN.voice.say) TN.voice.say(A.say);}catch(e){}
+    try{this.note('lane glow',{n:n,valid:val.map(v=>v?1:0).join(''),said:A.say});}catch(e){}}
 };
 TN.Nav.prototype.drawArrows=function(CL){
   const S=this.api.scene,R=this.route;
@@ -1762,7 +1810,7 @@ TN.Nav.prototype.end=function(why){
   /* moments flagged on the way: Rocco offers to add details, after his arrival animation */
   if(TN.fb) setTimeout(()=>{try{TN.fb.afterTrip();}catch(e){}},why==='arrived'?10500:2500);
   this.note('end',{why:typeof why==='string'?why:'button',at:this.route?Math.round(this.route.cum[this.idx]||0):null,left:this.route?Math.round(this.route.L-(this.route.cum[this.idx]||0)):null},true);
-  this.active=false;this.route=null;this.bird=0;this.jvStep=null;this.pi=0;this.ps=null;this.latS=null;this.relT=0;if(this.input) this.input.placeholder='Search a place or address';if(this.bar) this.bar.classList.remove('jvon');document.body.classList.remove('tn-routing','tn-addstop');this.addingStop=false;this.stops=[];this.stopPins();
+  this.active=false;this.route=null;this.bird=0;for(const m of [this.lg,this.lgH]) if(m) m.visible=false;this.lgAt=null;this.jvStep=null;this.pi=0;this.ps=null;this.latS=null;this.relT=0;if(this.input) this.input.placeholder='Search a place or address';if(this.bar) this.bar.classList.remove('jvon');document.body.classList.remove('tn-routing','tn-addstop');this.addingStop=false;this.stops=[];this.stopPins();
   this.ov.style.display='none';this.bar.style.display='none';this.endBtn.style.display='none';this.roadName.style.display='none';
   if(this.mesh){this.api.scene.three.scene.remove(this.mesh);this.mesh.geometry.dispose();for(const ch of this.mesh.children) ch.geometry.dispose();this.mesh=null;}
   if(this.arrows){this.api.scene.three.scene.remove(this.arrows);this.arrows.geometry.dispose();this.arrows=null;}
@@ -2213,9 +2261,11 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   {const le=this.bar.querySelector('.lanes');let html='';
    if(nx.lanes&&nx.lanes.length&&dNext<1000){
      const ic={'straight':'straight','left':'left','right':'right','slight left':'sleft','slight right':'sright','sharp left':'left','sharp right':'right','uturn':'uturn'};
-     html=nx.lanes.map(l=>{const ind=(l.indications||['straight']);const mine=ind.find(x=>x===nx.mod)||ind.find(x=>nx.mod&&x.indexOf(nx.mod.replace('slight ','').replace('sharp ',''))>=0);
-       const pick=l.valid&&mine?mine:(l.valid&&l.valid_indication?l.valid_indication:(mine||ind[0]));
-       return '<span class="'+(l.valid?'on':'')+'">'+TN.ICON(ic[pick]||'straight',19,l.valid?'currentColor':'#5d6b80')+'</span>';}).join('');}
+     /* (Dec 23) the same lanes and arrows as the 3D arrows on the road (TN.laneAdvice), with which ones in words: "Right 2 lanes" */
+     const A=TN.laneAdvice(nx);
+     html=nx.lanes.map(l=>{const pick=TN.lanePick(l,nx.mod);
+       return '<span class="'+(l.valid?'on':'')+'">'+TN.ICON(ic[pick]||'straight',19,l.valid?'currentColor':'#5d6b80')+'</span>';}).join('')+
+       (A&&A.short?'<b class="lt">'+TN.esc(A.short)+'</b>':'');}
    if(le.innerHTML!==html) le.innerHTML=html;}
   /* before highway exits, forks, roundabouts and big junctions: a drawing of the junction from above in the bar
      (in place of the arrow, the bar a little taller); the camera's bird's-eye view only if chosen in settings */

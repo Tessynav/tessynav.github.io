@@ -1180,7 +1180,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         /* with a route: tilted a little more, so the sky shows below the navigation bar;
            before exits, forks and roundabouts: the bird's-eye view (higher and more from above) */
         let pitchT=pitch,zoomT=zoom;
-        if(nav&&nav.active){pitchT=Math.min(74,pitch+5);const b=nav.bird||0;if(b>0.01){pitchT=pitchT*(1-b)+32*b;zoomT=zoom-1.1*b;}}
+        /* (Dec 23: 48 degrees and 1.2 zoom levels out, was 32 and 1.1: from straight above the green signs and the split were lost; at 48 you see all the lanes diverging and the signs over them) */
+        if(nav&&nav.active){pitchT=Math.min(74,pitch+5);const b=nav.bird||0;if(b>0.01){pitchT=pitchT*(1-b)+48*b;zoomT=zoom-1.2*b;}}
         if(pitchT!==pitch){const Hc=map.getContainer().clientHeight||600,c2=1.5*Hc*Math.cos(pitchT*TN.R)*40075016.7*Math.cos(ll[1]*TN.R)/512;
           zMaxNow=Math.log2(c2/(y>0.5?y+8:3.5));if(zoomT>zMaxNow) zoomT=zMaxNow;}
         gZoom+=(zoomT-gZoom)*Math.min(1,dt*1.2);gPitch+=(pitchT-gPitch)*Math.min(1,dt*2.5);
