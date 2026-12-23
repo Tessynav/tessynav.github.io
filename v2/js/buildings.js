@@ -1,4 +1,4 @@
-/* TessyNav v2 — buildings.js (v38 Dec 19: textured walls and roofs, sloped roofs on more houses, rooftop penthouses; v36 Nov 25: fix, buildings were not drawn at all in v35)
+/* TessyNav v2 — buildings.js (v71 Dec 23: progressive skyline, the map's plain buildings at once, each detailed area dithering in over them, plain copies hidden the moment it is in; v38 Dec 19: textured walls and roofs, sloped roofs on more houses, rooftop penthouses; v36 Nov 25: fix, buildings were not drawn at all in v35)
    Detailed buildings around the car (about 1.1 km each way; steps back to 600 m if the screen gets slow), on top of the map's
    plain buildings further away. A building cut in pieces by the map tiles is styled as the whole building:
    - houses and small buildings get a pitched (hip) roof; larger buildings a flat roof with a low parapet
@@ -137,7 +137,7 @@ TN.Buildings.prototype.material=function(){
   if(!TN.SUNU) TN.SUNU={sunDir:{value:new THREE.Vector3(0,1,0)},sunK:{value:0}};
   if(!TN.SUNU.sunCol) TN.SUNU.sunCol={value:new THREE.Vector3(1,1,1)};   /* (Dec 22: the sun's warmth on sunlit walls, golden at a low sun: scene.js sunTick) */
   this.mat=new THREE.ShaderMaterial({
-    uniforms:Object.assign({night:{value:this.night},clean:{value:0},softN:{value:TN.SOFTNIGHT?1:0},xmas:{value:0},xt:{value:0},
+    uniforms:Object.assign({bFade:{value:1},night:{value:this.night},clean:{value:0},softN:{value:TN.SOFTNIGHT?1:0},xmas:{value:0},xt:{value:0},
       ftA:{value:ftx[0]||null},ftB:{value:ftx[1]||null},ftC:{value:ftx[2]||null},ftD:{value:ftx[3]||null},ftE:{value:ftx[4]||null},ftF:{value:ftx[5]||null},ftOn:{value:ftx.length===6?1:0}},TN.CUTU||{},TN.SUNU,TN.SHU),
     vertexColors:true,side:THREE.DoubleSide,extensions:{derivatives:true},
     /* (Dec 21) the map's plain copy of a building can still stand under ours (a merged map shape is hidden only once all its pieces' areas are built), its
@@ -157,7 +157,7 @@ TN.Buildings.prototype.material=function(){
       '  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}'].join('\n'),
     fragmentShader:[
       (TN.CUTGLSL||'varying vec3 vCutW;float tnCutK(){return 0.0;}'),
-      'uniform float night;uniform float clean;uniform float softN;uniform float xmas;uniform float xt;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;varying vec3 vSunC;',
+      'uniform float bFade;uniform float night;uniform float clean;uniform float softN;uniform float xmas;uniform float xt;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;varying vec3 vSunC;',
       'float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
       '#include <packing>',
       'uniform sampler2D ftA;uniform sampler2D ftB;uniform sampler2D ftC;uniform sampler2D ftD;uniform sampler2D ftE;uniform sampler2D ftF;uniform float ftOn;',
@@ -185,6 +185,8 @@ TN.Buildings.prototype.material=function(){
       'vec3 tnShade(vec3 c,float s){c*=mix(vSunC,vec3(1.0),s);return mix(c,c*vec3(0.60,0.66,0.76)+vec3(0.030,0.036,0.050)*(1.0-night),s);}',
       'void main(){',
       '  float tnK=tnCutK();if(tnK>0.97) discard;float al=1.0-tnK;',
+      /* (Dec 23) an area that just arrived dithers in over ~0.35 s (bFade 0 to 1, set per mesh by TN.bFadeRB), on top of the map's plain copy */
+      '  if(bFade<0.999&&hh(floor(gl_FragCoord.xy)+vec2(0.5))>bFade) discard;',
       /* (texture coordinates of the facade: 2 bays of 2.8 m by 2 floors of 3.4 m; their slopes taken here, where every pixel runs the same code) */
       '  vec2 ftu=vec2(vUv.x/5.6,vUv.y/6.8);vec2 ftx=dFdx(ftu),fty=dFdy(ftu);float shd=tnShadow();',
       /* Clean view (Codriver-like): flatter, lighter walls (less shading) and soft daytime windows */
@@ -1092,7 +1094,7 @@ TN.Buildings.prototype.finish=function(G){
   g.setAttribute('color',new THREE.Float32BufferAttribute(G.c,3));
   g.setAttribute('wuv',new THREE.Float32BufferAttribute(G.w,3));
   g.setIndex(G.i);
-  const m=new THREE.Mesh(g,this.material());m.frustumCulled=false;g.computeBoundingSphere();m.castShadow=true;m.userData.tnB=1;   /* (Dec 22: it casts real sun shadows when near the car, see scene.js sunShadow) */
+  const m=new THREE.Mesh(g,this.material());m.frustumCulled=false;g.computeBoundingSphere();m.castShadow=true;m.userData.tnB=1;m.onBeforeRender=TN.bFadeRB;   /* (Dec 22: it casts real sun shadows when near the car, see scene.js sunShadow) */
   if(TN.shadows&&G.s){const sm=TN.shadows.mesh(G.s);if(sm) m.add(sm);}
   {const dm=this.dwMesh(G.dw);if(dm) m.add(dm);}
   return m;
@@ -1104,18 +1106,43 @@ TN.Buildings.prototype.finishTyped=function(R){
   g.setAttribute('position',new THREE.BufferAttribute(R.p,3));g.setAttribute('normal',new THREE.BufferAttribute(R.nm,3));
   g.setAttribute('color',new THREE.BufferAttribute(R.c,3));g.setAttribute('wuv',new THREE.BufferAttribute(R.w,3));
   g.setIndex(new THREE.BufferAttribute(R.i,1));
-  const m=new THREE.Mesh(g,this.material());m.frustumCulled=false;g.computeBoundingSphere();m.castShadow=true;m.userData.tnB=1;   /* (Dec 22: it casts real sun shadows when near the car, see scene.js sunShadow) */
+  const m=new THREE.Mesh(g,this.material());m.frustumCulled=false;g.computeBoundingSphere();m.castShadow=true;m.userData.tnB=1;m.onBeforeRender=TN.bFadeRB;   /* (Dec 22: it casts real sun shadows when near the car, see scene.js sunShadow) */
   if(TN.shadows&&R.s&&R.s.cnt){const sm=TN.shadows.mesh({p:R.s.p,h:R.s.h,i:Array.from(R.s.i),cnt:R.s.cnt});if(sm) m.add(sm);}
   {const dm=this.dwMesh(R.dw);if(dm) m.add(dm);}
   return m;
 };
+/* ---------- (Dec 23) progressive skyline: plain massing at once, the detailed area fades in over it ----------
+   Jumping or panning to a new neighbourhood, the map's own plain buildings (scene.js tn-buildings: MapLibre's building tiles, extruded on the
+   graphics card the frame those tiles are in, with the same heights) are what shows first. Each detailed area then dithers in over them in
+   TN.BFADE ms; only once it is fully in are the plain copies inside it hidden (at once, no longer at the next 6 s reading of the map's list),
+   so there is never a gap, and never two copies for longer than the fade. A light area rebuilt in full keeps its light mesh under the new one
+   until the fade ends, then frees it. Each detailed mesh sets the shared material's bFade before it is drawn (TN.bFadeRB). */
+TN.BFADE=350;
+TN.bFadeRB=function(r,s,c,g,m){const U=m&&m.uniforms&&m.uniforms.bFade;if(!U) return;const f=this.userData.fade==null?1:this.userData.fade;
+  if(U.value!==f){U.value=f;m.uniformsNeedUpdate=true;}};
+TN.Buildings.prototype.dropMesh=function(mesh){
+  if(!mesh) return;if(this.fading) this.fading.delete(mesh);
+  if(mesh.userData.retire){this.dropMesh(mesh.userData.retire);mesh.userData.retire=null;}
+  this.scene.three.scene.remove(mesh);mesh.geometry.dispose();
+  for(const ch of mesh.children){if(ch.geometry) ch.geometry.dispose();if(TN.shadows) TN.shadows.forget(ch);}
+};
+/* a new area's mesh goes on screen: it starts its fade (none with ?bfade=0) */
+TN.Buildings.prototype.fadeIn=function(mesh){
+  if(!mesh) return;if(typeof location!=='undefined'&&/[?&]bfade=0/.test(location.search)){this.plainDirty=true;return;}
+  mesh.userData.fade=0;mesh.userData.fadeT=performance.now();(this.fading||(this.fading=new Set())).add(mesh);
+};
+TN.Buildings.prototype.fadeTick=function(){
+  if(!this.fading||!this.fading.size) return;const now=performance.now();
+  for(const m of [...this.fading]){const t=Math.min(1,(now-m.userData.fadeT)/TN.BFADE);
+    if(t>=1){m.userData.fade=null;this.fading.delete(m);if(m.userData.retire){this.dropMesh(m.userData.retire);m.userData.retire=null;}this.plainDirty=true;}
+    else m.userData.fade=t*t*(3-2*t);}
+};
 TN.Buildings.prototype.free=function(k){
   if(this.vdone) this.vdone.delete(k);
-  {const v=this.vsup&&this.vsup.get(k);if(v){if(v.mesh){this.scene.three.scene.remove(v.mesh);v.mesh.geometry.dispose();for(const ch of v.mesh.children){if(ch.geometry) ch.geometry.dispose();}}this.vsup.delete(k);}}
+  {const v=this.vsup&&this.vsup.get(k);if(v){this.dropMesh(v.mesh);this.vsup.delete(k);}}
   const e=this.cells.get(k);if(!e) return;
-  if(e.mesh){this.scene.three.scene.remove(e.mesh);e.mesh.geometry.dispose();
-    for(const ch of e.mesh.children){if(ch.geometry) ch.geometry.dispose();if(TN.shadows) TN.shadows.forget(ch);}}
-  if(e.ids){const map=this.scene.map;for(const id of e.ids){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:false});}catch(x){}if(this.plainHid) this.plainHid.delete(id);}}
+  this.dropMesh(e.mesh);
+  if(e.ids){const map=this.scene.map;for(const id of e.ids){try{map.removeFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},'hide');}catch(x){}if(this.plainHid) this.plainHid.delete(id);}}
   this.cells.delete(k);
 };
 /* ---------- our own building tiles (Overture: OpenStreetMap plus the buildings it's missing) ---------- */
@@ -1279,7 +1306,9 @@ TN.lodApply=function(cells,lng,lat,far0,getObj,lng2,lat2,farOf){
 TN.Buildings.prototype.syncPlain=function(){
   const map=this.scene.map,now=performance.now();if(!map||this.noIdMode) return;
   if(!this.plainHid) this.plainHid=new Map();
-  if(!this.pl||(!this.pl.keys&&now-this.pl.t>6000)){
+  /* (Dec 23) an area just finished fading in: the list is read again now (at most every 0.4 s), not at the next 6 s */
+  if(this.plainDirty&&this.pl&&!this.pl.keys&&!this.pl.f.length&&now-this.pl.t>400){this.pl=null;}
+  if(!this.pl||(!this.pl.keys&&now-this.pl.t>6000)){this.plainDirty=false;
     let f=[];try{if(map.getLayer('tn-buildings')&&map.getLayoutProperty('tn-buildings','visibility')!=='none') f=map.querySourceFeatures('openmaptiles',{sourceLayer:'building'});}catch(e){f=[];}
     this.pl={f:f,i:0,t:now,seen:new Set()};}
   const P=this.pl,C=TN.CELL,t0=performance.now();
@@ -1290,21 +1319,33 @@ TN.Buildings.prototype.syncPlain=function(){
   /* (Dec 22) between two readings of the map's list (6 s apart) there is nothing to do: an empty pass used to restart the 6 s each time, so after
      the first reading at start-up (before our buildings were in) the list was never read again and no plain copy was ever hidden: downtown the
      map's flat grey roofs sat over our detailed ones */
-  if(!P.keys){if(!P.f.length) return;P.keys=new Map();}
+  if(!P.keys){if(!P.f.length) return;P.keys=new Map();P.cent=new Map();}
   while(P.i<P.f.length&&performance.now()-t0<2){const f=P.f[P.i++],id=f.id;if(id==null) continue;
     let rings=null;try{const g=f.geometry;rings=g.type==='Polygon'?[g.coordinates[0]]:g.type==='MultiPolygon'?g.coordinates.map(c=>c[0]):null;}catch(e){}
     if(!rings) continue;
-    let ks=P.keys.get(id);if(!ks){ks=new Set();P.keys.set(id,ks);}
-    for(const r of rings){if(!r||r.length<4) continue;let sx=0,sy=0;for(const q of r){sx+=q[0];sy+=q[1];}sx/=r.length;sy/=r.length;ks.add(Math.floor(sx/C)+','+Math.floor(sy/C));}}
+    let ks=P.keys.get(id);if(!ks){ks=new Set();P.keys.set(id,ks);}let cs=P.cent.get(id);if(!cs){cs=[];P.cent.set(id,cs);}
+    for(const r of rings){if(!r||r.length<4) continue;let sx=0,sy=0;for(const q of r){sx+=q[0];sy+=q[1];}sx/=r.length;sy/=r.length;const ck=Math.floor(sx/C)+','+Math.floor(sy/C);ks.add(ck);
+      if(this.tileMode){let A=0;const L=r.map(q=>TN.toLocal(q[0],q[1]));for(let i=0;i<L.length;i++){const a=L[i],b=L[(i+1)%L.length];A+=a[0]*b[1]-b[0]*a[1];}cs.push([TN.toLocal(sx,sy),Math.abs(A)/2,ck]);}}}
   if(P.i<P.f.length) return;
   if(!P.it) P.it=P.keys.entries();
-  for(let n=0;n<4000&&performance.now()-t0<2;n++){const nx=P.it.next();if(nx.done){P.it=null;P.keys=null;P.f=P.f.slice(0,0);P.i=0;P.t=now;P.f=[];break;}
+  for(let n=0;n<4000&&performance.now()-t0<2;n++){const nx=P.it.next();if(nx.done){P.it=null;P.keys=null;P.cent=null;P.f=P.f.slice(0,0);P.i=0;P.t=now;P.f=[];break;}
     const id=nx.value[0],ks=nx.value[1];if(!ks.size) continue;
-    let want=true,first=null;for(const k of ks){const e=this.cells.get(k);if(!(e&&e.mesh&&e.mesh.visible)||(this.tileMode&&!this.vdone.has(k))){want=false;break;}if(first===null) first=k;}
+    let want=true,first=null,cov=false;for(const k of ks){const e=this.cells.get(k);if(!(e&&e.mesh&&e.mesh.visible&&e.mesh.userData.fade==null)){want=false;break;}if(this.tileMode&&!this.vdone.has(k)) cov=true;if(first===null) first=k;}
+    /* (Dec 23) an area of our tiles whose map-only buildings are not in yet: a plain copy that one of our detailed buildings stands on (its middle in our
+       footprint, about its size) is hidden already; the others stay until the map-only ones are drawn */
+    if(want&&cov) want=this.ownsPlain(P.cent&&P.cent.get(id));
     const kk=[...ks].sort().join('|'),cur=this.plainHid.get(id);
     if(want&&cur!==kk){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:true});}catch(x){}this.plainHid.set(id,kk);const e=this.cells.get(first);if(e) (e.ids||(e.ids=[])).push(id);}
-    else if(!want&&cur){try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},{hide:false});}catch(x){}this.plainHid.delete(id);}}
+    else if(!want&&cur){try{map.removeFeatureState({source:'openmaptiles',sourceLayer:'building',id:id},'hide');}catch(x){}this.plainHid.delete(id);}}
 };
+/* (Dec 23) do our footprints hold every piece of this map building (pieces: [local middle, area m2, area key])? Same test as the supplement's first one */
+TN.Buildings.prototype.ownsPlain=function(cs){
+  if(!cs||!cs.length) return false;
+  for(const [c,a,ck] of cs){const [x,y]=ck.split(',').map(Number);let hit=false;
+    for(let dx=-1;dx<=1&&!hit;dx++) for(let dy=-1;dy<=1&&!hit;dy++){const pr=this.packRings((x+dx)+','+(y+dy));if(!pr) continue;
+      for(const q of pr){const bb=q.bb;if(c[0]<bb[0]||c[0]>bb[1]||c[1]<bb[2]||c[1]>bb[3]) continue;if(a<=(q.a||0)*1.6&&TN.inRing(c[0],c[1],q)){hit=true;break;}}}
+    if(!hit) return false;}
+  return true;};
 /* (Dec 22) the distance in metres from an area (its nearest edge) to the car or the camera's centre, whichever is closer */
 TN.Buildings.prototype.cellDist=function(k,lng,lat,cam){
   const [cx,cy]=k.split(',').map(Number),C=TN.CELL,a=TN.toLocal(cx*C,cy*C),b=TN.toLocal(cx*C+C,cy*C+C);
@@ -1312,9 +1353,10 @@ TN.Buildings.prototype.cellDist=function(k,lng,lat,cam){
   const dd=q=>Math.hypot(q[0]<x0?x0-q[0]:q[0]>x1?q[0]-x1:0,q[1]<z0?z0-q[1]:q[1]>z1?q[1]-z1:0);
   let d=dd(TN.toLocal(lng,lat));if(cam) d=Math.min(d,dd(TN.toLocal(cam[0],cam[1])));return d;};
 /* (Dec 22) a light area rebuilt in full: the light mesh stays on screen until the full one is ready, then is swapped out (its map ids are kept) */
-TN.Buildings.prototype.swapOld=function(k){
+/* (Dec 23) given the new mesh, the old one stays under it while it fades in, then is freed (fadeTick) */
+TN.Buildings.prototype.swapOld=function(k,nm){
   const e=this.cells.get(k);if(!e) return [];
-  if(e.mesh){this.scene.three.scene.remove(e.mesh);e.mesh.geometry.dispose();for(const ch of e.mesh.children){if(ch.geometry) ch.geometry.dispose();if(TN.shadows) TN.shadows.forget(ch);}}
+  if(e.mesh){if(nm&&nm.userData.fade!=null&&!e.mesh.userData.retire){this.fading&&this.fading.delete(e.mesh);e.mesh.userData.fade=null;nm.userData.retire=e.mesh;}else this.dropMesh(e.mesh);}
   this.cells.delete(k);return e.ids||[];};
 TN.LITE_FAR=450;TN.LITE_NEAR=380;
 /* (Dec 23) zoomed out over Nuns' Island or downtown, whole neighbourhoods were missing past about 1 km: areas are now built light (simple
@@ -1347,6 +1389,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     map.on('move',()=>{const t=performance.now();if(t-(this.pfT||0)<80) return;this.pfT=t;try{const c=map.getCenter();this.prefetchPacks(c.lng,c.lat);}catch(e){}});}
   if(performance.now()-(this.pfT||0)>250){this.pfT=performance.now();try{this.prefetchPacks(lng,lat);}catch(e){}}
   try{TN.lodTick(fps);if(performance.now()-(this.lodT||0)>500){this.lodT=performance.now();const fo=(k,e,f)=>this.farOf(k,e,f);TN.lodApply(this.cells,lng,lat,TN.lodFar,e=>e&&e.mesh,cam?cam[0]:null,cam?cam[1]:null,fo);TN.lodApply(this.vsup,lng,lat,TN.lodFar,e=>e&&e.mesh,cam?cam[0]:null,cam?cam[1]:null,fo);}}catch(e){}
+  try{this.fadeTick();}catch(e){}
   try{this.syncPlain();}catch(e){}
   if(!this.on||!this.scene.three) return;
   if(fps){
@@ -1390,7 +1433,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     const J=this.job;
     /* (Dec 21) made with hide areas that have changed since (a canopy that arrived meanwhile): thrown away, the area is simply built again */
     if(J.res&&J.hs!==TN.hideSig()){this.job=null;return;}
-    if(J.res){const t0=performance.now();this.job=null;try{this.footFromPack(J.k);}catch(e){}const mesh=this.finishTyped(J.res);const keepIds=this.swapOld(J.k);if(mesh) this.scene.three.scene.add(mesh);
+    if(J.res){const t0=performance.now();this.job=null;try{this.footFromPack(J.k);}catch(e){}const mesh=this.finishTyped(J.res);this.fadeIn(mesh);const keepIds=this.swapOld(J.k,mesh);if(mesh) this.scene.three.scene.add(mesh);
       this.cells.set(J.k,{mesh:mesh,n:J.res.n,t:now,tries:J.tries,ids:keepIds,lite:!!J.lite,rd:J.rd});TN.prof('buildings',performance.now()-t0);}
     /* no answer yet: the background builder can be busy for a while (working out heights when a lot of map arrives,
        right after opening the app); the area is simply asked again later. Only after three real failures in a row
@@ -1410,8 +1453,8 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     while(J.i<J.list.length&&performance.now()-fs0<cap){this.addBuilding(J.G,J.list[J.i++],J);}
     this.net&&(this.net._sg=null);
     if(J.i>=J.list.length){
-      const mesh=this.finish(J.G);if(mesh) this.scene.three.scene.add(mesh);
-      if(J.sup){this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});this.vdone.add(J.k);}else{const keepIds=this.swapOld(J.k);this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids.concat(keepIds),lite:!!J.lite,rd:J.rd});}this.job=null;
+      const mesh=this.finish(J.G);this.fadeIn(mesh);if(mesh) this.scene.three.scene.add(mesh);
+      if(J.sup){this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});this.vdone.add(J.k);if(!mesh) this.plainDirty=true;}else{const keepIds=this.swapOld(J.k,mesh);this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids.concat(keepIds),lite:!!J.lite,rd:J.rd});}this.job=null;
     }
     TN.prof('buildings',performance.now()-t0);
     return;
