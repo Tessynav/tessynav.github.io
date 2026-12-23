@@ -1,4 +1,4 @@
-/* TessyNav v2 — rocco.js
+/* TessyNav v2 — rocco.js (v2 Dec 23: the 3D Rocco pictures, the Santa-hat one with the Holiday vibe)
    Rocco the raccoon, the face of TessyNav: one drawing shared by the settings button, the settings page, the opening
    screen, the app icon (browser tab and home screen) and a few messages. Drawn, not an emoji, so he is sharp at any size.
    His tips only show with Fun mode on; with it off he stays as the app's face but quiet. */
@@ -13,8 +13,17 @@ TN.ROCCO_PARTS='<path d="M-44 -30 L-30 -58 L-14 -36Z" fill="#6b6f76"/><path d="M
   '<circle cx="-15.5" cy="-1" r="1.6" fill="#fff"/><circle cx="20.5" cy="-1" r="1.6" fill="#fff"/>'+
   '<ellipse cx="0" cy="24" rx="20" ry="14" fill="#e9ebee"/><ellipse cx="0" cy="17" rx="6" ry="4" fill="#1b1c1f"/>'+
   '<path d="M-8 27 Q0 34 8 27" stroke="#1b1c1f" stroke-width="2.5" fill="none" stroke-linecap="round"/>';
-/* Rocco as an inline picture, size in pixels */
-TN.roccoSVG=function(size,extra){return '<svg class="tn-rocco" width="'+size+'" height="'+size+'" viewBox="-60 -62 120 120" aria-hidden="true"'+(extra?' '+extra:'')+'>'+TN.ROCCO_PARTS+'</svg>';};
+/* (Dec 23) Rocco as a picture: the 3D Rocco (assets/rocco.png), with his Santa hat (assets/rocco-santa.png) while the Holiday vibe is on
+   (Auto: Dec 15 to Jan 3; or set On / Off in Settings). A round <img>, zoomed just enough that the white corners of the picture never show;
+   the settings button, the greeting, the settings header and the alert cards all use it, and switching the Holiday vibe swaps them at once. */
+TN.ROCCO_PIC={plain:{src:'assets/rocco.png',z:1.13},santa:{src:'assets/rocco-santa.png',z:1.03}};
+TN.roccoPic=function(){return TN.ROCCO_PIC[TN.holidayOn&&TN.holidayOn()?'santa':'plain'];};
+TN.roccoSVG=function(size,extra){const p=TN.roccoPic();
+  return '<span class="tn-rocco" style="display:inline-block;width:'+size+'px;height:'+size+'px;border-radius:50%;overflow:hidden;flex:none;background:#14223a;vertical-align:middle"'+(extra?' '+extra:'')+'>'+
+    '<img src="'+p.src+'" alt="" aria-hidden="true" draggable="false" style="display:block;width:100%;height:100%;object-fit:cover;border-radius:50%;transform:scale('+p.z+')"></span>';};
+/* every Rocco on screen follows the Holiday vibe (called when it changes) */
+TN.roccoRefresh=function(){if(typeof document==='undefined') return;const p=TN.roccoPic();
+  document.querySelectorAll('.tn-rocco > img').forEach(i=>{if(i.getAttribute('src')!==p.src){i.setAttribute('src',p.src);i.style.transform='scale('+p.z+')';}});};
 /* the same drawing as an image file (for the opening screen's canvas and the icons) */
 TN.roccoURL=function(bg){
   const b=bg?'<rect x="-60" y="-62" width="120" height="120" rx="26" fill="'+bg+'"/><g transform="scale(0.82) translate(0 4)">'+TN.ROCCO_PARTS+'</g>':TN.ROCCO_PARTS;

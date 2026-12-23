@@ -6,17 +6,22 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.ACCOUNT_URL=new URL('../account.html',location.href).href;   /* (the MapKoon website's Account page; mapkoon.com once the domain is set up) */
-TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn:false,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
+TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn:false,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
   carModel:'auto',carColor:'',units:'km',alertStyle:'voice'};
 /* (Dec 23) switches that left the menu: always at these values (an old saved choice is dropped, so nobody stays stuck on it) */
 TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'always',nightLook:'soft'};
 TN.loadSettings=function(){let s={};try{s=JSON.parse(localStorage.getItem('tn2_settings')||'{}')||{};}catch(e){}
   let ch=false;for(const k of Object.keys(TN.SETFIXED).concat(['glueRoute','glueAll'])) if(k in s){delete s[k];ch=true;}
   if(ch){try{localStorage.setItem('tn2_settings',JSON.stringify(s));}catch(e){}}
-  return Object.assign({},TN.SETDEF,s,TN.SETFIXED);};
-TN.settings=TN.loadSettings();
+  if(s.holiday==null&&s.xmas===true) s.holiday='on';   /* (Dec 23: Christmas mode switched on before = Holiday vibe On) */
+  const r=Object.assign({},TN.SETDEF,s,TN.SETFIXED);r.xmas=TN.holidayOn(r);return r;};
+/* (Dec 23) the Holiday vibe: Auto (Dec 15 to Jan 3), On or Off. It drives Christmas mode (ornaments, house lights, the Santa hat on the car)
+   and Rocco's Santa hat; settings.xmas is worked out from it, never saved */
+TN.holidayOn=function(s){s=s||TN.settings||{};const h=s.holiday||'auto';if(h==='on') return true;if(h==='off') return false;
+  const d=new Date(),mo=d.getMonth()+1,dy=d.getDate();return (mo===12&&dy>=15)||(mo===1&&dy<=3);};
 /* the car rides on the blue line all the time while navigating (smooth centreline locking, always on) */
 TN.glueAll=function(){return true;};
+TN.settings=TN.loadSettings();
 /* (Dec 23) units: km (metres) or mi (feet), for the speed, the limit sign, distances and the spoken turns */
 TN.isMi=function(){return (TN.settings&&TN.settings.units)==='mi';};
 TN.fmtDist=function(m){m=+m||0;
@@ -38,7 +43,7 @@ TN.alertSay=function(text){const V=TN.voice,st=(TN.settings&&TN.settings.alertSt
 TN.Settings=function(m){
   this.m=m;this.s=TN.settings;this.panel=null;
 };
-TN.Settings.prototype.save=function(){const o=Object.assign({},this.s);for(const k in TN.SETFIXED) delete o[k];try{localStorage.setItem('tn2_settings',JSON.stringify(o));}catch(e){}};
+TN.Settings.prototype.save=function(){const o=Object.assign({},this.s);for(const k in TN.SETFIXED) delete o[k];delete o.xmas;try{localStorage.setItem('tn2_settings',JSON.stringify(o));}catch(e){}};
 TN.Settings.prototype.set=function(k,v){this.s[k]=v;TN.settings=this.s;this.save();this.apply(k);
   /* the language: only when you change it, the app restarts in the new language (never at startup: if the
      translator file were missing or wrong, that used to restart the app again and again) */
@@ -73,6 +78,7 @@ TN.Settings.prototype.apply=function(k){
     if(k==='trees'&&m.trees){const T=m.trees;
       if(!s.trees){T.on=false;for(const c of [...T.cells.keys()]) T.free(c);}
       else{T.on=true;if(!T.index) fetch('../trees/index.json').then(r=>r.ok?r.json():null).then(j=>{if(j){T.T=j.tile||0.05;T.index=new Set(j.tiles||[]);}}).catch(()=>{});}}
+    if(k==='holiday'){const x=TN.holidayOn(s);if(x!==!!s.xmas){s.xmas=x;this.apply('xmas');}if(TN.roccoRefresh) TN.roccoRefresh();}   /* (the Holiday vibe: Christmas mode and Rocco's hat follow) */
     if(k==='xmas'&&m.trees){const T=m.trees;for(const c of [...T.cells.keys()]) T.free(c);}   /* (Christmas mode: the trees are built again, with or without ornaments) */
     if(k==='buildings'&&m.buildings){const B=m.buildings;
       if(!s.buildings){B.on=false;for(const c of [...B.cells.keys()]) B.free(c);B.job=null;try{sc.map.setLayoutProperty('tn-buildings','visibility','visible');}catch(e){}}
@@ -131,7 +137,7 @@ TN.Settings.prototype.build=function(){
   '#tn-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}#tn-chips .chip{font-size:12px;padding:4px 9px;border-radius:99px;border:1px solid var(--tn-line);color:var(--tn-sub)}#tn-chips .chip.ok{color:var(--tn-text)}'+
   '#tn-carprev{display:flex;align-items:center;gap:14px;padding:6px 2px 2px}#tn-carprev svg{width:150px;flex:none}#tn-carprev b{display:block;font-size:17px}#tn-carprev span{font-size:12px;color:var(--tn-sub)}'+'#tn-cars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 4px}#tn-cars .car{border-radius:12px;background:var(--tn-btn);padding:8px 6px 7px;text-align:center;cursor:pointer;border:2px solid transparent;min-width:0;box-sizing:border-box}#tn-cars .car.on{border-color:var(--tn-accent)}'+'#tn-cars .car svg{display:block}#tn-cars .car b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}#tn-cars .car span{display:block;font-size:11px;color:var(--tn-sub)}'+'#tn-paints{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 6px}#tn-paints .pnt{display:flex;flex-direction:column;align-items:center;gap:5px;width:58px;cursor:pointer}'+'#tn-paints .pnt i{width:38px;height:38px;border-radius:50%;background-image:radial-gradient(circle at 34% 28%,rgba(255,255,255,.8),rgba(255,255,255,.12) 38%,transparent 55%),linear-gradient(160deg,transparent 50%,rgba(0,0,0,.35));box-shadow:0 0 0 1px rgba(255,255,255,.2),0 2px 6px rgba(0,0,0,.4)}'+'#tn-paints .pnt.on i{box-shadow:0 0 0 2px rgb(var(--tn-panel-rgb)),0 0 0 4px var(--tn-accent)}#tn-paints .pnt span{font-size:11px;color:var(--tn-sub);text-align:center;line-height:1.2}#tn-paints .pnt.on span{color:var(--tn-text);font-weight:600}'+'@media (max-width:700px){#tn-cars{grid-template-columns:repeat(2,minmax(0,1fr))}#tn-carprev svg{width:120px}#tn-set .tab{white-space:nowrap}#tn-set .rail{scrollbar-width:none}#tn-set .rail::-webkit-scrollbar{display:none}}'+'#tn-set input[type=range]{width:100%;margin:6px 0 2px;box-sizing:border-box;accent-color:var(--tn-accent)}#tn-set .lbls{display:flex;justify-content:space-between;font-size:11px;color:var(--tn-sub)}#tn-set .lnk{cursor:pointer;color:var(--tn-link)}';
   document.head.appendChild(st);
-  const g=document.createElement('button');g.id='tn-gear';g.className='hud';g.setAttribute('aria-label','Settings');if(TN.roccoSVG) g.innerHTML=TN.roccoSVG(38);else g.textContent='\u2699';   /* (Rocco is the settings button) */document.body.appendChild(g);
+  const g=document.createElement('button');g.id='tn-gear';g.className='hud';g.setAttribute('aria-label','Settings');if(TN.roccoSVG) g.innerHTML=TN.roccoSVG(42);else g.textContent='\u2699';   /* (Rocco is the settings button) */document.body.appendChild(g);
   const p=document.createElement('div');p.id='tn-set';document.body.appendChild(p);this.panel=p;
   const tog=(k,label,sub)=>'<div class="r"><div>'+label+(sub?'<div class="sub">'+sub+'</div>':'')+'</div><div class="t'+(this.s[k]?'':' off')+'" data-k="'+k+'"></div></div>';
   /* (Dec 23) four sections, driver first: Navigation & Alerts, Appearance & Map, 3D World & Seasons, Account & System */
@@ -173,7 +179,7 @@ TN.Settings.prototype.build=function(){
        '<div class="h">LIGHT & SEASONS</div>'+tog('shadows','Shadows & 3D lighting','Follow the real sun; the car always has a soft shadow')+tog('weather','Real weather','Rain, snow, fog and clouds from the live weather \u00b7 Premium')+
        tog('leaves','Falling snow & leaves','On the ground and on the car (autumn leaves; snow when there is some)')+tog('screenDrops','Screen rain/snow drops','Drops land near the edges of the screen when it really rains or snows')+
        '<div class="h">THE CAR</div>'+tog('carMotion','Car suspension physics','Dips when braking, leans in turns, front wheels steer')+
-       '<div class="h">FOR FUN</div>'+tog('rainbow','Rainbow road','The route line flows through the colours (hides traffic colours on it)')+tog('xmas','Christmas mode','Ornaments on the conifers, holiday lights on houses at night, a Santa hat on the car')},
+       '<div class="h">FOR FUN</div>'+tog('rainbow','Rainbow road','The route line flows through the colours (hides traffic colours on it)')+seg('holiday','Holiday vibe','Rocco\u2019s Santa hat, ornaments on the conifers, holiday lights on houses, a Santa hat on the car \u00b7 Auto: Dec 15 to Jan 3',[['auto','Auto'],['on','On'],['off','Off']],true)},
     {id:'app',t:'Account & System',
      html:()=>acctHtml()+'<div class="h">PREMIUM</div><div class="r"><div>'+(TN.proLabel?TN.esc(TN.proLabel()):'Premium')+'<div class="sub">Plans, sign-in and billing</div></div><a class="lnk" href="../account.html" style="color:inherit;text-decoration:none">Account \u203a</a></div>'+
        '<div class="h">LANGUAGE</div><div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Language<div class="sub">Français · Québec: the way it’s spoken here, with the Canadian French voice</div></div><div class="seg notr" data-k="lang" style="flex:1 1 100%;display:flex"><span data-v="en" style="flex:1;text-align:center">English</span><span data-v="fr" style="flex:1.3;text-align:center">Français · Québec</span><span data-v="frfr" style="flex:1.3;text-align:center">Français · France</span></div></div>'+
