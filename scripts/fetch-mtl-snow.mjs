@@ -16,7 +16,7 @@
      (the city says to use the static copy for the season, not the live one), kept in .cache/ between runs.
    - Writes the file only when the data changed (not for the fetch time alone).
 
-   Local test without a key:  node scripts/fetch-mtl-snow.mjs --sample=-73.5622,45.5017 [--geobase=path/to/gbdouble.json]
+   Local test without a key:  node scripts/fetch-mtl-snow.mjs --sample=-73.5622,45.5017[;-73.5612,45.4947] [--geobase=path/to/gbdouble.json]
    writes a realistic sample ("src":"sample") around that point from the real street sides. */
 import fs from 'node:fs';
 import path from 'node:path';
@@ -161,7 +161,8 @@ function write(out) {
 /* a realistic sample around a point: tonight's loading scheduled 19:00-07:00 (Montreal) on most sides within 450 m,
    some being loaded now and some done, from the real street sides */
 function sample(idx, at) {
-  const [lng, lat] = at.split(',').map(Number), k = Math.cos(lat * Math.PI / 180), items = [];
+  /* one or more points: --sample=lng,lat[;lng,lat...] */
+  const pts = at.split(';').map(p => p.split(',').map(Number)), k = Math.cos(pts[0][1] * Math.PI / 180), items = [];
   /* Montreal time in winter is UTC-5: 19:00 there is 00:00 UTC the next day */
   const now = new Date(), y = now.getUTCFullYear(), m = now.getUTCMonth(), dd = now.getUTCDate() - (now.getUTCHours() < 5 ? 1 : 0);
   const start = new Date(Date.UTC(y, m, dd, 19 + 5)), end = new Date(Date.UTC(y, m, dd + 1, 7 + 5));
@@ -169,7 +170,7 @@ function sample(idx, at) {
   let n = 0;
   for (const id in idx) {
     const f = idx[id][3]; let near = false;
-    for (let i = 0; i < f.length; i += 2) if (Math.hypot((f[i] - lng) * k * 111320, (f[i + 1] - lat) * 111320) < 450) { near = true; break; }
+    for (let i = 0; i < f.length && !near; i += 2) for (const [lng, lat] of pts) if (Math.hypot((f[i] - lng) * k * 111320, (f[i + 1] - lat) * 111320) < 450) { near = true; break; }
     if (!near) continue;
     const h = (+id * 2654435761) % 100;   /* a fixed pseudo-random mix */
     const state = h < 55 ? 2 : h < 75 ? 5 : h < 92 ? 1 : 4;

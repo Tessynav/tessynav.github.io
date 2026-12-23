@@ -519,6 +519,8 @@ TN.DropPin.prototype.tap=function(px,py){
   /* (Dec 23) a licence plate reader's pole or badge: its card instead of a pin (also while driving a route) */
   try{if(TN.alpr&&TN.alpr.tap(px,py)) return true;}catch(e){}
   if(!this.allowed()) return false;
+  /* (Dec 23) a red curb line (Montreal snow loading): that street side's notice from Rocco, no pin */
+  try{if(TN.snow&&TN.snow.tap(px,py)) return true;}catch(e){}
   try{if(this.map.getLayer('tn-alts')&&this.map.queryRenderedFeatures([[px-8,py-8],[px+8,py+8]],{layers:['tn-alts']}).length) return false;}catch(e){}   /* (a tap on another way: that way, not a pin) */
   const S=this.scene;let p=null;try{p=S.pickAt(px,py);}catch(e){}
   if(!p){const ll=this.map.unproject([px,py]),q=TN.toLocal(ll.lng,ll.lat);p={x:q[0],y:0,z:q[1],bld:false};}

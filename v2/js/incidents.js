@@ -735,12 +735,13 @@ TN.Alpr.prototype.close=function(){this.open=null;if(this.card) this.card.style.
    the city's key in the repository's secrets: the app never sees a key, it only reads that file. Rows: [COTE_RUE_ID, state, startsAt,
    endsAt, side (1 right, -1 left), street, compass side of the curb, [lng,lat,...]]; state 1 plowed, 2 scheduled, 3 to be rescheduled
    (new dates), 4 rescheduled (date to come), 5 loading now.
-   - On the map (Settings -> Montreal snow-removal status, on by default), at zoom 15.5 and up in Greater Montreal: a red band along the
-     curb of each street side with loading scheduled or under way, green where it is done (incl. the 36 h after), on our own 3D streets.
+   - On the map (Settings -> Montreal snow-removal status, on by default), in Greater Montreal: a red line along the curb of each street
+     side with loading scheduled or under way, green where it is done (incl. the 36 h after): from zoom 13 the city's own curb lines as a
+     flat map layer (our 3D streets are not drawn that far out), from 15.5 a band on our own 3D streets. Tapping one opens its notice.
    - A dropped pin, a searched address or arriving, within 40 m of a side with loading scheduled or under way: Rocco's notice card with the
      city's status, the side, the hours and "Posted street signs always prevail". Information only: no parking advice.
    - Data from the city's test system ("src":"sim") or a sample ("sample") is shown only with ?snow=sim (testing). */
-TN.SNOW_BOX=[-74.05,45.38,-73.45,45.72];TN.SNOW_ZOOM=15.5;TN.SNOW_R=700;
+TN.SNOW_BOX=[-74.05,45.38,-73.45,45.72];TN.SNOW_ZOOM=15.5;TN.SNOW_FLAT=13;TN.SNOW_R=700;
 TN.SNOW_SIM=typeof location!=='undefined'&&/[?&]snow=sim\b/.test(location.search);
 TN.SNOW_RED=[0.937,0.267,0.267];TN.SNOW_GREEN=[0.133,0.773,0.369];   /* #EF4444, #22C55E */
 TN.Snow=function(api){
@@ -778,8 +779,10 @@ TN.Snow.prototype.load=function(){
     this.loadedAt=Date.now();if(!j||!Array.isArray(j.s)) return this.rows;
     this.src=j.src||'prod';this.updated=j.updated||j.fetched||null;
     const ok=this.src==='prod'||TN.SNOW_SIM;
-    this.rows=ok?j.s.map(r=>{const f=r[7]||[];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=0;i<f.length;i+=2){x0=Math.min(x0,f[i]);x1=Math.max(x1,f[i]);y0=Math.min(y0,f[i+1]);y1=Math.max(y1,f[i+1]);}
-      return {id:r[0],st:r[1],a:r[2]?Date.parse(r[2]):null,b:r[3]?Date.parse(r[3]):null,side:r[4],street:r[5]||'',cmp:r[6]||'',f:f,bb:[x0,y0,x1,y1]};}):[];
+    /* (rows that are not well formed are left out: the layer always starts, with or without data) */
+    const good=r=>Array.isArray(r)&&r[0]!=null&&Number.isFinite(+r[1])&&Array.isArray(r[7])&&r[7].length>=4&&r[7].length%2===0&&r[7].every(Number.isFinite);
+    this.rows=ok?j.s.filter(good).map(r=>{const f=r[7];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=0;i<f.length;i+=2){x0=Math.min(x0,f[i]);x1=Math.max(x1,f[i]);y0=Math.min(y0,f[i+1]);y1=Math.max(y1,f[i+1]);}
+      return {id:r[0],st:+r[1],a:r[2]?Date.parse(r[2]):null,b:r[3]?Date.parse(r[3]):null,side:r[4],street:r[5]||'',cmp:r[6]||'',f:f,bb:[x0,y0,x1,y1]};}):[];
     this.sig='';return this.rows;
   }).catch(()=>{this.loadedAt=Date.now()-240000;return this.rows;}).finally(()=>{this.busy=null;});
   return this.busy;
@@ -796,8 +799,9 @@ TN.Snow.prototype.tick=function(){
   /* (a notice still up from a tap: away once you drive off) */
   if(this.shown&&this.shown.why!=='arrive'&&TN.Snow.speed()>=2.5) this.hideCard();
   const m=this.api.map,S=this.api.scene;if(!m||!S||!S.three) return;
-  const c=m.getCenter(),on=this.enabled()&&TN.Snow.inBox(c.lng,c.lat)&&m.getZoom()>=TN.SNOW_ZOOM-0.5;
+  const c=m.getCenter(),on=this.enabled()&&TN.Snow.inBox(c.lng,c.lat)&&m.getZoom()>=TN.SNOW_FLAT-0.5;
   if(on) this.load();
+  try{this.flat(on&&this.rows.length);}catch(e){}
   const show=on&&m.getZoom()>=TN.SNOW_ZOOM&&this.rows.length;
   if(!show){if(this.mesh&&this.mesh.visible) this.show(false);return;}
   /* the street sides within 700 m of the map's centre (the 900 nearest) */
@@ -808,6 +812,43 @@ TN.Snow.prototype.tick=function(){
   const net=this.api.net,zb=Math.round(m.getZoom()*2),sig=use.map(u=>u[1].id+u[2]).join(',')+'|'+(net&&net.packs?net.packs.size:0)+'|'+zb;
   if(sig!==this.sig||!this.mesh){this.sig=sig;this.build(use);}
   else if(!this.mesh.visible) this.show(true);
+};
+/* zoom 13 to 15.5: the city's own curb lines as a flat map layer, under the buildings; each side moved a little toward its curb
+   (the city draws each side with its curb on the left) so both sides of a street show apart. Rebuilt when the data or a side's colour changes. */
+TN.SNOW_FLAT_IDS=['tn-snow-flat-halo','tn-snow-flat'];
+TN.Snow.prototype.flat=function(on){
+  const m=this.api.map;if(!m||!m.getStyle) return;
+  if(!on){if(this.flatOn){for(const id of TN.SNOW_FLAT_IDS) if(m.getLayer(id)) m.setLayoutProperty(id,'visibility','none');this.flatOn=false;}return;}
+  const now=Date.now(),sig=this.loadedAt+'|'+Math.floor(now/600000);
+  if(!m.getSource('tn-snow-flat')){
+    m.addSource('tn-snow-flat',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.flatSig='';
+    const before=m.getLayer('tn-buildings')?'tn-buildings':undefined,z0=TN.SNOW_FLAT,z1=TN.SNOW_ZOOM;
+    const col=['match',['get','k'],'done','#22C55E','#EF4444'];
+    m.addLayer({id:'tn-snow-flat-halo',type:'line',source:'tn-snow-flat',minzoom:z0,maxzoom:z1,layout:{'line-cap':'round','line-join':'round'},
+      paint:{'line-color':col,'line-opacity':0.3,'line-blur':2,'line-width':['interpolate',['linear'],['zoom'],z0,5,z1,9],'line-offset':['interpolate',['linear'],['zoom'],z0,-1.2,z1,-3.5]}},before);
+    m.addLayer({id:'tn-snow-flat',type:'line',source:'tn-snow-flat',minzoom:z0,maxzoom:z1,layout:{'line-cap':'round','line-join':'round'},
+      paint:{'line-color':col,'line-opacity':0.95,'line-width':['interpolate',['linear'],['zoom'],z0,2,z1,3.6],'line-offset':['interpolate',['linear'],['zoom'],z0,-1.2,z1,-3.5]}},before);}
+  if(!this.flatOn){for(const id of TN.SNOW_FLAT_IDS) if(m.getLayer(id)) m.setLayoutProperty(id,'visibility','visible');this.flatOn=true;}
+  if(sig===this.flatSig) return;this.flatSig=sig;
+  const fs=[];for(const r of this.rows){const k=this.kind(r,now);if(!k) continue;const c=[];for(let i=0;i<r.f.length;i+=2) c.push([r.f[i],r.f[i+1]]);
+    fs.push({type:'Feature',properties:{id:r.id,k:k},geometry:{type:'LineString',coordinates:c}});}
+  m.getSource('tn-snow-flat').setData({type:'FeatureCollection',features:fs});
+};
+/* a tap on a red curb line (flat or 3D, within 16 px on the screen): that side's notice. The 3D band lies on our street's edge, a few
+   metres from the city's line: measured to the city's line, on the ground. */
+TN.Snow.prototype.tap=function(px,py){
+  const m=this.api.map;if(!m||!this.enabled()||!this.rows.length||m.getZoom()<TN.SNOW_FLAT) return false;
+  const c=m.getCenter();if(!TN.Snow.inBox(c.lng,c.lat)) return false;
+  const ll=m.unproject([px,py]),k=Math.cos(ll.lat*Math.PI/180),mpp=40075016.686*k/(512*Math.pow(2,m.getZoom())),dg=Math.max(30,40*mpp)/111320,now=Date.now();
+  let best=null;
+  for(const r of this.rows){const b=r.bb;if(b[2]<ll.lng-dg/k||b[0]>ll.lng+dg/k||b[3]<ll.lat-dg||b[1]>ll.lat+dg) continue;
+    const kd=this.kind(r,now);if(kd!=='sched'&&kd!=='loading') continue;
+    let prev=null;for(let i=0;i<r.f.length;i+=2){const q=m.project([r.f[i],r.f[i+1]]);
+      if(prev){const ex=q.x-prev.x,ey=q.y-prev.y,l2=ex*ex+ey*ey||1,t=Math.max(0,Math.min(1,((px-prev.x)*ex+(py-prev.y)*ey)/l2)),d=Math.hypot(px-prev.x-ex*t,py-prev.y-ey*t);
+        if(d<16&&(!best||d<best.d)) best={d:d,r:r,lng:r.f[i-2]+(r.f[i]-r.f[i-2])*t,lat:r.f[i-1]+(r.f[i+1]-r.f[i-1])*t};}
+      prev=q;}}
+  if(!best||TN.Snow.driving()) return false;
+  this.noticeAt(best.lng,best.lat,'tap',best.r.id);return true;
 };
 TN.Snow.prototype.build=function(use){
   const T=this.api.scene.three,list=[],lin=c=>c.map(v=>Math.pow(v,2.2)),RED=lin(TN.SNOW_RED),GRN=lin(TN.SNOW_GREEN);   /* (the colours as drawn: sRGB to the scene's linear) */
@@ -836,7 +877,7 @@ TN.Snow.prototype.at=function(lng,lat,r){
   out.sort((a,b)=>a.d-b.d);return out;
 };
 /* a dropped pin, a searched address or arrival: the notice when the street there has loading scheduled or under way */
-TN.Snow.prototype.noticeAt=async function(lng,lat,why){
+TN.Snow.prototype.noticeAt=async function(lng,lat,why,pref){
   if(!this.enabled()||lng==null||!TN.Snow.inBox(lng,lat)) return false;
   /* never while driving or in traffic mid-route; arriving needs a stop (checked by arrWatch, and again here) */
   if(why==='arrive'?TN.Snow.speed()>=TN.SNOW_STOP:TN.Snow.driving()) return false;
@@ -845,10 +886,11 @@ TN.Snow.prototype.noticeAt=async function(lng,lat,why){
   if(why!=='arrive'&&TN.Snow.driving()) return false;
   const hit=this.at(lng,lat,40);if(!hit.length){if(why==='pin') this.hideCard();return false;}
   /* the nearest side, and the other side of the same street if it is listed too */
+  if(pref!=null){const i=hit.findIndex(h=>h.w.id===pref);if(i>0) hit.unshift(hit.splice(i,1)[0]);}
   const a=hit[0],o=hit.find(h=>h!==a&&h.w.street===a.w.street&&h.w.side!==a.w.side&&h.d<a.d+25);
   /* once per street per trip (and a street noticed over 3 hours ago may come back) */
   const key=String(a.w.street||a.w.id).toLowerCase(),now=Date.now(),t=this.seen.get(key);
-  if(t&&now-t<3*3600e3) return false;
+  if(t&&now-t<3*3600e3&&why!=='tap') return false;   /* (a tap on the curb line itself always answers) */
   this.seen.set(key,now);
   this.card(o?[a,o]:[a],why);return true;
 };
@@ -912,6 +954,6 @@ TN.Snow.prototype.placeCard=function(){
     if(pc.right>me.l&&pc.left<me.r&&pc.bottom>top&&pc.top<top+h){
       if(pc.bottom+10+h<H-96) top=pc.bottom+10;else if(pc.top-10-h>=8) top=pc.top-10-h;else top=Math.max(8,H-96-h);}}
   c.style.top=Math.round(top)+'px';
-  if(!this.mvOn){this.mvOn=true;try{this.api.map.on('move',()=>{if(this.shown&&this.shown.why==='pin') this.placeCard();});}catch(e){}}
+  if(!this.mvOn){this.mvOn=true;try{this.api.map.on('move',()=>{if(this.shown&&(this.shown.why==='pin'||this.shown.why==='tap')) this.placeCard();});}catch(e){}}
 };
 TN.Snow.prototype.hideCard=function(){if(this.el) this.el.style.display='none';this.shown=null;clearTimeout(this.hideT);};
