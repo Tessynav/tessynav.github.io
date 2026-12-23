@@ -221,7 +221,7 @@ return qrcode;})();
     if(stamp===null)return;
     if(garage){try{garage.fix(c.accuracy,c.speed);}catch(e){}}
     if(TN.habits){try{TN.habits.pos(c.longitude,c.latitude,c.speed,c.accuracy);}catch(e){}}   /* (a replay at 2x or 4x: the car moves that much faster) */
-    $('speed').innerHTML=Math.round((c.speed||0)*3.6)+' <small>km/h</small>';
+    $('speed').innerHTML=TN.speedNum((c.speed||0)*3.6)+' <small>'+TN.speedUnit()+'</small>';
     const car=track.car;
     /* status pill: the road you're on, then the GPS accuracy */
     const esc=t=>String(t).replace(/[<>&]/g,'');
@@ -654,7 +654,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       clearInterval(R.timer);clearTimeout(idleT);bar.remove();st.remove();document.body.classList.remove('tn-film');FILM_G.forEach(g=>document.body.classList.remove('tnh-'+g[0]));
       document.removeEventListener('pointerdown',wake,true);document.removeEventListener('mousemove',wake,true);
       clearInterval(routeTimer);try{if(map.getLayer('tn-replay-route')) map.removeLayer('tn-replay-route');if(map.getSource('tn-replay-route')) map.removeSource('tn-replay-route');}catch(e){} TN.replay=null;frameBody.rpCar=null;resetTrack('replay-end');restartGps();sky();
-      $('speed').innerHTML='0 <small>km/h</small>';};
+      $('speed').innerHTML='0 <small>'+TN.speedUnit()+'</small>';};
     /* the clock: recorded GPS fixes are given to the app at the moment they came in that day (times the speed) */
     let last=performance.now(),uiT=0;
     R.timer=setInterval(()=>{const now=performance.now(),dt=now-last;last=now;

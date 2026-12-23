@@ -131,7 +131,7 @@ TN.Nav.prototype.build=function(){
 TN.Nav.prototype.closeSearch=function(){this.res.style.display='none';this.input.blur();this.syncX();if(!this.addingStop) this.input.placeholder='Search a place or address';};
 TN.Nav.prototype.syncX=function(){const x=this.box&&this.box.querySelector('.x');if(x) x.style.display=this.input.value?'flex':'none';};
 TN.Nav.prototype.here=function(){const c=this.api.getCar();if(c&&c.x!=null) return TN.fromLocal(c.x,c.z);const m=this.api.map.getCenter();return [m.lng,m.lat];};
-const fmtDist=m=>m<950?(m<100?Math.max(10,Math.round(m/10)*10):Math.round(m/50)*50)+' m':(m/1000).toFixed(m<9500?1:0)+' km';
+const fmtDist=m=>TN.fmtDist(m);   /* (Dec 23: km or miles, from Settings; settings.js) */
 TN.Nav.prototype.list=function(items,msg){
   this.results=items;const R=this.res;R.style.display='block';
   const q=(this.input&&this.input.value||'').trim();
@@ -569,7 +569,7 @@ TN.Nav.prototype.fetchRouteOnce=async function(from,to){
     const via=(this.stops||[]).map(p=>{const r=TN.routeTo(p);return r[0].toFixed(6)+','+r[1].toFixed(6);});
     const G=this.api.gps?this.api.gps():null,brg=G&&G.v>2&&G.hd!=null?'&bearings='+Math.round(G.hd)+',60'+';'.repeat(via.length+1):'';
     const u='https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'+[from[0].toFixed(6)+','+from[1].toFixed(6)].concat(via,[to[0].toFixed(6)+','+to[1].toFixed(6)]).join(';')+
-      '?geometries=geojson&overview=full&steps=true&annotations=congestion,maxspeed&language='+(TN.LANG||'en')+'&voice_instructions=true&voice_units=metric'+brg+TN.avoidParam()+'&access_token='+TN.MBX;
+      '?geometries=geojson&overview=full&steps=true&annotations=congestion,maxspeed&language='+(TN.LANG||'en')+'&voice_instructions=true&voice_units='+TN.voiceUnits()+''+brg+TN.avoidParam()+'&access_token='+TN.MBX;
     const r=await fetch(u+(this.wantAlts&&!via.length?'&alternatives=true':''));if(r.ok){const j=await r.json();if(j.routes&&j.routes[0]){
       for(const q of j.routes) q.traffic=true;
       if(this.wantAlts&&!via.length){this.alts=j.routes.slice(0,3);this.wantAlts=false;}
@@ -584,7 +584,7 @@ TN.Nav.prototype.fetchVia=async function(from,via,to,rad){
   try{const G=this.api.gps?this.api.gps():null,brg=G&&G.v>2&&G.hd!=null?'&bearings='+Math.round(G.hd)+',60;;':'';
     const P=[from,via,to].map(p=>p[0].toFixed(6)+','+p[1].toFixed(6)).join(';');
     const u='https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'+P+'?geometries=geojson&overview=full&steps=true&annotations=congestion,maxspeed&language='+(TN.LANG||'en')+
-      '&voice_instructions=true&voice_units=metric&waypoints=0;2&radiuses=unlimited;'+(rad||80)+';unlimited'+brg+TN.avoidParam()+'&access_token='+TN.MBX;
+      '&voice_instructions=true&voice_units='+TN.voiceUnits()+'&waypoints=0;2&radiuses=unlimited;'+(rad||80)+';unlimited'+brg+TN.avoidParam()+'&access_token='+TN.MBX;
     const r=await fetch(u);if(!r.ok) return null;const j=await r.json();if(!j.routes||!j.routes[0]) return null;
     j.routes[0].traffic=true;return j.routes[0];}catch(e){return null;}
 };
@@ -1374,13 +1374,13 @@ TN.Nav.prototype.jamCard=function(){
   if(!el){el=document.createElement('div');el.id='tn-jam';el.className='notr';document.body.appendChild(el);
     const st=document.createElement('style');st.textContent='#tn-jam,#tn-faster{position:absolute;left:16px;bottom:120px;z-index:7;max-width:min(430px,calc(100vw - 32px));background:rgb(var(--tn-panel-rgb,24 26 30) / .95);color:var(--tn-text,#fff);border-radius:16px;padding:12px 14px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.3);border-left:5px solid #d93025}#tn-faster{border-left-color:#1e9e4a}#tn-jam .bt,#tn-faster .bt{display:flex;gap:8px;margin-top:8px}#tn-jam button,#tn-faster button{font:600 14px system-ui;padding:8px 16px;border-radius:10px;border:0;cursor:pointer}#tn-faster .bar{height:4px;border-radius:2px;background:#2f6fe4;margin-top:8px;transition:width linear}';document.head.appendChild(st);}
   const km=(J.len/1000).toFixed(1),mn=Math.max(1,Math.round(J.delay/60));
-  el.innerHTML='<b>'+(fr?'Bouchon devant':'Traffic jam ahead')+'</b><div style="opacity:.85">'+km+' km · '+(fr?'environ ':'about ')+mn+' min '+(fr?'de plus':'slower')+'</div>'+
+  el.innerHTML='<b>'+(fr?'Bouchon devant':'Traffic jam ahead')+'</b><div style="opacity:.85">'+TN.fmtDist(J.len)+' · '+(fr?'environ ':'about ')+mn+' min '+(fr?'de plus':'slower')+'</div>'+
     '<div class="bt"><button class="see" style="background:#2f6fe4;color:#fff">'+(fr?'Voir':'See it')+'</button><button class="cl" style="background:#3a3f47;color:#fff">'+(fr?'Fermer':'Close')+'</button></div>';
   el.style.display='block';
   el.querySelector('.cl').onclick=ev=>{ev.stopPropagation();el.style.display='none';};
   el.querySelector('.see').onclick=ev=>{ev.stopPropagation();el.style.display='none';this.jamShow();};
   clearTimeout(this.jamT);this.jamT=setTimeout(()=>{el.style.display='none';},20000);
-  try{if(TN.voice&&TN.voice.say) TN.voice.say((fr?'Bouchon de ':'Traffic jam ahead, ')+km.replace('.',fr?',':'.')+' km, '+(fr?'environ ':'about ')+mn+' minutes'+(fr?' de plus.':' slower.'),false);}catch(e){}
+  try{if(TN.voice&&TN.voice.say) TN.voice.say((fr?'Bouchon de ':'Traffic jam ahead, ')+(fr?km.replace('.',',')+' km':TN.sayDist(J.len))+', '+(fr?'environ ':'about ')+mn+' minutes'+(fr?' de plus.':' slower.'),false);}catch(e){}
 };
 TN.Nav.prototype.jamShow=function(){
   const J=this.jam,R=this.route,map=this.api.map;if(!J||!R||!map) return;   /* (it was this.map, which doesn't exist: See it did nothing) */
@@ -1981,7 +1981,7 @@ TN.Nav.prototype.showLimit=function(lim,kmh){
   if(TN.settings&&TN.settings.limits===false) lim=null;
   if(!lim){if(el.style.display!=='none') el.style.display='none';return;}
   el.style.display='flex';const sp=document.getElementById('speed');if(sp) el.style.setProperty('left',(sp.offsetLeft+sp.offsetWidth+12)+'px','important');   /* (Dec 23: important, as layout.js sets it; a plain value let the layout's 112 px win, over the speed) */
-  const b=el.querySelector('b');if(b.textContent!==String(lim)) b.textContent=lim;
+  const b=el.querySelector('b'),ls=TN.speedNum(lim);if(b.textContent!==String(ls)) b.textContent=ls;   /* (mph when Units is mi) */
   el.classList.toggle('over',kmh>lim+3);
 };
 /* ---------- while driving ---------- */
@@ -2223,8 +2223,8 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   if(TN.voice&&nx){const k=R.steps.indexOf(nx);
     let anns=nx.ann&&nx.ann.length?nx.ann:null;
     if(!anns){const I2=this.instr(nx),w=I2.where?' onto '+I2.where:'',t=I2.t.charAt(0).toLowerCase()+I2.t.slice(1);
-      anns=nx.type==='arrive'?[{d:300,text:'In 300 metres, '+t}]:
-        [{d:400,text:'In 400 metres, '+t+w},{d:150,text:'In 150 metres, '+t+w},{d:30,text:I2.t+w}];}
+      anns=nx.type==='arrive'?[{d:300,text:'In '+TN.sayDist(300)+', '+t}]:
+        [{d:400,text:'In '+TN.sayDist(400)+', '+t+w},{d:150,text:'In '+TN.sayDist(150)+', '+t+w},{d:30,text:I2.t+w}];}
     let due=null;for(const an of anns){const key=k+':'+an.d;if(this.said.has(key)) continue;if(dNext<=an.d+5){this.said.add(key);due=an;}}
     /* (only the latest one due is spoken, so nothing piles up after a pause) */
     if(due&&dNext>-10&&!(due.d>dNext+250)){const lastD=Math.min(...anns.map(x=>x.d));let tx=due.text;

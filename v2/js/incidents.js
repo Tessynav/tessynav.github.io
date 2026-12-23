@@ -293,9 +293,9 @@ TN.Incidents.prototype.show=function(it,d,tapped){
   if(this.alertFor!==it.id){this.joke=(TN.ROCCO_JOKES[it.sev===3?'stand':it.kind]||TN.ROCCO_JOKES.unknown);this.joke=this.joke[Math.floor(Math.random()*this.joke.length)];this.alertFor=it.id;
     /* said once per incident, when it first comes up ahead */
     if(!tapped&&TN.voice&&d!=null&&!(this.spoken||(this.spoken=new Set())).has(it.id)){this.spoken.add(it.id);
-      TN.voice.say((it.user?(it.title||TN.ROCCO_TITLE[it.kind])+' reported':(it.title||TN.ROCCO_TITLE[it.kind]))+' ahead, '+(d<950?Math.round(d/50)*50+' metres':(d/1000).toFixed(1)+' kilometres'));}}
-  const dist=d==null?'':' \u00b7 '+(d<950?Math.round(d/50)*50+' m':(d/1000).toFixed(1)+' km');
-  const jamInfo=it.kind==='jam'?[(it.delay>=60?'+'+Math.round(it.delay/60)+' min':''),(it.len?(it.len<950?Math.round(it.len/50)*50+' m':(it.len/1000).toFixed(1)+' km')+' long':'')].filter(Boolean).join(' \u00b7 '):'';
+      TN.alertSay((it.user?(it.title||TN.ROCCO_TITLE[it.kind])+' reported':(it.title||TN.ROCCO_TITLE[it.kind]))+' ahead, '+TN.sayDist(d));}}
+  const dist=d==null?'':' \u00b7 '+TN.fmtDist(Math.max(50,d));
+  const jamInfo=it.kind==='jam'?[(it.delay>=60?'+'+Math.round(it.delay/60)+' min':''),(it.len?TN.fmtDist(it.len)+' long':'')].filter(Boolean).join(' \u00b7 '):'';
   const detail=[jamInfo,it.kind==='jam'?'':it.desc,it.road,it.from&&it.to?it.from+' \u2192 '+it.to:it.from].filter(Boolean).join(' \u00b7 ');
   const who=it.user?'Reported by a driver \u00b7 '+Math.max(1,Math.round((Date.now()-it.t)/60000))+' min ago'+(it.up?' \u00b7 '+it.up+' confirmed':''):'';
   const canVote=it.user&&!it.mine&&!this.reports.voted.has(it.id)&&(d==null||d<500);
@@ -353,7 +353,7 @@ TN.Incidents.prototype.update=function(car,lng,lat){
     life.set(a.it.id,L);
     showIt=now-L.first<8000||(L.near&&now-L.near<6000);}
   if(am&&TN.voice&&!(this.spoken||(this.spoken=new Set())).has(am.it.id)){this.spoken.add(am.it.id);
-    TN.voice.say('Moderate traffic ahead, '+(am.d<950?Math.round(am.d/50)*50+' metres':(am.d/1000).toFixed(1)+' kilometres'));}
+    TN.alertSay('Moderate traffic ahead, '+TN.sayDist(am.d));}
   if(showIt) this.show(a.it,a.d,false);else if(this.card&&this.card.style.display!=='none') this.hide();
   /* the map badges: every 2 s, the ones within 4 km (and ahead of the car while following it) */
   if(now-(this.mkT||0)>2000){this.mkT=now;this.drawMarkers();}
@@ -431,7 +431,7 @@ TN.Incidents.prototype.radarPill=function(r){
       'body.tn-film.tnh-ui #tn-radar,body.tn-reporting #tn-radar{visibility:hidden}';
     document.head.appendChild(st);}
   if(!r||r.d==null){if(p.style.display!=='none') p.style.display='none';this.radH='';return;}
-  const tr=x=>TN.tr?TN.tr(x):x,d=r.d,dist=d<950?Math.max(50,Math.round(d/50)*50)+' m':(d/1000).toFixed(1)+' km';
+  const tr=x=>TN.tr?TN.tr(x):x,d=r.d,dist=TN.fmtDist(Math.max(50,d));
   const h='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"><rect x="2.5" y="7" width="13" height="10" rx="2"/><path d="M15.5 10.5l6-3.5v10l-6-3.5"/></svg><span>'+TN.esc(tr(TN.RADAR_KINDS[r.it.kind]||'Speed camera'))+' \u00b7 <i style="font-style:normal;text-transform:none">'+dist+'</i></span>';
   if(this.radH!==h){this.radH=h;p.innerHTML=h;}
   p.classList.toggle('near',d<250);

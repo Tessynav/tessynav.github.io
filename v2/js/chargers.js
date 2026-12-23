@@ -40,6 +40,7 @@ TN.Chargers.prototype.wanted=function(){
   const out=[];
   for(const s of this.list){
     if(s.kind==='sc'?!on:!dc) continue;
+    if(S.chgKw==='150'&&!(s.kw>=150)) continue;   /* (Dec 23: Charger filter 150 kW+ only, for road trips) */
     const d=km(s.ll,[c.lng,c.lat]);s._d=d;
     /* (while driving only close ones: in the low street view a far charger sits on the horizon at full size,
        looking as if it were right there, and seems to follow you) */
@@ -81,7 +82,7 @@ TN.Chargers.prototype.show=function(s){
   const d=this.distKm(s),nav=this.api.nav,routing=!!(nav&&nav.active);
   const info=[s.kind==='sc'?'Tesla Supercharger':(s.net||'Fast charger')];
   if(s.stalls) info.push(s.stalls+' stalls');if(s.kw) info.push('up to '+s.kw+' kW');
-  if(d!=null) info.push(d<10?d.toFixed(1)+' km':Math.round(d)+' km');
+  if(d!=null) info.push(TN.fmtDist?TN.fmtDist(d*1000):(d<10?d.toFixed(1)+' km':Math.round(d)+' km'));
   c.innerHTML='<div class="n">'+esc(s.name)+'</div><div class="s">'+info.map(esc).join(' \u00b7 ')+'</div>'+
     '<div class="row"><button class="go">'+(routing?'Add as a stop':'Go')+'</button><button class="x">Close</button></div>';
   c.style.display='block';

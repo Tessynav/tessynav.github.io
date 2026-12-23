@@ -535,7 +535,7 @@ TN.DropPin.prototype.show=function(lng,lat,p,poi){
   const c=this.card;c.classList.add('on');
   c.querySelector('.nm').textContent=poi||'\u2026';
   const d=TN.nav&&TN.nav.here?TN.distLL(TN.nav.here(),[lng,lat]):null;
-  c.querySelector('.ll').textContent=lat.toFixed(5)+', '+lng.toFixed(5)+(d!=null?' \u00b7 '+(d<1000?Math.round(d/10)*10+' m':(d/1000).toFixed(d<10000?1:0)+' km')+' away':'');
+  c.querySelector('.ll').textContent=lat.toFixed(5)+', '+lng.toFixed(5)+(d!=null?' \u00b7 '+TN.fmtDist(d)+' away':'');
   this.syncSave();
   if(moved){c.classList.add('glide');clearTimeout(this.gt);this.gt=setTimeout(()=>c.classList.remove('glide'),320);}
   this.place();

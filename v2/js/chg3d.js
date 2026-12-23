@@ -70,7 +70,7 @@ TN.Chg3D.prototype.update=function(dt,cx,cz){
   /* (the same switches as the map pins: Superchargers unless turned off, other fast chargers when turned on) */
   const S=TN.settings||{},sc=S.chargers!==false,dc=!!S.fastdc;
   const ll=TN.fromLocal(cx,cz),near=[];
-  for(const c of C.list){if(c.kind==='sc'?!sc:!dc) continue;if(Math.abs(c.ll[1]-ll[1])>0.011||Math.abs(c.ll[0]-ll[0])>0.016) continue;
+  for(const c of C.list){if(c.kind==='sc'?!sc:!dc) continue;if(S.chgKw==='150'&&!(c.kw>=150)) continue;if(Math.abs(c.ll[1]-ll[1])>0.011||Math.abs(c.ll[0]-ll[0])>0.016) continue;
     const q=TN.toLocal(c.ll[0],c.ll[1]),d=Math.hypot(q[0]-cx,q[1]-cz);if(d<700) near.push([d,c,q]);}
   near.sort((a,b)=>a[0]-b[0]);const keep=new Set(near.slice(0,6).map(n=>n[1].id));
   for(const k of [...this.built.keys()]) if(!keep.has(k)) this.drop(k);

@@ -124,7 +124,7 @@ TN.CAR_NAMES={model3:'Model 3',modely:'Model Y',models:'Model S',modelx:'Model X
 TN.applyCar=function(){
   const a=TN.tesla&&TN.tesla.load(),c=a&&a.cfg;if(!c) return;
   TN.carInfo={model:TN.CAR_NAMES[c.car_type]||c.car_type||'',color:String(c.exterior_color||'').replace(/([a-z])([A-Z])/g,'$1 $2'),trim:c.trim_badging||''};
-  const hex=TN.CAR_PAINT[c.exterior_color];if(hex!=null&&TN.paintMat) TN.paintMat.color.setHex(hex);
+  if(TN.carLook) TN.carLook();else{const hex=TN.CAR_PAINT[c.exterior_color];if(hex!=null&&TN.paintMat) TN.paintMat.color.setHex(hex);}   /* (Dec 23: the model and paint chosen in Settings win; Auto follows this car) */
 };
 TN.Tesla.prototype.config=async function(){
   const a=this.load();if(!a||!a.refresh) return;if(a.cfg&&Date.now()-(a.cfgT||0)<7*864e5){TN.applyCar();return;}   /* (once a week at most) */

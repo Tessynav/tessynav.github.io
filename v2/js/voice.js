@@ -46,13 +46,13 @@ TN.Voice.prototype.say=function(text,urgent,turn){
   if(!this.on()||!text) return;
   text=text.charAt(0).toUpperCase()+text.slice(1);
   if(urgent) this.q=[];
-  this.q.push(turn?{t:text,chime:true}:text);if(this.q.length>3) this.q.shift();
+  this.q.push(turn?{t:text,chime:turn}:text);if(this.q.length>3) this.q.shift();
   if(!this.busy) this.next();
 };
 TN.Voice.prototype.next=function(){
   let t=this.q.shift();if(!t){this.busy=false;return;}
   /* (the chime, when on, only right before the instruction at the turn itself) */
-  if(typeof t==='object'){const tt=t.t;if(t.chime&&TN.settings&&TN.settings.chime){this.busy=true;this.chime(()=>{this.q.unshift(tt);this.next();});return;}t=tt;}
+  if(typeof t==='object'){const tt=t.t;if(t.chime&&(t.chime==='alert'||TN.settings&&TN.settings.chime)){this.busy=true;this.chime(()=>{this.q.unshift(tt);this.next();});return;}t=tt;}
   this.busy=true;this.last=t;
   const done=()=>{this.busy=false;setTimeout(()=>this.next(),150);};
   const v=this.englishVoice();

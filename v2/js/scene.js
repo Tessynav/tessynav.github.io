@@ -441,7 +441,8 @@ TN.Scene.prototype.loadCar=async function(){
   const tmp=new THREE.Mesh(new THREE.BoxGeometry(1.85,1.4,4.7),new THREE.MeshStandardMaterial({color:0x3a3d42,roughness:0.4,metalness:0.5}));
   tmp.position.y=0.7;root.add(tmp);
   try{
-    const r=await fetch('../model3.glb');if(!r.ok) throw new Error('model3.glb not found');
+    const mk=TN.carModelKey(),url=TN.CAR_GLB[mk]||TN.CAR_GLB.model3;this.carGlb=url;this.carOwn=!!TN.CAR_GLB[mk]&&mk!=='model3';
+    const r=await fetch(url);if(!r.ok) throw new Error(url+' not found');
     const buf=await r.arrayBuffer(),dv=new DataView(buf);
     let off=12,j=null,bin=null;
     while(off+8<=buf.byteLength){
@@ -475,11 +476,40 @@ TN.Scene.prototype.loadCar=async function(){
         else{mesh.applyMatrix4(M);body.add(mesh);}
       }
     }
-    root.remove(tmp);root.add(body);root.add(wheelsG);
+    root.remove(tmp);root.add(body);root.add(wheelsG);this.wheels3d=wheelsG;
     root.traverse(o=>{if(o.isMesh) o.renderOrder=50;});   /* (Dec 22, Tesla) the car draws after the blue line (34-36), cleanly on top of it */
     this.addBrakeGlow(body);
     this.addSilhouette(body);
+    this.setCarLook(true);
   }catch(e){console.warn('car model',e.message);}
+};
+/* (Dec 23) My Tesla vehicle and paint, from Settings -> Appearance & Map. A model with its own file listed in TN.CAR_GLB would be
+   loaded; until then the Model 3 is reshaped to the chosen car's proportions (width, height, length; wheels follow): Model Y and X
+   taller SUVs, S and X longer and wider, the Cybertruck big, faceted and brushed stainless. 'auto' = the connected Tesla's model. */
+TN.CAR_GLB={model3:'../model3.glb'};
+TN.CAR_SHAPE={model3:[1,1,1],modely:[1.02,1.13,1.01],models:[1.04,0.97,1.07],modelx:[1.06,1.16,1.07],cybertruck:[1.1,1.24,1.2]};
+TN.CAR_SWATCH={white:0xe6e6e2,black:0x141518,grey:0x5b6067,blue:0x1d3b70,red:0xa3161f};
+TN.carModelKey=function(){const s=TN.settings||{};let k=s.carModel||'auto';
+  if(k==='auto'){let c=null;try{const a=TN.tesla&&TN.tesla.load();c=a&&a.cfg;}catch(e){}k=(c&&c.car_type)||'model3';}
+  return TN.CAR_SHAPE[k]?k:'model3';};
+TN.carPaintHex=function(){const s=TN.settings||{};if(TN.CAR_SWATCH[s.carColor]!=null) return TN.CAR_SWATCH[s.carColor];
+  if(TN.carModelKey()==='cybertruck') return 0xc9cdd1;
+  let c=null;try{const a=TN.tesla&&TN.tesla.load();c=a&&a.cfg;}catch(e){}
+  const h=c&&TN.CAR_PAINT&&TN.CAR_PAINT[c.exterior_color];return h!=null?h:0x60656c;};
+TN.carLook=function(){try{const sc=TN.sceneInst;if(sc) sc.setCarLook();}catch(e){}};
+TN.Scene.prototype.setCarLook=function(now){
+  TN.sceneInst=this;const k=TN.carModelKey(),pm=TN.paintMat;
+  if(pm){const ct=k==='cybertruck'&&TN.CAR_SWATCH[(TN.settings||{}).carColor]==null;
+    pm.color.setHex(TN.carPaintHex());pm.metalness=ct?0.62:0.5;pm.roughness=ct?0.42:0.34;
+    if(pm.flatShading!==(k==='cybertruck')){pm.flatShading=k==='cybertruck';pm.needsUpdate=true;}}
+  const want=TN.CAR_GLB[k]||TN.CAR_GLB.model3;if(this.carGlb&&want!==this.carGlb&&this.car3d&&!this.carSwap){this.carSwap=true;const old=this.car3d,par=old.parent;   /* (a model with its own file: loaded in place of the current car) */
+    this.wheels=[];this.body3d=null;this.loadCar().then(()=>{this.carSwap=false;const nw=this.car3d;if(par){nw.position.copy(old.position);nw.rotation.copy(old.rotation);nw.scale.copy(old.scale);nw.visible=old.visible;par.remove(old);par.add(nw);}});return;}
+  const to=this.carOwn?[1,1,1]:TN.CAR_SHAPE[k],B=this.body3d,W=this.wheels3d;if(!B) return;
+  const from=[B.scale.x,B.scale.y,B.scale.z],t0=performance.now(),D=now?0:650;
+  const step=()=>{const u=D?Math.min(1,(performance.now()-t0)/D):1,e=u*u*(3-2*u);
+    const v=from.map((f,i)=>f+(to[i]-f)*e);B.scale.set(v[0],v[1],v[2]);if(W) W.scale.set(v[0],v[1],v[2]);
+    try{this.map.triggerRepaint();}catch(x){}if(u<1) requestAnimationFrame(step);};
+  step();
 };
 /* ---------- (Dec 22) the dropped pin: tap anywhere on the map ----------
    pickAt: what a tap at screen point (px,py) lands on, in the 3D world. A ray from the camera through that point: the first of our
@@ -872,7 +902,7 @@ TN.Scene.prototype.carMat0=function(md){
   const pbr=md.pbrMetallicRoughness||{},c=pbr.baseColorFactor||[0.5,0.5,0.5,1],name=md.name||'';
   /* Tessy's real colour: Stealth Grey, a medium blue-grey with a soft metallic shine */
   if(name==='paint'){const m=new THREE.MeshStandardMaterial({color:0x60656c,metalness:0.5,roughness:0.34,side:THREE.DoubleSide});
-    TN.paintMat=m;setTimeout(()=>{try{TN.applyCar&&TN.applyCar();}catch(e){}},0);return m;}   /* (the connected Tesla's real colour, when known) */
+    TN.paintMat=m;setTimeout(()=>{try{TN.applyCar&&TN.applyCar();TN.carLook();}catch(e){}},0);return m;}   /* (the paint chosen in Settings, else the connected Tesla's real colour) */
   if(name==='glass') return new THREE.MeshStandardMaterial({color:0x0b0d10,metalness:0.2,roughness:0.08,side:THREE.DoubleSide});
   if(name==='tail'){const m=new THREE.MeshStandardMaterial({color:0x7a0d10,emissive:0x5a0000,roughness:0.3});(this.tails=this.tails||[]).push(m);return m;}
   return new THREE.MeshStandardMaterial({color:new THREE.Color(c[0],c[1],c[2]),metalness:pbr.metallicFactor!=null?pbr.metallicFactor:0.2,
@@ -1335,7 +1365,7 @@ TN.NIGHTCOL={'#c2c3b6':'#3a3f48','#c8c7bb':'#3d424b','#2f9fd6':'#0e2a44','#3f9a3
    the sky deep indigo with a soft violet glow over the city on the horizon, the ground, grass and water in cool blue
    tones, roads blue-grey and the lane paint a softer white, so night driving is easier on the eyes and everything still
    reads clearly. Settings -> Map and view -> Night look: Soft (default) or Classic. */
-TN.SOFTNIGHT=(()=>{try{return (JSON.parse(localStorage.getItem('tn2_settings')||'{}').nightLook||'soft')!=='classic';}catch(e){return true;}})();
+TN.SOFTNIGHT=true;   /* (Dec 23: the soft night is always on; the Night look choice left Settings) */
 if(TN.SOFTNIGHT) Object.assign(TN.NIGHTCOL,{'#c2c3b6':'#3d4058','#c8c7bb':'#41445c','#2f9fd6':'#1a3866','#3f9a3a':'#1c3240','#5dbb44':'#203a46',
   '#6cc24a':'#233d48','#e6d39b':'#4a4858'});
 TN.NIGHTFAR=TN.SOFTNIGHT?'#5c5f80':'#4e5463';

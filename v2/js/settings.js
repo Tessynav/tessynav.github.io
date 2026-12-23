@@ -1,28 +1,47 @@
-/* MapKoon v2 — settings.js (v62 Nov 25: Normal text size by default; v49, Nov 22: two panes, sections on the left (option B); v2: test update for the update dot; v30: the update dot explained at the top of Settings; v31: voice volume and turn chime)
-   The settings menu (gear button): switch looks on and off, choose the time of day (auto, day, night), set how dark
-   night gets, the opening animation, the Record button, and the version/update check.
-   (Nov 25) Text size (Small / Normal / Large) and Developer mode (7 taps on the version) in Account.
-   Choices are remembered in this browser and apply instantly. Address switches like ?trees=0 still work. */
+/* MapKoon v2 — settings.js (v68 Dec 23: four sections: Navigation & Alerts, Appearance & Map, 3D World & Seasons, Account & System;
+   My Tesla vehicle (model cards + paint swatches, the 3D car follows), Units km/mi, Alert style, Charger filter 150 kW+; the route-glue,
+   sun-lit walls, street light glow, welcome flight, night look and see-through switches left the menu: always on, as recommended.
+   v62 Nov 25: Normal text size by default; v49, Nov 22: two panes, sections on the left)
+   The settings menu (Rocco button). Choices are remembered in this browser and apply instantly. Address switches like ?trees=0 still work. */
 var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.ACCOUNT_URL=new URL('../account.html',location.href).href;   /* (the MapKoon website's Account page; mapkoon.com once the domain is set up) */
-TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glueRoute:false,glueAll:false,glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn:false,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false};
-TN.loadSettings=function(){let s={};try{s=JSON.parse(localStorage.getItem('tn2_settings')||'{}')||{};}catch(e){}return Object.assign({},TN.SETDEF,s);};
+TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn:false,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
+  carModel:'auto',carColor:'',units:'km',alertStyle:'voice'};
+/* (Dec 23) switches that left the menu: always at these values (an old saved choice is dropped, so nobody stays stuck on it) */
+TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'always',nightLook:'soft'};
+TN.loadSettings=function(){let s={};try{s=JSON.parse(localStorage.getItem('tn2_settings')||'{}')||{};}catch(e){}
+  let ch=false;for(const k of Object.keys(TN.SETFIXED).concat(['glueRoute','glueAll'])) if(k in s){delete s[k];ch=true;}
+  if(ch){try{localStorage.setItem('tn2_settings',JSON.stringify(s));}catch(e){}}
+  return Object.assign({},TN.SETDEF,s,TN.SETFIXED);};
 TN.settings=TN.loadSettings();
-/* (Nov 25, trip 13:59: the car and the line drifted apart and the line swung across the road after a roundabout)
-   the car now rides on the blue line all the time while navigating (a new setting, so it starts on for everyone) */
-/* (Nov 25 evening) now that the line runs along OUR road (nav.js fitRange), keeping the car on it keeps the car on the
-   road: measured on the 14:40 and 17:10 drives, the car went from 0.4-2.2 m off the road to 0-0.2 m. On for everyone. */
-TN.glueAll=function(){return !(TN.settings&&TN.settings.glue3===false);};
+/* the car rides on the blue line all the time while navigating (smooth centreline locking, always on) */
+TN.glueAll=function(){return true;};
+/* (Dec 23) units: km (metres) or mi (feet), for the speed, the limit sign, distances and the spoken turns */
+TN.isMi=function(){return (TN.settings&&TN.settings.units)==='mi';};
+TN.fmtDist=function(m){m=+m||0;
+  if(!TN.isMi()) return m<950?(m<100?Math.max(10,Math.round(m/10)*10):Math.round(m/50)*50)+' m':(m/1000).toFixed(m<9500?1:0)+' km';
+  const ft=m*3.28084;if(ft<500) return (ft<100?Math.max(10,Math.round(ft/10)*10):Math.round(ft/50)*50)+' ft';
+  const mi=m/1609.344;return mi.toFixed(mi<9.5?1:0)+' mi';};
+TN.sayDist=function(m){m=+m||0;
+  if(!TN.isMi()) return m<950?Math.max(50,Math.round(m/50)*50)+' metres':(m/1000).toFixed(1)+' kilometres';
+  const ft=m*3.28084;if(ft<1000) return Math.max(50,Math.round(ft/50)*50)+' feet';
+  const mi=m/1609.344;return mi<0.35?'a quarter mile':mi<0.65?'half a mile':mi.toFixed(1)+' miles';};
+TN.voiceUnits=function(){return TN.isMi()?'imperial':'metric';};
+TN.speedNum=function(kmh){return Math.round(TN.isMi()?kmh/1.609344:kmh);};
+TN.speedUnit=function(){return TN.isMi()?'mph':'km/h';};
+/* (Dec 23) Alert style for speed cameras and road hazards: voice + chime, chime only, or on screen only */
+TN.alertSay=function(text){const V=TN.voice,st=(TN.settings&&TN.settings.alertStyle)||'voice';if(!V||st==='visual') return;
+  if(st==='chime'){try{if(V.unlock) V.unlock();V.chime(()=>{});}catch(e){}return;}
+  V.say(text,false,'alert');};
 
 TN.Settings=function(m){
   this.m=m;this.s=TN.settings;this.panel=null;
 };
-TN.Settings.prototype.save=function(){try{localStorage.setItem('tn2_settings',JSON.stringify(this.s));}catch(e){}};
+TN.Settings.prototype.save=function(){const o=Object.assign({},this.s);for(const k in TN.SETFIXED) delete o[k];try{localStorage.setItem('tn2_settings',JSON.stringify(o));}catch(e){}};
 TN.Settings.prototype.set=function(k,v){this.s[k]=v;TN.settings=this.s;this.save();this.apply(k);
   /* the language: only when you change it, the app restarts in the new language (never at startup: if the
      translator file were missing or wrong, that used to restart the app again and again) */
-  if(k==='nightLook') setTimeout(()=>location.replace(location.pathname+'?r='+Date.now()),350);   /* (the night look: on restart) */
   if(k==='uiSize2') setTimeout(()=>location.replace(location.pathname+'?r='+Date.now()),350);   /* (the text size: on restart) */
   if(k==='dev'&&typeof document!=='undefined') document.body.classList.toggle('tn-dev',!!v);
   if(k==='layout') setTimeout(()=>location.replace(location.pathname+'?r='+Date.now()),350);   /* (the screen layout: on restart) */
@@ -73,7 +92,9 @@ TN.Settings.prototype.apply=function(k){
     if(k==='theme'){const nt=()=>{const sc2=this.m.scene;return sc2?(sc2.night||0)>0.5:false;};TN.applyTheme(TN.proTheme(),nt());
       /* (the Tesla theme follows the map's day and night: checked every few seconds) */
       if(!this.themeT) this.themeT=setInterval(()=>{const th=TN.proTheme();if(th==='tesla'||th!==TN._themeKey) TN.applyTheme(th,nt());},4000);}
-    if((k==='chargers'||k==='fastdc')&&TN.chargers){TN.chargers.clear();TN.chargers.draw(true);}
+    if((k==='chargers'||k==='fastdc'||k==='chgKw')&&TN.chargers){TN.chargers.clear();TN.chargers.draw(true);}
+    if(k==='chgKw'&&m.chg3d&&m.chg3d.clear){m.chg3d.clear();m.chg3d.t=0;}
+    if((k==='carModel'||k==='carColor')&&TN.carLook) TN.carLook();
     if(k==='record'){for(const id of ['rec','trips']){const b=document.getElementById(id);if(b) b.style.display=s.record?'':'none';}}
     if(k==='glass') document.body.classList.toggle('tn-glass',!!s.glass);   /* (see-through panels) */
     if(k==='zoombtns'){for(const id of ['zin','zout']){const b=document.getElementById(id);if(b) b.style.display=s.zoombtns?'':'none';}}
@@ -85,8 +106,8 @@ TN.Settings.prototype.applyAll=function(){for(const k in TN.SETDEF) this.apply(k
 TN.Settings.prototype.build=function(){
   const st=document.createElement('style');
   st.textContent='#tn-gear{right:16px;top:16px;width:50px;height:50px;padding:0;font-size:26px;display:flex;align-items:center;justify-content:center}'+
-  '#tn-set{position:absolute;right:16px;top:72px;width:min(640px,calc(100vw - 32px));height:min(560px,calc(100% - 140px));overflow:hidden;background:rgb(var(--tn-panel-rgb) / .97);border-radius:18px;padding:0;color:var(--tn-text);font:15px system-ui,sans-serif;z-index:11;display:none;box-shadow:0 14px 40px rgba(0,0,0,.35)}'+
-  '#tn-set .rail{width:178px;flex:none;background:rgba(0,0,0,.18);padding:14px 10px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;overflow-y:auto}'+
+  '#tn-set{position:absolute;right:16px;top:72px;width:min(680px,calc(100vw - 32px));height:min(580px,calc(100% - 140px));overflow:hidden;background:rgb(var(--tn-panel-rgb) / .97);border-radius:18px;padding:0;color:var(--tn-text);font:15px system-ui,sans-serif;z-index:11;display:none;box-shadow:0 14px 40px rgba(0,0,0,.35)}'+
+  '#tn-set .rail{width:196px;flex:none;background:rgba(0,0,0,.18);padding:14px 10px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;overflow-y:auto}'+
   '#tn-set .rh{display:flex;align-items:center;gap:8px;padding:0 6px 10px;font-size:19px;font-weight:700}#tn-set .rh .tn-rocco{display:block}'+
   '#tn-set .tab{display:flex;align-items:center;gap:12px;border:0;background:transparent;color:var(--tn-text);font:500 16px system-ui,sans-serif;text-align:left;padding:12px 10px;border-radius:12px;cursor:pointer;opacity:.85}'+
   '#tn-set .tab svg{flex:none}#tn-set .tab.on{background:var(--tn-accent);color:var(--tn-on-accent);opacity:1;font-weight:600}#tn-set .tab.on svg{stroke:currentColor}#tn-set .tab.adv{margin-top:auto;font-size:15px;opacity:.7}'+
@@ -108,42 +129,57 @@ TN.Settings.prototype.build=function(){
   '#tn-acct{display:flex;align-items:center;gap:12px;margin:8px 0 6px;padding:12px;border-radius:14px;background:rgba(255,255,255,.05);border:1px solid var(--tn-line);cursor:pointer}#tn-acct .av{width:44px;height:44px;border-radius:12px;background:var(--tn-accent);color:var(--tn-on-accent);display:grid;place-items:center;font:700 20px system-ui,sans-serif;flex:none}'+
   '#tn-acct .nm{flex:1;min-width:0}#tn-acct .nm b{display:block;font-size:17px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tn-acct .nm span{font-size:12px;color:var(--tn-sub)}#tn-acct .mg{flex:none;border:1px solid var(--tn-off);background:transparent;color:var(--tn-text);border-radius:10px;padding:8px 12px;font:600 14px system-ui,sans-serif;cursor:pointer}'+
   '#tn-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 6px}#tn-chips .chip{font-size:12px;padding:4px 9px;border-radius:99px;border:1px solid var(--tn-line);color:var(--tn-sub)}#tn-chips .chip.ok{color:var(--tn-text)}'+
-  '#tn-set input[type=range]{width:100%;accent-color:var(--tn-accent)}#tn-set .lbls{display:flex;justify-content:space-between;font-size:11px;color:var(--tn-sub)}#tn-set .lnk{cursor:pointer;color:var(--tn-link)}';
+  '#tn-carprev{display:flex;align-items:center;gap:14px;padding:6px 2px 2px}#tn-carprev svg{width:150px;flex:none}#tn-carprev b{display:block;font-size:17px}#tn-carprev span{font-size:12px;color:var(--tn-sub)}'+'#tn-cars{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 4px}#tn-cars .car{border-radius:12px;background:var(--tn-btn);padding:8px 6px 7px;text-align:center;cursor:pointer;border:2px solid transparent;min-width:0;box-sizing:border-box}#tn-cars .car.on{border-color:var(--tn-accent)}'+'#tn-cars .car svg{display:block}#tn-cars .car b{display:block;font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}#tn-cars .car span{display:block;font-size:11px;color:var(--tn-sub)}'+'#tn-paints{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 6px}#tn-paints .pnt{display:flex;flex-direction:column;align-items:center;gap:5px;width:58px;cursor:pointer}'+'#tn-paints .pnt i{width:38px;height:38px;border-radius:50%;background-image:radial-gradient(circle at 34% 28%,rgba(255,255,255,.8),rgba(255,255,255,.12) 38%,transparent 55%),linear-gradient(160deg,transparent 50%,rgba(0,0,0,.35));box-shadow:0 0 0 1px rgba(255,255,255,.2),0 2px 6px rgba(0,0,0,.4)}'+'#tn-paints .pnt.on i{box-shadow:0 0 0 2px rgb(var(--tn-panel-rgb)),0 0 0 4px var(--tn-accent)}#tn-paints .pnt span{font-size:11px;color:var(--tn-sub);text-align:center;line-height:1.2}#tn-paints .pnt.on span{color:var(--tn-text);font-weight:600}'+'@media (max-width:700px){#tn-cars{grid-template-columns:repeat(2,minmax(0,1fr))}#tn-carprev svg{width:120px}#tn-set .tab{white-space:nowrap}#tn-set .rail{scrollbar-width:none}#tn-set .rail::-webkit-scrollbar{display:none}}'+'#tn-set input[type=range]{width:100%;margin:6px 0 2px;box-sizing:border-box;accent-color:var(--tn-accent)}#tn-set .lbls{display:flex;justify-content:space-between;font-size:11px;color:var(--tn-sub)}#tn-set .lnk{cursor:pointer;color:var(--tn-link)}';
   document.head.appendChild(st);
   const g=document.createElement('button');g.id='tn-gear';g.className='hud';g.setAttribute('aria-label','Settings');if(TN.roccoSVG) g.innerHTML=TN.roccoSVG(38);else g.textContent='\u2699';   /* (Rocco is the settings button) */document.body.appendChild(g);
   const p=document.createElement('div');p.id='tn-set';document.body.appendChild(p);this.panel=p;
   const tog=(k,label,sub)=>'<div class="r"><div>'+label+(sub?'<div class="sub">'+sub+'</div>':'')+'</div><div class="t'+(this.s[k]?'':' off')+'" data-k="'+k+'"></div></div>';
-  /* organised like phone settings: a short main page of categories (each with a one-line summary of what's on);
-     tapping one opens its page, with a back arrow */
+  /* (Dec 23) four sections, driver first: Navigation & Alerts, Appearance & Map, 3D World & Seasons, Account & System */
   const I=(d,c)=>'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="'+(c||'#7fd3c8')+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
-  const ICN={nav:I('<path d="M12 2l7 19-7-4-7 4z"/>'),car:I('<path d="M5 16l1.5-5h11L19 16"/><rect x="3.5" y="16" width="17" height="4" rx="1.5"/><circle cx="7.5" cy="20" r="1.2"/><circle cx="16.5" cy="20" r="1.2"/>'),
-    alert:I('<path d="M12 3l9.5 17h-19z"/><path d="M12 10v4M12 17v.5"/>'),map:I('<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>'),
-    look:I('<path d="M3 21V10l6-4 6 4v11"/><path d="M15 21V14h6v7"/><path d="M7 21v-5h4v5"/>'),acct:I('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>'),app:I('<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/>')};
-  const S=this.s,on=k=>!!S[k],list=a=>a.filter(Boolean).join(' \u00b7 ')||'Standard';
+  const ICN={nav:I('<path d="M12 2l7 19-7-4-7 4z"/>'),map:I('<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>'),
+    look:I('<path d="M3 21V10l6-4 6 4v11"/><path d="M15 21V14h6v7"/><path d="M7 21v-5h4v5"/>'),app:I('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>')};
+  const S=this.s;
+  /* a choice row: label (and a line under it), then the choices; full: the choices on their own line, sharing the width */
+  const seg=(k,label,sub,opts,full)=>'<div class="r"'+(full?' style="flex-wrap:wrap;row-gap:8px"':'')+'><div'+(full?' style="flex:1 1 100%"':'')+'>'+label+(sub?'<div class="sub">'+sub+'</div>':'')+'</div>'+
+    '<div class="seg" data-k="'+k+'"'+(full?' style="flex:1 1 100%;display:flex"':'')+'>'+opts.map(([v,l])=>'<span data-v="'+v+'"'+(full?' style="flex:1;text-align:center"':'')+'>'+l+'</span>').join('')+'</div></div>';
   const CATS=[
-    {id:'nav',t:'Driving',sum:()=>list([on('voice')?'Voice on':'Voice off',on('avoidToll')&&'no tolls',on('avoidHwy')&&'no highways',on('avoidFerry')&&'no ferries',on('avoidUnpaved')&&'no unpaved']),
-     html:()=>'<div class="h">GUIDANCE</div>'+tog('voice','Voice instructions','Spoken turns, arrival and alerts')+'<div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Voice volume<div class="sub">Louder than the music, without crackling</div></div><div class="seg" data-k="voiceVol" style="flex:1 1 100%;display:flex"><span data-v="normal" style="flex:1;text-align:center">Normal</span><span data-v="loud" style="flex:1;text-align:center">Loud</span><span data-v="xloud" style="flex:1;text-align:center">Extra loud</span></div></div>'+tog('chime','Chime before turns','A soft two-note sound just before each turn, only at the turn itself')+tog('arrows','Turn arrows on the road','White arrows on the route line before your next turn')+tog('arTurn','Floating turn arrows','Glowing arrows in the air at your next turn, seen through buildings, from 450 m before it')+tog('birdseye','Bird\u2019s-eye view at exits','The camera rises before exits (instead of the drawing in the bar)')+
-       '<div class="h">ROUTE PREFERENCES</div><div class="sub" style="margin-bottom:2px">For your next route</div>'+'<div class="chips">'+[['avoidToll','No tolls'],['avoidHwy','No highways'],['avoidFerry','No ferries'],['avoidUnpaved','No unpaved roads']].map(([k,l])=>'<span class="ch'+(this.s[k]?' on':'')+'" data-k="'+k+'">'+l+'</span>').join('')+'</div>'+'<div class="h">LEARNING</div>'+tog('habits','Learn my usual routes','Picks the way you usually drive when it\u2019s not slower. Kept on this car only; turning it off forgets it')},
-    {id:'adv',t:'Advanced',sum:()=>on('glue3')?'Glued to the line':list([on('glueTurns')?'Glued in turns':'Normal tracking',on('wideLanes')&&'follows my lane']),
-     html:()=>'<div class="h">CAR ON THE ROUTE</div><div class="sub" style="margin:0 0 2px">How the car is drawn while you follow a route</div>'+tog('glueTurns','Glue the car in turns','Follows the route\u2019s curve through turns; steady on straight roads (recommended)')+
-       tog('railTurns','Car on rails in turns','The car follows the blue line\u2019s curve, however tight or wide you really turn')+tog('glue3','Glue the car to the line','While navigating, the car rides on the blue line, which follows the road')+tog('centerLine','Line on the road\u2019s centre','The blue line and the car stay on the road\u2019s centreline (no lane shifting); off: the line follows your lane')+tog('wideLanes','Follow my lane on wide roads','Highways and bridges with 3+ lanes: the car takes your lane (moves sideways more)')+'<div class="h">VIEW</div>'+tog('cut','See-through around the car','Bridges and buildings in front of the car fade')},
-    {id:'alert',t:'Alerts',sum:()=>{const a=['incidents','cameras','rail','schools','limits'].filter(k=>on(k)).length;return a+' of 5 on'+(on('fun')?' \u00b7 Fun mode':'');},
-     html:()=>'<div class="h">ON YOUR WAY</div>'+tog('incidents','Road incidents','Accidents, closures, works and traffic on your way')+tog('cameras','Speed cameras','Fixed, red-light and mobile zones (Quebec)')+tog('rail','Railway crossings','Before level crossings on your way')+tog('schools','School zones','Schools on your way: weekdays 7:00 to 17:00, September to June')+
-       '<div class="h">ON SCREEN</div>'+tog('limits','Speed limit sign','Turns red when you are over')+tog('fun','Fun mode','Rocco the raccoon on alert cards \u00b7 his jokes and trip comments with Premium')},
-    {id:'map',t:'Map and view',sum:()=>list([({auto:'Light: auto',day:'Always day',night:'Always night'})[S.time]||'Light: auto',on('traffic')&&'live traffic']),
-     html:()=>'<div class="h">TIME OF DAY</div><div class="r"><div>Light</div><div class="seg" data-k="time"><span data-v="auto">Auto</span><span data-v="day">Day</span><span data-v="night">Night</span></div></div>'+
+    {id:'nav',t:'Navigation & Alerts',
+     html:()=>'<div class="h">GUIDANCE</div>'+tog('voice','Voice instructions','Spoken turns, arrival and alerts')+
+       seg('voiceVol','Voice volume','Louder than the music, without crackling',[['normal','Normal'],['loud','Loud'],['xloud','Extra loud']],true)+
+       seg('alertStyle','Alert style','How speed cameras and road hazards tell you',[['voice','Voice + Chime'],['chime','Chime only'],['visual','Visual only']],true)+
+       tog('chime','Chime before turns','A soft two-note sound just before each turn')+tog('arrows','Turn arrows on the road','White arrows on the route line before your next turn')+
+       tog('arTurn','Floating turn arrows','Glowing arrows in the air at your next turn, from 450 m before it')+tog('birdseye','Bird\u2019s-eye view at exits','The camera rises before highway exits')+
+       '<div class="h">ROUTE PREFERENCES</div><div class="sub" style="margin-bottom:2px">For your next route</div><div class="chips">'+[['avoidToll','No tolls'],['avoidHwy','No highways'],['avoidFerry','No ferries'],['avoidUnpaved','No unpaved roads']].map(([k,l])=>'<span class="ch'+(S[k]?' on':'')+'" data-k="'+k+'">'+l+'</span>').join('')+'</div>'+
+       '<div class="h">DRIVER ALERTS</div>'+tog('incidents','Road incidents','Accidents, closures, works and traffic on your way')+tog('cameras','Speed cameras','Fixed, red-light and mobile zones (Quebec)')+
+       tog('rail','Railway crossings','Before level crossings on your way')+tog('schools','School zones','Weekdays 7:00 to 17:00, September to June')+tog('limits','Speed limit sign','Turns red when you are over')+
+       tog('fun','Rocco AI Co-Pilot','Rocco the raccoon on alert cards \u00b7 his jokes and trip comments with Premium')+
+       '<div class="h">LEARNING</div>'+tog('habits','Learn my usual routes','Picks the way you usually drive when it\u2019s not slower. Kept on this car only; turning it off forgets it')},
+    {id:'map',t:'Appearance & Map',
+     html:()=>'<div class="h">MY TESLA</div>'+TN.carPickHtml()+
+       '<div class="h">TIME OF DAY</div>'+seg('time','Light','',[['auto','Auto'],['day','Day'],['night','Night']])+
        '<div class="r" style="display:block"><div>Night brightness</div><input type="range" min="0" max="100" step="1" data-k="nightLevel" value="'+Math.round(S.nightLevel*100)+'"><div class="lbls"><span>Softer</span><span>Darker</span></div></div>'+
-       '<div class="h">WELCOME</div><div class="r"><div>Welcome flight<div class="sub">The camera flies down to your car when the app opens</div></div><div class="seg" data-k="welcome"><span data-v="always">Every start</span><span data-v="first">First only</span><span data-v="off">Off</span></div></div>'+
-       '<div class="h">TEXT SIZE</div><div class="r"><div>Buttons and text<div class="sub">Small shows more of the map</div></div><div class="seg" data-k="uiSize2"><span data-v="small">Small</span><span data-v="normal">Normal</span><span data-v="large">Large</span></div></div>'+
-       '<div class="h">NIGHT</div><div class="r"><div>Night look<div class="sub">Soft: calm blue-violet night, easy on the eyes</div></div><div class="seg" data-k="nightLook"><span data-v="soft">Soft</span><span data-v="classic">Classic</span></div></div>'+
-       '<div class="h">SCREEN LAYOUT</div><div class="r"><div>Layout<div class="sub">Tesla: one bar at the bottom, buttons in one column</div></div><div class="seg" data-k="layout"><span data-v="tesla">Tesla</span><span data-v="classic">Classic</span></div></div>'+'<div class="h">THEME</div><div class="r"><div>Theme<div class="sub">Tesla: light by day, dark at night</div></div><div class="seg" data-k="theme"><span data-v="rocco">Rocco</span><span data-v="tesla">Tesla</span><span data-v="futuristic">Futuristic</span></div></div>'+'<div class="h">MAP</div>'+tog('glass','See-through panels','The sky and buildings show behind the top bar and the buttons')+tog('traffic','Live traffic','Traffic colours when browsing the map')+tog('chargers','Superchargers on the map','Tap one for its stalls and to go there')+tog('fastdc','Other fast chargers','FLO, Circuit électrique, Electrify Canada… (adapter needed)')+tog('smoothTurn','Smooth map turning','In turns the map turns gently after the car (off: it turns with the car, like Tesla)')+tog('zoombtns','Zoom buttons','Pinching the map works too')},
-    {id:'look',t:'3D world',sum:()=>{const k=['buildings','trees','shadows','leaves','weather','water','lights','rem'];return k.filter(on).length+' of '+k.length+' on'+(on('rainbow')?' \u00b7 rainbow road':'');},
-     html:()=>'<div class="h">THE CITY</div>'+tog('buildings','Detailed buildings')+tog('trees','Trees')+tog('rem','REM trains and labels')+tog('fuel','Gas stations','Simple 3D canopies, as landmarks')+tog('chg3d','Chargers in 3D','Charging posts and a sign beside the charger pins')+tog('buses','Bus stops and next buses','STM stops near you, with the next buses in minutes. Bus data: STM (unofficial)')+tog('water','Animated water')+
-       '<div class="h">LIGHT AND SEASONS</div>'+tog('shadows','Shadows','Follow the real sun; the car always has a soft shadow')+tog('sunWalls','Sun-lit walls','The side of buildings facing the sun is brighter')+tog('lights','Street light glow','At night')+tog('weather','Real weather','Rain, snow, fog and clouds from the live weather \u00b7 Premium')+tog('leaves','Leaves and snow','Falling, on the ground and on the car (autumn leaves; snow when there is some)')+tog('screenDrops','Drops on the screen','Rain and snow land near the edges of the screen when it really rains or snows')+'<div class="h">THE CAR</div>'+tog('carMotion','Car moves on its springs','Dips when braking, leans in turns, front wheels steer')+
-       '<div class="h">FOR FUN</div>'+tog('rainbow','Rainbow road','The route line flows through the colours (hides traffic colours on it)')+tog('xmas','Christmas mode','Ornaments and a star on the conifers, holiday lights on houses at night, a Santa hat on the car')+TN.envHtml()},
-    {id:'app',t:'Account',sum:()=>({rocco:'Rocco theme',tesla:'Tesla theme',futuristic:'Futuristic theme'})[S.theme||'rocco']+(TN.LANG==='fr'?' \u00b7 Français':' \u00b7 English')+' \u00b7 version, recording',
-     html:()=>'<div class="h">PREMIUM</div><div class="r"><div>'+(TN.proLabel?TN.esc(TN.proLabel()):'Premium')+'<div class="sub">Plans, sign-in and billing</div></div><a class="lnk" href="../account.html" style="color:inherit;text-decoration:none">Account \u203a</a></div><div class="h">LANGUAGE</div><div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Language<div class="sub">Français · Québec: the way it’s spoken here, with the Canadian French voice</div></div><div class="seg notr" data-k="lang" style="flex:1 1 100%;display:flex"><span data-v="en" style="flex:1;text-align:center">English</span><span data-v="fr" style="flex:1.3;text-align:center">Français · Québec</span><span data-v="frfr" style="flex:1.3;text-align:center">Français · France</span></div></div><div class="h">TESLA</div><div class="r"><div>Tesla account<div class="sub">'+(TN.tesla&&TN.tesla.connected()?'Connected'+((TN.tesla.load()||{}).name?' \u00b7 '+TN.esc((TN.tesla.load()||{}).name):'')+(TN.carInfo&&TN.carInfo.model?' \u00b7 '+TN.esc(TN.carInfo.model+(TN.carInfo.color?', '+TN.carInfo.color:'')):''):'Not connected')+'</div></div><div class="lnk" id="tn-tesla">'+(TN.tesla&&TN.tesla.connected()?'Disconnect':'Connect ›')+'</div></div><div class="h">APP</div>'+tog('intro','Opening animation')+tog('record','Record and Trips buttons','For test drives (hidden while navigating)')+'<div class="r"><div>Version and updates</div><div class="lnk" id="tn-setver">Check \u203a</div></div>'}];
-  {const o=['nav','alert','map','look','app','adv'];CATS.sort((x,y)=>o.indexOf(x.id)-o.indexOf(y.id));}
+       '<div class="h">LOOK</div>'+seg('theme','Theme','Tesla: light by day, dark at night',[['rocco','MapKoon (Rocco)'],['tesla','Tesla'],['futuristic','Futuristic']],true)+
+       tog('glass','See-through panels','The sky and buildings show behind the bars and buttons')+
+       seg('uiSize2','Buttons and text','Small shows more of the map (restarts the app)',[['small','Small'],['normal','Normal'],['large','Large']])+
+       seg('layout','Layout','Tesla: one bar at the bottom (restarts the app)',[['tesla','Tesla'],['classic','Classic']])+
+       seg('units','Units','Speed, distances and spoken turns',[['km','km'],['mi','mi']])+
+       '<div class="h">MAP</div>'+tog('traffic','Live traffic','Traffic colours when browsing the map')+tog('chargers','Superchargers','Tap one for its stalls and to go there')+
+       tog('fastdc','Other fast chargers','FLO, Circuit électrique, Electrify Canada… (adapter needed)')+
+       seg('chgKw','Charger filter','150 kW+: only the fastest, for road trips',[['all','All'],['150','150 kW+']])+
+       tog('smoothTurn','Smooth map turning','In turns the map turns gently after the car (off: it turns with the car, like Tesla)')+tog('zoombtns','Zoom buttons','Pinching the map works too')},
+    {id:'look',t:'3D World & Seasons',
+     html:()=>'<div class="h">THE CITY</div>'+tog('buildings','Detailed buildings')+tog('trees','Trees')+tog('rem','REM trains & labels')+tog('fuel','Gas stations','Simple 3D canopies, as landmarks')+
+       tog('chg3d','3D charging posts','Charging posts and a sign beside the charger pins')+tog('buses','Bus stops & next buses','STM stops near you, with the next buses in minutes (STM data, unofficial)')+tog('water','Animated water')+
+       '<div class="h">LIGHT & SEASONS</div>'+tog('shadows','Shadows & 3D lighting','Follow the real sun; the car always has a soft shadow')+tog('weather','Real weather','Rain, snow, fog and clouds from the live weather \u00b7 Premium')+
+       tog('leaves','Falling snow & leaves','On the ground and on the car (autumn leaves; snow when there is some)')+tog('screenDrops','Screen rain/snow drops','Drops land near the edges of the screen when it really rains or snows')+
+       '<div class="h">THE CAR</div>'+tog('carMotion','Car suspension physics','Dips when braking, leans in turns, front wheels steer')+
+       '<div class="h">FOR FUN</div>'+tog('rainbow','Rainbow road','The route line flows through the colours (hides traffic colours on it)')+tog('xmas','Christmas mode','Ornaments on the conifers, holiday lights on houses at night, a Santa hat on the car')},
+    {id:'app',t:'Account & System',
+     html:()=>acctHtml()+'<div class="h">PREMIUM</div><div class="r"><div>'+(TN.proLabel?TN.esc(TN.proLabel()):'Premium')+'<div class="sub">Plans, sign-in and billing</div></div><a class="lnk" href="../account.html" style="color:inherit;text-decoration:none">Account \u203a</a></div>'+
+       '<div class="h">LANGUAGE</div><div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Language<div class="sub">Français · Québec: the way it’s spoken here, with the Canadian French voice</div></div><div class="seg notr" data-k="lang" style="flex:1 1 100%;display:flex"><span data-v="en" style="flex:1;text-align:center">English</span><span data-v="fr" style="flex:1.3;text-align:center">Français · Québec</span><span data-v="frfr" style="flex:1.3;text-align:center">Français · France</span></div></div>'+
+       '<div class="h">TESLA</div><div class="r"><div>Tesla account<div class="sub">'+(TN.tesla&&TN.tesla.connected()?'Connected'+((TN.tesla.load()||{}).name?' \u00b7 '+TN.esc((TN.tesla.load()||{}).name):'')+(TN.carInfo&&TN.carInfo.model?' \u00b7 '+TN.esc(TN.carInfo.model+(TN.carInfo.color?', '+TN.carInfo.color:'')):''):'Not connected')+'</div></div><div class="lnk" id="tn-tesla">'+(TN.tesla&&TN.tesla.connected()?'Disconnect':'Connect ›')+'</div></div>'+
+       '<div class="h">APP</div>'+tog('intro','Opening animation')+'<div class="r"><div>Check for updates<div class="sub">Version and what\u2019s new</div></div><div class="lnk" id="tn-setver">Check \u203a</div></div>'+legal+
+       (S.dev?'<div class="h">DEVELOPER & TESTING</div>'+tog('record','Record and Trips buttons','For test drives (hidden while navigating)')+TN.envHtml():'')}];
   /* (Nov 22, option B: two panes like the car's own settings: the sections on the left, their switches on the right;
      opens on the last section used. Your account card, the update notice and the links sit in Account) */
   const acctHtml=()=>{let t=null,sp=false;try{t=JSON.parse(localStorage.getItem('tn2_tesla')||'null');sp=!!localStorage.getItem('tn_sp_tok');}catch(e){}
@@ -156,13 +192,15 @@ TN.Settings.prototype.build=function(){
     return '<div id="tn-setupd" style="display:flex;align-items:center;gap:10px;margin:0 0 12px;padding:10px 12px;border-radius:12px;background:rgba(95,224,176,.14);border:1px solid rgba(95,224,176,.45)">'+
       '<span style="width:10px;height:10px;border-radius:50%;background:#ff5a4f;flex:none"></span><div style="flex:1"><div style="font-weight:600">A new update is ready</div><div class="sub">That’s what the red dot on Rocco means. Takes a few seconds.</div></div>'+
       '<button class="updnow" style="flex:none;border:0;border-radius:10px;padding:9px 14px;font:600 14px system-ui,sans-serif;background:var(--tn-accent);color:var(--tn-on-accent);cursor:pointer">Update now</button></div>';};
-  const show=id=>{
-    if(!id||!CATS.find(x=>x.id===id)) id=this.tab||'nav';this.tab=id;
-    const c=CATS.find(x=>x.id===id),ic=k=>k==='app'?ICN.acct:k==='adv'?ICN.app:ICN[k];
+  const show=(id,keep)=>{
+    if(!id||!CATS.find(x=>x.id===id)) id=CATS.find(x=>x.id===this.tab)?this.tab:'nav';this.tab=id;
+    const c=CATS.find(x=>x.id===id),ic=k=>ICN[k],sy=keep&&p.querySelector('.pane')?p.querySelector('.pane').scrollTop:0;
     p.innerHTML='<div class="rail"><div class="rh">'+(TN.roccoSVG?TN.roccoSVG(36):'')+'<span>Settings</span></div>'+
-      CATS.map(x=>'<button class="tab'+(x.id===id?' on':'')+(x.id==='adv'?' adv':'')+'" data-c="'+x.id+'">'+ic(x.id)+'<span>'+x.t+'</span></button>').join('')+'</div>'+
-      '<div class="pane"><div class="phd"><div class="pt">'+c.t+'</div><button class="x" aria-label="Close">✕</button></div>'+updHtml()+(id==='app'?acctHtml():'')+c.html()+(id==='app'?legal:'')+'</div>';
-    const pane=p.querySelector('.pane');pane.scrollTop=0;
+      CATS.map(x=>'<button class="tab'+(x.id===id?' on':'')+'" data-c="'+x.id+'">'+ic(x.id)+'<span>'+x.t+'</span></button>').join('')+'</div>'+
+      '<div class="pane"><div class="phd"><div class="pt">'+c.t+'</div><button class="x" aria-label="Close">✕</button></div>'+updHtml()+c.html()+'</div>';
+    const pane=p.querySelector('.pane');pane.scrollTop=sy;
+    p.querySelectorAll('#tn-cars .car').forEach(e=>e.onclick=()=>{this.set('carModel',e.dataset.car);show(id,true);});
+    p.querySelectorAll('#tn-paints .pnt').forEach(e=>e.onclick=()=>{const k=e.dataset.paint;this.set('carColor',this.s.carColor===k?'':k);show(id,true);});
     p.querySelectorAll('.tab').forEach(e=>e.onclick=()=>show(e.dataset.c));
     p.querySelector('.x').onclick=()=>{p.style.display='none';};
     p.querySelectorAll('.t').forEach(t=>t.onclick=()=>{const k=t.dataset.k,v=!this.s[k];t.classList.toggle('off',!v);this.set(k,v);});
@@ -180,7 +218,7 @@ TN.Settings.prototype.build=function(){
     const tb=p.querySelector('#tn-tesla');if(tb) tb.onclick=()=>{if(!TN.tesla) return;if(TN.tesla.connected()){TN.tesla.signOut();show(id);}else TN.tesla.signIn();};
     /* (Nov 25) one tap: the version and update check, as before; 7 quick taps: Developer mode on / off (Record, Trips, GPS accuracy) */
     const vb=p.querySelector('#tn-setver');if(vb) vb.onclick=()=>{const now=Date.now();this.vt=(now-(this.vtT||0)<1500)?(this.vt||0)+1:1;this.vtT=now;clearTimeout(this.vtTo);
-      if(this.vt>=7){this.vt=0;this.set('dev',!this.s.dev);try{const t=document.createElement('div');t.textContent=this.s.dev?'Developer mode on':'Developer mode off';
+      if(this.vt>=7){this.vt=0;this.set('dev',!this.s.dev);show(id,true);try{const t=document.createElement('div');t.textContent=this.s.dev?'Developer mode on':'Developer mode off';
         t.style.cssText='position:fixed;left:50%;top:40%;transform:translateX(-50%);background:#111;color:#fff;padding:12px 20px;border-radius:12px;font:600 16px system-ui;z-index:99';document.body.appendChild(t);setTimeout(()=>t.remove(),1800);}catch(e){}return;}
       this.vtTo=setTimeout(()=>{if(this.vt===1){p.style.display='none';const v=document.getElementById('ver');if(v) v.click();}},700);};
     p.querySelectorAll('#tn-legal a').forEach(a=>{a.style.cursor='pointer';a.style.textDecoration='underline';a.onclick=()=>{const u=a.dataset.u;try{if(!window.open(u,'_blank')) location.href=u;}catch(e){location.href=u;}};});
@@ -193,6 +231,27 @@ TN.Settings.prototype.build=function(){
   /* the Version button lives in the menu now */
   const v=document.getElementById('ver');if(v) v.style.display='none';
 };
+/* (Dec 23) My Tesla: side views of each model, painted in the chosen colour (the same paint as the 3D car on the map) */
+TN.CAR_MODELS=[['auto','Auto from Tesla'],['model3','Model 3'],['modely','Model Y'],['models','Model S'],['modelx','Model X'],['cybertruck','Cybertruck']];
+TN.CAR_COLORS=[['white','Pearl White'],['black','Solid Black'],['grey','Stealth Grey'],['blue','Deep Blue'],['red','Ultra Red']];
+TN.CAR_SIDE={
+  model3:{b:'M8 33Q7 27 14 26L30 25Q44 14 60 13Q74 13 86 20Q92 24 100 25L110 27Q115 28 115 33L115 35Q115 37 112 37L104 37A11 11 0 0 0 82 37L38 37A11 11 0 0 0 16 37L11 37Q8 37 8 35Z',w:'M35 24.6Q47 16.5 60 16Q72 16 83 22L85 24.6Z',x:[27,93]},
+  modely:{b:'M8 32Q7 25 14 24L28 23Q40 10 58 9Q74 9 86 17Q92 21 100 23L110 25Q115 26 115 31L115 35Q115 37 112 37L104 37A11 11 0 0 0 82 37L38 37A11 11 0 0 0 16 37L11 37Q8 37 8 35Z',w:'M32 22.6Q43 12 58 11.5Q72 11.5 83 18.5L86 22.6Z',x:[27,93]},
+  models:{b:'M4 33Q4 27 12 26L30 25Q46 14 62 13Q78 13 90 20Q96 24 104 25L113 27Q118 28 118 33L118 35Q118 37 115 37L107 37A11 11 0 0 0 85 37L36 37A11 11 0 0 0 14 37L8 37Q4 37 4 35Z',w:'M34 24.6Q48 16.5 62 16Q76 16 87 22L89 24.6Z',x:[25,96]},
+  modelx:{b:'M4 32Q4 25 12 24L26 23Q40 10 60 9Q78 9 90 17Q96 21 104 23L113 25Q118 26 118 31L118 35Q118 37 115 37L107 37A11 11 0 0 0 85 37L36 37A11 11 0 0 0 14 37L8 37Q4 37 4 35Z',w:'M30 22.6Q43 12 60 11.5Q76 11.5 87 18.5L90 22.6Z',x:[25,96]},
+  cybertruck:{b:'M4 35L4 22L72 7L118 20L118 35L108 35L106 29L86 29L84 35L36 35L34 29L14 29L12 35Z',w:'M44 17.5L72 9.8L99 17.5Z',x:[24,96],ct:1}};
+TN.hexCss=function(h){return '#'+(h>>>0).toString(16).padStart(6,'0').slice(-6);};
+TN.carSideSVG=function(k,hex,id,w){const c=TN.CAR_SIDE[k]||TN.CAR_SIDE.model3,col=TN.hexCss(hex),g='tg'+id;
+  const wheel=x=>'<circle cx="'+x+'" cy="'+(c.ct?36:37)+'" r="8" fill="#141518"/><circle cx="'+x+'" cy="'+(c.ct?36:37)+'" r="4.6" fill="'+(c.ct?'#8d9297':'#5d6168')+'"/><circle cx="'+x+'" cy="'+(c.ct?36:37)+'" r="1.4" fill="#2a2c30"/>';
+  return '<svg viewBox="0 0 122 46" width="'+(w||'100%')+'" aria-hidden="true"><defs><linearGradient id="'+g+'" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="#fff" stop-opacity=".08"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></linearGradient></defs>'+
+    '<ellipse cx="61" cy="43.5" rx="56" ry="2.2" fill="#000" opacity=".28"/><path d="'+c.b+'" fill="'+col+'" stroke="rgba(0,0,0,.35)" stroke-width=".6" stroke-linejoin="round"/><path d="'+c.b+'" fill="url(#'+g+')"/>'+
+    '<path d="'+c.w+'" fill="#20252c" stroke="rgba(255,255,255,.25)" stroke-width=".5"/>'+wheel(c.x[0])+wheel(c.x[1])+'</svg>';};
+TN.carPickHtml=function(){const s=TN.settings||{},sel=s.carModel||'auto',paint=TN.carPaintHex?TN.carPaintHex():0x60656c,auto=TN.carModelKey?TN.carModelKey():'model3';
+  const nm=(TN.CAR_MODELS.find(x=>x[0]===(sel==='auto'?auto:sel))||[0,'Model 3'])[1],cn=(TN.CAR_COLORS.find(x=>x[0]===s.carColor)||[])[1]||(auto==='cybertruck'?'Brushed stainless':(TN.tesla&&TN.tesla.connected()&&TN.carInfo&&TN.carInfo.color)?TN.carInfo.color+' (your Tesla)':'Standard grey');
+  return '<div id="tn-carprev">'+TN.carSideSVG(auto,paint,'p')+'<div><b>'+TN.esc(nm)+'</b><span>'+TN.esc(cn)+'</span></div></div>'+
+    '<div id="tn-cars">'+TN.CAR_MODELS.map(([k,l])=>'<div class="car'+(k===sel?' on':'')+'" data-car="'+k+'">'+TN.carSideSVG(k==='auto'?auto:k,paint,k)+'<b>'+l+'</b>'+(k==='auto'?'<span>'+TN.esc((TN.CAR_MODELS.find(x=>x[0]===auto)||[0,''])[1])+'</span>':'')+'</div>').join('')+'</div>'+
+    '<div class="sub" style="margin:10px 0 2px">Paint color <span style="opacity:.75">\u00b7 tap again for your Tesla\u2019s own</span></div><div id="tn-paints">'+
+    TN.CAR_COLORS.map(([k,l])=>'<div class="pnt'+(s.carColor===k?' on':'')+'" data-paint="'+k+'" title="'+l+'"><i style="background-color:'+TN.hexCss(TN.CAR_SWATCH[k])+'"></i><span>'+l+'</span></div>').join('')+'</div>';};
 /* (Dec 22) Environment preview (testing): the time of the sun, the weather and the ground, set from Settings -> 3D world. Each choice shows on the
    map right away and goes into the address (?sunTime=, ?weather=, ?ground=), so the same view can be opened again from the URL shown under it.
    Live (no parameter) = the real sun and the real weather, as always. */
