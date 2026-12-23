@@ -876,14 +876,14 @@ TN.Nav.prototype.draw=function(from){
   const S=this.api.scene;if(!S.three) return;
   /* (lifted 0.22 m above the road with only a light "on top" setting: a strong one made it draw over the car's
      lower body on bridges, so the car looked sunk) */
-  if(!this.mat){const cen=TN.centerLine();this.mat=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,opacity:cen?0.92:0.85,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:cen?-4:-1,polygonOffsetUnits:cen?-4:-2});if(TN.CUTU) TN.liftPatch(this.mat,0.9);}
+  if(!this.mat){const cen=TN.centerLine();this.mat=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,opacity:cen?0.92:0.85,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8});if(TN.CUTU) TN.liftPatch(this.mat,0.9);}
   const pos=[],idx=[],col=[],rd=[],hw=1.3,CL=[],SEC=[],SOFT=[];let n=0;const tc=new THREE.Color();
   const a0=Math.max(0,from|0);
   let a1=a0;while(a1<R.pts.length-1&&R.cum[a1]-R.cum[a0]<1500) a1++;
   this.fitRange(Math.max(0,a0-40),a1);this.drawVer=this.api.net.ver+':'+(this.api.net.hVer||0);this.drawSurfaceEpoch=S.surfaceEpoch;
   const offsets=this.api.getCar()?.engine?new Float64Array(a1-a0+1):null;
   /* (Dec 22) the line on the road's centreline (no lane offset, no shifting toward the car's lane), 0.14 m above the road */
-  const CEN=TN.centerLine(),LIFT=CEN?0.14:0.22;
+  const CEN=TN.centerLine(),LIFT=0.28;   /* (Dec 22, Tesla night drive: 0.28 m, so it never dips under road, crosswalks or ramps) */
   for(let i=a0;i<=a1;i++){
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     const m=R.sm[i]||[0,0,0,0];let y=m[3]+LIFT;let lo=CEN?0:m[0];
@@ -988,14 +988,14 @@ TN.Nav.prototype.draw=function(from){
   const g=mk(shrink(CEN?0.72:1),gg=>{gg.setAttribute('color',new THREE.Float32BufferAttribute(col,3));gg.setAttribute('rd',new THREE.Float32BufferAttribute(rd,1));});
   this.ribbonDrawOffsets=offsets?{route:R,start:a0,offsets}:null;
   this.CL=CL;   /* (kept for the recording: the line's height near the car, see 'line height') */
-  this.mesh=new THREE.Mesh(g,TN.settings&&TN.settings.rainbow?this.rainbowMat():this.mat);this.mesh.frustumCulled=false;this.mesh.renderOrder=CEN?25:4;
+  this.mesh=new THREE.Mesh(g,TN.settings&&TN.settings.rainbow?this.rainbowMat():this.mat);this.mesh.frustumCulled=false;this.mesh.renderOrder=35;
   if(CEN){
-    const ribMat=(o)=>{const m=new THREE.MeshBasicMaterial(Object.assign({transparent:true,opacity:0.92,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4},o));if(TN.CUTU) TN.liftPatch(m,0.9);return m;};
+    const ribMat=(o)=>{const m=new THREE.MeshBasicMaterial(Object.assign({transparent:true,opacity:0.92,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8},o));if(TN.CUTU) TN.liftPatch(m,0.9);return m;};
     if(!this.caseMat) this.caseMat=ribMat({color:0x1a56db});
     if(!this.chevMat) this.chevMat=ribMat({color:0xffffff,map:this.chevTex(),opacity:0.9});
-    const cas=new THREE.Mesh(mk(new Float32Array(pos)),this.caseMat);cas.renderOrder=24;cas.frustumCulled=false;this.mesh.add(cas);
+    const cas=new THREE.Mesh(mk(new Float32Array(pos)),this.caseMat);cas.renderOrder=34;cas.frustumCulled=false;this.mesh.add(cas);
     const base=Math.floor((R.cum[a0]||0)/7)*7,uv=[];for(let q=0;q<CL.length;q++){const v=(CL[q][3]-base)/7;uv.push(1,v,0,v);}
-    const chv=new THREE.Mesh(mk(shrink(0.42),gg=>gg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))),this.chevMat);chv.renderOrder=26;chv.frustumCulled=false;this.mesh.add(chv);}
+    const chv=new THREE.Mesh(mk(shrink(0.42),gg=>gg.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2))),this.chevMat);chv.renderOrder=36;chv.frustumCulled=false;this.mesh.add(chv);}
   S.three.scene.add(this.mesh);this.drawn=a0;
   /* (for the trip recording: places where the drawn line ends up under the road surface, which hides it; checked
      every 25 m along the drawn part, so a cut line can be traced to its cause) */
@@ -1172,7 +1172,7 @@ TN.Nav.prototype.drawArrows=function(CL){
   if(!n) return;
   if(!this.arrowMat) this.arrowMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.95,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-4});if(this.arrowMat&&TN.CUTU&&!this.arrowMat.userData.lift){this.arrowMat.userData.lift=1;TN.liftPatch(this.arrowMat,0.95);}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setIndex(idx);
-  this.arrows=new THREE.Mesh(g,this.arrowMat);this.arrows.frustumCulled=false;this.arrows.renderOrder=TN.centerLine()?27:5;   /* (over the three-layer line) */S.three.scene.add(this.arrows);
+  this.arrows=new THREE.Mesh(g,this.arrowMat);this.arrows.frustumCulled=false;this.arrows.renderOrder=37;   /* (over the three-layer line, 34-36) */S.three.scene.add(this.arrows);
 };
 /* the rainbow road material: the colour comes from the distance along the route, shifted a little every frame (the
    graphics card does the colours; the app only moves one number) */

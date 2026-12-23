@@ -23,6 +23,8 @@ TN.Scene.prototype.layer=function(){
       const sun=new THREE.DirectionalLight(0xFFFDF8,TN.SUN_I);sun.position.set(-0.4,1,0.3);scene.add(sun);S.sunLight=sun;S.hemiLight=scene.children.find(o=>o.isHemisphereLight)||null;
       const renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});
       renderer.autoClear=false;
+      /* (Dec 22, Tesla) at most 1.25 device pixels per CSS pixel, 1.0 in the Tesla browser (its embedded GPU): the map itself already draws at pixelRatio 1 (app.js) */
+      {const ua=(typeof navigator!=='undefined'&&navigator.userAgent)||'',tes=/Tesla|QtCarBrowser/.test(ua);renderer.setPixelRatio(Math.min((typeof window!=='undefined'&&window.devicePixelRatio)||1,tes?1:1.25));}
       try{S.setupSunShadow(scene,renderer);}catch(e){console.warn('sun shadow',e);}
       const mc=maplibregl.MercatorCoordinate.fromLngLat(TN.ORIGIN,0),msc=mc.meterInMercatorCoordinateUnits();
       const model=new THREE.Matrix4().makeTranslation(mc.x,mc.y,mc.z).scale(new THREE.Vector3(msc,-msc,msc)).multiply(new THREE.Matrix4().makeRotationX(Math.PI/2));
@@ -51,7 +53,9 @@ TN.Scene.prototype.layer=function(){
       T.renderer.resetState();
       /* (Dec 22) the real sun shadows: three.js draws its shadow map into its own target, then comes back to the map's screen with
          its own idea of the screen size, so it is told the size of the map's drawing surface every frame */
-      if(S.sunSh){T.renderer.setViewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);try{S.sunShadow();}catch(e){if(!S.shErr){S.shErr=1;console.warn('sun shadow',e);}}}
+      /* (three.js multiplies the viewport by its pixel ratio, so the map's drawing surface is given divided by it: it always fills the map exactly) */
+      {const pr=T.renderer.getPixelRatio()||1;T.renderer.setViewport(0,0,gl.drawingBufferWidth/pr,gl.drawingBufferHeight/pr);}
+      if(S.sunSh){try{S.sunShadow();}catch(e){if(!S.shErr){S.shErr=1;console.warn('sun shadow',e);}}}
       /* (for the recordings: how long the 3D drawing takes, and how many pieces and triangles it draws) */
       {const t0=performance.now();T.renderer.render(T.scene,T.camera);
        if(TN.prof){TN.prof('draw3d',performance.now()-t0);const ri=T.renderer.info&&T.renderer.info.render;if(ri){TN.prof('calls',ri.calls);TN.prof('ktris',ri.triangles/1000);TN.prof('far',TN.lodFar||0);}}}
@@ -59,7 +63,7 @@ TN.Scene.prototype.layer=function(){
   };
 };
 /* ---------- (Dec 22) real sun shadows on the buildings ----------
-   A shadow-only sun (it adds no light, so nothing else changes colour) draws the buildings within about 220 m of the car into a 2048 x 2048
+   A shadow-only sun (it adds no light, so nothing else changes colour) draws the buildings within about 220 m of the car into a 1024 x 1024 (Tesla: was 2048)
    shadow map, seen from the real sun (shadows.js works out where the sun is). Buildings then read it with soft edges (buildings.js
    tnShadow): towers shade their neighbours' walls and roofs, rooftop penthouses shade the snow on their roofs, and the walls facing away
    from the sun are in cool shade. The map is drawn again only when it has to be: the car has moved 24 m, the sun has moved, or
@@ -68,9 +72,9 @@ TN.Scene.prototype.layer=function(){
 TN.Scene.prototype.setupSunShadow=function(scene,renderer){
   if(typeof location!=='undefined'&&/[?&]sunshadows=0/.test(location.search)) return;
   if(renderer.capabilities&&renderer.capabilities.maxTextureSize<2048) return;
-  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;renderer.shadowMap.autoUpdate=true;
+  renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFShadowMap;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=false;   /* (Tesla: fast PCF, drawn only when asked) */
   const L=new THREE.DirectionalLight(0xffffff,0);L.castShadow=true;
-  const sh=L.shadow;sh.mapSize.set(2048,2048);sh.autoUpdate=false;sh.needsUpdate=false;sh.bias=-0.0004;sh.normalBias=0.03;
+  const sh=L.shadow;sh.mapSize.set(1024,1024);sh.autoUpdate=false;sh.needsUpdate=false;sh.bias=-0.0004;sh.normalBias=0.03;
   const c=sh.camera;c.left=-420;c.right=420;c.top=420;c.bottom=-420;c.near=1;c.far=1500;c.updateProjectionMatrix();
   scene.add(L);scene.add(L.target);
   /* the shadow catcher: a see-through plane just above the ground (0.04 m), as big as the shadow map and following its centre, that shows
@@ -79,9 +83,9 @@ TN.Scene.prototype.setupSunShadow=function(scene,renderer){
   const cg=new THREE.PlaneGeometry(840,840);cg.rotateX(-Math.PI/2);
   const cm=new THREE.ShadowMaterial({color:0x1e293b,opacity:0.35,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-16});
   const cp=new THREE.Mesh(cg,cm);cp.position.y=0.04;cp.receiveShadow=true;cp.renderOrder=12;cp.frustumCulled=false;cp.visible=false;scene.add(cp);
-  if(!TN.SHU) TN.SHU={shMap:{value:null},shMat:{value:new THREE.Matrix4()},shK:{value:0},shTx:{value:new THREE.Vector2(1/2048,1/2048)}};
-  TN.SHU.shMat.value=sh.matrix;TN.SHU.shTx.value.set(1/2048,1/2048);
-  this.sunSh={L:L,key:'',t:0,catcher:cp};
+  if(!TN.SHU) TN.SHU={shMap:{value:null},shMat:{value:new THREE.Matrix4()},shK:{value:0},shTx:{value:new THREE.Vector2(1/1024,1/1024)}};
+  TN.SHU.shMat.value=sh.matrix;TN.SHU.shTx.value.set(1/1024,1/1024);
+  this.sunSh={L:L,key:'',t:0,catcher:cp,rd:renderer,c:null};
 };
 TN.Scene.prototype.sunShadow=function(){
   const Z=this.sunSh,L=Z.L,U=TN.SHU,sd=TN.SUNU&&TN.SUNU.sunDir.value;
@@ -90,7 +94,9 @@ TN.Scene.prototype.sunShadow=function(){
   if(str<0.05||!sd||sd.y<0.06){U.shK.value=0;if(cp) cp.visible=false;return;}
   /* centred on what the camera looks at (the map centre), not the car: shadows wherever you pan, with or without GPS */
   const m=this.map.getCenter(),p=TN.toLocal(m.lng,m.lat),px=p[0],pz=p[1];
-  const gx=Math.round(px/24)*24,gz=Math.round(pz/24)*24,B=TN.buildings;
+  /* (Tesla) the shadow camera moves only once the map centre has moved more than 25 m */
+  if(!Z.c||Math.hypot(px-Z.c[0],pz-Z.c[1])>25) Z.c=[Math.round(px),Math.round(pz)];
+  const gx=Z.c[0],gz=Z.c[1],B=TN.buildings;
   let sig=0;if(B&&B.cells) for(const e of B.cells.values()) if(e&&e.mesh) sig+=e.mesh.id;
   const TR=this.trees;if(TR&&TR.cells) for(const e of TR.cells.values()) if(e&&e.grp) sig+=e.grp.id*7;
   const key=gx+','+gz+','+sd.x.toFixed(3)+','+sd.y.toFixed(3)+','+sd.z.toFixed(3)+','+sig,now=performance.now();
@@ -108,7 +114,7 @@ TN.Scene.prototype.sunShadow=function(){
         const bs=o.isInstancedMesh?o.boundingSphere:(o.geometry.boundingSphere||(o.geometry.computeBoundingSphere(),o.geometry.boundingSphere));
         o.castShadow=!!bs&&Math.hypot(bs.center.x-gx,bs.center.z-gz)<R+bs.radius;});}
     if(cp){cp.position.x=gx;cp.position.z=gz;cp.updateMatrixWorld();}
-    L.shadow.needsUpdate=true;
+    L.shadow.needsUpdate=true;Z.rd.shadowMap.needsUpdate=true;   /* (the only time the shadow map is drawn: never at night, under clouds or standing still) */
   }
   U.shMap.value=L.shadow.map?L.shadow.map.texture:null;U.shK.value=L.shadow.map?Math.min(1,str):0;
   if(cp){cp.visible=U.shK.value>0;cp.material.opacity=0.35*U.shK.value;}
@@ -465,6 +471,7 @@ TN.Scene.prototype.loadCar=async function(){
       }
     }
     root.remove(tmp);root.add(body);root.add(wheelsG);
+    root.traverse(o=>{if(o.isMesh) o.renderOrder=50;});   /* (Dec 22, Tesla) the car draws after the blue line (34-36), cleanly on top of it */
     this.addBrakeGlow(body);
     this.addSilhouette(body);
   }catch(e){console.warn('car model',e.message);}
@@ -500,7 +507,7 @@ TN.Scene.prototype.addSantaHat=function(car){
 /* (Christmas mode) the hat is built here, the first time the real car model is in (box.max.y > 0.3), and follows the setting every
    frame. Santa's sleigh (Dec 22, smooth model): while you drive it flies low beside the road, 14-18 m up, 14 m to the right of the
    car's line and about 45 m ahead, so it is in the 3D view but never over the road ahead, the lights or the blue line. Stopped for
-   more than 2 s (under 1 km/h): it glides down onto the street 20 m ahead, the reindeer settle and 4 elves dance around it; from
+   more than 2 s (under 1 km/h): it glides down onto the right shoulder 12 m to the side and about 18 m ahead, lined up along the road, the reindeer settle and 4 elves dance around it; from
    2 km/h it lifts off again back to its side path. (The speed is how fast the car on screen moves, so it agrees with what you see.) */
 TN.Scene.prototype.updateXmas=function(){
   const on=!!(TN.settings&&TN.settings.xmas),T=this.three;if(!T) return;
@@ -525,9 +532,19 @@ TN.Scene.prototype.updateXmas=function(){
   const th=this.car3d.rotation.y,fx=-Math.sin(th),fz=-Math.cos(th);
   if(Z.fx===undefined){Z.fx=fx;Z.fz=fz;}Z.fx+=(fx-Z.fx)*Math.min(1,dt*3);Z.fz+=(fz-Z.fz)*Math.min(1,dt*3);
   const fl=Math.hypot(Z.fx,Z.fz)||1,ux=Z.fx/fl,uz=Z.fz/fl,rx=-uz,rz=ux;
-  if(Z.land&&(!Z.L||Z.k<1)){   /* the landing spot: 20 m ahead, the team across the street (angled a little away) and centred, so it is seen side-on; it follows the car until touchdown, then stays */
-    let dx=ux*0.25+rx,dz=uz*0.25+rz;const dl=Math.hypot(dx,dz);dx/=dl;dz/=dl;
-    Z.L={x:cp.x+ux*20-dx*3.4,z:cp.z+uz*20-dz*3.4,y:cp.y,yaw:-Math.atan2(dz,dx)};}
+  if(Z.land&&(!Z.L||Z.k<1)){   /* (Dec 22, Tesla night drive) the landing spot: the right shoulder / plaza, 12 m from the car's line and about 18 m ahead,
+       the team lined up along the road (never across the driving lane or the blue line); it follows the car until touchdown, then stays */
+    const dx=ux,dz=uz;
+    /* the right shoulder, unless the route turns that way here: then the left one (whichever side is farther from the blue line's next 80 m) */
+    if(!Z.L) Z.sd=null;   /* (chosen once per landing, so it never switches sides on the way down) */
+    let sd=Z.sd||12;const N=TN.nav,R=N&&N.active!==false&&N.route;
+    if(Z.sd==null&&R&&R.pts&&R.cum){const s0=N.ps!=null?N.ps:0,far=(k)=>{const qx=cp.x+ux*18+rx*k,qz=cp.z+uz*18+rz*k;let d=1e9;
+        for(let i=1;i<R.pts.length;i++){const c=R.cum[i];if(c<s0-10) continue;if(R.cum[i-1]>s0+80) break;
+          const a=R.pts[i-1],b=R.pts[i],ex=b[0]-a[0],ez=b[1]-a[1],l2=ex*ex+ez*ez||1,f=Math.max(0,Math.min(1,((qx-a[0])*ex+(qz-a[1])*ez)/l2));
+          d=Math.min(d,Math.hypot(a[0]+ex*f-qx,a[1]+ez*f-qz));}return d;};
+      if(far(-12)>far(12)+2) sd=-12;}
+    Z.sd=sd;
+    Z.L={x:cp.x+ux*18+rx*sd-dx*3.4,z:cp.z+uz*18+rz*sd-dz*3.4,y:cp.y,yaw:-Math.atan2(dz,dx)};}
   /* descend in about 3 s, lift off in about 2.5 s */
   Z.k=Math.max(0,Math.min(1,Z.k+(Z.land?dt/3:-dt/2.5)));
   if(Z.k===0&&!Z.land) Z.L=null;
@@ -741,6 +758,8 @@ TN.Scene.prototype.buildSleigh=function(){
   const trail=new THREE.Points(tg,new THREE.PointsMaterial({size:1.5,map:new THREE.CanvasTexture(cv),vertexColors:true,transparent:true,opacity:1,blending:THREE.AdditiveBlending,depthWrite:false,sizeAttenuation:true}));
   trail.frustumCulled=false;trail.visible=false;pos.fill(-99999);
   g.traverse(c=>{if(c.isMesh) c.frustumCulled=false;});
+  /* (Dec 22, Tesla) drawn after the blue line (34-36) and the car (50), so the line never cuts through the team */
+  for(const o of [g,elves,trail]) o.traverse(c=>{c.renderOrder=55;});
   this.three.scene.add(g);this.three.scene.add(elves);this.three.scene.add(trail);
   return {g:g,elves:elves,elf:elf,trail:trail,halo:g.userData.halo,santa:santa,arm:arm,deer:deer,n:N,pos:pos,col:cl,tw:new Uint8Array(N),h:0,ts:0,t:0,k:0,land:false,L:null};
 };

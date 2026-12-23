@@ -131,7 +131,7 @@ TN.Buildings.prototype.material=function(){
   if(this.mat) return this.mat;
   const ftx=TN.facadeTex(this.scene&&this.scene.three&&this.scene.three.renderer)||[];
   /* (Dec 22) real sun shadows (scene.js: a shadow map 440 m across that follows the car); empty until scene.js renders the first one */
-  if(!TN.SHU) TN.SHU={shMap:{value:null},shMat:{value:new THREE.Matrix4()},shK:{value:0},shTx:{value:new THREE.Vector2(1/2048,1/2048)}};
+  if(!TN.SHU) TN.SHU={shMap:{value:null},shMat:{value:new THREE.Matrix4()},shK:{value:0},shTx:{value:new THREE.Vector2(1/1024,1/1024)}};
   /* (Nov 23) sun-lit walls: the side facing the sun brighter, the far side a little darker, following the real sun
      (set by shadows.js every 30 s; softer when cloudy, off at night). Settings -> 3D world -> Sun-lit walls */
   if(!TN.SUNU) TN.SUNU={sunDir:{value:new THREE.Vector3(0,1,0)},sunK:{value:0}};
