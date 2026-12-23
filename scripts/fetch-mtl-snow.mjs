@@ -28,7 +28,9 @@ const API = {
   sim: 'https://api.accept.montreal.ca/api/public-works/operations/snow-removal/v1/street-planning',
 };
 const GEOBASE_PKG = 'https://donnees.montreal.ca/api/3/action/package_show?id=geobase-double-statique';
-const KEEP = new Set([1, 2, 3, 4, 5]);
+const KEEP = new Set([0, 1, 2, 3, 4, 5]);
+const ACTIVE = new Set([2, 3, 4, 5]);
+const MAX_IDLE = 15000;   /* inactive sides kept (the newest): the file stays a few MB after a storm */
 const arg = n => { const a = process.argv.find(s => s.startsWith('--' + n + '=')); return a ? a.slice(n.length + 3) : null; };
 const log = (...a) => console.log('[mtl-snow]', ...a);
 
@@ -120,7 +122,7 @@ async function fetchPlanning(env, keys) {
   }
   return { ok: false, items: [] };
 }
-const active = items => items.some(i => [2, 3, 4, 5].includes(i.state));
+const active = items => items.some(i => ACTIVE.has(i.state));
 
 /* ---------- the file ---------- */
 function build(src, items, idx) {
@@ -131,10 +133,13 @@ function build(src, items, idx) {
     const o = last.get(it.streetSideId);
     if (!o || (it.updatedAt || '') >= (o.updatedAt || '')) last.set(it.streetSideId, it);
   }
+  /* (Dec 23) inactive sides too (0 snow covered, 1 done; changed in the last 5 days), drawn slate in the app so the curbs show the
+     city's status between storms as well (before, they were left out and a quiet night gave an empty file); at most MAX_IDLE, the newest */
+  const idle = [...last.values()].filter(i => i.state === 0 || i.state === 1).sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const drop = new Set(idle.slice(MAX_IDLE).map(i => i.streetSideId));
   for (const it of last.values()) {
-    if (!KEEP.has(it.state)) continue;
-    const end = it.endsAt ? Date.parse(it.endsAt) : null, upd = it.updatedAt ? Date.parse(it.updatedAt) : now;
-    if (it.state === 1 && now - upd > 36 * 3600000) continue;                    /* done more than 36 h ago */
+    if (!KEEP.has(it.state) || drop.has(it.streetSideId)) continue;
+    const end = it.endsAt ? Date.parse(it.endsAt) : null;
     if ((it.state === 2 || it.state === 3) && end && now - end > 6 * 3600000) continue;   /* window long over */
     const g = idx[it.streetSideId]; if (!g) { miss.push(it.streetSideId); continue; }
     rows.push([it.streetSideId, it.state, it.startsAt || null, it.endsAt || null, g[0], g[1], g[2], g[3]]);
@@ -144,7 +149,7 @@ function build(src, items, idx) {
   const upd = items.reduce((m, i) => (i.updatedAt && i.updatedAt > m ? i.updatedAt : m), '');
   return {
     v: 1, src,
-    about: 'Ville de Montreal Planif-Neige (API 1.1) and Geobase double. Rows: [COTE_RUE_ID, state (1 plowed, 2 scheduled, 3 to be rescheduled, 4 rescheduled, 5 loading), startsAt, endsAt, COTE (1 right, -1 left), street, compass side of the curb, [lng,lat,...]]. Posted street signs always prevail.',
+    about: 'Ville de Montreal Planif-Neige (API 1.1) and Geobase double. Rows: [COTE_RUE_ID, state (0 snow covered, 1 plowed, 2 scheduled, 3 to be rescheduled, 4 rescheduled, 5 loading), startsAt, endsAt, COTE (1 right, -1 left), street, compass side of the curb, [lng,lat,...]]. Posted street signs always prevail.',
     updated: upd || null, fetched: iso(new Date()), n: rows.length, s: rows,
   };
 }
@@ -173,9 +178,9 @@ function sample(idx, at) {
     for (let i = 0; i < f.length && !near; i += 2) for (const [lng, lat] of pts) if (Math.hypot((f[i] - lng) * k * 111320, (f[i + 1] - lat) * 111320) < 450) { near = true; break; }
     if (!near) continue;
     const h = (+id * 2654435761) % 100;   /* a fixed pseudo-random mix */
-    const state = h < 55 ? 2 : h < 75 ? 5 : h < 92 ? 1 : 4;
-    const s = state === 5 || state === 1 ? ls : start, e = state === 5 || state === 1 ? le : end;
-    items.push({ streetSideId: +id, state, startsAt: state === 4 ? null : iso(s), endsAt: state === 4 ? null : iso(e), updatedAt: iso(new Date(Date.now() - (n++ % 90) * 60000)) });
+    const state = h < 45 ? 2 : h < 60 ? 5 : h < 72 ? 1 : h < 80 ? 4 : h < 88 ? 3 : 0;
+    const s = state === 5 || state === 1 ? ls : start, e = state === 5 || state === 1 ? le : end, none = state === 4 || state === 0;
+    items.push({ streetSideId: +id, state, startsAt: none ? null : iso(s), endsAt: none ? null : iso(e), updatedAt: iso(new Date(Date.now() - (n++ % 90) * 60000)) });
   }
   return items;
 }
