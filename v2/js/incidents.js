@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -753,10 +753,14 @@ TN.SNOW_RED=[0.937,0.267,0.267];TN.SNOW_GREEN=[0.133,0.773,0.369];   /* #EF4444,
    a quiet slate blue where nothing is planned (snow covered, or done): never green, so the curbs never look like the emerald bike paths */
 TN.SNOW_HEX={loading:'#EF4444',sched:'#EF4444',resched:'#F59E0B',done:'#7C93B5',idle:'#7C93B5'};
 TN.SNOW_LIVE={loading:1,sched:1,resched:1};
+/* (v38) the simulated curbs (Settings -> Environment preview): red no parking, amber scheduled, green cleared; green only here, never on real data */
+TN.SNOW_SIMHEX={loading:'#EF4444',sched:'#F59E0B',resched:'#F59E0B',done:'#22C55E',idle:'#7C93B5'};
+TN.SNOW_PEEL=[-73.5585,45.4947];   /* (350 Rue Peel) */
 TN.snowRGB=function(h){return [1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);};
 TN.Snow=function(api){
   this.api=api;this.rows=[];this.src=null;this.loadedAt=0;this.busy=null;this.sig='';this.mesh=null;
   this.seen=new Map();this.arr=null;   /* (streets already noticed this trip; the arrival watch) */
+  this.sim=/[?&]snowsim=1\b/.test(typeof location!=='undefined'?location.search:'');this.simC=null;this.ok=false;
   this.tickT=setInterval(()=>{try{this.tick();}catch(e){if(!this.err){this.err=1;console.warn('snow',e);}}},1000);
 };
 /* (Dec 23) the notice is never shown while driving or waiting in traffic mid-route: only for a tap, a chosen address
@@ -779,22 +783,24 @@ TN.Snow.prototype.arrWatch=function(){
   if(!here||TN.distLL(here,[A.lng,A.lat])>40||TN.Snow.speed()>=TN.SNOW_STOP) return;
   this.arr=null;this.noticeAt(A.lng,A.lat,'arrive');
 };
-TN.Snow.prototype.enabled=function(){return !(TN.settings&&TN.settings.snow===false);};
+TN.Snow.prototype.enabled=function(){return this.sim||!(TN.settings&&TN.settings.snow===false);};
 TN.Snow.inBox=function(lng,lat){const b=TN.SNOW_BOX;return lng>b[0]&&lng<b[2]&&lat>b[1]&&lat<b[3];};
 /* the file (again every 5 minutes while it is used); resolves when there is data or none */
 TN.Snow.prototype.load=function(){
+  if(this.sim){try{this.simFill();}catch(e){console.warn('snow sim',e);}return Promise.resolve(this.rows);}
   if(this.busy) return this.busy;
   if(this.loadedAt&&Date.now()-this.loadedAt<300000) return Promise.resolve(this.rows);
   this.busy=fetch('data/montreal-snow.json?bust='+Math.floor(Date.now()/300000)).then(r=>r.ok?r.json():null).then(j=>{
-    this.loadedAt=Date.now();if(!j||!Array.isArray(j.s)) return this.rows;
+    if(this.sim) return this.rows;
+    this.loadedAt=Date.now();if(!j||!Array.isArray(j.s)){this.ok=false;return this.rows;}
     this.src=j.src||'prod';this.updated=j.updated||j.fetched||null;
-    const ok=this.src==='prod'||TN.SNOW_SIM;
+    const ok=this.ok=this.src==='prod'||TN.SNOW_SIM;   /* (ok: the city's own answer; without it the card never says that nothing is under way) */
     /* (rows that are not well formed are left out: the layer always starts, with or without data) */
     const good=r=>Array.isArray(r)&&r[0]!=null&&Number.isFinite(+r[1])&&Array.isArray(r[7])&&r[7].length>=4&&r[7].length%2===0&&r[7].every(Number.isFinite);
     this.rows=ok?j.s.filter(good).map(r=>{const f=r[7];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=0;i<f.length;i+=2){x0=Math.min(x0,f[i]);x1=Math.max(x1,f[i]);y0=Math.min(y0,f[i+1]);y1=Math.max(y1,f[i+1]);}
       return {id:r[0],st:+r[1],a:r[2]?Date.parse(r[2]):null,b:r[3]?Date.parse(r[3]):null,side:r[4],street:r[5]||'',cmp:r[6]||'',f:f,bb:[x0,y0,x1,y1]};}):[];
     this.sig='';return this.rows;
-  }).catch(()=>{this.loadedAt=Date.now()-240000;return this.rows;}).finally(()=>{this.busy=null;});
+  }).catch(()=>{this.ok=false;this.loadedAt=Date.now()-240000;return this.rows;}).finally(()=>{this.busy=null;});
   return this.busy;
 };
 /* loading (5, under way), sched (2, scheduled; a window over an hour ago counts as nothing planned), resched (3 to be rescheduled,
@@ -813,6 +819,7 @@ TN.Snow.prototype.tick=function(){
   /* (a notice still up from a tap: away once you drive off) */
   if(this.shown&&this.shown.why!=='arrive'&&TN.Snow.speed()>=2.5) this.hideCard();
   const m=this.api.map,S=this.api.scene;if(!m||!S||!S.three) return;
+  if(this.sim!==!!this.simShown) this.simTag();
   const c=m.getCenter(),on=this.enabled()&&TN.Snow.inBox(c.lng,c.lat)&&m.getZoom()>=TN.SNOW_FLAT-0.5;
   if(on) this.load();
   try{this.flat(on&&this.rows.length);}catch(e){}
@@ -830,6 +837,7 @@ TN.Snow.prototype.tick=function(){
 /* zoom 13 to 15.5: the city's own curb lines as a flat map layer, under the buildings; each side moved a little toward its curb
    (the city draws each side with its curb on the left) so both sides of a street show apart. Rebuilt when the data or a side's colour changes. */
 TN.SNOW_FLAT_IDS=['tn-snow-flat-halo','tn-snow-flat'];
+TN.snowHex=function(k,sim){const H=sim?TN.SNOW_SIMHEX:TN.SNOW_HEX;return H[k]||H.sched;};
 TN.Snow.prototype.flat=function(on){
   const m=this.api.map;if(!m||!m.getStyle) return;
   if(!on){if(this.flatOn){for(const id of TN.SNOW_FLAT_IDS) if(m.getLayer(id)) m.setLayoutProperty(id,'visibility','none');this.flatOn=false;}return;}
@@ -837,7 +845,7 @@ TN.Snow.prototype.flat=function(on){
   if(!m.getSource('tn-snow-flat')){
     m.addSource('tn-snow-flat',{type:'geojson',data:{type:'FeatureCollection',features:[]}});this.flatSig='';
     const before=m.getLayer('tn-buildings')?'tn-buildings':undefined,z0=TN.SNOW_FLAT,z1=TN.SNOW_ZOOM;
-    const H=TN.SNOW_HEX,col=['match',['get','k'],'resched',H.resched,'done',H.done,'idle',H.idle,H.sched],live=['==',['get','a'],1];
+    const col=['to-color',['get','c']],live=['==',['get','a'],1];
     m.addLayer({id:'tn-snow-flat-halo',type:'line',source:'tn-snow-flat',minzoom:z0,maxzoom:z1,layout:{'line-cap':'round','line-join':'round'},
       paint:{'line-color':col,'line-opacity':['case',live,0.3,0],'line-blur':2,'line-width':['interpolate',['linear'],['zoom'],z0,5,z1,9],'line-offset':['interpolate',['linear'],['zoom'],z0,-1.2,z1,-3.5]}},before);
     m.addLayer({id:'tn-snow-flat',type:'line',source:'tn-snow-flat',minzoom:z0,maxzoom:z1,layout:{'line-cap':'round','line-join':'round'},
@@ -845,7 +853,7 @@ TN.Snow.prototype.flat=function(on){
   if(!this.flatOn){for(const id of TN.SNOW_FLAT_IDS) if(m.getLayer(id)) m.setLayoutProperty(id,'visibility','visible');this.flatOn=true;}
   if(sig===this.flatSig) return;this.flatSig=sig;
   const fs=[];for(const r of this.rows){const k=this.kind(r,now);if(!k) continue;const c=[];for(let i=0;i<r.f.length;i+=2) c.push([r.f[i],r.f[i+1]]);
-    fs.push({type:'Feature',properties:{id:r.id,k:k,a:TN.SNOW_LIVE[k]?1:0},geometry:{type:'LineString',coordinates:c}});}
+    fs.push({type:'Feature',properties:{id:r.id,k:k,c:TN.snowHex(k,r.sim),a:TN.SNOW_LIVE[k]||r.sim?1:0},geometry:{type:'LineString',coordinates:c}});}
   m.getSource('tn-snow-flat').setData({type:'FeatureCollection',features:fs});
 };
 /* a tap on a curb line of any status (flat or 3D, within 16 px on the screen): that side's notice (a slate one: nothing planned). The 3D band lies on our street's edge, a few
@@ -865,7 +873,7 @@ TN.Snow.prototype.tap=function(px,py){
   this.noticeAt(best.lng,best.lat,'tap',best.r.id);return true;
 };
 TN.Snow.prototype.build=function(use){
-  const T=this.api.scene.three,list=[],lin=c=>c.map(v=>Math.pow(v,2.2)),COL={};for(const k in TN.SNOW_HEX) COL[k]=lin(TN.snowRGB(TN.SNOW_HEX[k]));   /* (the colours as drawn: sRGB to the scene's linear) */
+  const T=this.api.scene.three,list=[],lin=c=>c.map(v=>Math.pow(v,2.2)),COL={};for(const k in TN.SNOW_HEX) COL[k]=lin(TN.snowRGB(TN.snowHex(k,this.sim)));   /* (the colours as drawn: sRGB to the scene's linear) */
   for(const [d,r,kd] of use){const pts=[];for(let i=0;i<r.f.length;i+=2) pts.push(TN.toLocal(r.f[i],r.f[i+1]));list.push({pts:pts,col:COL[kd]||COL.sched});}
   /* about 4 px wide on the screen at any zoom, never under 1.2 m; the halo 2.4 times that */
   const m=this.api.map,mpp=40075016.686*Math.cos(m.getCenter().lat*Math.PI/180)/(512*Math.pow(2,m.getZoom())),wd=Math.max(1.2,Math.min(4,4.5*mpp));
@@ -898,7 +906,10 @@ TN.Snow.prototype.noticeAt=async function(lng,lat,why,pref){
   const my=this.nq=(this.nq||0)+1;
   await this.load();if(my!==this.nq) return false;
   if(why!=='arrive'&&TN.Snow.driving()) return false;
-  const hit=this.at(lng,lat,why==='tap'?25:40,why==='tap');if(!hit.length){if(why==='pin') this.hideCard();return false;}
+  let hit=this.at(lng,lat,why==='tap'?25:40,why==='tap');
+  /* (v38) a pin, a curb or a chosen address with nothing scheduled or under way: the notice still opens, with that (arriving stays quiet) */
+  if(!hit.length&&why!=='arrive') hit=this.at(lng,lat,40,true);
+  if(!hit.length) return why==='arrive'?false:this.quiet(lng,lat,why,my);
   /* the nearest side, and the other side of the same street if it is listed too */
   if(pref!=null){const i=hit.findIndex(h=>h.w.id===pref);if(i>0) hit.unshift(hit.splice(i,1)[0]);}
   const a=hit[0],o=hit.find(h=>h!==a&&h.w.street===a.w.street&&h.w.side!==a.w.side&&h.d<a.d+25);
@@ -907,6 +918,59 @@ TN.Snow.prototype.noticeAt=async function(lng,lat,why,pref){
   if(t&&now-t<3*3600e3&&why!=='tap') return false;   /* (a tap on the curb line itself always answers) */
   this.seen.set(key,now);
   this.card(o?[a,o]:[a],why);return true;
+};
+/* (v38) no street side of the city's list here: the card says so, with the street's name, in the City of Montreal only (Laval, Longueuil, Westmount...
+   run their own). When the city's list could not be read, it says that instead: never "nothing in progress" without the city's answer */
+TN.Snow.prototype.quiet=async function(lng,lat,why,my){
+  const p=await TN.revGeo(lng,lat);if(my!==this.nq) return false;
+  if(!p||!/^montr[eé]al$/i.test(p.city||'')){if(why==='pin') this.hideCard();return false;}
+  if(TN.Snow.driving()) return false;
+  const st=p.street||p.name||'Montréal',key=st.toLowerCase(),now=Date.now(),t=this.seen.get(key);
+  if(t&&now-t<3*3600e3&&why!=='tap') return false;
+  this.seen.set(key,now);this.card([],why,{street:st,unknown:!this.ok&&!this.sim});return true;
+};
+/* the street and city at a point (Photon, OpenStreetMap); the last few are kept, so the pin's card and this ask only once */
+TN.revGeo=function(lng,lat){const M=TN.revGeo.m=TN.revGeo.m||new Map(),k=lat.toFixed(5)+','+lng.toFixed(5);if(M.has(k)) return M.get(k);
+  const p=fetch('https://photon.komoot.io/reverse?lat='+lat.toFixed(6)+'&lon='+lng.toFixed(6)+'&lang=en').then(r=>r.ok?r.json():null).then(j=>{if(!j) throw 0;return (j.features&&j.features[0]&&j.features[0].properties)||{};});
+  M.set(k,p.catch(()=>{M.delete(k);return null;}));if(M.size>20) M.delete(M.keys().next().value);return M.get(k);};
+/* ---------- (v38) Simulate Snow Removal (Testing): made-up red, amber and green curbs on the named streets around the view ----------
+   Never saved: it lives in the page's address (?snowsim=1) like the rest of the Environment preview, a tag on the map says it is on (a tap
+   turns it off), and its notices are marked SIMULATION. Outside Montreal the view goes to 350 Rue Peel (not during a trip). */
+TN.Snow.prototype.setSim=function(on){
+  on=!!on;if(on===this.sim) return;this.sim=on;this.simC=null;this.rows=[];this.sig='';this.flatSig='';this.loadedAt=0;this.ok=false;this.src=null;this.seen.clear();this.hideCard();
+  try{const u=new URLSearchParams(location.search);if(on) u.set('snowsim','1');else u.delete('snowsim');const q=u.toString().replace(/%3A/gi,':');history.replaceState(null,'',location.pathname+(q?'?'+q:'')+location.hash);}catch(e){}
+  const m=this.api.map;
+  if(on&&m&&!(TN.nav&&TN.nav.active)){const c=m.getCenter();
+    if(!TN.Snow.inBox(c.lng,c.lat)) m.jumpTo({center:TN.SNOW_PEEL,zoom:17,pitch:55});else if(m.getZoom()<15.6) m.jumpTo({zoom:16.5});}
+  this.simTag();
+  if(on) this.tick();else{this.show(false);const s=m&&m.getSource&&m.getSource('tn-snow-flat');if(s) s.setData({type:'FeatureCollection',features:[]});this.tick();}
+};
+TN.Snow.prototype.simFill=function(){
+  const net=this.api.net,m=this.api.map;if(!net||!m) return;const c=m.getCenter(),[x,z]=TN.toLocal(c.lng,c.lat),n=net.packs?net.packs.size:0;
+  if(this.simC&&Math.hypot(this.simC[0]-x,this.simC[1]-z)<200&&this.simC[2]===n&&this.simC[3]===net.ver) return;
+  this.simC=[x,z,n,net.ver];
+  const W=new Set(),R=600;for(let i=Math.floor((x-R)/100);i<=Math.floor((x+R)/100);i++) for(let j=Math.floor((z-R)/100);j<=Math.floor((z+R)/100);j++) for(const w of net.idx.get(i*1e6+j)||[])
+    if(w.name&&!w.br&&!w.tun&&!w.pa&&!w.dw&&!w.ramp&&w.L>25&&!/motorway|trunk|service|path|foot|cycle/.test(w.cls||'')) W.add(w);
+  const now=Date.now(),h=3600e3,rows=[];let a0=new Date(now);a0.setHours(19,0,0,0);
+  for(const w of [...W].sort((a,b)=>String(a.id)<String(b.id)?-1:1)) for(const side of [1,-1]){
+    /* the line along that curb, the curb on its left, like the city's */
+    const o=TN.width(w)/2,P=w.pts.map((p,i)=>{const a=w.pts[Math.max(0,i-1)],b=w.pts[Math.min(w.pts.length-1,i+1)],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz)||1;return [p[0]-dz/l*o*side,p[1]+dx/l*o*side];});
+    if(side>0) P.reverse();
+    const f=[];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(const p of P){const q=TN.fromLocal(p[0],p[1]);f.push(q[0],q[1]);x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);y0=Math.min(y0,q[1]);y1=Math.max(y1,q[1]);}
+    const a=P[0],b=P[P.length-1],nb=(Math.atan2(b[1]-a[1],b[0]-a[0])*180/Math.PI+360)%360;   /* (z runs south: the bearing of the line's left, where its curb is) */
+    const st=[5,2,1][(String(w.name).split('').reduce((s,ch)=>s*31+ch.charCodeAt(0)>>>0,7)+(side>0?0:1))%3];
+    rows.push({id:'sim'+w.id+(side>0?'r':'l'),st:st,a:st===2?+a0:now-2*h,b:st===2?+a0+12*h:now+10*h,side:side,street:w.name,cmp:['N','E','S','W'][Math.round(nb/90)%4],f:f,bb:[x0,y0,x1,y1],sim:true});}
+  this.rows=rows;this.src='simulated';this.ok=true;this.loadedAt=now;this.sig='';
+};
+TN.Snow.prototype.simTag=function(){
+  this.simShown=this.sim;let t=document.getElementById('tn-snowtag');if(t) t.remove();if(!this.sim) return;
+  if(!this.tagRz){this.tagRz=true;addEventListener('resize',()=>{if(this.sim) this.simTag();});}
+  const fr=TN.LANG==='fr';t=document.createElement('button');t.id='tn-snowtag';t.className='notr';
+  const nar=innerWidth<760;
+  t.style.cssText='position:fixed;'+(nar?'left:12px;bottom:104px;':'left:50%;bottom:104px;transform:translateX(-50%);')+'z-index:8;display:flex;align-items:center;gap:8px;padding:8px 14px;border:1px solid rgba(251,191,36,.6);border-radius:999px;background:rgba(11,17,28,.86);color:#f3f6fa;font:650 13px system-ui,sans-serif;white-space:nowrap;cursor:pointer';
+  const dot=c=>'<i style="width:9px;height:9px;border-radius:50%;background:'+c+'"></i>';
+  t.innerHTML=dot('#EF4444')+dot('#F59E0B')+dot('#22C55E')+'<span>'+(nar?(fr?'Neige simulée':'Simulated snow'):fr?'Déneigement simulé (test)':'Simulated snow removal (test)')+'</span><span style="opacity:.7">✕</span>';
+  t.onclick=e=>{e.stopPropagation();this.setSim(false);const S=document.getElementById('tn-snowsim');if(S) S.classList.add('off');};document.body.appendChild(t);
 };
 TN.snowFmt=function(t,o){try{return new Intl.DateTimeFormat(TN.LANG==='fr'?'fr-CA':'en-CA',Object.assign({timeZone:'America/Toronto'},o)).format(new Date(t));}catch(e){return '';}};
 TN.Snow.prototype.cardEl=function(){
@@ -933,6 +997,8 @@ TN.Snow.prototype.cardEl=function(){
     '#tn-snow.am .av{background:conic-gradient(from 210deg,#f59e0b,#fde68a,#f59e0b 40%,#78350f 70%,#f59e0b);box-shadow:0 0 18px rgba(245,158,11,.5),0 4px 10px rgba(0,0,0,.4)}#tn-snow.am .ey{color:#fcd34d}#tn-snow.am .av i{border-color:#f59e0b}'+
     '#tn-snow.off .av{background:conic-gradient(from 210deg,#7c93b5,#cbd5e1,#7c93b5 40%,#334155 70%,#7c93b5);box-shadow:0 4px 10px rgba(0,0,0,.4)}#tn-snow.off .ey{color:#a5b4cb}#tn-snow.off .av i{border-color:#7c93b5}'+
     '#tn-snow .rw.k-resched .cb{background:#f59e0b;box-shadow:0 0 10px rgba(245,158,11,.6)}#tn-snow .rw.k-idle .cb,#tn-snow .rw.k-done .cb{background:#7c93b5;box-shadow:none}'+
+    /* (v38) the simulated ones: amber scheduled, green cleared */
+    '#tn-snow.simc .rw.k-sched .cb{background:#f59e0b;box-shadow:0 0 10px rgba(245,158,11,.6)}#tn-snow.simc .rw.k-done .cb{background:#22c55e;box-shadow:0 0 10px rgba(34,197,94,.6)}'+
     '@media (max-width:560px){#tn-snow{padding:12px 13px 10px;border-radius:18px}#tn-snow .av{width:52px;height:52px}#tn-snow .av .tn-rocco{width:46px!important;height:46px!important}#tn-snow b{font-size:17px}#tn-snow .rw .hr em{font-size:16px}}';
   document.head.appendChild(st);
   const c=this.el=document.createElement('div');c.id='tn-snow';c.setAttribute('role','status');
@@ -940,13 +1006,13 @@ TN.Snow.prototype.cardEl=function(){
   for(const ev of ['mousedown','touchstart','click','dblclick','wheel']) c.addEventListener(ev,e=>e.stopPropagation(),{passive:true});
   return c;
 };
-TN.Snow.prototype.card=function(hits,why){
+TN.Snow.prototype.card=function(hits,why,q){
   const c=this.cardEl(),fr=TN.LANG==='fr';
   /* (the most pressing side first, as in the title: under way, scheduled, being rescheduled, done, nothing planned) */
-  const RK={loading:0,sched:1,resched:2,done:3,idle:4};if(why!=='tap') hits=hits.slice().sort((x,y)=>RK[x.kd]-RK[y.kd]);const top=hits[0].kd;   /* (a tap: the side tapped first) */
-  const title={loading:fr?'Chargement de la neige en cours':'Snow Loading In Progress',sched:fr?'Chargement de la neige planifié':'Snow Loading Scheduled',
+  const RK={loading:0,sched:1,resched:2,done:3,idle:4};if(why!=='tap') hits=hits.slice().sort((x,y)=>RK[x.kd]-RK[y.kd]);const top=hits.length?hits[0].kd:'idle';   /* (a tap: the side tapped first) */
+  const title=q&&q.unknown?(fr?'Statut de la Ville indisponible pour le moment':'City status unavailable right now'):{loading:fr?'Chargement de la neige en cours':'Snow Loading In Progress',sched:fr?'Chargement de la neige planifié':'Snow Loading Scheduled',
     resched:fr?'Chargement de la neige à replanifier':'Snow Loading Being Rescheduled',done:fr?'Chargement de la neige terminé':'Snow Loading Done',
-    idle:fr?'Aucun chargement de neige planifié':'No Snow Loading Scheduled'}[top];
+    idle:fr?'Aucune opération de chargement en cours':'No loading operation in progress'}[top];
   const ST={loading:fr?'En cours':'In progress',sched:fr?'Planifié':'Scheduled',resched:fr?'À replanifier':'Being rescheduled',done:fr?'Terminé':'Done',idle:fr?'Rien de planifié':'Nothing planned'};
   const CMP=fr?{N:'nord',S:'sud',E:'est',W:'ouest'}:{N:'north',S:'south',E:'east',W:'west'};
   const rows=hits.map(h=>{const w=h.w;
@@ -957,12 +1023,12 @@ TN.Snow.prototype.card=function(hits,why){
     else if(w.a&&w.b){hrs=hm(w.a)+' – '+hm(w.b);const d0=TN.snowFmt(w.a,{weekday:'short',month:'short',day:'numeric'}),d1=TN.snowFmt(w.b,{weekday:'short',day:'numeric'});day=d0+(d1&&TN.snowFmt(w.a,{day:'numeric'})!==TN.snowFmt(w.b,{day:'numeric'})?' → '+d1:'');}
     else{hrs=fr?'Heures à venir':'Hours to come';day=w.st===4?(fr?'Replanifié, date à venir':'Rescheduled, date to come'):'';}
     return '<div class="rw k-'+h.kd+'"><i class="cb"></i><div class="sd"><span>'+TN.esc(ST[h.kd])+'</span><em>'+TN.esc(side)+'</em></div><div class="hr"><em>'+TN.esc(hrs)+'</em><span>'+TN.esc(day)+'</span></div></div>';}).join('');
-  const street=hits[0].w.street;
-  c.className=top==='loading'?'go':top==='resched'?'am':TN.SNOW_LIVE[top]?'':'off';
+  const street=hits.length?hits[0].w.street:q.street;
+  c.className=(top==='loading'?'go':top==='resched'||(this.sim&&top==='sched')?'am':TN.SNOW_LIVE[top]?'':'off')+(this.sim?' simc':'');
   c.innerHTML='<button class="x" aria-label="Close">×</button><div class="hd"><div class="av">'+(TN.roccoSVG?TN.roccoSVG(56):'')+'<i>❄️</i></div><div style="min-width:0">'+
-    '<span class="ey">'+(fr?'Ville de Montréal · Déneigement':'City of Montreal · Snow removal')+(this.src&&this.src!=='prod'?'<span class="sim">'+(this.src==='sample'?'SAMPLE':'SIMULATION')+'</span>':'')+'</span>'+
+    '<span class="ey">'+(fr?'Ville de Montréal · Déneigement':'City of Montreal · Snow removal')+(this.src&&this.src!=='prod'&&!(q&&q.unknown)?'<span class="sim">'+(this.src==='sample'?'SAMPLE':'SIMULATION')+'</span>':'')+'</span>'+
     '<b>'+TN.esc(title)+'</b><span class="stt">'+TN.esc(street)+'</span></div></div>'+rows+
-    '<div class="src">'+(fr?'Source : Ville de Montréal Planif-Neige · La signalisation en vigueur prévaut toujours.':'Source: Ville de Montréal Planif-Neige · Posted street signs always prevail.')+'</div>';
+    '<div class="src">'+(this.sim?(fr?'Exemple simulé pour les tests, pas les données de la Ville · La signalisation en vigueur prévaut toujours.':'Simulated example for testing, not city data · Posted street signs always prevail.'):fr?'Source : Ville de Montréal Planif-Neige · La signalisation en vigueur prévaut toujours.':'Source: Ville de Montréal Planif-Neige · Posted street signs always prevail.')+'</div>';
   c.querySelector('.x').onclick=()=>this.hideCard();
   c.style.display='block';this.shown={why:why,ids:hits.map(h=>h.w.id)};this.placeCard();c.classList.remove('in');void c.offsetWidth;c.classList.add('in');
   clearTimeout(this.hideT);this.hideT=setTimeout(()=>this.hideCard(),why==='arrive'?30000:20000);

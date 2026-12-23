@@ -117,8 +117,8 @@ TN.Tesla.prototype.send=async function(dest,nav){
   }
 };
 /* the car's configuration (model, colour, trim, wheels), read once after sign-in: the 3D car takes its real colour */
-TN.CAR_PAINT={PearlWhite:0xe6e6e2,White:0xe6e6e2,SolidBlack:0x141518,Black:0x141518,ObsidianBlack:0x111215,MidnightSilver:0x4a4e54,
-  StealthGrey:0x5b6067,StealthGray:0x5b6067,DeepBlue:0x1d3b70,DeepBlueMetallic:0x1d3b70,RedMulticoat:0x8c171d,UltraRed:0xa3161f,
+TN.CAR_PAINT={PearlWhite:0xf8fafc,White:0xf8fafc,SolidBlack:0x262930,Black:0x262930,ObsidianBlack:0x262930,MidnightSilver:0x4a4e54,
+  StealthGrey:0x6b7280,StealthGray:0x6b7280,DeepBlue:0x2563eb,DeepBlueMetallic:0x2563eb,RedMulticoat:0x8c171d,UltraRed:0xef4444,
   QuicksilverGray:0x9da2a7,Quicksilver:0x9da2a7,Silver:0x9a9ea3,MidnightCherryRed:0x5a1219,Glacier:0xc9d3d8};
 TN.CAR_NAMES={model3:'Model 3',modely:'Model Y',models:'Model S',modelx:'Model X',cybertruck:'Cybertruck'};
 TN.applyCar=function(){

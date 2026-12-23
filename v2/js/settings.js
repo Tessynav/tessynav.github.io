@@ -214,6 +214,7 @@ TN.Settings.prototype.build=function(){
     p.querySelectorAll('.tab').forEach(e=>e.onclick=()=>show(e.dataset.c));
     p.querySelector('.x').onclick=()=>{p.style.display='none';};
     p.querySelectorAll('.t').forEach(t=>t.onclick=()=>{const k=t.dataset.k,v=!this.s[k];t.classList.toggle('off',!v);this.userTap=true;try{this.set(k,v);}finally{this.userTap=false;}});
+    {const sm=p.querySelector('#tn-snowsim');if(sm) sm.onclick=()=>{if(!TN.snow) return;TN.snow.setSim(!TN.snow.sim);sm.classList.toggle('off',!TN.snow.sim);const i=p.querySelector('#tn-envurl input');if(i) i.value=location.href;};}
     p.querySelectorAll('.chips .ch').forEach(t=>t.onclick=()=>{const k=t.dataset.k,v=!this.s[k];t.classList.toggle('on',v);this.set(k,v);});
     p.querySelectorAll('.seg').forEach(sg=>{const key=sg.dataset.k;const mark=()=>sg.querySelectorAll('span').forEach(x=>x.classList.toggle('on',x.dataset.v===this.s[key]));mark();sg.querySelectorAll('span').forEach(x=>x.onclick=()=>{
       /* (Premium: the Tesla and Futuristic themes, Always day and Always night) */
@@ -280,9 +281,11 @@ TN.envHtml=function(){const E=TN.env||{},row=(k,label)=>{const o=TN.ENVOPT[k].sl
     return '<div class="envr"><div>'+label+'</div><div class="chips" data-env="'+k+'">'+o.map(([v,l])=>'<span class="ech'+(v===cur?' on':'')+'" data-v="'+v+'">'+l+'</span>').join('')+'</div></div>';};
   return '<div class="h">ENVIRONMENT PREVIEW (TESTING)</div><div class="sub">Shows the map at another time, weather or ground. Live: the real sun and weather.</div>'+
     row('sunTime','Time')+row('weather','Weather')+row('ground','Ground')+
+    '<div class="r"><div>Simulate Snow Removal (Testing)<div class="sub">Made-up curbs around the Montreal streets on screen, not city data \u00b7 red: No parking, amber: Scheduled loading, green: Snow cleared</div></div><div class="t'+(TN.snow&&TN.snow.sim?'':' off')+'" id="tn-snowsim"></div></div>'+
     '<div id="tn-envurl"><div class="sub" style="margin-bottom:6px">Test URL</div><input readonly value="'+TN.esc(location.href)+'"><div class="eb"><button class="cp">Copy URL</button><button class="rs">Reset to Live</button></div></div>';};
 /* k: sunTime, weather or ground ('' or null = live); no k: everything back to live */
 TN.Settings.prototype.envSet=function(k,v){
+  if(!k&&TN.snow) TN.snow.setSim(false);   /* (Reset to Live: the simulated snow removal too) */
   const E=TN.env||(TN.env={sunTime:null,weather:null,ground:null}),keys=k?[k]:['sunTime','weather','ground'];
   const was={};for(const n of keys){was[n]=E[n]||null;E[n]=k?(v||null):null;}
   try{const u=new URLSearchParams(location.search);for(const n of ['sunTime','weather','ground']){if(E[n]) u.set(n,E[n]);else u.delete(n);}

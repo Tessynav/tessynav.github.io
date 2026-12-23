@@ -556,8 +556,8 @@ TN.DropPin.prototype.show=function(lng,lat,p,poi){
   /* (Dec 23) Montreal snow loading on this street: Rocco's notice (incidents.js TN.Snow) */
   if(TN.snow) TN.snow.noticeAt(lng,lat,'pin');
   /* the street (and a name if the map had none) from a reverse lookup */
-  fetch('https://photon.komoot.io/reverse?lat='+lat.toFixed(6)+'&lon='+lng.toFixed(6)+'&lang=en').then(r=>r.ok?r.json():null).then(j=>{
-    if(my!==this.n||!this.at||!j) return;const pr=(j.features&&j.features[0]&&j.features[0].properties)||{};
+  TN.revGeo(lng,lat).then(pr=>{   /* (incidents.js: one lookup, shared with the snow-removal notice) */
+    if(!pr) throw 0;if(my!==this.n||!this.at) return;
     const street=[pr.housenumber,pr.street].filter(Boolean).join(' ');this.at.street=street;this.at.city=pr.city||'';
     if(!this.at.name&&pr.name&&pr.name!==pr.street) this.at.name=pr.name;
     c.querySelector('.nm').textContent=[this.at.name,street].filter(Boolean).join(' \u00b7 ')||pr.city||'Unnamed spot';this.syncSave();

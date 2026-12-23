@@ -18,14 +18,14 @@ TN.waterAt=function(x,z){
   const map=TN.waterMap&&TN.waterMap();if(!map) return false;
   let fs;try{fs=TN.srcFeat(map,'water');}catch(e){return false;}
   if(!fs||!fs.length) return false;
-  let I=TN._wIdx;
+  let I=TN._wIdxPier;
   if(!I||I.f!==fs){const list=[];
     for(const f of fs){const g=f.geometry;if(!g) continue;
       const polys=g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:[];
       for(const rings of polys){const r=rings[0];if(!r||r.length<4) continue;let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;
         for(const q of r){if(q[0]<a0)a0=q[0];if(q[0]>a1)a1=q[0];if(q[1]<b0)b0=q[1];if(q[1]>b1)b1=q[1];}
         list.push({rings:rings,bb:[a0,a1,b0,b1]});}}
-    I=TN._wIdx={f:fs,list:list};}
+    I=TN._wIdxPier={f:fs,list:list};}
   const ll=TN.fromLocal(x,z),lo=ll[0],la=ll[1];
   const inR=(R)=>{let c=false;for(let i=0,j=R.length-1;i<R.length;j=i++){const a=R[i],b=R[j];if((a[1]>la)!==(b[1]>la)&&lo<(b[0]-a[0])*(la-a[1])/(b[1]-a[1])+a[0]) c=!c;}return c;};
   for(const u of I.list){const b=u.bb;if(lo<b[0]||lo>b[1]||la<b[2]||la>b[3]) continue;
