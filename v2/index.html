@@ -29,7 +29,7 @@
 <link rel="preload" as="script" href="../vendor/three.min.js">
 <link rel="preconnect" href="https://tiles.openfreemap.org" crossorigin>
 <style>
-html,body,#map{margin:0;height:100%;background:#e9ece6}html,body{overflow:hidden;overscroll-behavior:none}
+html,body,#map{margin:0;height:100%;background:#e9ece6}#map{position:fixed;inset:0;width:100%;height:100%}html,body{overflow:hidden;overscroll-behavior:none}
 :root{--tn-panel-rgb:43 45 49;--tn-text:#f3f1ec;--tn-sub:#b9b6ae;--tn-tip:#f2b55a;--tn-link:#f2b55a;--tn-accent:#e8913a;--tn-on-accent:#2b1a08;--tn-btn:#45474d;--tn-off:#55575d;--tn-line:rgba(255,255,255,.09);--tn-joke:#f2b55a;--tn-danger:#ff8a80}
 .hud{position:absolute;background:rgb(var(--tn-panel-rgb) / .88);color:var(--tn-text);font-family:system-ui,-apple-system,'Segoe UI',Roboto,sans-serif;border-radius:16px;padding:10px 16px;z-index:5;transition:opacity .6s;box-shadow:0 2px 10px rgba(0,0,0,.25)}
 body.tn-intro .hud:not(#panel){opacity:0;pointer-events:none}
@@ -176,7 +176,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/track.js?v=55"></script>
 <script src="js/lanes-v3.js?v=10"></script>
 <script src="js/track-hybrid.js?v=37"></script>
-<script src="js/scene.js?v=110"></script>
+<script src="js/scene.js?v=111"></script>
 <script src="js/shadows.js?v=8"></script>
 <script src="js/trees.js?v=28"></script>
 <script src="js/buildings.js?v=69"></script>

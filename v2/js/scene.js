@@ -23,8 +23,10 @@ TN.Scene.prototype.layer=function(){
       const sun=new THREE.DirectionalLight(0xFFFDF8,TN.SUN_I);sun.position.set(-0.4,1,0.3);scene.add(sun);S.sunLight=sun;S.hemiLight=scene.children.find(o=>o.isHemisphereLight)||null;
       const renderer=new THREE.WebGLRenderer({canvas:m.getCanvas(),context:gl,antialias:true});
       renderer.autoClear=false;
-      /* (Dec 22, Tesla) at most 1.25 device pixels per CSS pixel, 1.0 in the Tesla browser (its embedded GPU): the map itself already draws at pixelRatio 1 (app.js) */
-      {const ua=(typeof navigator!=='undefined'&&navigator.userAgent)||'',tes=/Tesla|QtCarBrowser/.test(ua);renderer.setPixelRatio(Math.min((typeof window!=='undefined'&&window.devicePixelRatio)||1,tes?1:1.25));}
+      /* (Dec 23) pixel ratio 1, always: the 3D draws into the map's own drawing surface (MapLibre pixelRatio 1, app.js), so a higher ratio can't be
+         sharper; worse, setPixelRatio resizes the map's canvas behind MapLibre's back (1280 -> 1600 px at 1.25), and MapLibre then drew its tiles
+         into the bottom-left 80% only, out of step with the 3D. Never call setPixelRatio / setSize on this renderer. */
+      renderer.setPixelRatio(1);
       try{S.setupSunShadow(scene,renderer);}catch(e){console.warn('sun shadow',e);}
       const mc=maplibregl.MercatorCoordinate.fromLngLat(TN.ORIGIN,0),msc=mc.meterInMercatorCoordinateUnits();
       const model=new THREE.Matrix4().makeTranslation(mc.x,mc.y,mc.z).scale(new THREE.Vector3(msc,-msc,msc)).multiply(new THREE.Matrix4().makeRotationX(Math.PI/2));
@@ -57,7 +59,7 @@ TN.Scene.prototype.layer=function(){
       /* (Dec 22) the real sun shadows: three.js draws its shadow map into its own target, then comes back to the map's screen with
          its own idea of the screen size, so it is told the size of the map's drawing surface every frame */
       /* (three.js multiplies the viewport by its pixel ratio, so the map's drawing surface is given divided by it: it always fills the map exactly) */
-      {const pr=T.renderer.getPixelRatio()||1;T.renderer.setViewport(0,0,gl.drawingBufferWidth/pr,gl.drawingBufferHeight/pr);}
+      T.renderer.setViewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);   /* (pixel ratio 1: exactly the map's drawing surface) */
       if(S.sunSh){try{S.sunShadow();}catch(e){if(!S.shErr){S.shErr=1;console.warn('sun shadow',e);}}}
       /* (for the recordings: how long the 3D drawing takes, and how many pieces and triangles it draws) */
       {const t0=performance.now();T.renderer.render(T.scene,T.camera);
