@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -180,6 +180,8 @@ TN.Incidents.prototype.build=function(){
   setTimeout(()=>TN.roccoPicLoad(),300);
   /* (Dec 23) licence plate reader cameras from OpenStreetMap / DeFlock: 3D poles and beams, tap for their card */
   if(typeof THREE!=="undefined"&&!TN.alpr){try{TN.alpr=new TN.Alpr(this.api);}catch(e){console.warn("alpr",e);}}
+  /* (Dec 23) Montreal snow loading by street side (Planif-Neige), on the curbs and in a notice card */
+  if(!TN.snow){try{TN.snow=new TN.Snow(this.api);}catch(e){console.warn("snow",e);}}
   /* drivers' reports said gone, confirmed or made offline in another tab: shown here at once */
   try{addEventListener('storage',e=>{if(e.key===TN.REP_STORE&&this.reports.compose()) this.merge();});}catch(e){}
 };
@@ -727,3 +729,158 @@ TN.Alpr.prototype.placeCard=function(){
   this.card.style.visibility='';this.card.style.left=x+'px';this.card.style.top=y+'px';
 };
 TN.Alpr.prototype.close=function(){this.open=null;if(this.card) this.card.style.display='none';};
+
+/* ---------- (Dec 23) Montreal snow loading: Ville de Montréal Planif-Neige, by street side ----------
+   data/montreal-snow.json is written every 15 minutes by .github/workflows/update-mtl-snow.yml (scripts/fetch-mtl-snow.mjs), which holds
+   the city's key in the repository's secrets: the app never sees a key, it only reads that file. Rows: [COTE_RUE_ID, state, startsAt,
+   endsAt, side (1 right, -1 left), street, compass side of the curb, [lng,lat,...]]; state 1 plowed, 2 scheduled, 3 to be rescheduled
+   (new dates), 4 rescheduled (date to come), 5 loading now.
+   - On the map (Settings -> Montreal snow-removal status, on by default), at zoom 15.5 and up in Greater Montreal: a red band along the
+     curb of each street side with loading scheduled or under way, green where it is done (incl. the 36 h after), on our own 3D streets.
+   - A dropped pin, a searched address or arriving, within 40 m of a side with loading scheduled or under way: Rocco's notice card with the
+     city's status, the side, the hours and "Posted street signs always prevail". Information only: no parking advice.
+   - Data from the city's test system ("src":"sim") or a sample ("sample") is shown only with ?snow=sim (testing). */
+TN.SNOW_BOX=[-74.05,45.38,-73.45,45.72];TN.SNOW_ZOOM=15.5;TN.SNOW_R=700;
+TN.SNOW_SIM=typeof location!=='undefined'&&/[?&]snow=sim\b/.test(location.search);
+TN.SNOW_RED=[0.937,0.267,0.267];TN.SNOW_GREEN=[0.133,0.773,0.369];   /* #EF4444, #22C55E */
+TN.Snow=function(api){
+  this.api=api;this.rows=[];this.src=null;this.loadedAt=0;this.busy=null;this.sig='';this.mesh=null;
+  this.tickT=setInterval(()=>{try{this.tick();}catch(e){if(!this.err){this.err=1;console.warn('snow',e);}}},1000);
+};
+TN.Snow.prototype.enabled=function(){return !(TN.settings&&TN.settings.snow===false);};
+TN.Snow.inBox=function(lng,lat){const b=TN.SNOW_BOX;return lng>b[0]&&lng<b[2]&&lat>b[1]&&lat<b[3];};
+/* the file (again every 5 minutes while it is used); resolves when there is data or none */
+TN.Snow.prototype.load=function(){
+  if(this.busy) return this.busy;
+  if(this.loadedAt&&Date.now()-this.loadedAt<300000) return Promise.resolve(this.rows);
+  this.busy=fetch('data/montreal-snow.json?bust='+Math.floor(Date.now()/300000)).then(r=>r.ok?r.json():null).then(j=>{
+    this.loadedAt=Date.now();if(!j||!Array.isArray(j.s)) return this.rows;
+    this.src=j.src||'prod';this.updated=j.updated||j.fetched||null;
+    const ok=this.src==='prod'||TN.SNOW_SIM;
+    this.rows=ok?j.s.map(r=>{const f=r[7]||[];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=0;i<f.length;i+=2){x0=Math.min(x0,f[i]);x1=Math.max(x1,f[i]);y0=Math.min(y0,f[i+1]);y1=Math.max(y1,f[i+1]);}
+      return {id:r[0],st:r[1],a:r[2]?Date.parse(r[2]):null,b:r[3]?Date.parse(r[3]):null,side:r[4],street:r[5]||'',cmp:r[6]||'',f:f,bb:[x0,y0,x1,y1]};}):[];
+    this.sig='';return this.rows;
+  }).catch(()=>{this.loadedAt=Date.now()-240000;return this.rows;}).finally(()=>{this.busy=null;});
+  return this.busy;
+};
+/* red: loading scheduled or under way (not a window long over); green: done; null: nothing to show */
+TN.Snow.prototype.kind=function(r,now){now=now||Date.now();
+  if(r.st===1) return 'done';
+  if(r.st===5) return 'loading';
+  if(r.st===2||r.st===3||r.st===4) return r.b&&r.b<now-3600000?null:'sched';
+  return null;};
+TN.Snow.prototype.tick=function(){
+  if(typeof document!=='undefined'&&document.hidden) return;
+  const m=this.api.map,S=this.api.scene;if(!m||!S||!S.three) return;
+  const c=m.getCenter(),on=this.enabled()&&TN.Snow.inBox(c.lng,c.lat)&&m.getZoom()>=TN.SNOW_ZOOM-0.5;
+  if(on) this.load();
+  const show=on&&m.getZoom()>=TN.SNOW_ZOOM&&this.rows.length;
+  if(!show){if(this.mesh&&this.mesh.visible) this.show(false);return;}
+  /* the street sides within 700 m of the map's centre (the 900 nearest) */
+  const k=Math.cos(c.lat*Math.PI/180),dLng=TN.SNOW_R/(111320*k),dLat=TN.SNOW_R/111320,now=Date.now(),pick=[];
+  for(const r of this.rows){const b=r.bb;if(b[2]<c.lng-dLng||b[0]>c.lng+dLng||b[3]<c.lat-dLat||b[1]>c.lat+dLat) continue;
+    const kd=this.kind(r,now);if(!kd) continue;pick.push([Math.hypot(((b[0]+b[2])/2-c.lng)*k,(b[1]+b[3])/2-c.lat),r,kd]);}
+  pick.sort((a,b)=>a[0]-b[0]);const use=pick.slice(0,900);
+  const net=this.api.net,zb=Math.round(m.getZoom()*2),sig=use.map(u=>u[1].id+u[2]).join(',')+'|'+(net&&net.packs?net.packs.size:0)+'|'+zb;
+  if(sig!==this.sig||!this.mesh){this.sig=sig;this.build(use);}
+  else if(!this.mesh.visible) this.show(true);
+};
+TN.Snow.prototype.build=function(use){
+  const T=this.api.scene.three,list=[],lin=c=>c.map(v=>Math.pow(v,2.2)),RED=lin(TN.SNOW_RED),GRN=lin(TN.SNOW_GREEN);   /* (the colours as drawn: sRGB to the scene's linear) */
+  for(const [d,r,kd] of use){const pts=[];for(let i=0;i<r.f.length;i+=2) pts.push(TN.toLocal(r.f[i],r.f[i+1]));list.push({pts:pts,col:kd==='done'?GRN:RED});}
+  /* about 4 px wide on the screen at any zoom, never under 1.2 m; the halo 2.4 times that */
+  const m=this.api.map,mpp=40075016.686*Math.cos(m.getCenter().lat*Math.PI/180)/(512*Math.pow(2,m.getZoom())),wd=Math.max(1.2,Math.min(4,4.5*mpp));
+  const g=TN.snowCurbGeo(list,this.api.net,wd,wd*2.4);
+  if(!this.mesh){
+    const mat=(op)=>new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:op,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
+    this.glow=new THREE.Mesh(g.glow,mat(0.28));this.mesh=new THREE.Mesh(g.band,mat(0.92));
+    this.glow.renderOrder=33;this.mesh.renderOrder=34;for(const o of [this.glow,this.mesh]){o.frustumCulled=false;T.scene.add(o);}}
+  else{this.mesh.geometry.dispose();this.glow.geometry.dispose();this.mesh.geometry=g.band;this.glow.geometry=g.glow;}
+  this.show(true);
+};
+TN.Snow.prototype.show=function(v){for(const o of [this.mesh,this.glow]) if(o) o.visible=v;try{this.api.map.triggerRepaint();}catch(e){}};
+TN.Snow.prototype.refresh=function(){this.sig='';if(!this.enabled()){this.show(false);this.hideCard();}};
+/* the street sides with loading scheduled or under way within r metres of a point, nearest first */
+TN.Snow.prototype.at=function(lng,lat,r){
+  const k=Math.cos(lat*Math.PI/180)*111320,K=111320,dg=r/K*1.5,now=Date.now(),out=[];
+  for(const w of this.rows){const b=w.bb;if(b[2]<lng-dg/Math.cos(lat*Math.PI/180)||b[0]>lng+dg/Math.cos(lat*Math.PI/180)||b[3]<lat-dg||b[1]>lat+dg) continue;
+    const kd=this.kind(w,now);if(kd!=='sched'&&kd!=='loading') continue;
+    let best=1e9;const f=w.f;
+    for(let i=0;i<f.length-2;i+=2){const ax=(f[i]-lng)*k,ay=(f[i+1]-lat)*K,bx=(f[i+2]-lng)*k,by=(f[i+3]-lat)*K,ex=bx-ax,ey=by-ay,l2=ex*ex+ey*ey||1;
+      const t=Math.max(0,Math.min(1,-(ax*ex+ay*ey)/l2));best=Math.min(best,Math.hypot(ax+ex*t,ay+ey*t));}
+    if(best<=r) out.push({d:best,w:w,kd:kd});}
+  out.sort((a,b)=>a.d-b.d);return out;
+};
+/* a dropped pin, a searched address or arrival: the notice when the street there has loading scheduled or under way */
+TN.Snow.prototype.noticeAt=async function(lng,lat,why){
+  if(!this.enabled()||lng==null||!TN.Snow.inBox(lng,lat)) return false;
+  const my=this.nq=(this.nq||0)+1;
+  await this.load();if(my!==this.nq) return false;
+  const hit=this.at(lng,lat,40);if(!hit.length){if(why==='pin') this.hideCard();return false;}
+  /* the nearest side, and the other side of the same street if it is listed too */
+  const a=hit[0],o=hit.find(h=>h!==a&&h.w.street===a.w.street&&h.w.side!==a.w.side&&h.d<a.d+25);
+  this.card(o?[a,o]:[a],why);return true;
+};
+TN.snowFmt=function(t,o){try{return new Intl.DateTimeFormat(TN.LANG==='fr'?'fr-CA':'en-CA',Object.assign({timeZone:'America/Toronto'},o)).format(new Date(t));}catch(e){return '';}};
+TN.Snow.prototype.cardEl=function(){
+  if(this.el) return this.el;
+  const st=document.createElement('style');
+  st.textContent='#tn-snow{position:fixed;left:50%;z-index:12;display:none;width:400px;max-width:calc(100vw - 20px);box-sizing:border-box;transform:translateX(-50%);padding:14px 16px 12px;border-radius:20px;'+
+    'background:rgba(11,17,28,.82);-webkit-backdrop-filter:blur(14px) saturate(1.3);backdrop-filter:blur(14px) saturate(1.3);border:1px solid rgba(148,197,255,.28);box-shadow:0 12px 36px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08);color:#f3f6fa;font:500 14px system-ui,-apple-system,Segoe UI,sans-serif;pointer-events:auto}'+
+    '#tn-snow.in{animation:tnSnowIn .32s cubic-bezier(.2,.9,.3,1.2)}@keyframes tnSnowIn{from{opacity:0;transform:translate(-50%,-10px) scale(.97)}to{opacity:1;transform:translate(-50%,0)}}'+
+    '#tn-snow .hd{display:flex;align-items:center;gap:13px;padding-right:28px}'+
+    '#tn-snow .av{position:relative;flex:none;width:62px;height:62px;border-radius:50%;padding:3px;background:conic-gradient(from 210deg,#ef4444,#fca5a5,#ef4444 40%,#7f1d1d 70%,#ef4444);box-shadow:0 0 18px rgba(239,68,68,.55),0 4px 10px rgba(0,0,0,.4)}'+
+    '#tn-snow.go .av{background:conic-gradient(from 210deg,#f97316,#fde68a,#ef4444 45%,#7f1d1d 75%,#f97316);animation:tnSnowPulse 1.6s ease-in-out infinite}@keyframes tnSnowPulse{50%{box-shadow:0 0 28px rgba(239,68,68,.85),0 4px 10px rgba(0,0,0,.4)}}'+
+    '#tn-snow .av .tn-rocco{width:56px!important;height:56px!important;box-shadow:inset 0 0 0 2px rgba(0,0,0,.35)}'+
+    '#tn-snow .av i{position:absolute;right:-3px;bottom:-2px;width:24px;height:24px;border-radius:50%;background:#0b111c;border:2px solid #ef4444;display:flex;align-items:center;justify-content:center;font-style:normal;font-size:13px;line-height:1}'+
+    '#tn-snow .ey{display:block;font:700 11px system-ui,sans-serif;letter-spacing:.09em;text-transform:uppercase;color:#fca5a5}#tn-snow.go .ey{color:#fdba74}'+
+    '#tn-snow b{display:block;font:750 19px system-ui,sans-serif;line-height:1.2;margin-top:2px}#tn-snow .stt{display:block;color:#aeb8c6;font-size:13.5px;margin-top:3px;line-height:1.3}'+
+    '#tn-snow .rw{display:flex;align-items:center;gap:10px;margin-top:10px;padding:9px 11px;border-radius:12px;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.07)}'+
+    '#tn-snow .rw .cb{flex:none;width:6px;align-self:stretch;border-radius:3px;background:#ef4444;box-shadow:0 0 10px rgba(239,68,68,.7)}'+
+    '#tn-snow .rw .sd{flex:1;min-width:0}#tn-snow .rw .sd span{display:block;font-size:12px;color:#aeb8c6;text-transform:uppercase;letter-spacing:.06em}#tn-snow .rw .sd em{display:block;font-style:normal;font-weight:650;font-size:15px}'+
+    '#tn-snow .rw .hr{text-align:right;flex:none}#tn-snow .rw .hr em{display:block;font-style:normal;font:750 18px system-ui,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}#tn-snow .rw .hr span{display:block;font-size:12px;color:#aeb8c6;white-space:nowrap}'+
+    '#tn-snow .src{margin-top:10px;padding-top:8px;border-top:1px solid rgba(255,255,255,.1);font-size:12px;line-height:1.35;color:#9aa6b6}'+
+    '#tn-snow .sim{display:inline-block;margin-left:6px;padding:1px 6px;border-radius:6px;background:#fbbf24;color:#111;font:700 10px system-ui;letter-spacing:.05em;vertical-align:1px}'+
+    '#tn-snow .x{position:absolute;top:10px;right:10px;width:30px;height:30px;border:0;border-radius:50%;background:rgba(255,255,255,.1);color:#e5e7eb;font:600 17px system-ui;cursor:pointer;line-height:30px;padding:0}'+
+    '@media (max-width:560px){#tn-snow{padding:12px 13px 10px;border-radius:18px}#tn-snow .av{width:52px;height:52px}#tn-snow .av .tn-rocco{width:46px!important;height:46px!important}#tn-snow b{font-size:17px}#tn-snow .rw .hr em{font-size:16px}}';
+  document.head.appendChild(st);
+  const c=this.el=document.createElement('div');c.id='tn-snow';c.setAttribute('role','status');
+  document.body.appendChild(c);
+  for(const ev of ['mousedown','touchstart','click','dblclick','wheel']) c.addEventListener(ev,e=>e.stopPropagation(),{passive:true});
+  return c;
+};
+TN.Snow.prototype.card=function(hits,why){
+  const c=this.cardEl(),fr=TN.LANG==='fr',go=hits.some(h=>h.kd==='loading');
+  hits=hits.slice().sort((x,y)=>(y.kd==='loading')-(x.kd==='loading'));   /* (the side being loaded first, as in the title) */
+  const title=go?(fr?'Chargement de la neige en cours':'Snow Loading In Progress'):(fr?'Chargement de la neige planifié':'Snow Loading Scheduled');
+  const CMP=fr?{N:'nord',S:'sud',E:'est',W:'ouest'}:{N:'north',S:'south',E:'east',W:'west'};
+  const rows=hits.map(h=>{const w=h.w;
+    const side=(w.side>0?(fr?'Côté droit':'Right side'):(fr?'Côté gauche':'Left side'))+(w.cmp?' · '+(fr?'côté '+CMP[w.cmp]:CMP[w.cmp]+' curb'):'');
+    const hm=t=>TN.snowFmt(t,{hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    let hrs,day;
+    if(w.a&&w.b){hrs=hm(w.a)+' – '+hm(w.b);const d0=TN.snowFmt(w.a,{weekday:'short',month:'short',day:'numeric'}),d1=TN.snowFmt(w.b,{weekday:'short',day:'numeric'});day=d0+(d1&&TN.snowFmt(w.a,{day:'numeric'})!==TN.snowFmt(w.b,{day:'numeric'})?' → '+d1:'');}
+    else{hrs=fr?'Heures à venir':'Hours to come';day=w.st===4?(fr?'Replanifié, date à venir':'Rescheduled, date to come'):'';}
+    const st=h.kd==='loading'?(fr?'En cours':'In progress'):(fr?'Planifié':'Scheduled');
+    return '<div class="rw"><i class="cb"></i><div class="sd"><span>'+TN.esc(st)+'</span><em>'+TN.esc(side)+'</em></div><div class="hr"><em>'+TN.esc(hrs)+'</em><span>'+TN.esc(day)+'</span></div></div>';}).join('');
+  const street=hits[0].w.street;
+  c.className=go?'go':'';
+  c.innerHTML='<button class="x" aria-label="Close">×</button><div class="hd"><div class="av">'+(TN.roccoSVG?TN.roccoSVG(56):'')+'<i>❄️</i></div><div style="min-width:0">'+
+    '<span class="ey">'+(fr?'Ville de Montréal · Déneigement':'City of Montreal · Snow removal')+(this.src&&this.src!=='prod'?'<span class="sim">'+(this.src==='sample'?'SAMPLE':'SIMULATION')+'</span>':'')+'</span>'+
+    '<b>'+TN.esc(title)+'</b><span class="stt">'+TN.esc(street)+'</span></div></div>'+rows+
+    '<div class="src">'+(fr?'Source : Ville de Montréal Planif-Neige · La signalisation en vigueur prévaut toujours.':'Source: Ville de Montréal Planif-Neige · Posted street signs always prevail.')+'</div>';
+  c.querySelector('.x').onclick=()=>this.hideCard();
+  c.style.display='block';this.shown={why:why,ids:hits.map(h=>h.w.id)};this.placeCard();c.classList.remove('in');void c.offsetWidth;c.classList.add('in');
+  clearTimeout(this.hideT);this.hideT=setTimeout(()=>this.hideCard(),why==='arrive'?30000:20000);
+};
+/* at the top, under the bars; clear of the dropped pin's card (which follows its pin): below it, or above it, or else at the bottom */
+TN.Snow.prototype.placeCard=function(){
+  const c=this.el;if(!c||!this.shown) return;
+  let top=(TN.toastTop?TN.toastTop():84)+(this.shown.why==='arrive'?70:0);const h=c.offsetHeight||200,H=innerHeight;
+  const pc=TN.dropPin&&TN.dropPin.card&&TN.dropPin.card.classList.contains('on')?TN.dropPin.card.getBoundingClientRect():null;
+  if(pc&&pc.width){const me={l:innerWidth/2-c.offsetWidth/2,r:innerWidth/2+c.offsetWidth/2};
+    if(pc.right>me.l&&pc.left<me.r&&pc.bottom>top&&pc.top<top+h){
+      if(pc.bottom+10+h<H-96) top=pc.bottom+10;else if(pc.top-10-h>=8) top=pc.top-10-h;else top=Math.max(8,H-96-h);}}
+  c.style.top=Math.round(top)+'px';
+  if(!this.mvOn){this.mvOn=true;try{this.api.map.on('move',()=>{if(this.shown&&this.shown.why==='pin') this.placeCard();});}catch(e){}}
+};
+TN.Snow.prototype.hideCard=function(){if(this.el) this.el.style.display='none';this.shown=null;clearTimeout(this.hideT);};

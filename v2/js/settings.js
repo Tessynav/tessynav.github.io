@@ -6,7 +6,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.ACCOUNT_URL=new URL('../account.html',location.href).href;   /* (the MapKoon website's Account page; mapkoon.com once the domain is set up) */
-TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn:false,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
+TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn:false,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,snow:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
   carModel:'auto',carColor:'',units:'km',alertStyle:'voice'};
 /* (Dec 23) switches that left the menu: always at these values (an old saved choice is dropped, so nobody stays stuck on it) */
 TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'always',nightLook:'soft'};
@@ -103,6 +103,7 @@ TN.Settings.prototype.apply=function(k){
     if(k==='chgKw'&&TN.nav&&TN.nav.route&&!TN.nav.active&&TN.nav.chgOffer){try{TN.nav.chgOffer(TN.nav.route);}catch(e){}}   /* (the trip's charging stop suggestion again) */
     if((k==='carModel'||k==='carColor')&&TN.carLook) TN.carLook();
     if(k==='record'){for(const id of ['rec','trips']){const b=document.getElementById(id);if(b) b.style.display=s.record?'':'none';}}
+    if(k==='snow'&&TN.snow) TN.snow.refresh();
     if(k==='glass') document.body.classList.toggle('tn-glass',!!s.glass);   /* (see-through panels) */
     if(k==='zoombtns'){for(const id of ['zin','zout']){const b=document.getElementById(id);if(b) b.style.display=s.zoombtns?'':'none';}}
     if(k==='time'||k==='nightLevel'){if(m.night) m.night();}
@@ -158,7 +159,7 @@ TN.Settings.prototype.build=function(){
        tog('arTurn','Floating turn arrows','Glowing arrows in the air at your next turn, from 450 m before it')+tog('birdseye','Bird\u2019s-eye view at exits','The camera rises before highway exits')+
        '<div class="h">ROUTE PREFERENCES</div><div class="sub" style="margin-bottom:2px">For your next route</div><div class="chips">'+[['avoidToll','No tolls'],['avoidHwy','No highways'],['avoidFerry','No ferries'],['avoidUnpaved','No unpaved roads']].map(([k,l])=>'<span class="ch'+(S[k]?' on':'')+'" data-k="'+k+'">'+l+'</span>').join('')+'</div>'+
        '<div class="h">DRIVER ALERTS</div>'+tog('incidents','Road incidents','Accidents, closures, works and traffic on your way')+tog('cameras','Speed cameras','Fixed, red-light and mobile zones (Quebec) \u00b7 licence plate readers in 3D (OpenStreetMap)')+
-       tog('rail','Railway crossings','Before level crossings on your way')+tog('schools','School zones','Weekdays 7:00 to 17:00, September to June')+tog('limits','Speed limit sign','Turns red when you are over')+
+       tog('rail','Railway crossings','Before level crossings on your way')+tog('schools','School zones','Weekdays 7:00 to 17:00, September to June')+tog('limits','Speed limit sign','Turns red when you are over')+tog('snow','Montreal snow-removal status','Snow loading by street side on the map (red: scheduled or under way, green: done) and a notice where you stop \u00b7 Ville de Montr\u00e9al Planif-Neige \u00b7 posted signs always prevail')+
        tog('fun','Rocco AI Co-Pilot','Rocco the raccoon on alert cards \u00b7 his jokes and trip comments with Premium')+
        '<div class="h">LEARNING</div>'+tog('habits','Learn my usual routes','Picks the way you usually drive when it\u2019s not slower. Kept on this car only; turning it off forgets it')},
     {id:'map',t:'Appearance & Map',

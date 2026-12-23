@@ -546,6 +546,8 @@ TN.DropPin.prototype.show=function(lng,lat,p,poi){
   this.syncSave();
   if(moved){c.classList.add('glide');clearTimeout(this.gt);this.gt=setTimeout(()=>c.classList.remove('glide'),320);}
   this.place();
+  /* (Dec 23) Montreal snow loading on this street: Rocco's notice (incidents.js TN.Snow) */
+  if(TN.snow) TN.snow.noticeAt(lng,lat,'pin');
   /* the street (and a name if the map had none) from a reverse lookup */
   fetch('https://photon.komoot.io/reverse?lat='+lat.toFixed(6)+'&lon='+lng.toFixed(6)+'&lang=en').then(r=>r.ok?r.json():null).then(j=>{
     if(my!==this.n||!this.at||!j) return;const pr=(j.features&&j.features[0]&&j.features[0].properties)||{};
@@ -585,6 +587,7 @@ TN.DropPin.prototype.item=function(){const a=this.at;if(!a) return null;
 TN.DropPin.prototype.syncSave=function(){const N=TN.nav,b=this.card.querySelector('.sv'),f=!!(N&&this.at&&N.isFav&&N.isFav(this.at));
   b.classList.toggle('ok',f);b.querySelector('span').textContent=f?'Saved':'Save';};
 TN.DropPin.prototype.clear=function(){
+  if(TN.snow&&TN.snow.shown&&TN.snow.shown.why==='pin') TN.snow.hideCard();
   if(!this.at&&!this.card.classList.contains('on')) return;
   this.at=null;this.n++;this.card.classList.remove('on','glide','below','dock');this.unhide();try{this.scene.setPin(null);}catch(e){}
 };

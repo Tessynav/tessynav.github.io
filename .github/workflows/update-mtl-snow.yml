@@ -1,0 +1,42 @@
+name: Update Montreal snow removal
+# Montreal's Planif-Neige API v1.1 (snow loading per street side) -> v2/data/montreal-snow.json, every 15 minutes.
+# The key lives only in the repository secrets MTL_SNOW_TOKEN (the apikey) and MTL_SNOW_CONSUMER_ID; never in the app.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/15 * * * *'
+permissions:
+  contents: write
+concurrency:
+  group: mtl-snow
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: '20'}
+      - name: Month (for the street sides cache)
+        id: m
+        run: echo "m=$(date -u +%Y-%m)" >> "$GITHUB_OUTPUT"
+      - name: Street sides of the season (Geobase double, static copy), kept between runs
+        uses: actions/cache@v4
+        with:
+          path: .cache
+          key: mtl-gbdouble-v1-${{ steps.m.outputs.m }}
+          restore-keys: mtl-gbdouble-v1-
+      - name: Fetch Planif-Neige and write v2/data/montreal-snow.json
+        env:
+          MTL_SNOW_CONSUMER_ID: ${{ secrets.MTL_SNOW_CONSUMER_ID }}
+          MTL_SNOW_TOKEN: ${{ secrets.MTL_SNOW_TOKEN }}
+        run: node scripts/fetch-mtl-snow.mjs
+      - name: Commit if changed
+        run: |
+          git add v2/data/montreal-snow.json
+          if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
+          git config user.name "snow-bot"; git config user.email "snow-bot@users.noreply.github.com"
+          git commit -m "data: Montreal snow removal (Planif-Neige)"
+          for i in 1 2 3; do git pull --rebase origin main && git push origin HEAD:main && exit 0; sleep 5; done
+          exit 1

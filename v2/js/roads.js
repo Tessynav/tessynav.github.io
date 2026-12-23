@@ -1,4 +1,4 @@
-/* TessyNav v2 — roads.js (v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
+/* TessyNav v2 — roads.js (v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
    One road network for everything: drawing, the car's road matching and the car's height all use the same data
    (our own road tiles, from OpenStreetMap). No map-tile roads, no patches.
    - TN.net: roads and bridges with their real width/lanes, joined at every shared point (junctions)
@@ -4192,5 +4192,45 @@ TN.limitFor=function(w,x,z,tagged,net){
       if(!near) for(const p of sc.pts){if(Math.hypot(p[0]-x,p[1]-z)<60){near=true;break;}}
       if(near){v=30;est=true;break;}}}
   return {v:v,est:est};
+};
+
+/* ---------- (Dec 23) Montreal snow loading (Planif-Neige, incidents.js TN.Snow): a coloured band along the curb ----------
+   Each street side the city lists (its own line, offset ~4 m from the street's centre) is laid on the matching edge of OUR
+   street: every ~6 m the nearest car way running the same way (within 14 m, not a tunnel, driveway or parking aisle), on
+   the side the city's line is on, 0.55 m in from the curb, at the road's height (bridges and slopes); where we have no such
+   way, the city's own line on the ground. Returns two geometries with vertex colours: the band (width wd) and a soft
+   halo (width wg) under it. list: [{pts:[[x,z],...], col:[r,g,b]}] in local metres. */
+TN.snowCurbGeo=function(list,net,wd,wg){
+  const P=[],C=[],G=[],GC=[];
+  for(const it of list){
+    /* densify the city's line to ~6 m steps */
+    const src=it.pts,D=[];
+    for(let i=0;i<src.length-1;i++){const a=src[i],b=src[i+1],l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(l/6));
+      for(let k=0;k<n;k++) D.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);}
+    D.push(src[src.length-1]);if(D.length<2) continue;
+    /* trim 2.5 m at each end (clear of the cross street's own curb) */
+    const T=[];{let acc=0;const cum=[0];for(let i=1;i<D.length;i++){acc+=Math.hypot(D[i][0]-D[i-1][0],D[i][1]-D[i-1][1]);cum.push(acc);}
+      const L=acc,t0=Math.min(2.5,L*0.2),t1=L-t0;if(L<3) continue;
+      for(let i=0;i<D.length-1;i++){const a=D[i],b=D[i+1],s0=cum[i],s1=cum[i+1],l=s1-s0||1;
+        if(s1<t0||s0>t1) continue;if(s0<t0&&s1>=t0){const u=(t0-s0)/l;T.push([a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u]);}else if(s0>=t0) T.push(a);
+        if(s1>t1){const u=(t1-s0)/l;T.push([a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u]);break;}}
+      if(cum[cum.length-1]<=t1+1e-6) T.push(D[D.length-1]);}
+    if(T.length<2) continue;
+    /* on our street's edge */
+    const Q=[];
+    for(let i=0;i<T.length;i++){const p=T[i],a=T[Math.max(0,i-1)],b=T[Math.min(T.length-1,i+1)];let dx=b[0]-a[0],dz=b[1]-a[1];const dl=Math.hypot(dx,dz)||1;dx/=dl;dz/=dl;
+      let best=null;
+      if(net&&net.near) net.near(p[0],p[1],14,(w,k)=>{if(w.tun||w.dw||w.pa) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>14||Math.abs(r.tx*dx+r.tz*dz)<0.6) return;if(!best||r.d<best.r.d) best={r:r,w:w};});
+      if(best){const r=best.r,sg=r.lat>=0?1:-1,o=Math.max(1.2,TN.width(best.w)/2-wd/2-0.15);let h=0;try{h=TN.heightAt(best.w,r.s)||0;}catch(e){}
+        Q.push([r.qx+(-r.tz)*sg*o,r.qz+r.tx*sg*o,h+0.09]);}
+      else Q.push([p[0],p[1],0.09]);}
+    /* a band along Q (each point's sideways direction from its neighbours) */
+    const strip=(w,out,oc,y)=>{for(let i=0;i<Q.length-1;i++){const pp=[i,i+1].map(j=>{const a=Q[Math.max(0,j-1)],b=Q[Math.min(Q.length-1,j+1)];let dx=b[0]-a[0],dz=b[1]-a[1];const l=Math.hypot(dx,dz)||1;
+        const nx=-dz/l*w/2,nz=dx/l*w/2,q=Q[j];return [[q[0]+nx,q[2]+y,q[1]+nz],[q[0]-nx,q[2]+y,q[1]-nz]];});
+      const [a0,a1]=pp[0],[b0,b1]=pp[1];for(const v of [a0,a1,b0,a1,b1,b0]){out.push(v[0],v[1],v[2]);oc.push(it.col[0],it.col[1],it.col[2]);}}};
+    strip(wd,P,C,0.01);strip(wg,G,GC,0);
+  }
+  const mk=(p,c)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));g.computeBoundingSphere();return g;};
+  return {band:mk(P,C),glow:mk(G,GC)};
 };
 if(typeof module!=='undefined') module.exports=TN;

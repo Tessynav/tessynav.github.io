@@ -298,6 +298,7 @@ TN.Nav.prototype.pick=async function(it){
   {const old=this.recent.find(r=>r.name===it.name&&Math.abs(r.lat-it.lat)<1e-4);if(old&&old.ub&&it.ub==null) it.ub=true;}   /* (your choice for this place, remembered) */
   this.recent=[{name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,ub:it.ub,biz:it.biz||undefined}].concat(this.recent.filter(r=>r.name!==it.name||Math.abs(r.lat-it.lat)>1e-4)).slice(0,6);
   try{localStorage.setItem('tn2_recent',JSON.stringify(this.recent));}catch(e){}
+  if(TN.snow&&!this.setting) TN.snow.noticeAt(it.lng,it.lat,'search');   /* (Dec 23) Montreal snow loading on that street: Rocco's notice */
   if(this.setting){const k=this.setting;this.setting=null;this.places[k]=this.slim(it);this.savePlaces();
     this.input.value='';this.input.placeholder='Search a place or address';this.syncX();this.res.style.display='none';this.input.blur();
     this.toast((k==='home'?'Home':'Work')+' saved: '+it.name);if(this.etaC) delete this.etaC[k];return;}
@@ -2439,7 +2440,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
     this.parkNeed=main?120:15;}
   if(left<30||(nx.type==='arrive'&&dNext<25)||this.parkT>(this.parkNeed||15)){this.arriveT+=dt;
     /* (Dec 22) within 25 m (or parked near it): the arrival card at once, not "30 m Turn left" for 3 more seconds; the voice still waits 3 s */
-    if(left<25||this.arriveT>3||this.parkT>(this.parkNeed||15)) this.arrivedCard();if(this.arriveT>3&&!this.saidArrive){this.saidArrive=true;try{this.roccoArrive();}catch(e){}if(TN.voice) TN.voice.say('You have arrived at '+(this.dest?this.dest.name:'your destination'),true);}
+    if(left<25||this.arriveT>3||this.parkT>(this.parkNeed||15)) this.arrivedCard();if(this.arriveT>3&&!this.saidArrive){this.saidArrive=true;try{const D=this.dest;if(TN.snow&&D) TN.snow.noticeAt(D.lng,D.lat,'arrive');}catch(e){}try{this.roccoArrive();}catch(e){}if(TN.voice) TN.voice.say('You have arrived at '+(this.dest?this.dest.name:'your destination'),true);}
     if(this.arriveT>12) this.end('arrived');return;}
   /* left the route: find a new one (at most every 15 s) */
   const v=c.v!=null?c.v:5;
