@@ -110,6 +110,13 @@ TN.Net.prototype.addPackJob=function*(key,P){
     const f=r[1],pts=[];for(let i=0;i+1<f.length;i+=2) pts.push(TN.toLocal(f[i],f[i+1]));if(pts.length<2) continue;
     let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const q of pts){if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<z0)z0=q[1];if(q[1]>z1)z1=q[1];}
     this.cycles.set(r[0],{pts:pts,bb:[x0-2,x1+2,z0-2,z1+2]});}
+  /* (Dec 23) footways, park walking paths and pedestrian streets from the live map: [id, lng/lat pairs], drawn as light concrete paths (drawFootways) */
+  for(const r of P.ft||[]){this.foots=this.foots||new Map();if(this.foots.has(r[0])) continue;
+    const f=r[1],pts=[];for(let i=0;i+1<f.length;i+=2) pts.push(TN.toLocal(f[i],f[i+1]));if(pts.length<2) continue;
+    let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const q of pts){if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<z0)z0=q[1];if(q[1]>z1)z1=q[1];}
+    this.foots.set(r[0],{pts:pts,bb:[x0-2,x1+2,z0-2,z1+2]});}
+  /* (Dec 23) protected bike lanes on a street (cycleway=track on the road's own way, from Overpass): [way id, edges] as for the bus lanes */
+  for(const r of P.bk||[]){(this.bikeLanes=this.bikeLanes||new Map()).set(r[0],r[1]);}
   rec.pk=new Set();this.parkings=this.parkings||new Map();
   for(const r of P.pk||[]){if(++n%40===0) yield;
     rec.pk.add(r[0]);if(this.parkings.has(r[0])) continue;
@@ -1431,7 +1438,7 @@ TN.Net.prototype.pavementCellJob=function*(cx,cy){
 };
 TN.Net.prototype.buildCell=function(tx,ty){const g=this.buildCellJob(tx,ty);let r;do{r=g.next();}while(!r.done);return r.value;};
 TN.Net.prototype.buildCellJob=function*(tx,ty){
-  const L={lot:TN.geo(),curb:TN.geo(),road:TN.geo(),mark:TN.geo(),glow:TN.geo(),trk:TN.geo(),lamps:[],
+  const L={lot:TN.geo(),foot:TN.geo(),curb:TN.geo(),road:TN.geo(),mark:TN.geo(),glow:TN.geo(),trk:TN.geo(),lamps:[],
     drivable:{schema:TN.DRIVABLE_SCHEMA,revision:this.ver,spans:[]},paint:{strokes:[],phases:new Map()}};
   const net=this;let nn=0,SG=null;
   /* (Dec 20) the white lane dashes drawn so far, for the whole network (4 m grid, see drawWay): a cell's own entries are dropped when it is built
@@ -1515,12 +1522,13 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
     yield* pause();
   }
   /* (Dec 21) green bike crossings where a cycle track crosses a street */
+  if(this.foots&&this.foots.size){try{this.drawFootways(L,cb,inCell);}catch(e){}yield* pause();}   /* (Dec 23) footways and park paths */
   if(this.cycles&&this.cycles.size){try{this.drawBikePaths(L,cb,inCell);}catch(e){}try{this.drawBikeCrossings(L,cb,inCell);}catch(e){}yield* pause();}
   const sigDone=new Set();let nmk=0;
   if(this.marks) for(const m of this.marks.values()){
     if(++nmk%2000===0) yield* pause();
     if(!inCell(m.x,m.z)) continue;
-    if(m.kind==='c') this.drawCrosswalk(L,m);else if(m.kind==='s'||m.kind==='y') this.drawSign(L,m);else if(m.kind==='t') this.drawSignal(L,m,sigDone);
+    if(m.kind==='c'){const cw=this.crosswalks().byM.get(m);if(cw&&!cw.skip) this.drawCrosswalk(L,m);}else if(m.kind==='s'||m.kind==='y') this.drawSign(L,m);else if(m.kind==='t') this.drawSignal(L,m,sigDone);
     if(++nmk%3===0) yield* pause();   /* (a few signs per slice) */
   }
   this._sg=null;
@@ -1817,48 +1825,57 @@ if(typeof document!=='undefined'){
   const EPS=['https://overpass-api.de/api/interpreter','https://overpass.kumi.systems/api/interpreter','https://overpass.private.coffee/api/interpreter'];
   const busFetch=async(map,net)=>{
     const c=map.getCenter(),gx=Math.floor(c.lng/0.02),gy=Math.floor(c.lat/0.02),k=gx+'_'+gy;
-    if(ps.cells.has(k)||performance.now()-ps.ovT<15000||performance.now()<ps.ovBad) return [];
+    if(ps.cells.has(k)||performance.now()-ps.ovT<15000||performance.now()<ps.ovBad) return {bl:[],bk:[]};
     ps.cells.add(k);ps.ovT=performance.now();
-    const mk='tn_buslanes1_'+k;let j=null;
+    const mk='tn_buslanes2_'+k;let j=null;
     try{const s=sessionStorage.getItem(mk);if(s) j=JSON.parse(s);}catch(e){}
     if(!j){
       const bb=(gy*0.02).toFixed(3)+','+(gx*0.02).toFixed(3)+','+(gy*0.02+0.02).toFixed(3)+','+(gx*0.02+0.02).toFixed(3);
-      const ql='[out:json][timeout:12];('+['bus:lanes','bus:lanes:forward','bus:lanes:backward','psv:lanes','psv:lanes:forward','psv:lanes:backward','lanes:bus','lanes:psv','lanes:bus:forward','lanes:bus:backward','busway','busway:right','busway:left','busway:both'].map(k=>'way[highway]["'+k+'"]('+bb+');').join('')+');out tags;';
+      const ql='[out:json][timeout:12];('+['bus:lanes','bus:lanes:forward','bus:lanes:backward','psv:lanes','psv:lanes:forward','psv:lanes:backward','lanes:bus','lanes:psv','lanes:bus:forward','lanes:bus:backward','busway','busway:right','busway:left','busway:both'].map(k=>'way[highway]["'+k+'"]('+bb+');').join('')+['cycleway','cycleway:right','cycleway:left','cycleway:both'].map(k=>'way[highway]["'+k+'"="track"]('+bb+');').join('')+');out tags;';
       try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),14000);
         const r=await fetch(EPS[ps.ep%EPS.length]+'?data='+encodeURIComponent(ql),{signal:ctl.signal});clearTimeout(tm);
         if(!r.ok) throw new Error('HTTP '+r.status);j=JSON.parse(await r.text());
         try{sessionStorage.setItem(mk,JSON.stringify({elements:(j.elements||[]).map(e=>({id:e.id,tags:e.tags}))}));}catch(e){}}
-      catch(e){ps.cells.delete(k);ps.ep++;ps.ovBad=performance.now()+(ps.ep%EPS.length?3000:60000);return [];}}
-    const rows=[];
-    for(const el of (j&&j.elements)||[]){if(!el.tags||(net.busLanes&&net.busLanes.has(el.id))) continue;const E=TN.busLaneTags(el.tags);if(E.length) rows.push([el.id,E]);}
-    return rows;};
-  const cycFromMap=map=>{const out=[];let fs=[];try{fs=TN.srcFeat(map,'transportation')||[];}catch(e){}
-    for(const ft of fs){const p=ft.properties||{};if(p.class!=='path'||p.subclass!=='cycleway'||p.brunnel||(p.layer|0)!==0) continue;
-      const g=ft.geometry;if(!g) continue;
+      catch(e){ps.cells.delete(k);ps.ep++;ps.ovBad=performance.now()+(ps.ep%EPS.length?3000:60000);return {bl:[],bk:[]};}}
+    const rows=[],bk=[];
+    for(const el of (j&&j.elements)||[]){if(!el.tags) continue;
+      if(!(net.busLanes&&net.busLanes.has(el.id))){const E=TN.busLaneTags(el.tags);if(E.length) rows.push([el.id,E]);}
+      if(!(net.bikeLanes&&net.bikeLanes.has(el.id))){const E=TN.bikeLaneTags(el.tags);if(E.length) bk.push([el.id,E]);}}
+    return {bl:rows,bk:bk};};
+  /* (Dec 23) cycle tracks (highway=cycleway, or a path where bicycles are designated) and, in ft, footways, park paths and pedestrian streets */
+  const cycFromMap=(map,ft)=>{const out=[];let fs=[];try{fs=TN.srcFeat(map,'transportation')||[];}catch(e){}
+    for(const fe of fs){const p=fe.properties||{};if(p.class!=='path'||p.brunnel||(p.layer|0)!==0||p.level) continue;
+      const bike=p.subclass==='cycleway'||(p.bicycle==='designated'&&/^(path|footway)$/.test(p.subclass||''));
+      const walk=!bike&&/^(footway|pedestrian|path)$/.test(p.subclass||'')&&p.access!=='no'&&p.access!=='private';
+      if(!bike&&!walk) continue;
+      const g=fe.geometry;if(!g) continue;
       for(const ln of (g.type==='LineString'?[g.coordinates]:g.type==='MultiLineString'?g.coordinates:[])){if(!ln||ln.length<2) continue;
-        const id='c'+Math.round(ln[0][0]*1e5)+'_'+Math.round(ln[0][1]*1e5)+'_'+Math.round(ln[ln.length-1][0]*1e5)+'_'+Math.round(ln[ln.length-1][1]*1e5);
-        if(ps.seen.has(id)) continue;ps.seen.add(id);
-        const f=[];for(const q of ln) f.push(q[0],q[1]);out.push([id,f]);if(out.length>=400) return out;}}
+        const id=(bike?'c':'f')+Math.round(ln[0][0]*1e5)+'_'+Math.round(ln[0][1]*1e5)+'_'+Math.round(ln[ln.length-1][0]*1e5)+'_'+Math.round(ln[ln.length-1][1]*1e5);
+        if(ps.seen.has(id)) continue;
+        const dst=bike?out:ft;if(dst.length>=(bike?400:2000)) continue;   /* (footways: up to 2000 at once, so a whole area goes in one pack and is built once) */ps.seen.add(id);
+        const f=[];for(const q of ln) f.push(q[0],q[1]);dst.push([id,f]);}}
     return out;};
-  TN.Net.prototype.addPaint=function(cy,bl){
-    if(!cy.length&&!bl.length) return 0;
+  TN.Net.prototype.addPaint=function(cy,bl,ft,bk){
+    ft=ft||[];bk=bk||[];
+    if(!cy.length&&!bl.length&&!ft.length&&!bk.length) return 0;
     const chg=new Set(),P=this.PACK||4;
     const mark=(x0,x1,z0,z1)=>{const la=TN.fromLocal(x0,z0),lb=TN.fromLocal(x1,z1);
       const ca=Math.floor(Math.min(la[0],lb[0])/TN.CELL),cb2=Math.floor(Math.max(la[0],lb[0])/TN.CELL),ra=Math.floor(Math.min(la[1],lb[1])/TN.CELL),rb=Math.floor(Math.max(la[1],lb[1])/TN.CELL);
       for(let i=Math.floor(ca/P);i<=Math.floor(cb2/P);i++) for(let j=Math.floor(ra/P);j<=Math.floor(rb/P);j++) chg.add(i+'_'+j);};
     for(const r of cy){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i+1<r[1].length;i+=2){const q=TN.toLocal(r[1][i],r[1][i+1]);if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<z0)z0=q[1];if(q[1]>z1)z1=q[1];}mark(x0,x1,z0,z1);}
-    for(const r of bl){const w=this.ways.get(r[0]);if(w) mark(w.bb[0],w.bb[1],w.bb[2],w.bb[3]);}
-    this.addPack('mp'+(this._mp=(this._mp||0)+1),{cy:cy,bl:bl},true);
+    for(const r of ft){let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(let i=0;i+1<r[1].length;i+=2){const q=TN.toLocal(r[1][i],r[1][i+1]);if(q[0]<x0)x0=q[0];if(q[0]>x1)x1=q[0];if(q[1]<z0)z0=q[1];if(q[1]>z1)z1=q[1];}mark(x0,x1,z0,z1);}
+    for(const r of bl.concat(bk)){const w=this.ways.get(r[0]);if(w) mark(w.bb[0],w.bb[1],w.bb[2],w.bb[3]);}
+    this.addPack('mp'+(this._mp=(this._mp||0)+1),{cy:cy,bl:bl,ft:ft,bk:bk},true);
     for(const k of chg) (this.changed=this.changed||[]).push(k);
     this.ver++;
-    return cy.length+bl.length;};
+    return cy.length+bl.length+ft.length+bk.length;};
   setInterval(async()=>{
     const net=TN.netInst;if(!net||ps.busy||net.job||net.inAdd||!net.packs||!net.packs.size||TN.ROAD_PAINT===false) return;
     const map=getMap();if(!map||typeof map.getCenter!=='function'||!TN.srcFeat) return;
     ps.busy=true;
-    try{const cy=cycFromMap(map);let bl=[];try{bl=await busFetch(map,net);}catch(e){}
-      if((cy.length||bl.length)&&!net.job&&!net.inAdd) net.addPaint(cy,bl);
-      else if(cy.length) for(const r of cy) ps.seen.delete(r[0]);}
+    try{const ft=[],cy=cycFromMap(map,ft);let bl=[],bk=[];try{const o=await busFetch(map,net);bl=o.bl||[];bk=o.bk||[];}catch(e){}
+      if((cy.length||bl.length||ft.length||bk.length)&&!net.job&&!net.inAdd) net.addPaint(cy,bl,ft,bk);
+      else for(const r of cy.concat(ft)) ps.seen.delete(r[0]);}
     catch(e){if(ps.bad=(ps.bad||0)+1,ps.bad<3) console.warn('road paint supplement',e);}
     ps.busy=false;},3000);
 }
@@ -3116,7 +3133,7 @@ TN.Net.prototype.inferLaneTl=function(w){
   return w._itl;
 };
 TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
-  const G=L.mark,col=TN.C.white,net=this;
+  const G=L.mark,net=this,ink=TN.nameInk();let col=ink[0],pad=0;   /* (Dec 23) the same shaded asphalt look as the painted street names: #C8CED8 at 78 % with a thin dark rim */
   const sets=[];   /* [lane codes, direction +1 along the drawing / -1 against, offset of each lane (left of the drawing = +)] */
   const W=hwJ;
   if(w.ow){const ls=w.tl.split('|'),n=ls.length,dir=w.ow===-1?-1:1;
@@ -3129,7 +3146,10 @@ TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
     if(!ls.some(c=>c&&c!=='T')) continue;   /* (every lane straight ahead: nothing painted) */
     const lw=2*Math.min(...P.map((_,j)=>W(j)))/Math.max(ls.length,1)*(w.ow?1:0.5);if(lw<2.4) continue;   /* (lanes too narrow) */
     const sc=Math.min(1,lw/3.3);
-    for(const back of (w.L>75?[15,45]:w.L>26?[15]:[])){
+    /* (Dec 23) the first set just before the stop bar (5.5 m back from it, 15 m at least), the second 62 m back, so the street name painted 18 m behind the stop bar fits between them */
+    let sb=0;{const e=dir>0?P.length-1:0,k=dir>0?P.length-2:1,fx=P[e][0]-P[k][0],fz=P[e][1]-P[k][1],fl=Math.hypot(fx,fz)||1;try{sb=net.stopBack(w,e,fx/fl,fz/fl);}catch(er){}}
+    const b1=Math.max(15,sb+5.5),b2=Math.max(62,sb+43);
+    for(const back of (w.L>b2+15?[b1,b2]:w.L>b1+11?[b1]:[])){
       const sAt=dir>0?w.L-back:back;
       let i=0;while(i<P.length-2&&w.cum[i+1]<sAt) i++;
       if(i<a||i>=b) continue;   /* (drawn by the cell that has this part of the road) */
@@ -3141,13 +3161,16 @@ TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
       {const sx=P[i+1][0]-P[i][0],sz=P[i+1][1]-P[i][1];if(net.onCrossing(w,px,pz,py-0.07,sx/seg,sz/seg)) continue;}
       for(let k=0;k<ls.length;k++){const code=ls[k];if(!code) continue;
         const o=off(i,k),cx=px+nx/nl*o,cz=pz+nz/nl*o;
-        if(net.pavementConflict(cx,cz,.42,py-.5,py+.4)) continue;
+        if(net.pavementConflict(cx,cz,.42,py-.5,py+.4,w.__orig||w)) continue;   /* (Dec 23: its own street left out of the test; it never passed, so no arrow was ever painted) */
         /* a point of the arrow: u metres ahead, v metres to the right */
         const at=(u,v)=>[cx+dx*u*sc+rx*v*sc,py,cz+dz*u*sc+rz*v*sc];
-        const bar=(u0,v0,u1,v1,hw)=>{const l=Math.hypot(u1-u0,v1-v0)||1,pu=-(v1-v0)/l*hw,pv=(u1-u0)/l*hw;
-          TN.quad(G,at(u0+pu,v0+pv),at(u1+pu,v1+pv),at(u1-pu,v1-pv),at(u0-pu,v0-pv),col);};
-        const head=(u,v,cu,cv,len,hw)=>{const bu=u,bv=v,tu=u+cu*len,tv=v+cv*len,pu=-cv*hw,pv=cu*hw;
-          TN.quad(G,at(bu+pu,bv+pv),at(tu,tv),at(tu,tv),at(bu-pu,bv-pv),col);};
+        /* (Dec 23) drawn twice: the dark rim first (each piece pad wider all round, a little lower), then the light fill */
+        const at0=at,atY=dy=>(u,v)=>{const q=at0(u,v);q[1]+=dy;return q;};let atP=at;
+        const bar=(u0,v0,u1,v1,hw)=>{const l=Math.hypot(u1-u0,v1-v0)||1,du=(u1-u0)/l*pad,dv=(v1-v0)/l*pad;u0-=du;v0-=dv;u1+=du;v1+=dv;hw+=pad;const pu=-(v1-v0)/(l+2*pad)*hw,pv=(u1-u0)/(l+2*pad)*hw;
+          TN.quad(G,atP(u0+pu,v0+pv),atP(u1+pu,v1+pv),atP(u1-pu,v1-pv),atP(u0-pu,v0-pv),col);};
+        const head=(u,v,cu,cv,len,hw)=>{const bu=u-cu*pad,bv=v-cv*pad,tu=u+cu*(len+pad*2.2),tv=v+cv*(len+pad*2.2);hw+=pad*1.6;const pu=-cv*hw,pv=cu*hw;
+          TN.quad(G,atP(bu+pu,bv+pv),atP(tu,tv),atP(tu,tv),atP(bu-pu,bv-pv),col);};
+        for(const pass of [0,1]){pad=pass?0:0.07/sc;col=ink[pass?0:1];atP=pass?atY(0.002):at;
         const turns=[...new Set(code.split(''))].map(c=>TN.LANE_TURN[c]).filter(x=>x!=null);if(!turns.length) continue;
         const hasT=turns.includes(0);
         /* (Nov 23) "ONLY" behind the arrow in lanes that only turn (no straight ahead), like the real paint: block letters
@@ -3164,6 +3187,7 @@ TN.Net.prototype.laneArrows=function(L,w,a,b,P,N,H,hwJ){
           if(Math.abs(ang)===180){bar(0.2,0,0.2,-0.9,0.15);bar(0.2,-0.9,-1.2,-0.9,0.15);head(-1.2,-0.9,-1,0,1.1,0.45);continue;}
           const len=Math.abs(ang)>=80?0.8:1.0,eu=-0.1+cu*len,ev=cv*len;
           bar(-0.1,0,eu,ev,0.15);head(eu,ev,cu,cv,1.2,0.48);}
+        }
       }
     }
   }
@@ -3238,7 +3262,10 @@ TN.Net.prototype.drawStreetNames=function(L,w,a,b,P,N,H,hwJ){
     for(let j=0;j<P.length;j++){
       const ij=dir>0?j-1:j;if(ij<a||ij>=b||ij<0||ij>P.length-2) continue;   /* (drawn by the cell that has the piece's last stretch before the junction) */
       const ow=jx(w,j);if(ow<0) continue;
-      const B=Math.max(ow+8,19);   /* (clear of the junction, its crosswalk and stop line, and the turn arrows 15 m before it) */
+      /* (Dec 23) 18 m behind the stop bar at least (just before the crosswalk, or just outside the crossing street), so the stop line, the zebra and the lane
+         lines' ends never cut across the letters; the turn arrows sit 5.5 m behind the stop bar and 62 m back, either side of the name */
+      let sb=ow+2.1;{const k=j-dir;if(k>=0&&k<P.length){const fx0=P[j][0]-P[k][0],fz0=P[j][1]-P[k][1],fl=Math.hypot(fx0,fz0)||1;try{sb=Math.max(sb,net.stopBack(w,j,fx0/fl,fz0/fl));}catch(e){}}}
+      const B=Math.max(sb+18,21);
       const Q=back(j,dir),lim=Q[Q.length-1][3];if(lim<B+len+6) continue;
       const p1=at(Q,B),p2=at(Q,B+len),pm=at(Q,B+len/2);
       const cl=Math.hypot(p1[0]-p2[0],p1[1]-p2[1])||1,fx=(p1[0]-p2[0])/cl,fz=(p1[1]-p2[1])/cl;   /* (the way traffic moves) */
@@ -3288,39 +3315,91 @@ TN.Net.prototype.drawBusLanes=function(L,w,a,b,P,N,H,hwJ){
     }
   }
 };
-/* (Dec 22) the cycle tracks themselves (highway=cycleway, from the live map): a 2.4 m green ribbon along the track, in 3 m pieces. Pieces
-   on a street's asphalt are left out (the crossing band below covers them); pieces over a sidewalk are lifted onto it. */
+/* (Dec 23) bike paint colours (stored linear, see TN.hexLin): emerald base, dark green edge, mint centre dashes */
+TN.BIKE={base:TN.hexLin('#22C55E'),edge:TN.hexLin('#15803D'),dash:TN.hexLin('#ECFDF5')};
+/* (Dec 23) ground height for paint laid beside the streets: null on a street's asphalt, the sidewalk top on a sidewalk, else dflt */
+TN.Net.prototype.sideLevel=function(x,z,dflt,reach){let y=dflt;
+  this.near(x,z,3,(w,i)=>{
+    if(w.tun||w.br||w.pa||w.dw||(w.hs&&w.hs[i]>0.3)) return;
+    const p=w.pts[i],q=w.pts[i+1],dx=q[0]-p[0],dz=q[1]-p[1],l2=dx*dx+dz*dz||1,t=Math.max(0,Math.min(1,((x-p[0])*dx+(z-p[1])*dz)/l2));
+    const d=Math.hypot(x-p[0]-dx*t,z-p[1]-dz*t),rw=TN.width(w)/2;
+    if(d<rw-0.2&&!/service|parking/.test(w.cls||'')){y=null;return true;}
+    if(reach&&TN.WALK[w.cls]&&!w.ramp&&d<rw+reach&&y!==null) y=0.165;});
+  return y;};
+/* (Dec 22, restyled Dec 23) the cycle tracks themselves (highway=cycleway or bicycle=designated, from the live map): a 2.3 m emerald ribbon with a
+   dark green edge either side and a mint dashed centre line (1.8 m dash, 1.8 m gap, counted along the whole track so the rhythm never breaks at a
+   bend). Pieces on a street's asphalt are left out (the crossing band below covers them); pieces over a sidewalk are lifted onto it. All the edges
+   of a cell go in first, then the green, then the dashes, so one track never paints its edge over another's green where they meet. */
 TN.Net.prototype.drawBikePaths=function(L,cb,inCell){
-  const G=L.mark,hw=1.2;
-  /* ground height at a point: null on a street's asphalt, the sidewalk top on a sidewalk, else just above the ground */
-  const lvl=(x,z)=>{let y=0.05;
-    this.near(x,z,3,(w,i)=>{
-      if(w.tun||w.br||w.pa||w.dw||(w.hs&&w.hs[i]>0.3)) return;
-      const p=w.pts[i],q=w.pts[i+1],dx=q[0]-p[0],dz=q[1]-p[1],l2=dx*dx+dz*dz||1,t=Math.max(0,Math.min(1,((x-p[0])*dx+(z-p[1])*dz)/l2));
-      const d=Math.hypot(x-p[0]-dx*t,z-p[1]-dz*t),rw=TN.width(w)/2;
-      if(d<rw-0.2&&!/service|parking/.test(w.cls||'')){y=null;return true;}
-      if(TN.WALK[w.cls]&&!w.ramp&&d<rw+2.4&&y!==null) y=0.165;});
-    return y;};
+  const G=L.mark,hw=1.15,ew=0.16,C=TN.BIKE,pieces=[],dashes=[];
   for(const c of this.cycles.values()){
     if(c.bb[1]<cb[0]||c.bb[0]>cb[1]||c.bb[3]<cb[2]||c.bb[2]>cb[3]) continue;
-    const Q=c.pts;
+    const Q=c.pts;let S=0;
     for(let k=0;k<Q.length-1;k++){const A=Q[k],B=Q[k+1],dx=B[0]-A[0],dz=B[1]-A[1],sl=Math.hypot(dx,dz);if(sl<0.1) continue;
-      const ux=dx/sl,uz=dz/sl,nx=-uz*hw,nz=ux*hw,n=Math.max(1,Math.ceil(sl/3));
-      /* (each piece runs 0.6 m past its ends, so bends close without a gap) */
+      const ux=dx/sl,uz=dz/sl,n=Math.max(1,Math.ceil(sl/3));
       for(let m=0;m<n;m++){
         const s0=sl*m/n,s1=sl*(m+1)/n,sm=(s0+s1)/2,mx=A[0]+ux*sm,mz=A[1]+uz*sm;if(!inCell(mx,mz)) continue;
-        const y=lvl(mx,mz);if(y===null) continue;
-        const e0=s0-(m===0?Math.min(0.6,hw):0.05),e1=s1+(m===n-1?Math.min(0.6,hw):0.05);
-        const x0=A[0]+ux*e0,z0=A[1]+uz*e0,x1=A[0]+ux*e1,z1=A[1]+uz*e1;
-        TN.quad(G,[x0+nx,y,z0+nz],[x1+nx,y,z1+nz],[x1-nx,y,z1-nz],[x0-nx,y,z0-nz],TN.BIKE_GREEN);}
-    }
+        const y=this.sideLevel(mx,mz,0.05,2.4);if(y===null) continue;
+        /* (each piece runs past its ends, so bends close without a gap) */
+        const e0=s0-(m===0?0.6:0.05),e1=s1+(m===n-1?0.6:0.05);
+        pieces.push([A[0]+ux*e0,A[1]+uz*e0,A[0]+ux*e1,A[1]+uz*e1,-uz,ux,y]);
+        /* the centre dashes in this piece: 1.8 m on, 1.8 m off from the start of the track */
+        for(let d=Math.floor((S+s0)/3.6)*3.6;d<S+s1;d+=3.6){const a=Math.max(d,S+s0),b=Math.min(d+1.8,S+s1);if(b-a<0.2) continue;
+          dashes.push([A[0]+ux*(a-S),A[1]+uz*(a-S),A[0]+ux*(b-S),A[1]+uz*(b-S),-uz,ux,y]);}}
+      S+=sl;}
   }
+  const band=(p,h0,h1,dy,col)=>{const [x0,z0,x1,z1,nx,nz,y]=p;
+    TN.quad(G,[x0+nx*h1,y+dy,z0+nz*h1],[x1+nx*h1,y+dy,z1+nz*h1],[x1+nx*h0,y+dy,z1+nz*h0],[x0+nx*h0,y+dy,z0+nz*h0],col);};
+  for(const p of pieces) band(p,-hw-ew,hw+ew,0,C.edge);
+  for(const p of pieces) band(p,-hw,hw,0.002,C.base);
+  for(const p of dashes) band(p,-0.075,0.075,0.004,C.dash);
 };
-/* bright green bike crossings where a cycle track (from the live map) crosses a street at ground level: a 2.2 m green band across the
-   asphalt along the track, edge to edge, with white dashes (0.5 m, every metre) along both sides. Drawn after the streets' own paint, so the
-   lane lines stop at the band; crosswalks are drawn after it. */
+/* (Dec 23) the crosswalks, worked out once per network version: each crosswalk's zebra (centre, the road's direction, half width) and the road
+   piece it is painted on. Where two zebras overlap (a skewed junction with two crossing nodes close together, a crossing mapped twice) only one is
+   kept: the one on the wider street, then the one on a road point, then the lower key, the same whichever cell is built first. */
+TN.Net.prototype.crosswalks=function(){
+  if(this._cw&&this._cw.ver===this.ver) return this._cw;
+  const all=[],grid=new Map(),byWay=new Map();
+  if(this.marks) for(const m of this.marks.values()){if(m.kind!=='c') continue;
+    let r=null;try{r=this.roadAt(m);}catch(e){}if(!r||!r.w||r.w.ramp||TN.width(r.w)>30) continue;
+    const w=r.w,P=w.pts,i=Math.min(r.i,P.length-2),A=P[i],B=P[i+1];
+    const len=Math.hypot(B[0]-A[0],B[1]-A[1])||1,ux=(B[0]-A[0])/len,uz=(B[1]-A[1])/len;
+    const cx=r.exact?P[r.i][0]:m.x,cz=r.exact?P[r.i][1]:m.z,hw=TN.width(w)/2;
+    all.push({m:m,w:w,i:r.i,cx:cx,cz:cz,ux:ux,uz:uz,nx:uz,nz:-ux,hw:hw,al:1.5,exact:!!r.exact,key:String(m.key||(m.x.toFixed(1)+','+m.z.toFixed(1))),skip:false});}
+  all.sort((a,b)=>(b.hw-a.hw)||((b.exact?1:0)-(a.exact?1:0))||(a.key<b.key?-1:a.key>b.key?1:0));
+  /* two zebras overlap: separating axis test of the two rectangles (0.2 m of margin) */
+  const ov=(a,b)=>{const ax=[[a.ux,a.uz],[a.nx,a.nz],[b.ux,b.uz],[b.nx,b.nz]],dx=b.cx-a.cx,dz=b.cz-a.cz;
+    for(const [x,z] of ax){const ra=Math.abs(a.al*(a.ux*x+a.uz*z))+Math.abs(a.hw*(a.nx*x+a.nz*z)),rb=Math.abs(b.al*(b.ux*x+b.uz*z))+Math.abs(b.hw*(b.nx*x+b.nz*z));
+      if(Math.abs(dx*x+dz*z)>ra+rb+0.2) return false;}
+    return true;};
+  for(const c of all){const gx=Math.floor(c.cx/20),gz=Math.floor(c.cz/20);
+    for(let x=gx-1;x<=gx+1&&!c.skip;x++) for(let z=gz-1;z<=gz+1&&!c.skip;z++) for(const o of (grid.get(x*1e6+z)||[])) if(ov(o,c)){c.skip=true;break;}
+    if(c.skip) continue;
+    const k=gx*1e6+gz;let l=grid.get(k);if(!l){l=[];grid.set(k,l);}l.push(c);
+    let b=byWay.get(c.w);if(!b){b=[];byWay.set(c.w,b);}b.push(c);}
+  const near=(x,z,r)=>{const out=[];for(let gx=Math.floor((x-r)/20);gx<=Math.floor((x+r)/20);gx++) for(let gz=Math.floor((z-r)/20);gz<=Math.floor((z+r)/20);gz++)
+      for(const c of (grid.get(gx*1e6+gz)||[])) if(Math.abs(c.cx-x)<=r&&Math.abs(c.cz-z)<=r) out.push(c);return out;};
+  this._cw={ver:this.ver,all:all,byM:new Map(all.map(c=>[c.m,c])),byWay:byWay,near:near};
+  return this._cw;
+};
+/* (Dec 23) how far back from point j of street w (traffic arriving along (fx,fz)) its stop bar lies: just before the crosswalk there if there is
+   one (the stop line is drawn 2.6 m before the zebra's middle, 0.3 m thick), otherwise just outside the crossing street's edge */
+TN.Net.prototype.stopBack=function(w,j,fx,fz){
+  const P=w.pts,X=P[j][0],Z=P[j][1];let ow=0;
+  for(const [u] of (this.keys.get(w.keys[j])||[])){if(u===w||u.tun||u.pa||u.dw||/footway|path|cycleway|steps|pedestrian/.test(u.cls||'')) continue;ow=Math.max(ow,TN.width(u)/2);}
+  let sb=ow>0?ow+2.1:0;
+  const hw=TN.width(w)/2;
+  for(const c of this.crosswalks().near(X,Z,32)){if(c.skip) continue;
+    const vx=X-c.cx,vz=Z-c.cz,al=vx*fx+vz*fz,lat=Math.abs(vx*fz-vz*fx);
+    if(al<-2||al>30||lat>hw+3) continue;sb=Math.max(sb,al+2.9);}
+  return sb;
+};
+/* bright green bike crossings where a cycle track (from the live map) crosses a street at ground level: a 2.2 m band across the asphalt along the
+   track, edge to edge, painted as emerald blocks (1.8 m, 0.6 m apart) each with its dark green edge, with white dashes (0.5 m, every metre) along
+   both sides. (Dec 23) Where a zebra crossing lies across the same street there, the band is moved along the street so it sits beside the
+   zebra with 0.4 m between them, never over it. Drawn after the streets' own paint, so the lane lines stop at the band. */
 TN.Net.prototype.drawBikeCrossings=function(L,cb,inCell){
-  const G=L.mark,seen=[];
+  const G=L.mark,seen=[],C=TN.BIKE,cws=this.crosswalks();
   for(const c of this.cycles.values()){
     if(c.bb[1]<cb[0]||c.bb[0]>cb[1]||c.bb[3]<cb[2]||c.bb[2]>cb[3]) continue;
     const Q=c.pts;
@@ -3330,21 +3409,105 @@ TN.Net.prototype.drawBikeCrossings=function(L,cb,inCell){
         const p=w.pts[i],q=w.pts[i+1],rx=q[0]-p[0],rz=q[1]-p[1],den=dx*rz-dz*rx;if(Math.abs(den)<1e-9) return;
         const t=((p[0]-A[0])*rz-(p[1]-A[1])*rx)/den,u=((p[0]-A[0])*dz-(p[1]-A[1])*dx)/den;
         if(t<0||t>1||u<0||u>1) return;
-        const X=A[0]+dx*t,Z=A[1]+dz*t;if(!inCell(X,Z)) return;
+        let X=A[0]+dx*t,Z=A[1]+dz*t;if(!inCell(X,Z)) return;
         const h=w.hs?w.hs[i]+(w.hs[i+1]-w.hs[i])*u:0;if(h>0.3) return;
         if(seen.some(s=>Math.hypot(s[0]-X,s[1]-Z)<4)) return;
-        const rl=Math.hypot(rx,rz)||1,nx=-rz/rl,nz=rx/rl,cx=dx/sl,cz=dz/sl,px=-cz,pz=cx;
+        const rl=Math.hypot(rx,rz)||1,sx=rx/rl,sz=rz/rl,nx=-rz/rl,nz=rx/rl,cx=dx/sl,cz=dz/sl,px=-cz,pz=cx;
         const nc=nx*cx+nz*cz,np=nx*px+nz*pz;if(Math.abs(nc)<0.55) return;   /* (a track running along the street: no crossing) */
         seen.push([X,Z]);
         const hw=TN.width(w)/2,bw=2.2,y=h+0.064;
+        /* beside the zebra, not on it: the band's half extent along the street (it is skewed when the track crosses at an angle) */
+        {const half=bw/2/Math.max(0.3,Math.abs(sx*px+sz*pz))+0.25;
+          for(let g=0;g<2;g++) for(const z of cws.near(X,Z,12)){if(z.skip||Math.abs(z.ux*sx+z.uz*sz)<0.8) continue;
+            const vx=z.cx-X,vz=z.cz-Z,al=vx*sx+vz*sz,lat=Math.abs(vx*nx+vz*nz);if(lat>hw+2) continue;
+            const need=z.al+half+0.4;if(Math.abs(al)>=need) continue;
+            const sg=al>0?-1:1,mv=need-Math.abs(al);X+=sx*sg*mv;Z+=sz*sg*mv;}}
         const corner=(s,e)=>{const tt=(e-s*np)/nc;return [X+px*s+cx*tt,y,Z+pz*s+cz*tt];};
-        TN.quad(G,corner(-bw/2,-hw),corner(bw/2,-hw),corner(bw/2,hw),corner(-bw/2,hw),TN.BIKE_GREEN);
+        /* the blocks: along the band (e from one edge of the street to the other), 1.8 m on, 0.6 m off, centred on the street */
+        const ext=hw-0.15,n=Math.max(1,Math.round((2*ext+0.6)/2.4)),bl=(2*ext-(n-1)*0.6)/n;
+        for(let b=0;b<n;b++){const e0=-ext+b*(bl+0.6),e1=e0+bl,ed=0.14;
+          const q4=(s0,s1,a0,a1,dy,col)=>{const P0=corner(s0,a0),P1=corner(s1,a0),P2=corner(s1,a1),P3=corner(s0,a1);for(const P_ of [P0,P1,P2,P3]) P_[1]+=dy;TN.quad(G,P0,P1,P2,P3,col);};
+          q4(-bw/2,bw/2,e0,e1,0,C.edge);q4(-bw/2+ed,bw/2-ed,e0+ed,e1-ed,0.002,C.base);}
         for(const s of [-bw/2-0.12,bw/2+0.12]){const a0=corner(s,-hw),a1=corner(s,hw),L2=Math.hypot(a1[0]-a0[0],a1[2]-a0[2])||1,ex=(a1[0]-a0[0])/L2,ez=(a1[2]-a0[2])/L2,o=0.12,yy=y+0.002;
           for(let d=0.25;d+0.5<=L2;d+=1.0){const x0=a0[0]+ex*d,z0=a0[2]+ez*d,x1=x0+ex*0.5,z1=z0+ez*0.5;
             TN.quad(G,[x0+px*o,yy,z0+pz*o],[x1+px*o,yy,z1+pz*o],[x1-px*o,yy,z1-pz*o],[x0-px*o,yy,z0-pz*o],TN.C.white);}}
       });
     }
   }
+};
+/* (Dec 23) footways, park walking paths, pedestrian streets and separately mapped sidewalks (from the live map): clean light concrete paths 2 m
+   wide, laid at 3.5 cm, above the snow and grass of the ground map, under the asphalt (4 cm and up), the raised sidewalks and the bike paths.
+   In their own layer (foot), one mesh per cell; the colour (#CBD5E1 by day and in winter, #475569 at night) is the layer's (see Scene.tintMat).
+   Pieces lying on a street's asphalt or on a raised sidewalk are left out. */
+TN.FOOT_COL=TN.hexLin('#CBD5E1');
+TN.Net.prototype.drawFootways=function(L,cb,inCell){
+  const G=L.foot,hw=1.0,y=0.035;if(!G) return;
+  for(const f of this.foots.values()){
+    if(f.bb[1]<cb[0]||f.bb[0]>cb[1]||f.bb[3]<cb[2]||f.bb[2]>cb[3]) continue;
+    const Q=f.pts;
+    for(let k=0;k<Q.length-1;k++){const A=Q[k],B=Q[k+1],dx=B[0]-A[0],dz=B[1]-A[1],sl=Math.hypot(dx,dz);if(sl<0.1) continue;
+      const ux=dx/sl,uz=dz/sl,nx=-uz*hw,nz=ux*hw,n=Math.max(1,Math.ceil(sl/4));
+      for(let m=0;m<n;m++){
+        const s0=sl*m/n,s1=sl*(m+1)/n,sm=(s0+s1)/2,mx=A[0]+ux*sm,mz=A[1]+uz*sm;if(!inCell(mx,mz)) continue;
+        if(this.sideLevel(mx,mz,y,1.2)!==y) continue;
+        const e0=s0-(m===0?0.5:0.05),e1=s1+(m===n-1?0.5:0.05);
+        const x0=A[0]+ux*e0,z0=A[1]+uz*e0,x1=A[0]+ux*e1,z1=A[1]+uz*e1;
+        TN.quad(G,[x0+nx,y,z0+nz],[x1+nx,y,z1+nz],[x1-nx,y,z1-nz],[x0-nx,y,z0-nz],TN.FOOT_COL);}
+    }
+  }
+};
+/* (Dec 23) where a two-way street's double yellow centre line is painted, as intervals of distance along the piece: it stops at the stop bar of
+   each end that meets another street (just before the crosswalk there, or just outside the crossing street), and a mid-block zebra cuts it */
+TN.Net.prototype.yellowKeep=function(w){
+  if(w._yk&&w._yk.v===this.ver) return w._yk.z;
+  const P=w.pts,n=P.length,cut=[];
+  const dirAt=j=>{const k=j===0?1:n-2,dx=P[j][0]-P[k][0],dz=P[j][1]-P[k][1],l=Math.hypot(dx,dz)||1;return [dx/l,dz/l];};   /* (arriving at end j) */
+  for(const j of [0,n-1]){let other=false;
+    for(const [u] of (this.keys.get(w.keys[j])||[])) if(u!==w&&!u.tun&&!u.pa&&!u.dw&&!(u.name&&u.name===w.name)&&!/footway|path|cycleway|steps|pedestrian/.test(u.cls||'')){other=true;break;}
+    if(!other) continue;const [fx,fz]=dirAt(j),sb=this.stopBack(w,j,fx,fz);if(sb<=0) continue;
+    cut.push(j===0?[-1,sb]:[w.L-sb,w.L+1]);}
+  for(const c of (this.crosswalks().byWay.get(w)||[])){
+    let best=null;for(let i=0;i<n-1;i++){const r=TN.seg(w,i,c.cx,c.cz);if(!best||r.d<best.d) best={d:r.d,s:w.cum[i]+(w.cum[i+1]-w.cum[i])*r.u};}
+    if(!best||best.d>TN.width(w)/2+1) continue;cut.push([best.s-1.9,best.s+1.9]);}
+  cut.sort((p,q)=>p[0]-q[0]);
+  const keep=[];let s=0;
+  for(const [a,b] of cut){if(a>s) keep.push([s,a]);s=Math.max(s,b);}
+  if(s<w.L) keep.push([s,w.L]);
+  w._yk={v:this.ver,z:keep};return keep;
+};
+/* (Dec 23) protected bike lanes on a street (cycleway=track on the street's own way): a 1.8 m lane at the curb, emerald with its dark green edges
+   and the mint dashed centre line, cut at every crossing street */
+TN.Net.prototype.drawBikeLanes=function(L,w,a,b,P,N,H,hwJ){
+  const E=this.bikeLanes.get(w.id);if(!E||!E.length) return;
+  const tdir=w.ow===-1?-1:1,net=this,G=L.mark,C=TN.BIKE,bw=1.8;
+  for(const [d,sd] of E){
+    const t=d===0?tdir:d;if(w.ow&&t!==tdir) continue;
+    const e=(sd==='L'?1:-1)*t;
+    for(let i=a;i<b;i++){const s0=w.cum[i],len=w.cum[i+1]-s0;if(len<0.05) continue;
+      const k=Math.max(1,Math.ceil(len/3)),sx=(P[i+1][0]-P[i][0])/len,sz=(P[i+1][1]-P[i][1])/len;
+      const at=(u,o,dy)=>{const hw=hwJ(i)+(hwJ(i+1)-hwJ(i))*u,oo=o(hw),A=[P[i][0]+N[i][0]*oo,P[i][1]+N[i][1]*oo],B=[P[i+1][0]+N[i+1][0]*oo,P[i+1][1]+N[i+1][1]*oo];
+        return [A[0]+(B[0]-A[0])*u,H(i)+(H(i+1)-H(i))*u+0.056+dy,A[1]+(B[1]-A[1])*u];};
+      const off=f=>hw=>e*(hw-0.25-f*bw);
+      for(let m=0;m<k;m++){const u0=m/k,u1=(m+1)/k,c=at((u0+u1)/2,off(0.5),0);
+        if(net.onCrossing(w,c[0],c[2],c[1]-0.056,sx,sz)) continue;
+        TN.quad(G,at(u0,off(0),0),at(u1,off(0),0),at(u1,off(1),0),at(u0,off(1),0),C.edge);
+        TN.quad(G,at(u0,off(0.08),0.002),at(u1,off(0.08),0.002),at(u1,off(0.92),0.002),at(u0,off(0.92),0.002),C.base);}
+      /* the centre dashes, 1.8 m on and 1.8 m off along the street */
+      for(let s=Math.floor(s0/3.6)*3.6;s<s0+len;s+=3.6){const d0=Math.max(s,s0),d1=Math.min(s+1.8,s0+len);if(d1-d0<0.2) continue;
+        const u0=(d0-s0)/len,u1=(d1-s0)/len,c=at((u0+u1)/2,off(0.5),0);if(net.onCrossing(w,c[0],c[2],c[1]-0.056,sx,sz)) continue;
+        const o0=hw=>e*(hw-0.25-0.5*bw)+0.075,o1=hw=>e*(hw-0.25-0.5*bw)-0.075;
+        TN.quad(G,at(u0,o0,0.004),at(u1,o0,0.004),at(u1,o1,0.004),at(u0,o1,0.004),C.dash);}
+    }
+  }
+};
+/* (Dec 23) the protected bike lanes of one OpenStreetMap way: cycleway / cycleway:both / :right / :left = track, as [direction, side] (see drawBusLanes) */
+TN.bikeLaneTags=function(t){
+  const ow=(t.oneway==='yes'||t.oneway==='1'||t.junction==='roundabout')?1:t.oneway==='-1'?-1:0;
+  const E=[],add=(d,s)=>{if(!E.some(e=>e[0]===d&&e[1]===s)) E.push([d,s]);},tr=v=>v==='track';
+  const right=tr(t['cycleway:right'])||tr(t['cycleway:both'])||tr(t.cycleway),left=tr(t['cycleway:left'])||tr(t['cycleway:both'])||(tr(t.cycleway)&&!ow);
+  if(right) add(ow?0:1,'R');
+  if(left) add(ow?0:-1,ow?'L':'R');
+  return E;
 };
 /* the bus lanes of one OpenStreetMap way, from its tags: a list of [direction, side] (see drawBusLanes); [] if none */
 TN.busLaneTags=function(t){
@@ -3681,6 +3844,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
             TN.quad(L.trk,[bx+N[j][0]*0.21,dyT,bz+N[j][1]*0.21],[tx,dyT,tz],[tx,dyT,tz],[bx-N[j][0]*0.21,dyT,bz-N[j][1]*0.21],[1,1,1]);}}}}
     /* (Dec 21) reserved bus lanes: painted first, so the lane lines lie on top of them */
     if(this.busLanes&&this.busLanes.has(w.id)&&!w.tun) try{this.drawBusLanes(L,w,a,b,P,N,H,hwJ);}catch(e){}
+    if(this.bikeLanes&&this.bikeLanes.has(w.id)&&!w.tun) try{this.drawBikeLanes(L,w,a,b,P,N,H,hwJ);}catch(e){}   /* (Dec 23) protected bike lanes at the curb */
     if(w.ow){
       const n=w.lanes||Math.max(1,Math.round(W/3.4));
       /* drawing direction = driving direction for ow=1; ow=-1 roads are drawn the other way */
@@ -3699,15 +3863,16 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         if(goreZone){   /* (the first 14 m beside the split: a white gore edge instead of the yellow one) */
           line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5,false,goreZone,false,goreNear);
           line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.white,0.2,lft*1.5,false,goreZone,true);
-        }else line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5,false,null,false,goreNear);
+        }else for(const z of net.yellowKeep(w)) line(L.mark,a,b,j=>lft*(hwJ(j)-0.35),1e6,0.001,TN.C.yellow,0.2,lft*1.5,false,z,true,goreNear);   /* (Dec 23: cut at the zebras and the stop bars too) */
       }
     }else if(w.cls!=='service'){
-      line(L.mark,a,b,()=>0.2,1e6,0.001,TN.C.yellow,0.07);line(L.mark,a,b,()=>-0.2,1e6,0.001,TN.C.yellow,0.07);   /* (Dec 21: a double yellow centre line, two 0.14 m lines 0.26 m apart) */
+      /* (Dec 23) the double yellow stops at the stop bar: never over a zebra or the stop line (see yellowKeep) */
+      for(const z of net.yellowKeep(w)){line(L.mark,a,b,()=>0.2,1e6,0.001,TN.C.yellow,0.07,0,false,z,true);line(L.mark,a,b,()=>-0.2,1e6,0.001,TN.C.yellow,0.07,0,false,z,true);}   /* (Dec 21: a double yellow centre line, two 0.14 m lines 0.26 m apart) */
       const nh=w.lanes>=4?Math.floor(w.lanes/2):0;
       for(let k=1;k<nh;k++){line(L.mark,a,b,j=>k*hwJ(j)/nh,3,6,TN.C.white,0.13);line(L.mark,a,b,j=>-k*hwJ(j)/nh,3,6,TN.C.white,0.13);}
     }
     if(w.tl&&!w.tun) try{this.laneArrows(L,w,a,b,P,N,H,hwJ);}catch(e){}
-    else if(!w.tl&&!w.tun){try{const it=this.inferLaneTl(w);if(it){const w2=Object.create(w);w2.tl=it;this.laneArrows(L,w2,a,b,P,N,H,hwJ);}}catch(e){}}   /* (Dec 21) no turn:lanes in the tile: arrows from the roads at the junction */
+    else if(!w.tl&&!w.tun){try{const it=this.inferLaneTl(w);if(it){const w2=Object.create(w);w2.tl=it;w2.__orig=w;this.laneArrows(L,w2,a,b,P,N,H,hwJ);}}catch(e){}}   /* (Dec 21) no turn:lanes in the tile: arrows from the roads at the junction */
     if(TN.ROAD_NAMES!==false) try{this.drawStreetNames(L,w,a,b,P,N,H,hwJ);}catch(e){}   /* (Dec 21) the street's name painted on the asphalt before junctions */
     const raised=w.hs?w.hs.some((h,j)=>j>=a&&j<=b&&h>0.3):(w.br&&w.H>0);
     if(raised){

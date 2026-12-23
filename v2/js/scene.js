@@ -133,6 +133,11 @@ TN.Scene.prototype.mat=function(k){
     if(TN.snowPatch) TN.snowPatch(m,0.6);   /* (snow on the ground: lots turn white) */
     this.tintMat(k,m);this.mats[k]=m;return m;
   }
+  if(k==='foot'){
+    /* (Dec 23) footways and park paths: light concrete, under the asphalt and the raised sidewalks, over the ground map; no snow on them (cleared paths) */
+    const m=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-0.5,polygonOffsetUnits:-1});
+    TN.cutPatch(m,{high:true});this.tintMat(k,m);this.mats[k]=m;return m;
+  }
   if(k==='glow'){
     /* lamps and pools of light: added light, invisible by day, fading in at dusk */
     const m=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:this.glowOp||0,
@@ -159,13 +164,13 @@ TN.Scene.prototype.mat=function(k){
 TN.Scene.prototype.cellMesh=function(tx,ty){return this.meshOf(this.net.buildCell(tx,ty));};
 TN.Scene.prototype.meshOf=function(L){
   const grp=new THREE.Group();let any=false;
-  for(const k of ['lot','curb','road','trk','mark','glow']){
+  for(const k of ['lot','foot','curb','road','trk','mark','glow']){
     const G=L[k];if(!G||!G.n) continue;any=true;
     const g=new THREE.BufferGeometry();
     g.setAttribute('position',new THREE.Float32BufferAttribute(G.p,3));
     g.setAttribute('color',new THREE.Float32BufferAttribute(G.c,3));
     g.setIndex(G.i);
-    const mesh=new THREE.Mesh(g,this.mat(k));mesh.frustumCulled=false;if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,curb:1,road:2,trk:2,mark:3,glow:4}[k];
+    const mesh=new THREE.Mesh(g,this.mat(k));mesh.frustumCulled=false;if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,foot:0.5,curb:1,road:2,trk:2,mark:3,glow:4}[k];
     if(k==='glow'){mesh.tnGlow=true;mesh.visible=(this.glowOp||0)>0.01;}
     grp.add(mesh);
   }
@@ -334,7 +339,7 @@ TN.Scene.prototype.update=function(lng,lat){
       this.job=null;
       return;
     }
-    if(J.res){this.job=null;const L=J.res;this.fin={k:J.k,L:L,ver:J.ver,hVer:J.hVer,layers:['lot','curb','road','trk','mark','glow'].filter(q=>L[q]&&L[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};}
+    if(J.res){this.job=null;const L=J.res;this.fin={k:J.k,L:L,ver:J.ver,hVer:J.hVer,layers:['lot','foot','curb','road','trk','mark','glow'].filter(q=>L[q]&&L[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};}
     else if(J.fail||performance.now()-J.t>10000){if(!J.fail&&TN.RW){if(TN.RWfail) TN.RWfail();else{TN.RW.failed=true;net.mirror=false;}}this.job={k:J.k,g:net.buildCellJob(J.x,J.y),ver:net.ver,hVer:net.hVer||0};}
     return;
   }
@@ -351,7 +356,7 @@ TN.Scene.prototype.update=function(lng,lat){
     if(r.done){
       /* turning the finished area into 3D shapes is done a slice per frame too (it was done all at once: a quarter
          of a second for a big area, a visible stutter) */
-      const J=this.job;this.job=null;this.fin={k:J.k,L:r.value,ver:J.ver,hVer:J.hVer,local:true,layers:['lot','curb','road','trk','mark','glow'].filter(q=>r.value[q]&&r.value[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};
+      const J=this.job;this.job=null;this.fin={k:J.k,L:r.value,ver:J.ver,hVer:J.hVer,local:true,layers:['lot','foot','curb','road','trk','mark','glow'].filter(q=>r.value[q]&&r.value[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};
     }
     TN.prof('roads',performance.now()-t0);
     return;
@@ -379,7 +384,7 @@ TN.Scene.prototype.update=function(lng,lat){
       const g=new THREE.BufferGeometry();
       g.setAttribute('position',new THREE.BufferAttribute(F.typed[0],3));g.setAttribute('color',new THREE.BufferAttribute(F.typed[1],3));
       g.setIndex(new THREE.BufferAttribute(F.typed[2],1));
-      const mesh=new THREE.Mesh(g,this.mat(k));mesh.frustumCulled=false;if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,curb:1,road:2,trk:2,mark:3,glow:4}[k];
+      const mesh=new THREE.Mesh(g,this.mat(k));mesh.frustumCulled=false;if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,foot:0.5,curb:1,road:2,trk:2,mark:3,glow:4}[k];
       if(k==='road'){
         const surface=F.L.drivable.spans instanceof Float64Array?F.L.drivable:TN.packDrivable(F.L);
         F.surface={...surface,positions:F.typed[0],indices:F.typed[2]};
@@ -1236,7 +1241,9 @@ TN.winterK=function(){const f=TN.groundSeason();return f?f[1]:0;};   /* (Dec 21:
 TN.seasonC=function(c){const t=TN.GSEASON[c];if(!t) return c;const f=TN.groundSeason();if(!f) return c;
   return TN.mix(TN.mix(t[0],t[1],f[0]),t[2],f[1]);};
 TN.Scene.prototype.tintMat=function(k,m){
-  const nt=this.night||0;m.color.set(TN.mix('#ffffff',k==='mark'?(TN.SOFTNIGHT?'#b9bfdb':'#c9d0de'):(TN.SOFTNIGHT?'#7a7d9e':'#6f7686'),nt));
+  const nt=this.night||0;
+  /* (Dec 23) footways: #CBD5E1 by day, #475569 at night (the vertex colour is the day one; this scales it, in linear light) */
+  if(k==='foot'){const d=TN.FOOT_COL||[0.6,0.66,0.74],n=TN.hexLin?TN.hexLin('#475569'):[0.06,0.09,0.15];m.color.setRGB(1+(n[0]/d[0]-1)*nt,1+(n[1]/d[1]-1)*nt,1+(n[2]/d[2]-1)*nt);return;}m.color.set(TN.mix('#ffffff',k==='mark'?(TN.SOFTNIGHT?'#b9bfdb':'#c9d0de'):(TN.SOFTNIGHT?'#7a7d9e':'#6f7686'),nt));
 };
 TN.Scene.prototype.applyGround=function(nt){
   /* (test mode ?mbx=1: Mapbox's own light: dawn/dusk around sunrise and sunset, night after dark) */
