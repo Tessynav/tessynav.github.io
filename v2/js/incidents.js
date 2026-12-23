@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v30 Dec 23: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v31 Dec 23: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -136,8 +136,8 @@ TN.roccoSlice=function(im){
   return out;
 };
 /* a picture of Rocco for an incident kind ('stand' for a standstill): the 3D one when it is there, else the drawing */
-TN.roccoPic=function(kind){return (TN.roccoPics&&TN.roccoPics[kind])||null;};
-TN.roccoIcon=function(kind,size,night,cls){const u=TN.roccoPic(kind);
+TN.reportPic=function(kind){return (TN.roccoPics&&TN.roccoPics[kind])||null;};
+TN.roccoIcon=function(kind,size,night,cls){const u=TN.reportPic(kind);
   return u?'<img class="tn-rpic'+(cls?' '+cls:'')+'" src="'+u+'" width="'+size+'" height="'+size+'" alt="" draggable="false">':TN.ROCCO(kind,size,night);};
 /* a soft chime for an alert, by Settings -> Alert style (Voice + Chime and Chime only: the chime; Visual only: nothing) */
 TN.alertChime=function(){const V=TN.voice,st=(TN.settings&&TN.settings.alertStyle)||'voice';if(!V||st==='visual'||!V.chime) return;
@@ -279,7 +279,7 @@ TN.Incidents.prototype.drawMarkers=function(){
   for(const [id,m] of this.markers) if(!keep.has(id)){try{m.remove();}catch(e){}this.markers.delete(id);}
   const night=(this.api.scene&&this.api.scene.night||0)>0.45;
   for(const it of shown){if(this.markers.has(it.id)) continue;
-    const el=document.createElement('div');const rk=it.sev===3?'stand':it.kind,pic=TN.roccoPic(rk);
+    const el=document.createElement('div');const rk=it.sev===3?'stand':it.kind,pic=TN.reportPic(rk);
     el.className='tn-inc '+it.kind+(it.user?' user':'')+(it.sev===3?' stand':'')+(pic?' pic':'');el.innerHTML=TN.roccoIcon(rk,40,night);
     el.title=it.title||TN.ROCCO_TITLE[it.kind];el.onclick=e=>{e.stopPropagation();this.show(it,null,true);};
     this.markers.set(it.id,new maplibregl.Marker({element:el}).setLngLat(it.ll).addTo(this.api.map));}
@@ -366,7 +366,7 @@ TN.Incidents.prototype.show=function(it,d,tapped){
   const name=it.title||TN.ROCCO_TITLE[it.kind]||'Incident';
   const head=(it.user?name+(d!=null?' reported ahead':' reported'):name)+(d==null?'':' \u00b7 '+TN.cntDist(d));
   const canVote=!!(it.user&&!it.mine&&!this.reports.voted.has(it.id)&&(d==null||d<=TN.REPORT_NEAR));
-  const rk=it.sev===3?'stand':it.kind,pic=TN.roccoPic(rk);
+  const rk=it.sev===3?'stand':it.kind,pic=TN.reportPic(rk);
   const base=it.id+':'+this.fun()+':'+canVote+':'+(d==null)+':'+night+':'+!!pic;
   if(this.cardBase===base&&this.card.style.display==='flex'){const b=this.card.querySelector('b');if(b&&b.textContent!==head) b.textContent=head;return;}
   this.cardBase=base;
@@ -391,7 +391,7 @@ TN.Incidents.prototype.toast=function(msg){const t=document.createElement('div')
 /* (Dec 22) at: {lng,lat} to report at a dropped pin instead of where the car is */
 TN.Incidents.prototype.openReport=function(at){
   const g=this.grid;g.style.display='grid';document.body.classList.add('tn-reporting');this.repAt=at;TN.roccoPicLoad();
-  g.innerHTML=TN.REPORT_KINDS.map(k=>'<button data-k="'+k+'" aria-label="'+TN.esc(TN.ROCCO_TITLE[k])+'">'+TN.roccoIcon(k,TN.roccoPic(k)?64:52)+'<span>'+TN.esc(TN.ROCCO_TITLE[k])+'</span></button>').join('')+'<button class="x" data-k="">Cancel</button>';
+  g.innerHTML=TN.REPORT_KINDS.map(k=>'<button data-k="'+k+'" aria-label="'+TN.esc(TN.ROCCO_TITLE[k])+'">'+TN.roccoIcon(k,TN.reportPic(k)?64:52)+'<span>'+TN.esc(TN.ROCCO_TITLE[k])+'</span></button>').join('')+'<button class="x" data-k="">Cancel</button>';
   g.querySelectorAll('button').forEach(b=>b.onclick=async()=>{g.style.display='none';document.body.classList.remove('tn-reporting');const k=b.dataset.k;if(!k) return;
     const c=this.api.getCar&&this.api.getCar(),ll=at&&at.lng!=null?[at.lng,at.lat]:(c&&c.x!=null?TN.fromLocal(c.x,c.z):null);if(!ll){this.toast('Waiting for GPS\u2026');return;}
     /* (5 seconds to undo before it's shared: alerts were sent by accidental taps while driving) */
