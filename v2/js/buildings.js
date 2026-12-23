@@ -448,7 +448,7 @@ TN.Buildings.prototype.collect=function(ck){
       if(wh&&wh.n>1&&wh.a>own*2.5) wh=null;   /* (still far bigger than this piece: separate buildings that happen to touch, not one building cut by a tile edge) */
       /* (Dec 22) a house-sized building the map gives no real height (its 5 m default): a two-storey house, 6.5-7.5 m */
       let Hh=H;const wA=wh?wh.a:own;
-      if(H<6.5&&B<1&&wA>=40&&wA<=600) Hh=6.5+(Math.abs(Math.floor(r[0][0]*1e5+r[0][1]*7e5))%11)/10;
+      if(H<6.5&&B<1&&wA>=40&&wA<=600) Hh=6.5+(Math.abs(Math.floor(r[0][0]*1e5+r[0][1]*7e5))%11)/10;   /* (raised further by TN.homeH in addBuilding) */
       out.push({ring:ringL,H:Hh,B:B,id:f.id,idShared:idShared,wa:wh?wh.a:own,parts:wh?wh.n:1});
       this.idSeen=(this.idSeen||0)+1;if(f.id==null) this.idMissing=(this.idMissing||0)+1;
     }
@@ -477,9 +477,10 @@ TN.Buildings.prototype.footFromPack=function(k){
   const [cx,cy]=k.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4),P=this.tp&&this.tp.get(key);
   if(!P||P.st!=='ok') return;const raw=P.raw.get(k);if(!raw||raw.foot) return;raw.foot=true;
   /* (Dec 21) not the ones left out (a gas station canopy mapped as a building): their footprint pushed the car out from under the canopy and gave the signs a wall that isn't drawn */
-  if(raw.list){for(const b of raw.list) if(b.B<1&&!TN.hiddenRing(b.ring)) TN.addFootprint(b.ring,b.H);}
+  if(raw.list){for(const b of raw.list) if(b.B<1&&!TN.hiddenRing(b.ring)) TN.addFootprint(b.ring,TN.homeH(b.H,b.B,b.ring,b.wa,b.m?b.m.cls:0));}
   else if(raw.recs){const ox=P.o[0],oy=P.o[1];
-    for(const r of raw.recs){if(r[1]/10>=1) continue;let x=r[2],y=r[3];const ring=[TN.toLocal(ox+x/1e6,oy+y/1e6)];for(let q=4;q<r.length;q+=2){x+=r[q];y+=r[q+1];ring.push(TN.toLocal(ox+x/1e6,oy+y/1e6));}if(!TN.hiddenRing(ring)) TN.addFootprint(ring,r[0]/10);}}
+    for(let ri=0;ri<raw.recs.length;ri++){const r=raw.recs[ri];if(r[1]/10>=1) continue;let x=r[2],y=r[3];const ring=[TN.toLocal(ox+x/1e6,oy+y/1e6)];for(let q=4;q<r.length;q+=2){x+=r[q];y+=r[q+1];ring.push(TN.toLocal(ox+x/1e6,oy+y/1e6));}if(!TN.hiddenRing(ring)){let A=0;for(let i=0;i<ring.length;i++){const a=ring[i],c=ring[(i+1)%ring.length];A+=a[0]*c[1]-c[0]*a[1];}
+      const ms=raw.ms&&TN.bMeta(raw.ms[ri]);TN.addFootprint(ring,TN.homeH(r[0]/10,r[1]/10,ring,Math.abs(A)/2,ms?ms.cls:0));}}}
 };
 /* (Dec 21) a hide area added after its buildings were drawn (a gas station canopy whose data arrives after the area was built): only the areas holding a
    building it leaves out are built again, found by the building's FIRST CORNER (how our tiles file it) and its MIDDLE (how the map's are filed); before,
@@ -681,6 +682,31 @@ TN.hiddenRing=function(ring){
   return H.some(h=>!h.shop&&!h.lite&&TN.hideHit(h,cx,cz,ring));};
 /* (the hide areas as they stand, to tell whether a building job finished in the background was made with the current ones) */
 TN.hideSig=function(){return (TN.landmarkHide||[]).map(h=>h.id+'@'+Math.round(h.x)+','+Math.round(h.z)).join('|');};
+/* (Dec 23) a believable height for a home whose data gives none (or a too-low placeholder: Overture's 6 m, a 2-storey guess on a
+   condo block), from its footprint and type. Only homes (house, apartments or not classified) standing on the ground; anything at 30 m
+   or more is taken as a real, tagged height and kept, so only tagged high-rises are towers. Measured on the whole footprint:
+     a detached or semi-detached house, under 240 m2: 7.5-9 m (2-2.5 storeys under a pitched roof)
+     townhouses in a row (the footprint 14 m deep or less), or apartments under 240 m2: 9-10.5 m (3 storeys)
+     a house of 240-400 m2: 7.5-9.5 m; apartments of 240-400 m2: 9-10.5 m
+     an apartment or condo block of 400-2500 m2: 14-22 m (4-6 storeys), taller the bigger it is
+   A height already in that range, or above it (but under 30 m), is the data's own and is kept. The same building always gets the same
+   height (from its position). Returns the height to use. */
+TN.homeH=function(H,B,ring,A,cls){
+  if(!(H>0)||H>=30||B>=1||cls>=3||!ring||ring.length<3||!(A>=40)||A>2500) return H;
+  const n=ring.length;let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1];}cx/=n;cz/=n;
+  const jt=(()=>{const h=Math.abs(Math.sin(cx*12.9898+cz*78.233)*43758.5453);return h-Math.floor(h);})();
+  /* how deep it is: its narrowest width across any of its own walls' directions */
+  let thin=1e9;if(n<=240) for(let i=0;i<n;i++){const a=ring[i],c=ring[(i+1)%n],l=Math.hypot(c[0]-a[0],c[1]-a[1]);if(l<2) continue;const ux=(c[0]-a[0])/l,uz=(c[1]-a[1])/l;
+    let w0=1e9,w1=-1e9;for(const p of ring){const w=-p[0]*uz+p[1]*ux;if(w<w0)w0=w;if(w>w1)w1=w;}if(w1-w0<thin) thin=w1-w0;}
+  let lo,hi;
+  if(A<240){if(cls===2){lo=9;hi=10.5;}else{lo=7.5;hi=9;}}
+  else if(thin<=14&&(cls!==0||A<=1500)){lo=9;hi=10.5;}
+  else if(A<=400){if(cls===2){lo=9;hi=10.5;}else{lo=7.5;hi=9.5;}}
+  else if(cls===2){lo=14+(A-400)/2100*5;hi=Math.min(22,lo+3);}
+  else if(cls===1){lo=9;hi=10.5;}
+  else return H;   /* (a large block the data doesn't classify: a shop, a school, a warehouse as often as a condo; kept) */
+  return H>=lo?H:Math.round((lo+jt*(hi-lo))*10)/10;
+};
 TN.Buildings.prototype.addBuilding=function(G,b,J){
   let ring=b.ring;let n=ring.length;if(n<3) return;
   /* (Dec 22) an area 450 m and more from the camera is built light: walls and a plain roof cap only (no parapets, rooftop penthouses, ridge
@@ -720,6 +746,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
      windows and a roof) a footprint under 40 m2 is a shed, kiosk or electrical box: low, flat, plain */
   /* (Nov 25, trip 17:10 in a DIX30 parking lot: the car was drawn inside the shops, GPS bouncing off the walls) the
      ground floor of each building is remembered on a 25 m grid, so the car can be kept outside it (TN.outOfBuilding) */
+  if(!b.sky&&b.B<1){const h2=TN.homeH(b.H,b.B,ring,Math.max(area,b.wa||0),b.m?b.m.cls:0);if(h2!==b.H) b=Object.assign({},b,{H:h2});}
   if(b.B<1) TN.addFootprint(ring,b.H);   /* (Dec 20) the exact 3D polygon and height, for the signs, trees and the like */
   const tiny=area<40&&!(b.m&&b.m.roof>0);
   if(tiny&&b.H>b.B+3) b=Object.assign({},b,{H:b.B+3});
@@ -1216,7 +1243,7 @@ TN.Buildings.prototype.prefetchPacks=function(lng,lat){
       const kx=cx+dx,ky=cy+dy,key=Math.floor(kx/4)+'_'+Math.floor(ky/4);if(T.has(key)) continue;
       if(!this.covered((kx+0.5)*C,(ky+0.5)*C)) continue;const d=Math.pow((kx+0.5)*C-c0[0],2)*0.5+Math.pow((ky+0.5)*C-c0[1],2);
       if(!want.has(key)||d<want.get(key)) want.set(key,d);}};
-    add(car[0],car[1],this.range+1,this.range+1);if(cam) add(cam[0],cam[1],3,2);
+    add(car[0],car[1],this.range+1,this.range+1);if(cam){if(TN.liteFar()) add(cam[0],cam[1],5,4);else add(cam[0],cam[1],3,2);}   /* (Dec 23: 1.8 km around the camera's centre when the light areas reach that far) */
     this.pfQ=[...want.entries()].sort((a,b)=>a[1]-b[1]).map(e=>e[0]);}
   const Q=this.pfQ||[],max=this.lastFps&&this.lastFps<40?6:8;
   while(Q.length&&(this.pfN||0)<max){const key=Q.shift();if(!T.has(key)) this.loadPack(key);}
@@ -1233,14 +1260,14 @@ TN.lodTick=function(fps){
   if(TN._lodFast>=8){TN.lodFar=Math.min(1000,TN.lodFar+100);TN._lodFast=0;}
 };
 /* show or hide whole areas by their distance (nearest edge of the area) from the point (lng, lat) */
-TN.lodApply=function(cells,lng,lat,far,getObj,lng2,lat2){
+TN.lodApply=function(cells,lng,lat,far0,getObj,lng2,lat2,farOf){
   const q=TN.toLocal(lng,lat),C=TN.CELL,q2=lng2!=null?TN.toLocal(lng2,lat2):null;let shown=0,hidden=0;
-  for(const [k,e] of cells){const o=getObj(e);if(!o) continue;const [cx,cy]=k.split(',').map(Number);
+  for(const [k,e] of cells){const o=getObj(e);if(!o) continue;const [cx,cy]=k.split(',').map(Number),far=farOf?farOf(k,e,far0):far0;
     const a=TN.toLocal(cx*C,cy*C),b=TN.toLocal(cx*C+C,cy*C+C);
     const x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),z0=Math.min(a[1],b[1]),z1=Math.max(a[1],b[1]);
     const dx=q[0]<x0?x0-q[0]:q[0]>x1?q[0]-x1:0,dz=q[1]<z0?z0-q[1]:q[1]>z1?q[1]-z1:0;
     let vis=Math.hypot(dx,dz)<far;
-    if(!vis&&q2){const ex=q2[0]<x0?x0-q2[0]:q2[0]>x1?q2[0]-x1:0,ez=q2[1]<z0?z0-q2[1]:q2[1]>z1?q2[1]-z1:0;vis=Math.hypot(ex,ez)<Math.min(far,700);}   /* (Dec 20: also what lies around the camera's centre) */
+    if(!vis&&q2){const ex=q2[0]<x0?x0-q2[0]:q2[0]>x1?q2[0]-x1:0,ez=q2[1]<z0?z0-q2[1]:q2[1]>z1?q2[1]-z1:0;vis=Math.hypot(ex,ez)<(far>far0?far:Math.min(far,700));}   /* (Dec 20: also what lies around the camera's centre) */
     if(o.visible!==vis) o.visible=vis;if(vis) shown++;else hidden++;}
   return [shown,hidden];
 };
@@ -1290,6 +1317,13 @@ TN.Buildings.prototype.swapOld=function(k){
   if(e.mesh){this.scene.three.scene.remove(e.mesh);e.mesh.geometry.dispose();for(const ch of e.mesh.children){if(ch.geometry) ch.geometry.dispose();if(TN.shadows) TN.shadows.forget(ch);}}
   this.cells.delete(k);return e.ids||[];};
 TN.LITE_FAR=450;TN.LITE_NEAR=380;
+/* (Dec 23) zoomed out over Nuns' Island or downtown, whole neighbourhoods were missing past about 1 km: areas are now built light (simple
+   massing: walls and a roof cap, from our Overture footprints) out to 1.8 km around the camera's centre while the screen is smooth (draw
+   distance 700 m and up), and shown that far; the map's plain buildings beyond, as before. A slow screen keeps the old 1 km. */
+TN.LITE_DRAW=1800;
+TN.liteFar=function(){return (TN.lodFar||900)>=700?TN.LITE_DRAW:0;};
+/* the draw distance of one area: a light area (and the map-only buildings added to it) as far as TN.LITE_DRAW */
+TN.Buildings.prototype.farOf=function(k,e,far){const c=this.cells.get(k);return c&&c.lite&&TN.liteFar()?Math.max(far,TN.liteFar()):far;};
 /* (Dec 22) are any streets of the road map in this area yet? An area built before its streets arrived could not tell a skybridge from a building on
    the ground (it stood on the road, walls down to the asphalt): it is built again, in place, once they are in (rd:false, checked every 2 s) */
 TN.Buildings.prototype.roadsIn=function(k){
@@ -1312,7 +1346,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   if(!this.pfHook&&this.scene.map&&this.scene.map.on){this.pfHook=true;const map=this.scene.map;
     map.on('move',()=>{const t=performance.now();if(t-(this.pfT||0)<80) return;this.pfT=t;try{const c=map.getCenter();this.prefetchPacks(c.lng,c.lat);}catch(e){}});}
   if(performance.now()-(this.pfT||0)>250){this.pfT=performance.now();try{this.prefetchPacks(lng,lat);}catch(e){}}
-  try{TN.lodTick(fps);if(performance.now()-(this.lodT||0)>500){this.lodT=performance.now();TN.lodApply(this.cells,lng,lat,TN.lodFar,e=>e&&e.mesh,cam?cam[0]:null,cam?cam[1]:null);TN.lodApply(this.vsup,lng,lat,TN.lodFar,e=>e&&e.mesh,cam?cam[0]:null,cam?cam[1]:null);}}catch(e){}
+  try{TN.lodTick(fps);if(performance.now()-(this.lodT||0)>500){this.lodT=performance.now();const fo=(k,e,f)=>this.farOf(k,e,f);TN.lodApply(this.cells,lng,lat,TN.lodFar,e=>e&&e.mesh,cam?cam[0]:null,cam?cam[1]:null,fo);TN.lodApply(this.vsup,lng,lat,TN.lodFar,e=>e&&e.mesh,cam?cam[0]:null,cam?cam[1]:null,fo);}}catch(e){}
   try{this.syncPlain();}catch(e){}
   if(!this.on||!this.scene.three) return;
   if(fps){
@@ -1349,7 +1383,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     /* (Dec 22) and never while it lies within 1.5 km of the car or the camera's centre: panning the map away and back used to drop and rebuild
        the same areas (2 areas from the camera, about 800 m east-west); the draw distance still hides the far ones */
     if(m>R+1&&!(fast&&m<=R+3)){if(cam){const mc=Math.max(Math.abs(x-Math.floor(cam[0]/TN.CELL)),Math.abs(y-Math.floor(cam[1]/TN.CELL)));if(mc<=2) continue;}
-      if(this.cellDist(k,lng,lat,cam)<1500) continue;this.free(k);}}
+      const el=this.cells.get(k);if(this.cellDist(k,lng,lat,cam)<(el&&el.lite&&TN.liteFar()?TN.liteFar()+150:1500)) continue;this.free(k);}}
   /* an area being built in the background: when it's back it goes on screen at once (the shapes arrive ready); if it
      doesn't come back, it's built here as before */
   if(this.job&&this.job.wait){
@@ -1440,6 +1474,12 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   if(!best||best.d>=5){for(const [k,e] of this.cells){if(e.lite&&e.n&&!(this.job&&this.job.k===k)&&this.cellDist(k,lng,lat,cam)<TN.LITE_NEAR){best={k:k,d:4,tries:0,up:true};break;}
     if(this.roadsUp(k,e,now)){best={k:k,d:4,tries:0,up:true,keepLite:!!e.lite};break;}}}
   if(!best||best.d>=30){const sk=this.nextSupplement(cx,cy,R,camCell);if(sk&&!lowBudget){this.startSupplement(sk,lng,lat);return;}}
+  /* (Dec 23) everything near is built: the light areas out to 1.8 km around the camera's centre (or the car), nearest first, in the background
+     builder only and only while the screen is smooth */
+  if(!best&&TN.liteFar()&&bgOk&&tileHere&&(!fps||fps>=40)){const c0=cam||[lng,lat],ccx=Math.floor(c0[0]/TN.CELL),ccy=Math.floor(c0[1]/TN.CELL);let bd=1e9;
+    for(let dx=-5;dx<=5;dx++) for(let dy=-4;dy<=4;dy++){const kx=ccx+dx,ky=ccy+dy,k=kx+','+ky;if(this.cells.has(k)) continue;
+      const dd=this.cellDist(k,lng,lat,cam);if(dd>=TN.liteFar()||dd>=bd) continue;if(!this.covered((kx+0.5)*TN.CELL,(ky+0.5)*TN.CELL)||this.packWaiting(k)) continue;
+      bd=dd;best={k:k,d:100+dd/100,tries:0};}}
   if(!best) return;
   /* (Dec 22) built light when it lies 450 m or more from both the car and the camera's centre */
   const liteK=best.keepLite||(!best.up&&this.cellDist(best.k,lng,lat,cam)>=TN.LITE_FAR);

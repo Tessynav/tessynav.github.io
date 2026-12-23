@@ -570,8 +570,10 @@ TN.CAR_SWATCH={white:0xe6e6e2,black:0x141518,grey:0x5b6067,blue:0x1d3b70,red:0xa
 TN.carModelKey=function(){const s=TN.settings||{};let k=s.carModel||'auto';
   if(k==='auto'){let c=null;try{const a=TN.tesla&&TN.tesla.load();c=a&&a.cfg;}catch(e){}k=(c&&c.car_type)||'model3h';if(k==='model3') k='model3h';}   /* (Dec 23: Auto = the Model 3 Highland, for a connected Model 3 or no Tesla yet) */
   return TN.CAR_GLB[k]?k:'model3';};
-TN.carPaintHex=function(){const s=TN.settings||{};if(TN.CAR_SWATCH[s.carColor]!=null) return TN.CAR_SWATCH[s.carColor];
-  if(TN.carModelKey()==='cybertruck') return 0xc9cdd1;
+TN.carPaintHex=function(){return TN.carPaintFor(TN.carModelKey());};
+/* the paint model k is shown in: the swatch chosen in Settings, else the Cybertruck's stainless, else the connected Tesla's own colour, else Stealth Grey */
+TN.carPaintFor=function(k){const s=TN.settings||{};if(TN.CAR_SWATCH[s.carColor]!=null) return TN.CAR_SWATCH[s.carColor];
+  if(k==='cybertruck') return 0xc9cdd1;
   let c=null;try{const a=TN.tesla&&TN.tesla.load();c=a&&a.cfg;}catch(e){}
   const h=c&&TN.CAR_PAINT&&TN.CAR_PAINT[c.exterior_color];return h!=null?h:0x60656c;};
 TN.carLook=function(){try{const sc=TN.sceneInst;if(sc) sc.setCarLook();}catch(e){}};
@@ -595,6 +597,99 @@ TN.Scene.prototype.setCarLook=function(now){
 /* frees a car taken off the map (its shapes, materials and pictures) */
 TN.disposeObj=function(o){const seen=new Set();o.traverse(c=>{if(c.geometry&&!seen.has(c.geometry)){seen.add(c.geometry);c.geometry.dispose();}
   for(const m of [].concat(c.material||[])) if(!seen.has(m)){seen.add(m);if(m.map&&!seen.has(m.map)){seen.add(m.map);m.map.dispose();}m.dispose();}});};
+/* ---------- (Dec 23) My Tesla previews: each model's own 3D file, drawn at a 3/4 studio angle in the chosen paint ----------
+   One small offscreen three.js canvas (its own WebGL context) draws a model and gives back a picture (data URL), kept per model and paint
+   (in memory, and the last 8 on the device, so Settings opens with them at once). A model is built once from its file (the same builder
+   as the car on the map, the brake glow left out) and kept 90 s after its last picture; a new paint swatch only draws it again. The
+   canvas is freed 90 s after the last picture too. Any failure: null, and Settings keeps the drawn side view. */
+TN.THUMB_V=1;TN.THUMB_W=440;TN.THUMB_H=220;
+TN.carThumbKey=function(k,hex){return TN.THUMB_V+'|'+k+'|'+(hex>>>0).toString(16);};
+TN.carThumbs=TN.carThumbs||{urls:new Map(),models:new Map(),busy:null,q:[],r:null};
+(function(){try{const j=JSON.parse(localStorage.getItem('tn2_carthumb')||'null');if(j&&j.v===TN.THUMB_V) for(const [k,u] of j.e||[]) TN.carThumbs.urls.set(k,u);}catch(e){}})();
+TN.carThumbGet=function(k,hex){return TN.carThumbs.urls.get(TN.carThumbKey(k,hex))||null;};
+TN.carThumbSave=function(){try{const e=[...TN.carThumbs.urls.entries()].slice(-8);localStorage.setItem('tn2_carthumb',JSON.stringify({v:TN.THUMB_V,e:e}));}catch(x){}};
+/* asks for the picture of model k in paint hex: a promise of its data URL, or null */
+TN.carThumb=function(k,hex){
+  const T=TN.carThumbs,key=TN.carThumbKey(k,hex);if(T.urls.has(key)) return Promise.resolve(T.urls.get(key));
+  const old=T.q.find(x=>x.key===key);if(old) return old.p;
+  let res;const p=new Promise(ok=>{res=ok;});T.q.push({key:key,k:k,hex:hex,p:p,res:res});
+  if(!T.busy) T.busy=TN.carThumbRun().catch(()=>{}).then(()=>{T.busy=null;});
+  return p;
+};
+TN.carThumbRun=async function(){
+  const T=TN.carThumbs;
+  while(T.q.length){const it=T.q.shift();let url=null;
+    try{const m=await TN.carThumbModel(it.k);if(m) url=TN.carThumbDraw(m,it.k,it.hex);}catch(e){url=null;}
+    if(url){T.urls.delete(it.key);T.urls.set(it.key,url);if(T.urls.size>40) T.urls.delete(T.urls.keys().next().value);TN.carThumbSave();}
+    it.res(url);
+    await new Promise(r=>setTimeout(r,0));}   /* (one model at a time, the screen keeps moving in between) */
+  clearTimeout(T.freeT);T.freeT=setTimeout(TN.carThumbFree,90000);
+};
+TN.carThumbFree=function(){const T=TN.carThumbs;if(T.busy||T.q.length) return;
+  for(const m of T.models.values()) if(m&&m.norm) TN.disposeObj(m.norm);T.models.clear();
+  if(T.r){try{T.env&&T.env.dispose();T.r.dispose();T.r.forceContextLoss();}catch(e){}T.r=null;T.env=null;T.sc=null;}};
+/* model k, built from its file (null when it can't be) */
+TN.carThumbModel=async function(k){
+  const T=TN.carThumbs;if(T.models.has(k)) return T.models.get(k);
+  let out=null;
+  try{const buf=await TN.carFetch(TN.CAR_GLB[k]||TN.CAR_GLB.model3);
+    const ctx=Object.create(TN.Scene.prototype);ctx.wheels=[];ctx.tails=[];ctx.addBrakeGlow=function(){};
+    const c=await TN.Scene.prototype.carBuild.call(ctx,buf,TN.CAR_LEN[k]||4.72);
+    /* (its paint is its own: taken back out of the map car's list) */
+    const paints=new Set();c.norm.traverse(o=>{if(o.isMesh) for(const m of [].concat(o.material)) if(m.userData&&m.userData.paint) paints.add(m);});
+    if(TN.paintMats) TN.paintMats=TN.paintMats.filter(m=>!paints.has(m));if(TN.paintMat&&paints.has(TN.paintMat)) TN.paintMat=(TN.paintMats&&TN.paintMats[0])||null;
+    c.norm.traverse(o=>{o.frustumCulled=true;});
+    out={norm:c.norm,paints:[...paints]};}catch(e){out=null;}
+  T.models.set(k,out);return out;
+};
+/* the studio: a soft grey room with two light panels above and one at the side, so the paint has something to reflect */
+TN.carThumbStudio=function(){
+  const T=TN.carThumbs;if(T.r) return T;
+  const cv=document.createElement('canvas');cv.width=TN.THUMB_W;cv.height=TN.THUMB_H;
+  const r=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,preserveDrawingBuffer:true});
+  r.setPixelRatio(1);r.setSize(TN.THUMB_W,TN.THUMB_H,false);r.setClearColor(0x000000,0);
+  r.outputColorSpace=THREE.SRGBColorSpace;r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.05;
+  const room=new THREE.Scene(),add=(w,h,c,x,y,z,rx,ry)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(w,h),new THREE.MeshBasicMaterial({color:c,side:THREE.DoubleSide}));m.position.set(x,y,z);m.rotation.set(rx||0,ry||0,0);room.add(m);};
+  const box=new THREE.Mesh(new THREE.BoxGeometry(30,14,30),new THREE.MeshBasicMaterial({color:new THREE.Color(0.32,0.33,0.35),side:THREE.BackSide}));box.position.y=6;room.add(box);
+  add(30,30,new THREE.Color(0.05,0.05,0.055),0,-0.9,0,-Math.PI/2);   /* (a dark floor: the lower body reads darker, like a real studio) */
+  add(14,5,new THREE.Color(5,5,5),0,12.5,0,Math.PI/2);add(6,12,new THREE.Color(2.4,2.4,2.5),14.5,5,-3,0,-Math.PI/2);add(10,4,new THREE.Color(1.6,1.7,1.9),-6,7,-14.5);
+  const pm=new THREE.PMREMGenerator(r),env=pm.fromScene(room,0.04).texture;pm.dispose();
+  room.traverse(o=>{if(o.geometry) o.geometry.dispose();if(o.material) o.material.dispose();});
+  const sc=new THREE.Scene();sc.environment=env;
+  sc.add(new THREE.HemisphereLight(0xffffff,0x40444a,0.55));
+  const d=new THREE.DirectionalLight(0xffffff,1.25);d.position.set(4,9,-5);sc.add(d);const d2=new THREE.DirectionalLight(0xdfe8ff,0.45);d2.position.set(-6,4,4);sc.add(d2);
+  /* the soft shadow under the car */
+  const sh=document.createElement('canvas');sh.width=sh.height=128;const g=sh.getContext('2d'),gr=g.createRadialGradient(64,64,6,64,64,64);
+  gr.addColorStop(0,'rgba(0,0,0,0.6)');gr.addColorStop(0.55,'rgba(0,0,0,0.32)');gr.addColorStop(1,'rgba(0,0,0,0)');g.fillStyle=gr;g.fillRect(0,0,128,128);
+  const stx=new THREE.CanvasTexture(sh);
+  const shadow=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:stx,transparent:true,depthWrite:false,toneMapped:false}));shadow.rotation.x=-Math.PI/2;shadow.position.y=0.01;shadow.renderOrder=-1;sc.add(shadow);
+  const cam=new THREE.PerspectiveCamera(24,TN.THUMB_W/TN.THUMB_H,0.1,100);
+  T.r=r;T.env=env;T.sc=sc;T.cam=cam;T.shadow=shadow;return T;
+};
+/* one picture of a built model in a paint: the car seen from its front left corner, a little above, filling the frame */
+TN.carThumbDraw=function(m,k,hex){
+  const T=TN.carThumbStudio(),sc=T.sc,cam=T.cam;
+  const ct=k==='cybertruck'&&TN.CAR_SWATCH[(TN.settings||{}).carColor]==null,fin=ct?TN.CAR_FINISH.cybertruck:[0.55,0.3];
+  for(const p of m.paints){p.color.setHex(hex);p.metalness=fin[0];p.roughness=fin[1];p.envMapIntensity=1.1;p.needsUpdate=true;}
+  sc.add(m.norm);m.norm.updateMatrixWorld(true);
+  const bx=new THREE.Box3().setFromObject(m.norm),sz=new THREE.Vector3(),c=new THREE.Vector3();bx.getSize(sz);bx.getCenter(c);
+  T.shadow.scale.set(sz.x*1.55,sz.z*1.2,1);T.shadow.position.set(c.x,bx.min.y+0.01,c.z);
+  /* (front toward -z: the camera ahead of the car and off to its left side, 26 degrees up; pulled back until the whole car fits) */
+  const az=-0.92,el=0.26,dir=new THREE.Vector3(Math.sin(az)*Math.cos(el),Math.sin(el),-Math.cos(az)*Math.cos(el));
+  const look=new THREE.Vector3(c.x,bx.min.y+sz.y*0.42,c.z);
+  const pts=[];for(const x of [bx.min.x,bx.max.x]) for(const y of [bx.min.y,bx.max.y]) for(const z of [bx.min.z,bx.max.z]) pts.push(new THREE.Vector3(x,y,z));
+  /* (the box's corners stick out past the car's real outline, the roof and nose most: the box may overfill the frame a little; the
+     picture is then centred on the box's projected middle) */
+  let dist=sz.length()*1.2,bb=null;cam.clearViewOffset();
+  const proj=()=>{let x0=9,x1=-9,y0=9,y1=-9;for(const p of pts){const q=p.clone().project(cam);x0=Math.min(x0,q.x);x1=Math.max(x1,q.x);y0=Math.min(y0,q.y);y1=Math.max(y1,q.y);}return [x0,x1,y0,y1];};
+  for(let i=0;i<24;i++){cam.position.copy(look).addScaledVector(dir,dist);cam.lookAt(look);cam.updateMatrixWorld(true);cam.updateProjectionMatrix();
+    bb=proj();const f=Math.max((bb[1]-bb[0])/2/1.04,(bb[3]-bb[2])/2/0.97);if(Math.abs(f-1)<0.01) break;dist*=0.55+0.45*f;}
+  const W=TN.THUMB_W,H=TN.THUMB_H,ox=(bb[0]+bb[1])/2*W/2,oy=-(bb[2]+bb[3])/2*H/2-H*0.02;
+  cam.setViewOffset(W,H,ox,oy,W,H);
+  T.r.render(sc,cam);sc.remove(m.norm);cam.clearViewOffset();
+  let url=null;try{url=T.r.domElement.toDataURL('image/webp',0.9);if(!/^data:image\/webp/.test(url)) url=T.r.domElement.toDataURL('image/png');}catch(e){url=null;}
+  return url;
+};
 /* ---------- (Dec 22) the dropped pin: tap anywhere on the map ----------
    pickAt: what a tap at screen point (px,py) lands on, in the 3D world. A ray from the camera through that point: the first of our
    buildings it hits (the pin then stands on that building's roof), otherwise the ground. The app then snaps a ground tap to the
@@ -988,7 +1083,7 @@ TN.Scene.prototype.carBack=function(m,name){
 TN.Scene.prototype.carMat0=function(md,name,tex){
   const pbr=md.pbrMetallicRoughness||{},c=pbr.baseColorFactor||[0.5,0.5,0.5,1];if(name==null) name=md.name||'';
   /* Tessy's real colour: Stealth Grey, a medium blue-grey with a soft metallic shine */
-  if(name==='paint'){const m=new THREE.MeshStandardMaterial({color:0x60656c,metalness:0.5,roughness:0.34,side:THREE.DoubleSide,map:tex||null});
+  if(name==='paint'){const m=new THREE.MeshStandardMaterial({color:0x60656c,metalness:0.5,roughness:0.34,side:THREE.DoubleSide,map:tex||null});m.userData.paint=1;
     (TN.paintMats=TN.paintMats||[]).push(m);if(!TN.paintMat) TN.paintMat=m;return m;}
   if(name==='glass') return new THREE.MeshStandardMaterial({color:0x0b0d10,metalness:0.2,roughness:0.08,side:THREE.DoubleSide});
   if(name==='tail'){const m=new THREE.MeshStandardMaterial({color:0x7a0d10,emissive:0x5a0000,roughness:0.3});(this.tails=this.tails||[]).push(m);return m;}
@@ -1261,7 +1356,7 @@ TN.Scene.prototype.styleMap=function(){
   this.lastNt=null;if(this.wxNt!=null) this.applyGround(this.wxNt);
   if(!map.getLayer('tn-buildings')){
     const hidden=['any',['boolean',['feature-state','hide'],false],['boolean',['feature-state','landmarkHide'],false]];
-    map.addLayer({id:'tn-buildings',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,
+    map.addLayer({id:'tn-buildings',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:13,
       paint:{'fill-extrusion-color':TN.farBuildingColor(0),'fill-extrusion-height':['case',hidden,0,['max',['coalesce',['get','render_height'],8],['+',['coalesce',['feature-state','lift'],0],2]]],
         'fill-extrusion-base':['case',hidden,0,['max',['coalesce',['get','render_min_height'],0],['coalesce',['feature-state','lift'],0]]],'fill-extrusion-opacity':1}});
   }
@@ -1271,7 +1366,7 @@ TN.Scene.prototype.styleMap=function(){
   if(!map.getLayer('tn-buildings-roof')){
     const hidden=['any',['boolean',['feature-state','hide'],false],['boolean',['feature-state','landmarkHide'],false]];
     const top=['max',['coalesce',['get','render_height'],8],['+',['coalesce',['feature-state','lift'],0],2]];
-    map.addLayer({id:'tn-buildings-roof',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:14,
+    map.addLayer({id:'tn-buildings-roof',type:'fill-extrusion',source:'openmaptiles','source-layer':'building',minzoom:13,
       paint:{'fill-extrusion-color':TN.farRoofColor(0),'fill-extrusion-height':['case',hidden,0,['+',top,0.03]],'fill-extrusion-base':['case',hidden,0,['-',top,0.01]],'fill-extrusion-opacity':1}});
     /* (it is shown and hidden with tn-buildings, wherever that is switched: buildings.js, intro.js, settings.js) */
     try{map.setLayoutProperty('tn-buildings-roof','visibility',map.getLayoutProperty('tn-buildings','visibility')||'visible');}catch(e){}
