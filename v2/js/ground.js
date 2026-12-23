@@ -96,6 +96,7 @@ TN.Ground.prototype.update=function(car,dt){
 /* leaves or snow on the car: placed from the car model's own size */
 TN.Ground.prototype.decorateCar=function(leaves,snow,nt){
   const c3=this.scene.car3d,body=this.scene.body3d;if(!c3||!body) return;   /* (waits for the real car model) */
+  if(this.carDeco&&this.carDeco.body!==body) this.carDeco=null;   /* (Dec 23: another model chosen in Settings: measured again) */
   if(!this.carDeco){
     /* (Nov 22) measured from the car's own panels only: the headlamp sprites and the brake glow on the road behind made
        the box several metres too long, so the snow on the car came out as huge grey ovals floating over it */
@@ -120,7 +121,7 @@ TN.Ground.prototype.decorateCar=function(leaves,snow,nt){
         sh.fragmentShader='uniform float carSnow;uniform vec3 carSnowCol;varying vec3 vSnN;\n'+sh.fragmentShader.replace('#include <color_fragment>',
           '#include <color_fragment>\n  diffuseColor.rgb=mix(diffuseColor.rgb,carSnowCol,carSnow*smoothstep(0.45,0.8,vSnN.y));');};
       m.customProgramCacheKey=()=>(pk?pk():'')+'|carsnow';m.needsUpdate=true;});
-    body.add(lg);body.add(sg);this.carDeco={leaves:lg,snow:sg};   /* (on the body: they lean and dip with it) */
+    body.add(lg);body.add(sg);this.carDeco={leaves:lg,snow:sg,body:body};   /* (on the body: they lean and dip with it) */
   }
   this.carDeco.leaves.visible=leaves;
   TN.SNOWU.carSnow.value=snow?Math.min(1,(this.snow-0.3)/0.4+0.3):0;TN.SNOWU.carSnowCol.value.setRGB(0.95-0.6*nt,0.96-0.6*nt,0.97-0.56*nt);

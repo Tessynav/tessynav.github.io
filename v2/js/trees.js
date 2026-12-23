@@ -106,6 +106,37 @@ TN.Trees.prototype.load=function(lng,lat){
 TN.inRing=function(x,y,r){let c=false;for(let i=0,j=r.length-1;i<r.length;j=i++){const a=r[i],b=r[j];
   if(((a[1]>y)!==(b[1]>y))&&(x<(b[0]-a[0])*(y-a[1])/((b[1]-a[1])||1e-12)+a[0])) c=!c;}return c;};
 TN.inPoly=function(x,y,rings){if(!TN.inRing(x,y,rings[0])) return false;for(let k=1;k<rings.length;k++) if(TN.inRing(x,y,rings[k])) return false;return true;};
+/* (Dec 23) never in the water: the map's water shapes (the river, the Lachine Canal and its basins, ponds, pools), from the map tiles
+   loaded, in a grid of about 400 m so a test looks at the few shapes near the point. Made again only when the map's tiles have
+   changed (TN.srcFeat answers the same list until then); each new version gets a number, so the areas built before it can be checked. */
+TN.waterIdx=function(map){
+  const f=TN.srcFeat(map,'water'),W=TN._wIdx;if(W&&W.f===f) return W;
+  const G=0.004,polys=[],grid=new Map(),big=[];
+  for(const ft of f){const g=ft.geometry;const list=g&&g.type==='Polygon'?[g.coordinates]:g&&g.type==='MultiPolygon'?g.coordinates:[];
+    for(const rings of list){if(!rings[0]||rings[0].length<4) continue;let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;for(const q of rings[0]){if(q[0]<a0)a0=q[0];if(q[0]>a1)a1=q[0];if(q[1]<b0)b0=q[1];if(q[1]>b1)b1=q[1];}
+      const p={rings:rings,bb:[a0,a1,b0,b1]},i=polys.length;polys.push(p);
+      const gx0=Math.floor(a0/G),gx1=Math.floor(a1/G),gy0=Math.floor(b0/G),gy1=Math.floor(b1/G);
+      if((gx1-gx0+1)*(gy1-gy0+1)>900){big.push(i);continue;}
+      for(let gx=gx0;gx<=gx1;gx++) for(let gy=gy0;gy<=gy1;gy++){const k=gx+','+gy;let l=grid.get(k);if(!l){l=[];grid.set(k,l);}l.push(i);}}}
+  return TN._wIdx={f:f,polys:polys,grid:grid,big:big,G:G,ver:((W&&W.ver)||0)+1};
+};
+TN.Trees.prototype.wet=function(lo,la){
+  const W=TN.waterIdx(this.scene.map);if(!W.polys.length) return false;
+  const l=W.grid.get(Math.floor(lo/W.G)+','+Math.floor(la/W.G));
+  for(const L of [l,W.big]) if(L) for(const i of L){const p=W.polys[i],b=p.bb;if(lo<b[0]||lo>b[1]||la<b[2]||la>b[3]) continue;if(TN.inPoly(lo,la,p.rings)) return true;}
+  return false;
+};
+TN.Trees.prototype.wetLocal=function(x,z){const ll=TN.fromLocal(x,z);return this.wet(ll[0],ll[1]);};
+/* an area built before some of its water was on the map (a water tile that came late): its trees and holiday things are checked
+   again, and if one now stands in the water the area is built again (one area per second at most) */
+TN.Trees.prototype.waterRecheck=function(){
+  const now=performance.now();if(now-(this.wT||0)<1000) return;this.wT=now;
+  const W=TN.waterIdx(this.scene.map);
+  for(const [k,e] of this.cells){if(!e||!e.grp||e.wver===W.ver) continue;
+    const P=e.grp.userData.wpts;e.wver=W.ver;if(!P||!W.polys.length) continue;
+    for(let i=0;i<P.length;i+=2) if(this.wetLocal(P[i],P[i+1])){this.free(k);this.wetRebuilt=(this.wetRebuilt||0)+1;break;}
+    return;}
+};
 TN.Trees.prototype.greenFor=function(ck){
   const map=this.scene.map;if(!map||typeof map.querySourceFeatures!=='function') return [];
   const [cx,cy]=ck.split(',').map(Number),lo0=cx*TN.CELL,la0=cy*TN.CELL,lo1=lo0+TN.CELL,la1=la0+TN.CELL;
@@ -150,11 +181,7 @@ TN.Trees.prototype.sideFor=function(ck){
       for(const rings of list){let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;for(const q of rings[0]){if(q[0]<a0)a0=q[0];if(q[0]>a1)a1=q[0];if(q[1]<b0)b0=q[1];if(q[1]>b1)b1=q[1];}
         if(a1<lo0||a0>lo1||b1<la0||b0>la1) continue;urban.push({rings:rings,bb:[a0,a1,b0,b1]});}}}catch(e){}
   /* rivers, canals and lakes (no roadside trees in the water: they stood in the river beside the Bonaventure) */
-  const water=[];try{for(const f of TN.srcFeat(map,'water')){
-      const g=f.geometry;const list=g&&g.type==='Polygon'?[g.coordinates]:g&&g.type==='MultiPolygon'?g.coordinates:[];
-      for(const rings of list){let a0=1e9,a1=-1e9,b0=1e9,b1=-1e9;for(const q of rings[0]){if(q[0]<a0)a0=q[0];if(q[0]>a1)a1=q[0];if(q[1]<b0)b0=q[1];if(q[1]>b1)b1=q[1];}
-        if(a1<lo0||a0>lo1||b1<la0||b0>la1) continue;water.push({rings:rings,bb:[a0,a1,b0,b1]});}}}catch(e){}
-  const wet=(lo,la)=>{for(const u of water){const b=u.bb;if(lo<b[0]||lo>b[1]||la<b[2]||la>b[3]) continue;if(TN.inPoly(lo,la,u.rings)) return true;}return false;};
+  const wet=(lo,la)=>this.wet(lo,la);   /* (Dec 23: the shared water test, see waterIdx) */
   let h=(cx*83492791)^(cy*2971215073);const rnd=()=>{h^=h<<13;h^=h>>>17;h^=h<<5;return ((h>>>0)%10000)/10000;};
   const out=[];
   for(const w of net.ways.values()){
@@ -205,7 +232,7 @@ TN.Trees.prototype.buildTrees=function(ck){
       // Keep non-conflicting mapped vegetation in its source position.
       // Occupied pavement is omitted visually; source data is kept intact.
     }
-    if(!conflict&&!this.elevClose(x,z)) keep.push(x,z,scale,seed);
+    if(!conflict&&!this.elevClose(x,z)&&!this.wetLocal(x,z)){keep.push(x,z,scale,seed);if(this._wp) this._wp.push(x,z);}   /* (Dec 23: none in the water) */
   }
   const n=keep.length/4;if(!n) return null;
   /* about one tree in four is a conifer; in winter leafy trees are bare (trunk and a thin brown crown) */
@@ -351,6 +378,7 @@ TN.Trees.prototype.rings=function(){
 const XGC=['#d6283a','#1f9d55','#2f6fe4','#e8b923'],XGR=['#f4c430','#f6f6f6','#f6f6f6','#e5333f'];
 /* one wrapped gift: coloured box, a cross of ribbon over it (gold or white) and a little bow */
 TN.Trees.prototype.xGift=function(B,x,y,z,w,h,d,k,ry){
+  if(this.wetLocal(x,z)) return;if(this._wp) this._wp.push(x,z);   /* (Dec 23: no gift in the water) */
   const rb=Math.max(0.05,w*0.16),c=Math.cos(ry),s=Math.sin(ry);
   B.lit.add('box',x,y+h/2,z,w,h,d,XGC[k],ry);
   B.glow.add('box',x,y+h/2,z,w*1.03,h*1.03,rb,XGR[k],ry);
@@ -380,7 +408,7 @@ TN.Trees.prototype.xmasProps=function(ck){
   for(const R of this.rings()){
     if(!inCell(R.x,R.z)) continue;
     const ri=R.r-R.hw-0.4;if(ri<2.2) continue;
-    if(xHwy(R.x,R.z,R.r+4)) continue;
+    if(xHwy(R.x,R.z,R.r+4)||this.wetLocal(R.x,R.z)) continue;if(this._wp) this._wp.push(R.x,R.z);
     let bad=false;net.near(R.x,R.z,0,(v,k)=>{if(R.ids.has(v)) return;const r=TN.seg(v,k,R.x,R.z);if(r.d<TN.width(v)/2+1.5){bad=true;return true;}});if(bad) continue;
     const B=get(R.x,R.z,'B'),rb=Math.min(3.4,ri*0.72),y0=0.12;
     B.lit.add('cyl',R.x,y0,R.z,0.38,1.2,0.38,'#5b4030');
@@ -419,7 +447,7 @@ TN.Trees.prototype.xmasProps=function(ck){
       if(sl>=6){
         const u=(s-w.cum[seg])/sl,tx=(Bp[0]-A[0])/sl,tz=(Bp[1]-A[1])/sl,nx=-tz*sd,nz=tx*sd;
         const mx=A[0]+(Bp[0]-A[0])*u+nx*hwid,mz=A[1]+(Bp[1]-A[1])*u+nz*hwid;
-        if(inCell(mx,mz)&&!xHwy(mx,mz,4)&&!net.nearOther(w,mx,mz,1.3)&&!net.nearOther(w,mx+tx*1.7,mz+tz*1.7,1.3)&&!net.nearOther(w,mx-tx*1.7,mz-tz*1.7,1.3)&&!this.xInBuilding(mx,mz,tx,tz,nx,nz)){
+        if(inCell(mx,mz)&&!xHwy(mx,mz,4)&&!net.nearOther(w,mx,mz,1.3)&&!net.nearOther(w,mx+tx*1.7,mz+tz*1.7,1.3)&&!net.nearOther(w,mx-tx*1.7,mz-tz*1.7,1.3)&&!this.xInBuilding(mx,mz,tx,tz,nx,nz)&&!this.wetLocal(mx,mz)&&!this.wetLocal(mx+tx*1.2,mz+tz*1.2)&&!this.wetLocal(mx-tx*1.2,mz-tz*1.2)){if(this._wp) this._wp.push(mx,mz,mx+tx*1.2,mz+tz*1.2,mx-tx*1.2,mz-tz*1.2);
           xcl.push([mx,mz,tx,tz,nx,nz]);
           const B=get(mx,mz,'S'),y=0.15,at=(t,o)=>[mx+tx*t+nx*o,mz+tz*t+nz*o],face=[-nx,-nz];
           /* gifts */
@@ -487,6 +515,7 @@ TN.Trees.prototype.xmasVis=function(grp,p){
   for(const e of X){const dd=Math.hypot(Math.max(0,e.x0-p[0],p[0]-e.x1),Math.max(0,e.z0-p[1],p[1]-e.z1)),v=dd<e.lim;if(e.m.visible!==v) e.m.visible=v;}
 };
 TN.Trees.prototype.build=function(ck){
+  this._wp=[];   /* (Dec 23: where everything of this area stands, to check again when more water arrives: waterRecheck) */
   let g=this.buildTrees(ck);
   if(TN.settings&&TN.settings.xmas&&this.net&&this.net.ways&&this.net.ways.size){
     let x=null;try{x=this.xmasProps(ck);}catch(e){x=null;if(typeof console!=='undefined') console.warn('xmas props',e);}
@@ -494,6 +523,7 @@ TN.Trees.prototype.build=function(ck){
       g.userData.xkids=x.children.slice();g.userData.xcl=x.userData.xcl;
       g.userData.xp=(g.userData.xp||[]).concat(x.userData.xp);}
   }
+  if(g) g.userData.wpts=this._wp;this._wp=null;
   return g;
 };
 /* rounded trees near the car: blocks of an area (about 100 x 140 m) within 170 m of the car get their own small
@@ -524,6 +554,7 @@ TN.Trees.prototype.update=function(lng,lat,fps){
   /* trees are small: drawn up to 60% of the buildings' distance */
   try{if(TN.lodApply&&performance.now()-(this.lodT||0)>500){this.lodT=performance.now();TN.lodApply(this.cells,lng,lat,(TN.lodFar||900)*(TN.viewClean?0.45:0.6),e=>e&&e.grp);   /* (Clean view: trees a little less far, a calmer picture) */}}catch(e){}
   this.setup();this.load(lng,lat);
+  try{this.waterRecheck();}catch(e){}   /* (Dec 23: water that came after an area was built) */
   {const sg=TN.SNOWU?TN.SNOWU.snowAmt.value:0;TN.TSNOW.value=this.season==='winter'?Math.max(0.9,sg):Math.min(1,sg*1.2);}   /* (the snow caps) */
   /* rounded trees only within about 170 m of the car (checked twice a second) */
   if(performance.now()-(this.lodT2||0)>500&&this.geo){this.lodT2=performance.now();const p=TN.toLocal(lng,lat);
@@ -555,7 +586,7 @@ TN.Trees.prototype.update=function(lng,lat,fps){
   if(grp){this.scene.three.scene.add(grp);if(grp.userData.xp) this.xmasVis(grp,TN.toLocal(lng,lat));}
   /* if the map's green shapes for this area were not loaded yet, build it again a little later (up to 3 times) */
   const tries=best.tries||0;
-  this.cells.set(best.k,{grp:grp,green:this.lastGreen||0,t:now,tries:tries});
+  this.cells.set(best.k,{grp:grp,green:this.lastGreen||0,t:now,tries:tries,wver:TN._wIdx?TN._wIdx.ver:0});
   TN.prof('trees',performance.now()-t0);
 };
 TN.Trees.prototype.setNight=function(nt){

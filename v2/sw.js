@@ -12,6 +12,8 @@
 const V='tn-v2-first-dev-3',APP=V+'-app',MAP=V+'-map',IDX=V+'-idx',MAPMAX=1500,APPMAX=250;
 const LIBS=['maplibre-gl.js','maplibre-gl.css','three.min.js'].map(f=>new URL('../vendor/'+f,self.registration.scope).href);
 const SCOPE=self.registration.scope;   /* (…/v2/) */
+/* (Dec 23) the 3D model of every Tesla in Settings -> My Tesla, so switching works offline too (Tessy's ../model3.glb is the fallback) */
+const CARS=['../model3.glb','assets/model3.glb','assets/modely.glb','assets/modely-juniper.glb','assets/models.glb','assets/modelx.glb','assets/cybertruck.glb'];
 
 /* the app's own file list, read from the page itself (the same list the page loads) */
 const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>new URL(m[1],SCOPE).href);
@@ -19,23 +21,23 @@ const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>
    libraries) are asked for again (a cheap "has it changed?" request), so a new car model reaches cars that already have one */
 async function saveApp(html,changed){
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
-  const assets=['../model3.glb','assets/rocco.png','assets/rocco-santa.png',
+  const assets=CARS.concat(['assets/rocco.png','assets/rocco-santa.png',
     'js/roadworker.js?v=11&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10',
-    'js/record-snapshot-worker.js?v=1'];
+    'js/record-snapshot-worker.js?v=1']);
   const c=await caches.open(APP),want=filesOf(html).concat(LIBS,assets.map(path=>new URL(path,SCOPE).href));
-  const plain=new Set(LIBS.concat([new URL('../model3.glb',SCOPE).href]));
+  const plain=new Set(LIBS.concat(CARS.map(p=>new URL(p,SCOPE).href)));
   for(const u of want){try{const again=changed&&plain.has(u);if(!again&&await c.match(u)) continue;
     const r=await fetch(u,{mode:/^https:\/\/cdn\./.test(u)?'no-cors':'cors',cache:again?'no-cache':'default'});if(r.ok||r.type==='opaque') await c.put(u,r);}catch(e){}}
   await pruneApp(new Set(want.concat([SCOPE])));
 }
 /* (Dec 23) the app's saved copy: only what the current page no longer uses goes (old versions of our files); the page, its files, the
-   3D car and the libraries are never evicted, however long ago they were saved (they used to be the first to go: saved once, never
+   3D cars and the libraries are never evicted, however long ago they were saved (they used to be the first to go: saved once, never
    saved again). Anything else (trees, other own files) is trimmed oldest first above APPMAX. */
 async function wantedApp(){try{const r=await (await caches.open(APP)).match(SCOPE);if(!r) return null;const html=await r.text();
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
-  return new Set(filesOf(html).concat(LIBS,['../model3.glb','assets/rocco.png','assets/rocco-santa.png','js/roadworker.js?v=11&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
-    'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10','js/record-snapshot-worker.js?v=1'].map(p=>new URL(p,SCOPE).href),[SCOPE]));}catch(e){return null;}}
+  return new Set(filesOf(html).concat(LIBS,CARS.concat(['assets/rocco.png','assets/rocco-santa.png','js/roadworker.js?v=11&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+    'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10','js/record-snapshot-worker.js?v=1']).map(p=>new URL(p,SCOPE).href),[SCOPE]));}catch(e){return null;}}
 async function pruneApp(keep){try{keep=keep||await wantedApp();if(!keep) return;const c=await caches.open(APP),ks=await c.keys(),js=new URL('js/',SCOPE).href,rest=[];
   for(const k of ks){if(keep.has(k.url)) continue;if(k.url.startsWith(js)) await c.delete(k);else rest.push(k);}
   if(rest.length>APPMAX) for(const k of rest.slice(0,rest.length-APPMAX+50)) await c.delete(k);}catch(e){}}

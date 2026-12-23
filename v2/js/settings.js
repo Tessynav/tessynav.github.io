@@ -238,7 +238,10 @@ TN.Settings.prototype.build=function(){
   const v=document.getElementById('ver');if(v) v.style.display='none';
 };
 /* (Dec 23) My Tesla: side views of each model, painted in the chosen colour (the same paint as the 3D car on the map) */
-TN.CAR_MODELS=[['auto','Auto from Tesla'],['model3','Model 3'],['modely','Model Y'],['models','Model S'],['modelx','Model X'],['cybertruck','Cybertruck']];
+TN.CAR_MODELS=[['auto','Auto from Tesla'],['model3','Model 3'],['model3h','Model 3 Highland'],['modely','Model Y'],['modelyj','Model Y Juniper'],['models','Model S'],['modelx','Model X'],['cybertruck','Cybertruck']];
+/* (each model is its own 3D file, assets/*.glb; the Highland is listed once its file, assets/model3-highland.glb, is added) */
+TN.carModelsShown=function(){return TN.CAR_MODELS.filter(([k])=>k!=='model3h'||(TN.carHasFile&&TN.carHasFile('model3h')));};
+setTimeout(()=>{try{TN.carHasFile&&TN.carHasFile('model3h');}catch(e){}},4000);
 TN.CAR_COLORS=[['white','Pearl White'],['black','Solid Black'],['grey','Stealth Grey'],['blue','Deep Blue'],['red','Ultra Red']];
 TN.CAR_SIDE={
   model3:{b:'M8 33Q7 27 14 26L30 25Q44 14 60 13Q74 13 86 20Q92 24 100 25L110 27Q115 28 115 33L115 35Q115 37 112 37L104 37A11 11 0 0 0 82 37L38 37A11 11 0 0 0 16 37L11 37Q8 37 8 35Z',w:'M35 24.6Q47 16.5 60 16Q72 16 83 22L85 24.6Z',x:[27,93]},
@@ -246,6 +249,7 @@ TN.CAR_SIDE={
   models:{b:'M4 33Q4 27 12 26L30 25Q46 14 62 13Q78 13 90 20Q96 24 104 25L113 27Q118 28 118 33L118 35Q118 37 115 37L107 37A11 11 0 0 0 85 37L36 37A11 11 0 0 0 14 37L8 37Q4 37 4 35Z',w:'M34 24.6Q48 16.5 62 16Q76 16 87 22L89 24.6Z',x:[25,96]},
   modelx:{b:'M4 32Q4 25 12 24L26 23Q40 10 60 9Q78 9 90 17Q96 21 104 23L113 25Q118 26 118 31L118 35Q118 37 115 37L107 37A11 11 0 0 0 85 37L36 37A11 11 0 0 0 14 37L8 37Q4 37 4 35Z',w:'M30 22.6Q43 12 60 11.5Q76 11.5 87 18.5L90 22.6Z',x:[25,96]},
   cybertruck:{b:'M4 35L4 22L72 7L118 20L118 35L108 35L106 29L86 29L84 35L36 35L34 29L14 29L12 35Z',w:'M44 17.5L72 9.8L99 17.5Z',x:[24,96],ct:1}};
+TN.CAR_SIDE.modelyj=TN.CAR_SIDE.modely;TN.CAR_SIDE.model3h=TN.CAR_SIDE.model3;
 TN.hexCss=function(h){return '#'+(h>>>0).toString(16).padStart(6,'0').slice(-6);};
 TN.carSideSVG=function(k,hex,id,w){const c=TN.CAR_SIDE[k]||TN.CAR_SIDE.model3,col=TN.hexCss(hex),g='tg'+id;
   const wheel=x=>'<circle cx="'+x+'" cy="'+(c.ct?36:37)+'" r="8" fill="#141518"/><circle cx="'+x+'" cy="'+(c.ct?36:37)+'" r="4.6" fill="'+(c.ct?'#8d9297':'#5d6168')+'"/><circle cx="'+x+'" cy="'+(c.ct?36:37)+'" r="1.4" fill="#2a2c30"/>';
@@ -255,7 +259,7 @@ TN.carSideSVG=function(k,hex,id,w){const c=TN.CAR_SIDE[k]||TN.CAR_SIDE.model3,co
 TN.carPickHtml=function(){const s=TN.settings||{},sel=s.carModel||'auto',paint=TN.carPaintHex?TN.carPaintHex():0x60656c,auto=TN.carModelKey?TN.carModelKey():'model3';
   const nm=(TN.CAR_MODELS.find(x=>x[0]===(sel==='auto'?auto:sel))||[0,'Model 3'])[1],cn=(TN.CAR_COLORS.find(x=>x[0]===s.carColor)||[])[1]||(auto==='cybertruck'?'Brushed stainless':(TN.tesla&&TN.tesla.connected()&&TN.carInfo&&TN.carInfo.color)?TN.carInfo.color+' (your Tesla)':'Standard grey');
   return '<div id="tn-carprev">'+TN.carSideSVG(auto,paint,'p')+'<div><b>'+TN.esc(nm)+'</b><span>'+TN.esc(cn)+'</span></div></div>'+
-    '<div id="tn-cars">'+TN.CAR_MODELS.map(([k,l])=>'<div class="car'+(k===sel?' on':'')+'" data-car="'+k+'">'+TN.carSideSVG(k==='auto'?auto:k,paint,k)+'<b>'+l+'</b>'+(k==='auto'?'<span>'+TN.esc((TN.CAR_MODELS.find(x=>x[0]===auto)||[0,''])[1])+'</span>':'')+'</div>').join('')+'</div>'+
+    '<div id="tn-cars">'+TN.carModelsShown().map(([k,l])=>'<div class="car'+(k===sel?' on':'')+'" data-car="'+k+'">'+TN.carSideSVG(k==='auto'?auto:k,paint,k)+'<b>'+l+'</b>'+(k==='auto'?'<span>'+TN.esc((TN.CAR_MODELS.find(x=>x[0]===auto)||[0,''])[1])+'</span>':'')+'</div>').join('')+'</div>'+
     '<div class="sub" style="margin:10px 0 2px">Paint color <span style="opacity:.75">\u00b7 tap again for your Tesla\u2019s own</span></div><div id="tn-paints">'+
     TN.CAR_COLORS.map(([k,l])=>'<div class="pnt'+(s.carColor===k?' on':'')+'" data-paint="'+k+'" title="'+l+'"><i style="background-color:'+TN.hexCss(TN.CAR_SWATCH[k])+'"></i><span>'+l+'</span></div>').join('')+'</div>';};
 /* (Dec 22) Environment preview (testing): the time of the sun, the weather and the ground, set from Settings -> 3D world. Each choice shows on the

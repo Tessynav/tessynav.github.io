@@ -439,15 +439,24 @@ TN.Scene.prototype.setNight=function(nt){
   if(this.headMat) this.headMat.opacity=this.glowOp;   /* headlamps on the car */
   if(this.skyStars) this.skyStars.material.opacity=this.glowOp;
 };
-/* ---------- the car (Tessy's real model, model3.glb in the site's main folder) ---------- */
+/* ---------- the car (Dec 23: the real model of the Tesla chosen in Settings -> My Tesla, assets/*.glb) ----------
+   Each file is in the layout made by the car converter: one node per part, "Body_<role>" or "Wheel{F|R}{L|R}_<role>" (a wheel's vertices
+   around its node's position, so the front wheels steer), x right, y up with the tyres on y = 0, the front toward -z, real size in metres.
+   The role (paint, glass, tail, tire, rim, lens, x) says how a part is drawn; the material keeps the file's own name. Older files
+   without a role in the node name (Tessy's ../model3.glb) use the material name as the role. A file that can't be loaded: Tessy's. */
 TN.Scene.prototype.loadCar=async function(){
-  const root=new THREE.Group();this.car3d=root;
+  const root=new THREE.Group();this.car3d=root;if(this.carOld) root.visible=false;   /* (the car on screen stays until this one is ready) */
   /* simple stand-in until the model has loaded */
   const tmp=new THREE.Mesh(new THREE.BoxGeometry(1.85,1.4,4.7),new THREE.MeshStandardMaterial({color:0x3a3d42,roughness:0.4,metalness:0.5}));
   tmp.position.y=0.7;root.add(tmp);
+  const mk=TN.carModelKey(),url=TN.CAR_GLB[mk]||TN.CAR_GLB.model3;this.carGlb=url;this.carOwn=true;this.carKey=mk;
+  this.tails=[];TN.paintMats=[];TN.paintMat=null;
   try{
-    const mk=TN.carModelKey(),url=TN.CAR_GLB[mk]||TN.CAR_GLB.model3;this.carGlb=url;this.carOwn=!!TN.CAR_GLB[mk]&&mk!=='model3';
-    const r=await fetch(url);if(!r.ok) throw new Error(url+' not found');
+    const get=async u=>{try{const q=await fetch(u);return q.ok?q:null;}catch(e){return null;}};
+    let r=await get(url);
+    if(!r&&mk==='model3h') r=await get(TN.CAR_GLB.model3);   /* (the Highland chosen before its file is there: the Model 3) */
+    if(!r){r=await get(TN.CAR_FALLBACK);this.carOwn=false;if(!r) throw new Error(url+' not found');}
+    if(this.car3d!==root){if(root.parent) root.parent.remove(root);return;}   /* (another car was asked for meanwhile) */
     const buf=await r.arrayBuffer(),dv=new DataView(buf);
     let off=12,j=null,bin=null;
     while(off+8<=buf.byteLength){
@@ -458,7 +467,17 @@ TN.Scene.prototype.loadCar=async function(){
     }
     const acc=i=>{const a=j.accessors[i],bv=j.bufferViews[a.bufferView],n={SCALAR:1,VEC2:2,VEC3:3,VEC4:4}[a.type];
       const T={5126:Float32Array,5125:Uint32Array,5123:Uint16Array,5121:Uint8Array}[a.componentType];
-      const o=(bv.byteOffset||0)+(a.byteOffset||0);return new T(bin.slice(o,o+a.count*n*T.BYTES_PER_ELEMENT));};
+      const o=(bv.byteOffset||0)+(a.byteOffset||0),es=n*T.BYTES_PER_ELEMENT;
+      if(bv.byteStride&&bv.byteStride!==es){const out=new T(a.count*n),src=new DataView(bin);   /* (interleaved: picked out one by one) */
+        const rd={5126:(p)=>src.getFloat32(p,true),5125:(p)=>src.getUint32(p,true),5123:(p)=>src.getUint16(p,true),5121:(p)=>src.getUint8(p)}[a.componentType];
+        for(let v=0;v<a.count;v++) for(let c=0;c<n;c++) out[v*n+c]=rd(o+v*bv.byteStride+c*T.BYTES_PER_ELEMENT);return out;}
+      return new T(bin.slice(o,o+a.count*es));};
+    /* the pictures (WebP or PNG in the file), decoded once each */
+    const texs=await Promise.all((j.textures||[]).map(async t=>{try{const im=j.images[t.source],bv=j.bufferViews[im.bufferView],o=bv.byteOffset||0;
+      const bmp=await createImageBitmap(new Blob([new Uint8Array(bin,o,bv.byteLength)],{type:im.mimeType||'image/png'}));
+      const tx=new THREE.Texture(bmp);tx.flipY=false;tx.colorSpace=THREE.SRGBColorSpace;tx.wrapS=tx.wrapT=THREE.RepeatWrapping;tx.anisotropy=4;tx.needsUpdate=true;return tx;}catch(e){return null;}}));
+    if(this.car3d!==root){if(root.parent) root.parent.remove(root);return;}
+    const mats=new Map();
     const body=new THREE.Group();
     /* (the wheels are kept apart from the body, so the body can lean and dip on its springs while the wheels stay on the road) */
     const wheelsG=new THREE.Group();this.body3d=body;
@@ -466,49 +485,73 @@ TN.Scene.prototype.loadCar=async function(){
       const nd=j.nodes[ni];if(nd.mesh==null) continue;
       const M=new THREE.Matrix4();
       if(nd.matrix) M.fromArray(nd.matrix);else if(nd.translation) M.makeTranslation(nd.translation[0],nd.translation[1],nd.translation[2]);
+      const rm=(nd.name||'').match(/^(?:Body|Wheel[FR][LR])_([a-z]+)$/);
       for(const pr of j.meshes[nd.mesh].primitives){
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.BufferAttribute(acc(pr.attributes.POSITION),3));
         if(pr.attributes.NORMAL!=null) g.setAttribute('normal',new THREE.BufferAttribute(acc(pr.attributes.NORMAL),3));
+        if(pr.attributes.TEXCOORD_0!=null) g.setAttribute('uv',new THREE.BufferAttribute(acc(pr.attributes.TEXCOORD_0),2));
         if(pr.indices!=null) g.setIndex(new THREE.BufferAttribute(acc(pr.indices),1));
         if(pr.attributes.NORMAL==null) g.computeVertexNormals();
-        const md=(j.materials&&pr.material!=null)?j.materials[pr.material]:{};
-        const mat=this.carMat(md),mesh=new THREE.Mesh(g,mat);mesh.frustumCulled=false;
+        const md=(j.materials&&pr.material!=null)?j.materials[pr.material]:{},role=rm?rm[1]:(md.name||'');
+        /* one material per (file material, role): parts sharing it share the paint */
+        const mkey=pr.material+'|'+role;let mt=mats.get(mkey);
+        if(!mt){const tx=md.pbrMetallicRoughness&&md.pbrMetallicRoughness.baseColorTexture;
+          const m=this.carMat(md,role,tx?texs[tx.index]:null);mt={m:m,b:this.carBack(m,role)};mats.set(mkey,mt);}
+        const mesh=new THREE.Mesh(g,mt.m);mesh.frustumCulled=false;
         /* the inside faces of each panel are drawn by a twin, nudged well behind (see carBack) */
-        const back=new THREE.Mesh(g,this.carBack(mat,md.name||''));back.frustumCulled=false;mesh.add(back);
+        if(!mt.m.transparent){const back=new THREE.Mesh(g,mt.b);back.frustumCulled=false;mesh.add(back);}
         const wk=(nd.name||'').match(/^(Wheel[FR][LR])_/);
         if(wk){let w=this.wheels.find(x=>x.name===wk[1]);if(!w){w=new THREE.Group();w.name=wk[1];w.position.setFromMatrixPosition(M);wheelsG.add(w);this.wheels.push(w);}w.add(mesh);}
         else{mesh.applyMatrix4(M);body.add(mesh);}
       }
     }
-    root.remove(tmp);root.add(body);root.add(wheelsG);this.wheels3d=wheelsG;
-    root.traverse(o=>{if(o.isMesh) o.renderOrder=50;});   /* (Dec 22, Tesla) the car draws after the blue line (34-36), cleanly on top of it */
+    root.remove(tmp);tmp.geometry.dispose();tmp.material.dispose();root.add(body);root.add(wheelsG);this.wheels3d=wheelsG;
+    root.traverse(o=>{if(o.isMesh) o.renderOrder=o.material&&o.material.transparent?51:50;});   /* (Dec 22, Tesla) the car draws after the blue line (34-36), cleanly on top of it */
     this.addBrakeGlow(body);
     this.addSilhouette(body);
     this.setCarLook(true);
+    setTimeout(()=>{try{TN.applyCar&&TN.applyCar();TN.carLook();}catch(e){}},0);   /* (the paint chosen in Settings, else the connected Tesla's real colour) */
   }catch(e){console.warn('car model',e.message);}
+  this.carSwapDone(root);
 };
-/* (Dec 23) My Tesla vehicle and paint, from Settings -> Appearance & Map. A model with its own file listed in TN.CAR_GLB would be
-   loaded; until then the Model 3 is reshaped to the chosen car's proportions (width, height, length; wheels follow): Model Y and X
-   taller SUVs, S and X longer and wider, the Cybertruck big, faceted and brushed stainless. 'auto' = the connected Tesla's model. */
-TN.CAR_GLB={model3:'../model3.glb'};
-TN.CAR_SHAPE={model3:[1,1,1],modely:[1.02,1.13,1.01],models:[1.04,0.97,1.07],modelx:[1.06,1.16,1.07],cybertruck:[1.1,1.24,1.2]};
+/* the new car takes the old one's place on the map, and the old one is freed */
+TN.Scene.prototype.carSwapDone=function(root){
+  const old=this.carOld;if(!old||this.car3d!==root) return;this.carOld=null;
+  root.position.copy(old.position);root.rotation.copy(old.rotation);root.visible=old.visible||!old.parent;
+  const par=old.parent;if(par){par.remove(old);if(!root.parent) par.add(root);}
+  TN.disposeObj(old);if(this.xmasHat&&this.xmasHat.parent) this.xmasHat.parent.remove(this.xmasHat);this.xmasHat=null;this.hatT=0;   /* (the hat is made again for the new roof) */
+  try{this.map.triggerRepaint();}catch(e){}
+};
+/* (Dec 23) My Tesla vehicle and paint, from Settings -> Appearance & Map: each model is its own file in assets/ (made small for the car's
+   browser: under 3 MB, textures at most 1024 px). 'auto' = the connected Tesla's model. A Model 3 Highland file (assets/model3-highland.glb)
+   is used once it is added: the picker shows it only when the file is there. If a file can't be loaded, Tessy's own Model 3
+   (../model3.glb) is shown, reshaped to the chosen car's proportions (TN.CAR_SHAPE). Paint swatches tint only the body paint. */
+TN.CAR_GLB={model3:'assets/model3.glb',model3h:'assets/model3-highland.glb',modely:'assets/modely.glb',modelyj:'assets/modely-juniper.glb',
+  models:'assets/models.glb',modelx:'assets/modelx.glb',cybertruck:'assets/cybertruck.glb'};
+TN.CAR_FALLBACK='../model3.glb';
+TN.CAR_SHAPE={model3:[1,1,1],model3h:[1,1,1],modely:[1.02,1.13,1.01],modelyj:[1.02,1.12,1.02],models:[1.04,0.97,1.07],modelx:[1.06,1.16,1.07],cybertruck:[1.1,1.24,1.2]};
+/* the paint's shine per model (metalness, roughness); the Cybertruck's own brushed stainless when no colour is chosen */
+TN.CAR_FINISH={cybertruck:[0.62,0.42]};
 TN.CAR_SWATCH={white:0xe6e6e2,black:0x141518,grey:0x5b6067,blue:0x1d3b70,red:0xa3161f};
 TN.carModelKey=function(){const s=TN.settings||{};let k=s.carModel||'auto';
   if(k==='auto'){let c=null;try{const a=TN.tesla&&TN.tesla.load();c=a&&a.cfg;}catch(e){}k=(c&&c.car_type)||'model3';}
-  return TN.CAR_SHAPE[k]?k:'model3';};
+  return TN.CAR_GLB[k]?k:'model3';};
 TN.carPaintHex=function(){const s=TN.settings||{};if(TN.CAR_SWATCH[s.carColor]!=null) return TN.CAR_SWATCH[s.carColor];
   if(TN.carModelKey()==='cybertruck') return 0xc9cdd1;
   let c=null;try{const a=TN.tesla&&TN.tesla.load();c=a&&a.cfg;}catch(e){}
   const h=c&&TN.CAR_PAINT&&TN.CAR_PAINT[c.exterior_color];return h!=null?h:0x60656c;};
 TN.carLook=function(){try{const sc=TN.sceneInst;if(sc) sc.setCarLook();}catch(e){}};
 TN.Scene.prototype.setCarLook=function(now){
-  TN.sceneInst=this;const k=TN.carModelKey(),pm=TN.paintMat;
-  if(pm){const ct=k==='cybertruck'&&TN.CAR_SWATCH[(TN.settings||{}).carColor]==null;
-    pm.color.setHex(TN.carPaintHex());pm.metalness=ct?0.62:0.5;pm.roughness=ct?0.42:0.34;
-    if(pm.flatShading!==(k==='cybertruck')){pm.flatShading=k==='cybertruck';pm.needsUpdate=true;}}
-  const want=TN.CAR_GLB[k]||TN.CAR_GLB.model3;if(this.carGlb&&want!==this.carGlb&&this.car3d&&!this.carSwap){this.carSwap=true;const old=this.car3d,par=old.parent;   /* (a model with its own file: loaded in place of the current car) */
-    this.wheels=[];this.body3d=null;this.loadCar().then(()=>{this.carSwap=false;const nw=this.car3d;if(par){nw.position.copy(old.position);nw.rotation.copy(old.rotation);nw.scale.copy(old.scale);nw.visible=old.visible;par.remove(old);par.add(nw);}});return;}
+  TN.sceneInst=this;const k=TN.carModelKey();
+  const ct=k==='cybertruck'&&TN.CAR_SWATCH[(TN.settings||{}).carColor]==null,fin=ct?TN.CAR_FINISH.cybertruck:[0.5,0.34],hex=TN.carPaintHex();
+  for(const pm of TN.paintMats||[]){pm.color.setHex(hex);pm.metalness=fin[0];pm.roughness=fin[1];}
+  /* another model: its file is loaded; the car on screen stays until the new one is ready (see loadCar, placeCar) */
+  const want=TN.CAR_GLB[k]||TN.CAR_GLB.model3;
+  if(this.carGlb&&want!==this.carGlb&&this.car3d){const cur=this.car3d;
+    if(this.carOld){if(cur.parent) cur.parent.remove(cur);TN.disposeObj(cur);}   /* (a car still loading is dropped) */
+    else this.carOld=cur;
+    this.wheels=[];this.body3d=null;this.wheels3d=null;this.loadCar();return;}
   const to=this.carOwn?[1,1,1]:TN.CAR_SHAPE[k],B=this.body3d,W=this.wheels3d;if(!B) return;
   const from=[B.scale.x,B.scale.y,B.scale.z],t0=performance.now(),D=now?0:650;
   const step=()=>{const u=D?Math.min(1,(performance.now()-t0)/D):1,e=u*u*(3-2*u);
@@ -516,6 +559,13 @@ TN.Scene.prototype.setCarLook=function(now){
     try{this.map.triggerRepaint();}catch(x){}if(u<1) requestAnimationFrame(step);};
   step();
 };
+/* frees a car taken off the map (its shapes, materials and pictures) */
+TN.disposeObj=function(o){const seen=new Set();o.traverse(c=>{if(c.geometry&&!seen.has(c.geometry)){seen.add(c.geometry);c.geometry.dispose();}
+  for(const m of [].concat(c.material||[])) if(!seen.has(m)){seen.add(m);if(m.map&&!seen.has(m.map)){seen.add(m.map);m.map.dispose();}m.dispose();}});};
+/* does the Model 3 Highland file exist yet? (asked once; the picker then shows it) */
+TN.carHasFile=function(k,cb){const C=TN.carFileOk||(TN.carFileOk={});if(C[k]!=null){cb&&cb(C[k]);return C[k];}
+  if(!TN.CAR_GLB[k]) return false;C[k]=false;
+  fetch(TN.CAR_GLB[k],{method:'HEAD'}).then(r=>{C[k]=r.ok&&!/text\/html/.test(r.headers.get('content-type')||'');cb&&cb(C[k]);}).catch(()=>{cb&&cb(false);});return false;};
 /* ---------- (Dec 22) the dropped pin: tap anywhere on the map ----------
    pickAt: what a tap at screen point (px,py) lands on, in the 3D world. A ray from the camera through that point: the first of our
    buildings it hits (the pin then stands on that building's roof), otherwise the ground. The app then snaps a ground tap to the
@@ -599,7 +649,7 @@ TN.Scene.prototype.addSantaHat=function(car){
   const body=this.body3d||car;   /* (the tail lights are looked for in the body) */
   /* the exact box of the whole car (car3d), measured with the car standing still at the origin (no heading, no lean), so the width is
      the car's own width wherever it is driving; built lazily from render() once the real model is in (not the grey stand-in box) */
-  if(!body.parent||!body.children.length) return null;
+  if(!this.body3d||!body.parent||!body.children.length) return null;   /* (not on the grey stand-in while the model loads) */
   const box=new THREE.Box3(),sp=car.position.clone(),sq=car.quaternion.clone(),brx=body.rotation.x,brz=body.rotation.z;
   car.position.set(0,0,0);car.quaternion.identity();body.rotation.x=0;body.rotation.z=0;car.updateMatrixWorld(true);box.setFromObject(car);
   car.position.copy(sp);car.quaternion.copy(sq);body.rotation.x=brx;body.rotation.z=brz;car.updateMatrixWorld(true);
@@ -881,14 +931,14 @@ TN.Scene.prototype.buildSleigh=function(){
   this.three.scene.add(g);this.three.scene.add(elves);this.three.scene.add(trail);
   return {g:g,elves:elves,elf:elf,trail:trail,halo:g.userData.halo,santa:santa,arm:arm,deer:deer,n:N,pos:pos,col:cl,tw:new Uint8Array(N),h:0,ts:0,t:0,k:0,land:false,L:null};
 };
-TN.Scene.prototype.carMat=function(md){
-  const m=this.carMat0(md),name=md.name||'';
+TN.Scene.prototype.carMat=function(md,role,tex){
+  const name=role!=null?role:(md.name||''),m=this.carMat0(md,name,tex);m.name=md.name||name;
   /* (the car's surfaces touch each other: chrome window trim and white parts sit right on the paint. On the Tesla's
      graphics the depth test is less precise, so the trim showed through the paint as white specks, worst in daylight.
      The trim, chrome and lights are nudged a hair behind the paint so the paint always wins where they overlap; the
      glass a hair in front. Both sides stay drawn: some parts of the model face inwards.) */
-  m.side=THREE.FrontSide;   /* (the inside is drawn by the twin, carBack) */
-  const push={chrome:2,lightwhite:2,trim:1,brake:1,rim:1,tire:1}[name],pull=name==='glass';
+  if(!m.transparent) m.side=THREE.FrontSide;   /* (the inside is drawn by the twin, carBack; see-through parts draw both sides themselves) */
+  const push={chrome:2,lightwhite:2,trim:1,brake:1,rim:1,tire:1,x:1}[name],pull=name==='glass'||name==='lens';
   if(push){m.polygonOffset=true;m.polygonOffsetFactor=push;m.polygonOffsetUnits=push*2;}
   else if(pull){m.polygonOffset=true;m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-2;}
   return m;
@@ -903,15 +953,23 @@ TN.Scene.prototype.carBack=function(m,name){
   if(name==='tail') (this.tails=this.tails||[]).push(b);
   return b;
 };
-TN.Scene.prototype.carMat0=function(md){
-  const pbr=md.pbrMetallicRoughness||{},c=pbr.baseColorFactor||[0.5,0.5,0.5,1],name=md.name||'';
+/* one part's look, by its role: paint (the colour from Settings, over the file's own shading picture if it has one), glass (dark,
+   glossy, solid: the inside of the car is not drawn), tail (the red lamps that light up when braking), lens (the clear covers over
+   the lamps), anything else the file's own colour and picture (metal kept moderate: there is no sky reflection to light it) */
+TN.Scene.prototype.carMat0=function(md,name,tex){
+  const pbr=md.pbrMetallicRoughness||{},c=pbr.baseColorFactor||[0.5,0.5,0.5,1];if(name==null) name=md.name||'';
   /* Tessy's real colour: Stealth Grey, a medium blue-grey with a soft metallic shine */
-  if(name==='paint'){const m=new THREE.MeshStandardMaterial({color:0x60656c,metalness:0.5,roughness:0.34,side:THREE.DoubleSide});
-    TN.paintMat=m;setTimeout(()=>{try{TN.applyCar&&TN.applyCar();TN.carLook();}catch(e){}},0);return m;}   /* (the paint chosen in Settings, else the connected Tesla's real colour) */
+  if(name==='paint'){const m=new THREE.MeshStandardMaterial({color:0x60656c,metalness:0.5,roughness:0.34,side:THREE.DoubleSide,map:tex||null});
+    (TN.paintMats=TN.paintMats||[]).push(m);if(!TN.paintMat) TN.paintMat=m;return m;}
   if(name==='glass') return new THREE.MeshStandardMaterial({color:0x0b0d10,metalness:0.2,roughness:0.08,side:THREE.DoubleSide});
   if(name==='tail'){const m=new THREE.MeshStandardMaterial({color:0x7a0d10,emissive:0x5a0000,roughness:0.3});(this.tails=this.tails||[]).push(m);return m;}
-  return new THREE.MeshStandardMaterial({color:new THREE.Color(c[0],c[1],c[2]),metalness:pbr.metallicFactor!=null?pbr.metallicFactor:0.2,
-    roughness:pbr.roughnessFactor!=null?pbr.roughnessFactor:0.6,side:THREE.DoubleSide});
+  if(name==='lens') return new THREE.MeshStandardMaterial({color:0x9aa3ad,metalness:0,roughness:0.05,transparent:true,opacity:0.22,depthWrite:false,side:THREE.DoubleSide});
+  const blend=md.alphaMode==='BLEND',e=md.emissiveFactor||[0,0,0];
+  const m=new THREE.MeshStandardMaterial({color:new THREE.Color(c[0],c[1],c[2]),map:tex||null,
+    metalness:Math.min(0.55,pbr.metallicFactor!=null?pbr.metallicFactor:0.2),roughness:Math.max(0.25,pbr.roughnessFactor!=null?pbr.roughnessFactor:0.6),
+    side:THREE.DoubleSide,transparent:blend,opacity:blend?Math.max(0.15,c[3]):1,depthWrite:!blend});
+  if(e[0]+e[1]+e[2]>0) m.emissive.setRGB(e[0],e[1],e[2]);
+  return m;
 };
 /* when a building (or anything else) is between the camera and the car, the hidden part of the car is drawn as a
    soft blue-grey silhouette, so you always see where you are. Drawn after the city but before the car itself. */
@@ -1023,7 +1081,9 @@ TN.Scene.prototype.addBrakeGlow=function(body){
     const box=new THREE.Box3();let found=false;
     body.updateMatrixWorld(true);
     body.traverse(o=>{if(o.isMesh&&this.tails&&this.tails.indexOf(o.material)>=0){box.expandByObject(o);found=true;}});
-    if(!found) return;
+    /* (a model without tail-lamp parts, the Model S: a strip across its back, at lamp height) */
+    if(!found){const fb=new THREE.Box3().setFromObject(body);if(fb.isEmpty()) return;const h=fb.max.y-fb.min.y;
+      box.min.set(fb.min.x*0.8,fb.min.y+h*0.6,fb.max.z-0.25);box.max.set(fb.max.x*0.8,fb.min.y+h*0.68,fb.max.z);}
     const c=new THREE.Vector3();box.getCenter(c);const size=new THREE.Vector3();box.getSize(size);
     const back=Math.sign(c.z)||1;
     this.glows=[];
@@ -1075,6 +1135,7 @@ TN.Scene.prototype.placeCar=function(x,z,y,hd,v,dt){
   if(this.xmasHat){const xv=!!(TN.settings&&TN.settings.xmas);if(this.xmasHat.visible!==xv) this.xmasHat.visible=xv;}   /* (Christmas mode) */
   this.car3d.position.set(x,y,z);this.car3d.rotation.y=-hd*TN.R;
   if(!this.car3d.parent)this.three.scene.add(this.car3d);
+  if(this.carOld){this.carOld.position.copy(this.car3d.position);this.carOld.rotation.y=this.car3d.rotation.y;}   /* (the old car drives on until the new model is in) */
   if(v!=null&&dt>0) try{this.carPhysics(hd,v,dt);}catch(e){}
 };
 /* (Nov 22) the car moves like a real car on its springs, from your real speed and turning:
