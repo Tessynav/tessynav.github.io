@@ -1,4 +1,4 @@
-/* TessyNav v2 — roads.js (v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
+/* TessyNav v2 — roads.js (v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
    One road network for everything: drawing, the car's road matching and the car's height all use the same data
    (our own road tiles, from OpenStreetMap). No map-tile roads, no patches.
    - TN.net: roads and bridges with their real width/lanes, joined at every shared point (junctions)
@@ -4174,5 +4174,23 @@ TN.box=function(G,x,z,ux,uz,a,c,y0,y1,col){
   TN.quad(G,P(-1,-1,y0),P(-1,1,y0),P(-1,1,y1),P(-1,-1,y1),col);
   TN.quad(G,P(-1,1,y0),P(1,1,y0),P(1,1,y1),P(-1,1,y1),dk);
   TN.quad(G,P(1,-1,y0),P(-1,-1,y0),P(-1,-1,y1),P(1,-1,y1),dk);
+};
+/* (Dec 23) the speed limit for the sign: the road's own maxspeed (OpenStreetMap, in our road tiles; or the route's), otherwise
+   Quebec's usual limit for that kind of road: autoroutes 100, trunk and primary arterials 70, secondary and tertiary
+   streets 50, residential streets 40 (ramps, service roads and parking aisles: none); 30 within ~150 m of a school during
+   school hours (Settings -> School zones; not on autoroutes or arterials). Returns {v (km/h), est (a default, not mapped)} or null. */
+TN.LIMIT_QC={motorway:100,trunk:70,primary:70,secondary:50,tertiary:50,minor:40};
+TN.limitFor=function(w,x,z,tagged,net){
+  let v=tagged>=20&&tagged<=130?tagged:0,est=false;
+  if(!v&&w&&w.lim>=20&&w.lim<=130) v=w.lim;
+  if(!v&&w&&!w.ramp&&!w.pa&&!w.dw&&TN.LIMIT_QC[w.cls]){v=TN.LIMIT_QC[w.cls];est=true;}
+  if(!v) return null;
+  const cls=w&&w.cls||'';
+  if(net&&net.schools&&x!=null&&v>30&&!/^(motorway|trunk|primary)/.test(cls)&&!(TN.settings&&TN.settings.schools===false)&&TN.schoolTime&&TN.schoolTime()){
+    for(const sc of net.schools.values()){if(Math.hypot(sc.c[0]-x,sc.c[1]-z)>400) continue;
+      let near=Math.hypot(sc.c[0]-x,sc.c[1]-z)<150;
+      if(!near) for(const p of sc.pts){if(Math.hypot(p[0]-x,p[1]-z)<60){near=true;break;}}
+      if(near){v=30;est=true;break;}}}
+  return {v:v,est:est};
 };
 if(typeof module!=='undefined') module.exports=TN;

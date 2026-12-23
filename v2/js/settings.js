@@ -29,7 +29,7 @@ TN.fmtDist=function(m){m=+m||0;
   const ft=m*3.28084;if(ft<500) return (ft<100?Math.max(10,Math.round(ft/10)*10):Math.round(ft/50)*50)+' ft';
   const mi=m/1609.344;return mi.toFixed(mi<9.5?1:0)+' mi';};
 TN.sayDist=function(m){m=+m||0;
-  if(!TN.isMi()) return m<950?Math.max(50,Math.round(m/50)*50)+' metres':(m/1000).toFixed(1)+' kilometres';
+  if(!TN.isMi()) return m<200?Math.max(10,Math.round(m/10)*10)+' metres':m<950?Math.round(m/50)*50+' metres':(m/1000).toFixed(1)+' kilometres';
   const ft=m*3.28084;if(ft<1000) return Math.max(50,Math.round(ft/50)*50)+' feet';
   const mi=m/1609.344;return mi<0.35?'a quarter mile':mi<0.65?'half a mile':mi.toFixed(1)+' miles';};
 TN.voiceUnits=function(){return TN.isMi()?'imperial':'metric';};

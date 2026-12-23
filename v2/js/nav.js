@@ -85,9 +85,11 @@ TN.Nav.prototype.build=function(){
    'body.tn-routing #trips{display:none!important}'+   /* (Record stays available while navigating, so a drive can be recorded after starting the route) */
    'body.tn-routing.tn-addstop #tn-search{display:flex}body.tn-routing.tn-addstop #tn-bar{display:none!important}'+
    '#tn-roadname{left:16px;bottom:96px;display:none;font-size:15px;color:var(--tn-sub)}'+
-   '#tn-limit{left:168px;bottom:24px;display:none;flex-direction:column;align-items:center;justify-content:center;width:58px;height:70px;padding:0;background:#fff;color:#111;border:3px solid #111;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.35)}'+
-   '#tn-limit small{font:700 10px system-ui,sans-serif;letter-spacing:.05em}#tn-limit b{font:800 28px system-ui,sans-serif;line-height:1}'+
-   '#tn-limit.over{border-color:#e11d1d;background:#ffe9e9;animation:tnpulse 1s infinite}@keyframes tnpulse{50%{transform:scale(1.07)}}'+
+   '#tn-limit{left:168px;bottom:20px;display:none;flex-direction:column;align-items:center;justify-content:flex-start;width:56px;height:72px;padding:0;box-sizing:border-box;background:#fff;color:#111;border:2.5px solid #111;outline:2px solid #fff;border-radius:7px;box-shadow:0 2px 10px rgba(0,0,0,.35);transition:background .25s,border-color .25s}'+
+   '#tn-limit small{display:block;margin-top:5px;font:800 8.5px/1.05 system-ui,"Segoe UI",Arial,sans-serif;letter-spacing:.04em;text-align:center;text-transform:uppercase}'+
+   '#tn-limit b{display:block;margin-top:auto;margin-bottom:5px;font:800 29px/0.9 system-ui,"Segoe UI",Arial,sans-serif;letter-spacing:-.02em;font-variant-numeric:tabular-nums}'+
+   '#tn-limit.over{border-color:#e11d1d;background:#fff;box-shadow:0 0 0 3px rgba(225,29,29,.45),0 0 18px rgba(225,29,29,.75);animation:tnpulse 1s infinite}#tn-limit.over b{color:#d01414}'+
+   '@keyframes tnpulse{50%{transform:scale(1.08);box-shadow:0 0 0 5px rgba(225,29,29,.25),0 0 26px rgba(225,29,29,.9)}}'+
    '@media (max-width:760px){#tn-search{top:72px;left:16px;right:16px;width:auto;transform:none}#tn-res{top:132px;left:16px;right:16px;width:auto;transform:none}'+
      '#status{max-width:calc(100vw - 100px)!important}#rec{top:132px}#trips{top:132px}#tn-bar{right:16px;top:72px}#tn-ov{left:16px;right:16px;transform:none;flex-wrap:wrap;max-height:calc(100vh - 170px)}}'+
    'body.tn-routing #status,body.tn-routing #tn-search{display:none}body.tn-routing #rec{top:auto;bottom:228px;left:16px}body.tn-routing #trips{top:auto;bottom:228px;left:132px}';
@@ -108,7 +110,7 @@ TN.Nav.prototype.build=function(){
     const tr=TN.tr||(x=>x);this.muteBtn.setAttribute('data-lbl',tr(on?'Voice':'Muted'));this.muteBtn.title=tr(on?'Voice':'Muted');};
   muteDraw();this.muteBtn.onclick=()=>{const on=!(TN.settings&&TN.settings.voice===false);TN.settings.voice=!on;try{const st=JSON.parse(localStorage.getItem('tn2_settings')||'{}');st.voice=!on;localStorage.setItem('tn2_settings',JSON.stringify(st));}catch(e){}
     if(on&&TN.voice) TN.voice.stop();else if(TN.voice) TN.voice.say('Voice on',true);muteDraw();};this.roadName=el('tn-roadname');
-  this.limit=el('tn-limit','','<small>MAX</small><b></b>');
+  this.limit=el('tn-limit','','<small class="notr">SPEED<br>LIMIT</small><b></b>');
   const inp=this.input=this.box.querySelector('input'),x=this.box.querySelector('.x');
   let tmr=null;
   /* (Nov 24) the Tesla browser puts the cursor in the first text box by itself when the page loads; in the first
@@ -1975,14 +1977,21 @@ TN.Nav.prototype.place=function(base,L,now,dt){
    oh=this.hdS;}
   return Object.assign({},base,{x:ox,z:oz,hd:oh,y:y,onRoute:true});
 };
-/* the speed limit sign next to your speed (null hides it); red and pulsing when more than 3 km/h over */
+/* the speed limit sign next to your speed (null hides it): a white North American sign, "SPEED LIMIT" (in French "VITESSE
+   MAXIMUM"), in mph when Units is mi. (Dec 23) Red and pulsing at 10 km/h (6 mph) over or more, with one chime by Alert style
+   (once each time you go over, at most every 30 s); back to white under the limit + 5 */
 TN.Nav.prototype.showLimit=function(lim,kmh){
   const el=this.limit;if(!el) return;
+  if(lim&&typeof lim==='object') lim=lim.v;
   if(TN.settings&&TN.settings.limits===false) lim=null;
+  {const hd=TN.LANG==='fr'?'VITESSE<br>MAXIMUM':'SPEED<br>LIMIT',sm=el.querySelector('small');if(sm&&sm.dataset.l!==hd){sm.dataset.l=hd;sm.innerHTML=hd;}}
   if(!lim){if(el.style.display!=='none') el.style.display='none';return;}
   el.style.display='flex';const sp=document.getElementById('speed');if(sp) el.style.setProperty('left',(sp.offsetLeft+sp.offsetWidth+12)+'px','important');   /* (Dec 23: important, as layout.js sets it; a plain value let the layout's 112 px win, over the speed) */
-  const b=el.querySelector('b'),ls=TN.speedNum(lim);if(b.textContent!==String(ls)) b.textContent=ls;   /* (mph when Units is mi) */
-  el.classList.toggle('over',kmh>lim+3);
+  const b=el.querySelector('b'),ls=TN.isMi&&TN.isMi()?Math.round(lim/1.609344/5)*5:TN.speedNum(lim);   /* (Dec 23: mph signs come in steps of 5: 50 km/h is 30, not 31) */
+  if(b.textContent!==String(ls)) b.textContent=ls;   /* (mph when Units is mi) */
+  const tol=TN.isMi&&TN.isMi()?9.66:10,was=el.classList.contains('over'),over=kmh>=lim+tol||(was&&kmh>=lim+5);
+  if(over!==was) el.classList.toggle('over',over);
+  if(over&&!was){const n=Date.now();if(n-(this.overT||0)>30000){this.overT=n;try{TN.alertChime&&TN.alertChime();}catch(e){}}}
 };
 /* ---------- while driving ---------- */
 /* the move right after this one, when it comes within 500 m (two forks close together: exit 22 on the A-10 East, then
@@ -2224,7 +2233,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
     let anns=nx.ann&&nx.ann.length?nx.ann:null;
     if(!anns){const I2=this.instr(nx),w=I2.where?' onto '+I2.where:'',t=I2.t.charAt(0).toLowerCase()+I2.t.slice(1);
       anns=nx.type==='arrive'?[{d:300,text:'In '+TN.sayDist(300)+', '+t}]:
-        [{d:400,text:'In '+TN.sayDist(400)+', '+t+w},{d:150,text:'In '+TN.sayDist(150)+', '+t+w},{d:30,text:I2.t+w}];}
+        [{d:400,text:'In '+TN.sayDist(400)+', '+t+w},{d:120,text:'In '+TN.sayDist(120)+', '+t+w},{d:30,text:I2.t+w}];}
     let due=null;for(const an of anns){const key=k+':'+an.d;if(this.said.has(key)) continue;if(dNext<=an.d+5){this.said.add(key);due=an;}}
     /* (only the latest one due is spoken, so nothing piles up after a pause) */
     if(due&&dNext>-10&&!(due.d>dNext+250)){const lastD=Math.min(...anns.map(x=>x.d));let tx=due.text;
@@ -2249,7 +2258,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
      else stops.push('#3b82f6 '+(f*100).toFixed(1)+'%','#3b82f6 100%');
      pb.style.background='linear-gradient(90deg,'+stops.join(',')+')';}}
   /* speed limit here: from the route, otherwise from the road the car is on */
-  {const lim=(R.lim&&R.lim[bi])||(c.w&&c.w.lim)||null;this.showLimit(lim,(G&&G.v!=null?G.v:(c.v||0))*3.6);}
+  {const lim=TN.limitFor?TN.limitFor(c.w,c.x,c.z,R.lim&&R.lim[bi],this.api.net):((R.lim&&R.lim[bi])||(c.w&&c.w.lim)||null);this.showLimit(lim,(G&&G.v!=null?G.v:(c.v||0))*3.6);}
   const remain=R.dur*(left/Math.max(1,R.L)),arr=new Date(Date.now()+remain*1000);this.remainS=remain;this.leftM=left;
   this.bar.querySelector('.eta').innerHTML='<b>'+arr.toTimeString().slice(0,5)+'</b>'+Math.max(1,Math.round(remain/60))+' min \u00b7 '+fmtDist(left);
   /* the destination (and stops) as a button: tap it to see and change the trip */
