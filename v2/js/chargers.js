@@ -89,7 +89,7 @@ TN.Chargers.prototype.show=function(s){
   c.querySelector('.x').onclick=()=>{c.style.display='none';};
   c.querySelector('.go').onclick=()=>{c.style.display='none';if(!nav) return;
     const it={name:s.name,sub:s.kind==='sc'?'Tesla Supercharger':(s.net||''),lng:s.ll[0],lat:s.ll[1],charger:s.id};
-    if(routing){nav.stops.push(it);nav.stopPins&&nav.stopPins();nav.plan(true);}else nav.pick(it);};
+    if(routing){if(nav.insertStop) nav.insertStop(it);else{nav.stops.push(it);nav.stopPins&&nav.stopPins();nav.plan(true);}}else nav.pick(it);};   /* (Dec 23: in route order) */
 };
 TN.Chargers.prototype.update=function(){this.draw(false);this.sizes(false);};
 TN.Chargers.prototype.clear=function(){for(const m of this.markers.values()){try{m.remove();}catch(e){}}this.markers.clear();this.t=0;};

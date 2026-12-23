@@ -46,7 +46,7 @@ TN.Nav.prototype.build=function(){
    '#tn-ov .go{background:var(--tn-accent);color:var(--tn-on-accent)}#tn-ov .cancel,#tn-ov .stop{background:var(--tn-btn);color:var(--tn-text)}'+
    '#tn-ov{flex-wrap:wrap;max-width:min(94vw,640px);max-height:calc(100vh - 110px);overflow-y:auto;box-sizing:border-box}'+
    /* wide screens: the route planner sits on the left as a side panel (it covered most of the map, and the route behind it) */
-   '@media (min-width:701px){#tn-ov{left:16px;right:auto;top:128px;bottom:auto;transform:none;width:min(400px,46vw);max-width:none;max-height:calc(100vh - 152px);flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:12px}#tn-ov>*{flex:0 0 auto!important;min-width:0!important}#tn-ov .btns{flex-wrap:wrap}}#tn-ov .btns{display:flex;gap:10px;align-items:center}#tn-ov.tripbox{flex-direction:column;align-items:stretch}'+
+   '@media (min-width:701px){#tn-ov{left:16px;right:auto;top:128px;bottom:auto;transform:none;width:min(400px,46vw);max-width:none;max-height:calc(100vh - 152px);flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:12px}#tn-ov>*{flex:0 0 auto!important;min-width:0!important}#tn-ov .btns{flex-wrap:wrap}}#tn-ov .btns{display:flex;gap:10px;align-items:center}@media (max-width:700px){#tn-ov .btns{flex-wrap:wrap;gap:8px;flex:1 1 100%}#tn-ov .btns button{white-space:nowrap;padding:11px 16px}}#tn-ov.tripbox{flex-direction:column;align-items:stretch}'+
    '#tn-ov .trip{margin-top:8px;display:flex;flex-direction:column;gap:4px}#tn-ov .row{display:flex;align-items:center;gap:8px;background:rgba(255,255,255,.05);border-radius:10px;padding:4px 6px}'+
    '#tn-ov .row .num{width:26px;height:26px;border-radius:50%;background:#f59e0b;color:#111;font:700 13px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;flex-shrink:0}#tn-ov .row .num.fin{background:transparent;font-size:18px}'+
    '#tn-ov .row .nm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px}'+
@@ -142,13 +142,15 @@ TN.Nav.prototype.list=function(items,msg){
     const tz=R.querySelector('.r.tesla');if(tz) tz.onclick=ev=>{ev.stopPropagation();this.closeSearch();if(TN.tesla.connected()) TN.tesla.getTrip(this);else TN.tesla.signIn();};
   const cs=R.querySelector('.cancelstop');if(cs) cs.onclick=ev=>{ev.stopPropagation();this.cancelAddStop();};
     const ar=R.querySelector('.all');if(ar) ar.onclick=()=>this.showAll(q);return;}
-  const h=this.here();
+  const h=this.here(),asStop=!!(this.route&&this.dest&&!this.addingStop&&!this.setting);   /* (Dec 23: a route is on: "+ Stop" on each result) */
+  if(asStop) this.chgCss();
   R.innerHTML=items.map((it,i)=>{const d=it.lng!=null?TN.distLL(h,[it.lng,it.lat]):(it.dist||0);
-    return '<div class="r" data-i="'+i+'"><span>'+(it.recent?TN.ICON('recent',22,'#9fb3c8'):TN.ICON('pin',24))+'</span><div>'+TN.esc(it.name)+'<small>'+TN.esc(it.sub||'')+'</small></div><span class="d">'+fmtDist(d)+'</span></div>';}).join('');
+    return '<div class="r" data-i="'+i+'"><span>'+(it.recent?TN.ICON('recent',22,'#9fb3c8'):TN.ICON('pin',24))+'</span><div>'+TN.esc(it.name)+'<small>'+TN.esc(it.sub||'')+'</small></div><span class="d">'+fmtDist(d)+'</span>'+(asStop?'<button class="as" data-s="'+i+'">'+(TN.LANG==='fr'?'+ Arr\u00eat':'+ Stop')+'</button>':'')+'</div>';}).join('');
   if(allRow) R.innerHTML=allRow+R.innerHTML;
   if(this.addingStop){R.innerHTML='<div class="r cancelstop" style="color:var(--tn-danger)">'+TN.ICON('x',22,'#ff8a80')+'<div>Cancel adding a stop<small>Back to your route</small></div></div>'+R.innerHTML;
     R.querySelector('.cancelstop').onclick=ev=>{ev.stopPropagation();this.cancelAddStop();};}
   R.querySelectorAll('.r[data-i]').forEach(r=>r.onclick=()=>this.pick(items[+r.dataset.i]));
+  R.querySelectorAll('.r .as').forEach(b=>b.onclick=ev=>{ev.stopPropagation();this.addingStop=true;this.pick(items[+b.dataset.s]);});   /* (as a stop: pick's stop branch) */
   const ar=R.querySelector('.all');if(ar) ar.onclick=()=>this.showAll(q);
 };
 /* icons as small drawings (some car browsers lack symbol fonts) */
@@ -300,10 +302,13 @@ TN.Nav.prototype.pick=async function(it){
     this.input.value='';this.input.placeholder='Search a place or address';this.syncX();this.res.style.display='none';this.input.blur();
     this.toast((k==='home'?'Home':'Work')+' saved: '+it.name);if(this.etaC) delete this.etaC[k];return;}
   if(this.addingStop){this.addingStop=false;document.body.classList.remove('tn-addstop');
-    this.stops.push({name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat});this.stopPins();
-    this.plan(this.active);   /* while driving: the route changes at once; before Go: a new overview */
+    if(this.dest) this.input.value=this.dest.name;this.syncX();   /* (the box keeps naming where the trip goes) */
+    this.insertStop(it);   /* (in route order; while driving: the route changes at once; before Go: a new overview) */
     return;}
   this.stops=[];this.stopPins();
+  /* (Dec 23) no GPS fix yet: "here" is the map's centre, which the overview then moves to the middle of the route; the
+     trip keeps the start it was planned from, so adding a stop doesn't plan from halfway */
+  {const c=this.api.getCar&&this.api.getCar();this.planFrom=c&&c.x!=null?null:this.here();}
   this.dest=it;this.plan(false);
   try{this.osmBiz(it);}catch(e){}   /* (hours, phone and website from OpenStreetMap, when Mapbox has none) */
 };
@@ -318,6 +323,107 @@ TN.Nav.prototype.cancelAddStop=function(){
   this.addingStop=false;document.body.classList.remove('tn-addstop');
   this.input.value='';this.input.placeholder='Search a place or address';this.res.style.display='none';this.input.blur();this.syncX();
   if(!this.active&&this.route&&this.dest) this.overview();   /* (before Go: the route overview again) */
+};
+/* (Dec 23) where a place lies along the route: the distance along it (m) to the closest point of the route line, how far
+   off the line it is (m), and the route's length (from the router's own line, in degrees scaled to metres) */
+TN.Nav.prototype.alongRoute=function(ll){
+  const rt=this.curRt,C=rt&&rt.geometry&&rt.geometry.coordinates;if(!C||C.length<2||!ll) return null;
+  if(this.alC!==C){const cum=[0];let a=[1e9,1e9],b=[-1e9,-1e9];
+    for(let i=0;i<C.length;i++){if(i) cum.push(cum[i-1]+TN.distLL(C[i-1],C[i]));a=[Math.min(a[0],C[i][0]),Math.min(a[1],C[i][1])];b=[Math.max(b[0],C[i][0]),Math.max(b[1],C[i][1])];}
+    this.alC=C;this.alCum=cum;this.alBox=[a,b];}
+  const cum=this.alCum,kx=Math.cos(ll[1]*Math.PI/180)*111320,ky=110574;let best=1e18,at=0;
+  for(let i=0;i<C.length-1;i++){const ax=(C[i][0]-ll[0])*kx,ay=(C[i][1]-ll[1])*ky,ex=(C[i+1][0]-C[i][0])*kx,ey=(C[i+1][1]-C[i][1])*ky,l2=ex*ex+ey*ey;
+    const t=l2>0?Math.max(0,Math.min(1,-(ax*ex+ay*ey)/l2)):0,dx=ax+ex*t,dy=ay+ey*t,d=dx*dx+dy*dy;
+    if(d<best){best=d;at=cum[i]+(cum[i+1]-cum[i])*t;}}
+  return {at:at,off:Math.sqrt(best),L:cum[cum.length-1]};
+};
+/* (Dec 23) a new stop goes into the trip where it lies along the route (Origin -> Stop 1 -> Stop 2 -> Destination), not
+   always last; the route, its distance, arrival time and turns are worked out again (at once while driving) */
+TN.Nav.prototype.insertStop=function(it){
+  if(!this.dest||!it||it.lng==null) return;
+  const s={name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat};if(it.charger){s.charger=it.charger;s.chg=it.chg||null;}
+  let i=this.stops.length;const a=this.alongRoute([s.lng,s.lat]);
+  if(a){i=0;for(const p of this.stops){const b=this.alongRoute([p.lng,p.lat]);if(!b||b.at<=a.at) i++;else break;}}
+  this.stops.splice(i,0,s);this.stopPins();
+  const fr=TN.LANG==='fr',n=this.stops.length;
+  this.toast((fr?'Arr\u00eat ajout\u00e9 : ':'Stop added: ')+s.name+(n>1?' ('+(fr?'arr\u00eat ':'stop ')+(i+1)+(fr?' sur ':' of ')+n+')':''));
+  this.note('stop added',{name:s.name,at:i+1,of:n,charger:!!s.charger,km:a?+(a.at/1000).toFixed(1):null});
+  this.plan(this.active);
+};
+/* (Dec 23) long trips (over 180 km): Rocco suggests a charging stop near the middle of the route. The best Tesla Supercharger
+   (or a Circuit electrique fast charger) within 8 km of the route, between a quarter and three quarters of the way: the
+   closer to the middle, the less of a detour and the more power the better, Superchargers first. Settings -> Charger filter
+   150 kW+ leaves out slower chargers. Superchargers whose power OpenStreetMap doesn't give count as 250 kW (V3).
+   The charging time: enough for the rest of the trip (0.18 kWh/km) plus a 10 kWh margin, at about 55 % of the peak power. */
+TN.CHG_MIN_KM=180;
+TN.Nav.prototype.chgPick=function(){
+  const rt=this.curRt,list=TN.chargers&&TN.chargers.list;if(!rt||!list||!list.length) return null;
+  const S=TN.settings||{},only150=S.chgKw==='150',L=rt.distance;
+  this.alongRoute([rt.geometry.coordinates[0][0],rt.geometry.coordinates[0][1]]);   /* (fills the route's box) */
+  const B=this.alBox;let best=null;
+  for(const s of list){
+    const sc=s.kind==='sc',ce=/circuit/i.test(s.net||'')||/circuit/i.test(s.name||'');if(!sc&&!ce) continue;
+    if(sc&&s.kw&&s.kw<72) continue;   /* (a slow destination charger tagged as Tesla) */
+    const kw=s.kw||(sc?250:50);if(kw<50||(only150&&kw<150)) continue;
+    if(B&&(s.ll[0]<B[0][0]-0.12||s.ll[0]>B[1][0]+0.12||s.ll[1]<B[0][1]-0.08||s.ll[1]>B[1][1]+0.08)) continue;
+    const a=this.alongRoute(s.ll);if(!a||a.off>8000) continue;
+    const f=a.at/L;if(f<0.25||f>0.75) continue;
+    const cost=Math.abs(a.at-L/2)/1000*0.5+a.off/1000*3-(sc?12:0)-Math.min(kw,250)/25-Math.min(s.stalls||6,16)*0.25;
+    if(!best||cost<best.cost) best={s:s,kw:kw,a:a,cost:cost,sc:sc};}
+  if(!best) return null;
+  const rest=(L-best.a.at)/1000,kwh=rest*0.18+10,avg=Math.min(best.kw,250)*0.55;
+  best.min=Math.max(10,Math.min(60,Math.ceil(kwh/avg*60/5)*5));
+  return best;
+};
+/* the suggestion pill in the route overview: Rocco's round badge, "Add Supercharger Stop", the charger, its power, the
+   charging time; Add puts it into the trip, x hides it for this destination */
+TN.Nav.prototype.chgOffer=function(R){
+  const ov=this.ov;if(!ov) return;const old=ov.querySelector('.tn-chgsug');if(old) old.remove();
+  const rt=this.curRt,d=this.dest;if(!R||!rt||!d||this.active||rt.distance<TN.CHG_MIN_KM*1000) return;
+  if(this.stops.some(s=>s.charger)||/supercharg|superchargeur|circuit/i.test(d.name||'')) return;
+  const key=d.lat.toFixed(4)+','+d.lng.toFixed(4);if(this.chgNo===key) return;
+  if(!(TN.chargers&&TN.chargers.list&&TN.chargers.list.length)){   /* (the chargers' list not loaded yet: again in a moment) */
+    if(!this.chgWait&&(this.chgTries=(this.chgTries||0)+1)<8) this.chgWait=setTimeout(()=>{this.chgWait=0;if(this.route===R&&!this.active&&ov.style.display!=='none') this.chgOffer(R);},2500);return;}
+  this.chgTries=0;
+  const p=this.chgPick();if(!p) return;this.chgCss();
+  const fr=TN.LANG==='fr',s=p.s,generic=/^(tesla supercharger|circuit [ée]lectrique|le circuit [ée]lectrique)$/i.test((s.name||'').trim());
+  const kmIn=Math.round(p.a.at/1000),kind=p.sc?'Tesla Supercharger':(s.net||'Circuit \u00e9lectrique');
+  const nm=()=>generic&&this.chgCity&&this.chgCity[s.id]?(p.sc?'Supercharger ':(s.net||'Circuit \u00e9lectrique')+' \u00b7 ')+this.chgCity[s.id]:s.name;
+  const el=document.createElement('div');el.className='tn-chgsug notr';
+  el.innerHTML='<span class="bd">'+(TN.roccoSVG?TN.roccoSVG(48):'')+'<i>'+TN.CHG_SVG+'</i></span>'+
+    '<div class="tx"><b>'+(p.sc?(fr?'Ajouter un arr\u00eat Supercharger':'Add Supercharger Stop'):(fr?'Ajouter une recharge rapide':'Add Fast Charger Stop'))+'</b>'+
+    '<span class="nm">'+TN.esc(nm())+'</span>'+
+    '<small><span class="kw">'+Math.round(p.kw)+' kW</span> \u00b7 ~'+p.min+' min '+(fr?'de recharge':'charge')+' \u00b7 '+fmtDist(p.a.at)+(fr?' de route':' in')+(p.a.off>600?' \u00b7 '+fmtDist(p.a.off)+(fr?' du trajet':' off route'):'')+'</small></div>'+
+    '<button class="add">'+(fr?'Ajouter':'Add')+'</button><button class="no" aria-label="'+(fr?'Non merci':'No thanks')+'">'+TN.ICON('x',18,'currentColor')+'</button>';
+  const bt=ov.querySelector('.btns');if(bt) bt.parentNode.insertBefore(el,bt);else ov.appendChild(el);
+  el.querySelector('.add').onclick=ev=>{ev.stopPropagation();
+    this.insertStop({name:nm(),sub:kind+' \u00b7 '+Math.round(p.kw)+' kW',lng:s.ll[0],lat:s.ll[1],charger:s.id,chg:{kw:Math.round(p.kw),min:p.min}});};
+  el.querySelector('.no').onclick=ev=>{ev.stopPropagation();this.chgNo=key;el.remove();};
+  this.note('charger suggested',{name:s.name,kw:p.kw,min:p.min,km:kmIn,off:Math.round(p.a.off),of:Math.round(rt.distance/1000)});
+  /* "Tesla Supercharger" alone says little: the town it is in, from a reverse lookup */
+  if(generic&&!(this.chgCity&&this.chgCity[s.id])){
+    fetch('https://photon.komoot.io/reverse?lat='+s.ll[1].toFixed(5)+'&lon='+s.ll[0].toFixed(5)+'&lang='+(fr?'fr':'en')).then(r=>r.ok?r.json():null).then(j=>{
+      const pr=j&&j.features&&j.features[0]&&j.features[0].properties||{},c=pr.city||pr.town||pr.village||pr.county;if(!c) return;
+      (this.chgCity=this.chgCity||{})[s.id]=c;const n2=el.querySelector('.nm');if(n2&&el.isConnected) n2.textContent=nm();}).catch(()=>{});}
+};
+TN.Nav.prototype.chgCss=function(){
+  if(document.getElementById('tn-chgsug-css')) return;const st=document.createElement('style');st.id='tn-chgsug-css';
+  st.textContent='#tn-ov .tn-chgsug{display:flex;align-items:center;gap:12px;flex:1 1 100%;min-width:0;max-width:100%;box-sizing:border-box;padding:9px 8px 9px 9px;border-radius:30px;'+
+      'background:linear-gradient(100deg,rgba(227,25,55,.22),rgba(56,189,248,.10));border:1px solid rgba(227,25,55,.55);box-shadow:0 0 18px rgba(227,25,55,.18) inset;animation:tnchg .35s ease-out}'+
+    '@keyframes tnchg{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}'+
+    '#tn-ov .tn-chgsug .bd{position:relative;flex:none;width:48px;height:48px;border-radius:50%;box-shadow:0 0 0 2px #e31937,0 0 14px rgba(227,25,55,.6)}'+
+    '#tn-ov .tn-chgsug .bd i{position:absolute;right:-4px;bottom:-4px;width:22px;height:22px;border-radius:50%;background:#e31937;border:2px solid rgb(var(--tn-panel-rgb,43 45 49));display:flex;align-items:center;justify-content:center;box-sizing:border-box}'+
+    '#tn-ov .tn-chgsug .bd i svg{width:10px;height:12px}'+
+    '#tn-ov .tn-chgsug .tx{flex:1;min-width:0;line-height:1.25}#tn-ov .tn-chgsug .tx b{display:block;font-size:15px}'+
+    '#tn-ov .tn-chgsug .nm{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;opacity:.95;margin-top:1px}'+
+    '#tn-ov .tn-chgsug small{display:block;font-size:12.5px;margin-top:2px}#tn-ov .tn-chgsug .kw{color:#fca5a5;font-weight:700}'+
+    '#tn-ov .tn-chgsug button.add{flex:none;background:#e31937;color:#fff;border-radius:999px;padding:10px 18px;font:700 15px system-ui,sans-serif;box-shadow:0 3px 10px rgba(227,25,55,.45)}'+
+    '#tn-ov .tn-chgsug button.no{flex:none;width:34px;height:34px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(127,140,160,.18);color:var(--tn-text)}'+
+    '@media (max-width:560px){#tn-ov .tn-chgsug{gap:9px;border-radius:26px}#tn-ov .tn-chgsug .tx b{white-space:normal;font-size:14.5px}#tn-ov .tn-chgsug button.add{padding:9px 14px}#tn-ov .tn-chgsug button.no{width:30px;height:30px}}'+
+    '#tn-ov .row .ck{flex:none;font-size:12px;font-weight:700;color:#fca5a5;white-space:nowrap}'+
+    '#tn-res .r .as{flex:none;border:0;border-radius:999px;padding:7px 12px;font:600 13px system-ui,sans-serif;background:rgba(56,189,248,.18);color:#7dd3fc;cursor:pointer;white-space:nowrap}'+
+    '#tn-res .r .as:active{transform:scale(.95)}';
+  document.head.appendChild(st);
 };
 /* small numbered pins for the stops */
 TN.Nav.prototype.stopPins=function(){
@@ -393,8 +499,10 @@ TN.Nav.prototype.placeAll=function(items,q,h,first){
 TN.Nav.prototype.pinCard=function(it,count,q){
   const d=TN.distLL(this.here(),[it.lng,it.lat]);
   this.ov.style.display='flex';
-  this.ov.innerHTML='<div><b>'+TN.esc(it.name)+'</b><br><small>'+(it.sub?TN.esc(it.sub)+' \u00b7 ':'')+fmtDist(d)+' away</small></div><button class="go">Go</button>'+(count?'<button class="cancel">Back</button>':'<button class="cancel">Cancel</button>');
-  this.ov.querySelector('.go').onclick=()=>{this.clearPins();this.pick(it);};   /* (as the destination, or as a stop when adding one) */
+  const asStop=!!(this.route&&this.dest&&!this.active&&!this.addingStop);   /* (Dec 23: a route is planned: or as a stop on it) */
+  this.ov.innerHTML='<div><b>'+TN.esc(it.name)+'</b><br><small>'+(it.sub?TN.esc(it.sub)+' \u00b7 ':'')+fmtDist(d)+' away</small></div><button class="go">Go</button>'+(asStop?'<button class="stop">+ Add as stop</button>':'')+(count?'<button class="cancel">Back</button>':'<button class="cancel">Cancel</button>');
+  this.ov.querySelector('.go').onclick=()=>{this.clearPins();this.pick(it);};
+  {const b=this.ov.querySelector('.stop');if(b) b.onclick=()=>{this.clearPins();this.insertStop(it);};}   /* (as the destination, or as a stop when adding one) */
   this.ov.querySelector('.cancel').onclick=()=>{if(count){count=this.allItems?this.allItems.length:count;this.ov.innerHTML='<div><b>'+count+' \u00d7 \u201c'+TN.esc(q)+'\u201d</b><br><small>Tap a pin to choose</small></div><button class="cancel">Close</button>';
       this.ov.querySelector('.cancel').onclick=()=>{this.clearPins();this.ov.style.display='none';this.api.setFollow(true);};}
     else{this.clearPins();this.ov.style.display='none';this.api.setFollow(true);}};
@@ -601,7 +709,7 @@ TN.Nav.prototype.fetchRouteFree=async function(from,to){
   return j.routes[0];
 };
 TN.Nav.prototype.plan=async function(reroute){
-  const from=this.here(),to=TN.routeTo(this.dest);
+  const car=this.api.getCar&&this.api.getCar(),from=this.planFrom&&!this.active&&!(car&&car.x!=null)?this.planFrom:this.here(),to=TN.routeTo(this.dest);
   if(!reroute){this.ov.style.display='flex';this.ov.innerHTML='<div>Calculating the route\u2026</div>';}
   /* a new route (not a reroute, no stops): ask for the other good ways too, so Rocco can compare them */
   this.alts=null;this.wantAlts=!reroute&&!(this.stops&&this.stops.length);if(!reroute){this.altSaid=false;this.usualDone=false;}
@@ -1637,14 +1745,16 @@ TN.Nav.prototype.overview=function(){
     const midLat=(a[1]+b[1])/2,mx=(b[0]-a[0])*111320*Math.cos(midLat*Math.PI/180),my=(b[1]-a[1])*111320;
     const mpp=Math.max(mx/W,my/H,0.5);
     let z=Math.log2(156543.03*Math.cos(midLat*Math.PI/180)/mpp)-1;
-    z=Math.max(10,Math.min(18,z-0.15));
+    z=Math.max(R.L>60000?7:10,Math.min(18,z-0.15));   /* (Dec 23: a long trip fits too, out to zoom 7) */
     /* (clear the following camera's large top margin first, or the route is squeezed into a small strip) */
     api.map.easeTo({center:[(a[0]+b[0])/2,(a[1]+b[1])/2],zoom:z,pitch:0,bearing:0,padding:{top:0,bottom:0,left:0,right:0},offset:side?[side/2,10]:[0,-30],duration:900});
   }catch(e){}
-  const arr=new Date(Date.now()+R.dur*1000);
+  /* (Dec 23) charging stops count in the trip's time and arrival; over an hour as "2 h 35" */
+  const chgMin=this.stops.reduce((t,p)=>t+(p.chg&&p.chg.min||0),0),tot=R.dur+chgMin*60,arr=new Date(Date.now()+tot*1000);
+  const hm=s2=>{const m=Math.max(1,Math.round(s2/60));return m<60?m+' min':Math.floor(m/60)+' h '+String(m%60).padStart(2,'0');};
   this.ov.style.display='flex';
-  this.ov.innerHTML='<div style="flex:1 1 260px;min-width:220px"><b>'+TN.esc(this.dest.name)+'</b><br><small>'+Math.max(1,Math.round(R.dur/60))+' min \u00b7 '+fmtDist(R.dist)+' \u00b7 arrive '+arr.toTimeString().slice(0,5)+(R.traffic?' \u00b7 live traffic':'')+(TN.avoidList().length?' \u00b7 avoiding '+TN.avoidList().map(x=>({toll:'tolls',motorway:'highways',ferry:'ferries',unpaved:'unpaved roads'})[x]).join(', '):'')+'</small>'+
-    (this.stops.length?this.tripList():'')+'</div><div class="btns"><button class="go">Go</button><button class="save">'+(this.isFav(this.dest)?TN.ICON('star',16,'#fcd34d'):TN.ICON('staro',16,'#fcd34d'))+' Save</button><button class="stop">+ Stop</button><button class="det">Details</button>'+(TN.tesla&&TN.tesla.connected()&&!(this.dest&&this.dest.fromTesla)?'<button class="tsend">'+TN.TESLA_T(16)+' Send to your Tesla</button>':'')+'<button class="cancel">Cancel</button></div>';
+  this.ov.innerHTML='<div style="flex:1 1 260px;min-width:220px"><b>'+TN.esc(this.dest.name)+'</b><br><small>'+hm(tot)+' \u00b7 '+fmtDist(R.dist)+' \u00b7 arrive '+arr.toTimeString().slice(0,5)+(chgMin?' \u00b7 incl. ~'+chgMin+' min charging':'')+(R.traffic?' \u00b7 live traffic':'')+(TN.avoidList().length?' \u00b7 avoiding '+TN.avoidList().map(x=>({toll:'tolls',motorway:'highways',ferry:'ferries',unpaved:'unpaved roads'})[x]).join(', '):'')+'</small>'+
+    (this.stops.length?this.tripList():'')+'</div><div class="btns"><button class="go">Go</button><button class="save">'+(this.isFav(this.dest)?TN.ICON('star',16,'#fcd34d'):TN.ICON('staro',16,'#fcd34d'))+' Save</button><button class="stop">+ Add Stop</button><button class="det">Details</button>'+(TN.tesla&&TN.tesla.connected()&&!(this.dest&&this.dest.fromTesla)?'<button class="tsend">'+TN.TESLA_T(16)+' Send to your Tesla</button>':'')+'<button class="cancel">Cancel</button></div>';
   this.ov.querySelector('.go').onclick=()=>this.go();
   try{this.bizCard(R);}catch(e){}
   this.ov.querySelector('.save').onclick=ev=>{ev.stopPropagation();this.saveMenu(ev.currentTarget);};
@@ -1663,6 +1773,7 @@ TN.Nav.prototype.overview=function(){
   {const ts=this.ov.querySelector('.tsend');if(ts) ts.onclick=async ev=>{ev.stopPropagation();ts.disabled=true;const r=await TN.tesla.send(this.dest,this);ts.disabled=false;
     this.note('tesla send',{ok:!!(r&&r.ok),why:r&&r.why,detail:r&&r.detail?String(r.detail).slice(0,120):undefined},true);};}
   {const bt=this.ov.querySelector('.btns'),rl=this.roccoHtml();if(bt&&rl) bt.insertAdjacentHTML('beforebegin',rl);}
+  try{this.chgOffer(R);}catch(e){console.warn('chg',e);}   /* (Dec 23: over 180 km, a charging stop near the middle) */
   this.showAlts();
   try{if(this.wx&&this.wx.rt===this.curRt) this.wxStrip();}catch(e){}
   if(TN.bridges) TN.bridges.checkRoute(this).catch(()=>{});   /* (a slow or partly closed bridge on the route: Rocco says so) */
@@ -1720,10 +1831,10 @@ TN.Nav.prototype.saveMenu=function(btn){
   setTimeout(()=>{const off=e=>{if(!m.contains(e.target)){m.remove();document.removeEventListener('pointerdown',off,true);}};document.addEventListener('pointerdown',off,true);},0);
 };
 /* the trip in order: stops numbered 1, 2, 3..., the destination last; arrows to reorder, x to remove */
-TN.Nav.prototype.tripList=function(){
+TN.Nav.prototype.tripList=function(){this.chgCss();
   const all=this.stops.concat([this.dest]),n=all.length;
   return '<div class="trip">'+all.map((p,i)=>'<div class="row"><span class="num'+(i===n-1?' fin':'')+'">'+(i===n-1?TN.ICON('flag',18,'#ffffff'):(i+1))+'</span>'+
-    '<span class="nm">'+TN.esc(p.name)+'</span>'+
+    '<span class="nm">'+(p.charger?'\u26a1 ':'')+TN.esc(p.name)+'</span>'+(p.chg&&p.chg.min?'<span class="ck">~'+p.chg.min+' min</span>':'')+
     '<button data-a="up" data-i="'+i+'"'+(i===0?' disabled':'')+'>'+TN.ICON('straight',16,'currentColor')+'</button><button data-a="down" data-i="'+i+'"'+(i===n-1?' disabled':'')+'><span style="display:block;transform:rotate(180deg)">'+TN.ICON('straight',16,'currentColor')+'</span></button>'+
     (n>1?'<button data-a="del" data-i="'+i+'">'+TN.ICON('x',16,'#ff8a80')+'</button>':'')+'</div>').join('')+'</div>';
 };
@@ -1741,7 +1852,7 @@ TN.Nav.prototype.tripButtons=function(box,driving){
   });
 };
 /* while driving: tap the arrival time in the top bar to see and rearrange the stops */
-TN.Nav.prototype.tripPanelHtml=function(){return '<b>Your trip</b>'+this.tripList()+'<div class="btns"><button class="stop">+ Stop</button><button class="cancel">Close</button></div>';};
+TN.Nav.prototype.tripPanelHtml=function(){this.chgCss();return '<b>Your trip</b>'+this.tripList()+'<div class="btns"><button class="stop">+ Add Stop</button><button class="cancel">Close</button></div>';};
 TN.Nav.prototype.openTrip=function(){
   if(!this.active) return;const box=this.ov;box.style.display='flex';box.classList.add('tripbox');
   box.innerHTML=this.tripPanelHtml();this.tripButtons(box,true);

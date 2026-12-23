@@ -100,6 +100,7 @@ TN.Settings.prototype.apply=function(k){
       if(!this.themeT) this.themeT=setInterval(()=>{const th=TN.proTheme();if(th==='tesla'||th!==TN._themeKey) TN.applyTheme(th,nt());},4000);}
     if((k==='chargers'||k==='fastdc'||k==='chgKw')&&TN.chargers){TN.chargers.clear();TN.chargers.draw(true);}
     if(k==='chgKw'&&m.chg3d&&m.chg3d.clear){m.chg3d.clear();m.chg3d.t=0;}
+    if(k==='chgKw'&&TN.nav&&TN.nav.route&&!TN.nav.active&&TN.nav.chgOffer){try{TN.nav.chgOffer(TN.nav.route);}catch(e){}}   /* (the trip's charging stop suggestion again) */
     if((k==='carModel'||k==='carColor')&&TN.carLook) TN.carLook();
     if(k==='record'){for(const id of ['rec','trips']){const b=document.getElementById(id);if(b) b.style.display=s.record?'':'none';}}
     if(k==='glass') document.body.classList.toggle('tn-glass',!!s.glass);   /* (see-through panels) */
@@ -171,7 +172,7 @@ TN.Settings.prototype.build=function(){
        seg('units','Units','Speed, distances and spoken turns',[['km','km'],['mi','mi']])+
        '<div class="h">MAP</div>'+tog('traffic','Live traffic','Traffic colours when browsing the map')+tog('chargers','Superchargers','Tap one for its stalls and to go there')+
        tog('fastdc','Other fast chargers','FLO, Circuit électrique, Electrify Canada… (adapter needed)')+
-       seg('chgKw','Charger filter','150 kW+: only the fastest, for road trips',[['all','All'],['150','150 kW+']])+
+       seg('chgKw','EV charger filter','On the map and for the charging stop on long trips',[['all','All fast'],['150','150 kW+ only']])+
        tog('smoothTurn','Smooth map turning','In turns the map turns gently after the car (off: it turns with the car, like Tesla)')+tog('zoombtns','Zoom buttons','Pinching the map works too')},
     {id:'look',t:'3D World & Seasons',
      html:()=>'<div class="h">THE CITY</div>'+tog('buildings','Detailed buildings')+tog('trees','Trees')+tog('rem','REM trains & labels')+tog('fuel','Gas stations','Simple 3D canopies, as landmarks')+

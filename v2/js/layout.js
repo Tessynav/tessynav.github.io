@@ -489,7 +489,8 @@ TN.DropPin=function(o){
     '#tn-drop .ac{display:flex;gap:8px;margin-top:12px}#tn-drop .ac button{flex:1;height:46px;border-radius:23px;border:0;font:600 15px system-ui,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;padding:0 10px}'+
     '#tn-drop .ac .go{flex:1.35;background:#2f6fe4;color:#fff;box-shadow:0 4px 12px rgba(47,111,228,.4)}#tn-drop .ac .rp,#tn-drop .ac .sv{background:rgba(127,140,160,.18);color:var(--tn-text)}'+
     '#tn-drop .ac .sv.ok{background:rgba(250,204,21,.2);color:#facc15}#tn-drop .ac button:active,#tn-drop .x:active{transform:scale(.96)}'+
-    '#tn-drop.dock{left:12px!important;right:12px;width:auto;top:auto!important}';
+    '#tn-drop.dock{left:12px!important;right:12px;width:auto;top:auto!important}'+
+    '#tn-drop.stopmode .ac .go{flex:1.6;background:#0ea5e9;box-shadow:0 4px 12px rgba(14,165,233,.4)}#tn-drop.stopmode .ac .go svg{display:none}#tn-drop.stopmode .ac .go span::before{content:"+ "}';
   document.head.appendChild(st);
   const c=this.card=document.createElement('div');c.id='tn-drop';
   c.innerHTML='<button class="x" aria-label="Close">\u00d7</button><div class="hd"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z" fill="#e53935"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></svg></div>'+
@@ -508,14 +509,17 @@ TN.DropPin=function(o){
 /* may a tap drop a pin right now? (not while driving a route, nor over the route overview, search results or the report menu) */
 TN.DropPin.prototype.allowed=function(){
   const N=TN.nav,B=document.body;if(TN.ORBIT||B.classList.contains('tn-reporting')||B.classList.contains('tn-intro')) return false;
-  if(N){if(N.active) return false;if(N.ov&&N.ov.style.display!=='none'&&N.ov.style.display!=='') return false;if(N.res&&N.res.style.display!=='none'&&N.res.style.display!=='') return false;if(N.pins&&N.pins.length) return false;}
+  /* (Dec 23) over a planned route's overview a pin may drop: its card adds it as a stop */
+  if(N){if(N.active) return false;if(N.ov&&N.ov.style.display!=='none'&&N.ov.style.display!==''&&!TN.DropPin.overRoute()) return false;if(N.res&&N.res.style.display!=='none'&&N.res.style.display!=='') return false;if(N.pins&&N.pins.length) return false;}
   return true;
 };
+TN.DropPin.overRoute=function(){const N=TN.nav;return !!(N&&N.route&&N.dest&&!N.active&&!N.addingStop&&N.ov&&N.ov.querySelector('.btns .stop')&&N.ov.querySelector('.btns .go'));};
 /* a tap at map point (px,py) */
 TN.DropPin.prototype.tap=function(px,py){
   /* (Dec 23) a licence plate reader's pole or badge: its card instead of a pin (also while driving a route) */
   try{if(TN.alpr&&TN.alpr.tap(px,py)) return true;}catch(e){}
   if(!this.allowed()) return false;
+  try{if(this.map.getLayer('tn-alts')&&this.map.queryRenderedFeatures([[px-8,py-8],[px+8,py+8]],{layers:['tn-alts']}).length) return false;}catch(e){}   /* (a tap on another way: that way, not a pin) */
   const S=this.scene;let p=null;try{p=S.pickAt(px,py);}catch(e){}
   if(!p){const ll=this.map.unproject([px,py]),q=TN.toLocal(ll.lng,ll.lat);p={x:q[0],y:0,z:q[1],bld:false};}
   /* a ground tap snaps onto the nearest street within 15 m */
@@ -535,6 +539,7 @@ TN.DropPin.prototype.show=function(lng,lat,p,poi){
   this.at={lng:lng,lat:lat,name:poi||'',street:'',city:''};
   try{this.scene.setPin(p);}catch(e){}
   const c=this.card;c.classList.add('on');
+  {const st=TN.DropPin.overRoute(),fr=TN.LANG==='fr';c.classList.toggle('stopmode',st);c.querySelector('.go span').textContent=st?(fr?'Ajouter comme arr\u00eat':'Add as stop'):(fr?'Naviguer':'Navigate');}
   c.querySelector('.nm').textContent=poi||'\u2026';
   const d=TN.nav&&TN.nav.here?TN.distLL(TN.nav.here(),[lng,lat]):null;
   c.querySelector('.ll').textContent=lat.toFixed(5)+', '+lng.toFixed(5)+(d!=null?' \u00b7 '+TN.fmtDist(d)+' away':'');
@@ -585,6 +590,7 @@ TN.DropPin.prototype.clear=function(){
 };
 TN.DropPin.prototype.navigate=function(){
   const it=this.item(),N=TN.nav;if(!it||!N) return;
+  if(TN.DropPin.overRoute()){this.clear();N.insertStop(it);return;}   /* (Dec 23: a route is planned: the pin becomes a stop on it) */
   this.clear();N.goNext=true;   /* (nav.js plan: Go as soon as the route is in, no overview to confirm) */
   N.pick(it);
 };
