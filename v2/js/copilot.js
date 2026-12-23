@@ -123,7 +123,7 @@ TN.Copilot.prototype.hideListening=function(){this.view=null;clearInterval(this.
 TN.Copilot.prototype.chime=function(){
   const V=TN.voice;if(!V||!V.on()||(TN.settings&&TN.settings.alertStyle)==='visual') return;
   try{V.ctx();const ac=V.ac;if(!ac) return;const t1=performance.now();
-    const play=()=>{if(performance.now()-t1>700) return;const t0=ac.currentTime+0.01,vol=0.26*Math.min(1.6,V.boost());this.chimed=(this.chimed||0)+1;
+    const play=()=>{if(performance.now()-t1>1500) return;const t0=ac.currentTime+0.01,vol=0.26*Math.min(1.6,V.boost());this.chimed=(this.chimed||0)+1;
       for(const [f,dt,len] of [[784,0,0.16],[1175,0.11,0.34]]) for(const [m,g] of [[1,1],[2,0.18]]){const o=ac.createOscillator(),e=ac.createGain();o.type='sine';o.frequency.value=f*m;
         e.gain.setValueAtTime(0.0001,t0+dt);e.gain.linearRampToValueAtTime(vol*g,t0+dt+0.012);e.gain.exponentialRampToValueAtTime(0.0008,t0+dt+len);o.connect(e);e.connect(ac.destination);o.start(t0+dt);o.stop(t0+dt+len+0.03);}};
     if(ac.state==='running') play();else ac.resume().then(play,()=>{});}catch(e){}
@@ -163,10 +163,11 @@ TN.COPILOT_WAIT=8000;   /* silence allowed after waking up */
 TN.Copilot.prototype.micTap=function(){if(this.mode==='cmd'){this.stopCmd(true);return;}this.listen();};
 TN.Copilot.prototype.listen=function(){
   if(!this.SR){this.nomic('unsupported');return false;}
-  this.close();this.wakeFail=null;this.blocked=false;this.fails=0;this.wakeUp('tap');return !!this.rec;
+  this.close();this.wakeFail=null;this.blocked=false;this.fails=0;this.onRoccoWakeUp('tap');return !!this.rec;
 };
-/* awake: the chime, the button, the card or pill; then 8 s of patience, again after each new word */
-TN.Copilot.prototype.wakeUp=function(how){
+/* awake, the same for a tap on the mic and for "Hey Rocco": the chime (inside the tap itself, so the browser lets it play), the button, the card
+   with the headphones (768 px and wider) or the pill; then 8 s of patience, again after each new word */
+TN.Copilot.prototype.onRoccoWakeUp=function(how){
   if(this.mode==='cmd') return;const now=Date.now(),fr=this.fr();
   this.mode='cmd';this.how=how;this.carry='';this.cur='';this.fin=false;this.t0=this.tq=now;this.level=0.9;this.speaking=false;if(how==='tap') this.from=0;
   this.btn&&this.btn.classList.add('on');this.chime();
@@ -229,8 +230,8 @@ TN.Copilot.prototype.heard=function(ev){
   if(!this.mode){
     /* waiting: each phrase as soon as it is heard (not only once final), its other guesses too, and across two pieces ("Hey" + "Rocco") */
     for(let i=Math.max(this.from,ev.resultIndex||0);i<R.length&&!this.mode;i++){
-      for(let a=0;a<Math.max(1,R[i].length||1);a++) if(R[i][a]&&C.wakeIn(R[i][a].transcript)){this.from=i;this.wakeUp('phrase');break;}
-      if(!this.mode&&i>this.from&&C.wakeIn(R[i-1][0].transcript.trim()+' '+R[i][0].transcript.trim())){this.from=i-1;this.wakeUp('phrase');}}
+      for(let a=0;a<Math.max(1,R[i].length||1);a++) if(R[i][a]&&C.wakeIn(R[i][a].transcript)){this.from=i;this.onRoccoWakeUp('phrase');break;}
+      if(!this.mode&&i>this.from&&C.wakeIn(R[i-1][0].transcript.trim()+' '+R[i][0].transcript.trim())){this.from=i-1;this.onRoccoWakeUp('phrase');}}
     if(!this.mode) return;}
   if(this.mode!=='cmd') return;
   let t=C.words(R,this.from);

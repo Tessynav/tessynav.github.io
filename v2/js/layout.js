@@ -108,9 +108,11 @@ TN.Layout=function(){
   /* the cards of the column (landscape) or of the stack (portrait) */
   'body.tn-l1:is(.tn-lcol,.tn-pcol) :is(#status,#tn-bar,#tn-search,#tn-mus){position:absolute!important;left:12px!important;right:auto!important;bottom:auto!important;min-width:0!important;box-sizing:border-box!important;margin:0!important;transform:none!important}'+
   'body.tn-l1.tn-lcol :is(#status,#tn-bar,#tn-search,#tn-mus){width:clamp(320px,40vw,340px)!important;max-width:340px!important}'+
-  'body.tn-l1.tn-pcol :is(#status,#tn-bar,#tn-search,#tn-mus){width:calc(100vw - 24px)!important;max-width:calc(100vw - 24px)!important}body.tn-l1.tn-pcol #status{width:auto!important;max-width:calc(100vw - 24px)!important}'+
+  'body.tn-l1.tn-pcol :is(#status,#tn-bar,#tn-search,#tn-mus){width:calc(100vw - 24px)!important;max-width:calc(100vw - 24px)!important}body.tn-l1.tn-pcol #status{width:auto!important;max-width:calc(100vw - 86px)!important;white-space:normal}'+   /* (Dec 23: clear of the round settings button; a long message takes a second line) */
+  /* (Dec 23) the search box under the status box even before the first stacking (both had the same place); stackCards() then sets the exact one */
+  'body.tn-l1:is(.tn-lcol,.tn-pcol):not(.tn-routing) #tn-search{top:68px!important}'+
   'body.tn-l1:is(.tn-lcol,.tn-pcol) #status{border-radius:16px!important;padding:11px 16px!important;font-size:17px!important;background:'+P+'!important;box-shadow:0 2px 10px rgba(0,0,0,.25)}'+
-  'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-search{border-radius:16px!important;height:54px;box-shadow:0 2px 10px rgba(0,0,0,.25)}body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-search input{font-size:17px}'+
+  'body.tn-l1.tn-pcol #status{font-size:15px!important}body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-search{border-radius:16px!important;height:54px;box-shadow:0 2px 10px rgba(0,0,0,.25)}body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-search input{font-size:17px}'+
   'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-res{left:12px!important;right:auto!important;max-height:calc(100vh - 230px)!important}body.tn-l1.tn-lcol #tn-res{width:clamp(320px,40vw,340px)!important}body.tn-l1.tn-pcol #tn-res{width:calc(100vw - 24px)!important}'+
   'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-bar{border-radius:16px!important;box-shadow:0 2px 10px rgba(0,0,0,.25)}'+
   'body.tn-l1:is(.tn-lcol,.tn-pcol) #tn-mus{height:auto!important;padding:8px 12px!important;border-radius:16px!important;background:'+P+'!important;border:1px solid rgba(255,255,255,.12)!important;box-shadow:0 2px 10px rgba(0,0,0,.25)!important;color:var(--tn-text)!important}'+
@@ -148,6 +150,7 @@ TN.Layout=function(){
 TN.Layout.COL=[['tn-viewbtn',''],['tn-compass',''],['btn','Me'],['tn-mute',''],['tn-report','Alert'],['tn-fbbtn',''],['tn-mic','Voice'],['tn-end','']];
 TN.Layout.prototype.tick=function(){
   if(!this.on) return;
+  this.watchCards();
   const wide=innerWidth>=760;
   const mm=q=>!!(window.matchMedia&&matchMedia(q).matches),land=mm('(orientation:landscape)'),
     col=land&&innerWidth>=560,lwide=col&&innerWidth>=768,pcol=!land&&innerWidth<760;
@@ -219,10 +222,7 @@ TN.Layout.prototype.tick=function(){
     b.classList.add('tn-incol');if(lbl) b.setAttribute('data-lbl',lbl);putc(b,id==='tn-end'?6:0,22);n++;}
   /* (Dec 20) the driver-side column (landscape) or the stack (portrait phone): each card under the one before it, 10 px apart */
   try{const k=window.TN_UIK||1,ids=['status','tn-bar','tn-search','tn-mus'],S=['left','top','right','bottom','width','max-width'],B=document.body;
-    if(col||pcol){let yy=pcol?12:12;
-      for(const id of ids){const e=document.getElementById(id);if(!e) continue;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden') continue;
-        e.style.setProperty('top',yy+'px','important');const h=e.getBoundingClientRect().height/k;if(h) yy+=h+10;
-        if(id==='tn-search'){const rs=document.getElementById('tn-res');if(rs) rs.style.setProperty('top',(yy-10+6)+'px','important');}}
+    if(col||pcol){const yy=this.stackCards();
       if(pcol){   /* Record / Trips under the last card (not while navigating: they keep their own place then) */
         const rc=document.getElementById('rec'),tp=document.getElementById('trips');
         for(const e of [rc,tp]){if(!e) continue;if(B.classList.contains('tn-routing')) e.style.removeProperty('top');else e.style.setProperty('top',yy+'px','important');}}
@@ -245,6 +245,20 @@ TN.Layout.prototype.tick=function(){
   this.rcol.style.display='none';   /* (v22: round buttons, no panel behind them) */
   try{this.radarPos();}catch(e){}
   this.bbar.style.display=wide?'block':'none';
+};
+/* (Dec 23) the cards at the top left, each under the one before it, 10 px apart; gives the next free place. Also run at once when one of them
+   appears, goes or changes height (watchCards): with the 0.7 s tick alone, "GPS unavailable" lay over the search box for a moment when a route closed */
+TN.Layout.prototype.stackCards=function(){
+  const k=window.TN_UIK||1;let yy=12;
+  for(const id of ['status','tn-bar','tn-search','tn-mus']){const e=document.getElementById(id);if(!e) continue;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden') continue;
+    e.style.setProperty('top',yy+'px','important');const h=e.getBoundingClientRect().height/k;if(h) yy+=h+10;
+    if(id==='tn-search'){const rs=document.getElementById('tn-res');if(rs) rs.style.setProperty('top',(yy-10+6)+'px','important');}}
+  return yy;
+};
+TN.Layout.prototype.watchCards=function(){
+  if(!this.cardRO){if(!window.ResizeObserver) return;
+    this.seen=new Set();this.cardRO=new ResizeObserver(()=>{const c=document.body.classList;try{if(this.on&&(c.contains('tn-lcol')||c.contains('tn-pcol'))) this.stackCards();}catch(e){}});}
+  for(const id of ['status','tn-bar','tn-search','tn-mus']){const e=document.getElementById(id);if(e&&!this.seen.has(e)){this.seen.add(e);this.cardRO.observe(e);}}
 };
 TN.Layout.prototype.quickFill=function(){
   const nv=TN.nav,tr=x=>TN.tr?TN.tr(x):x;let h='';
