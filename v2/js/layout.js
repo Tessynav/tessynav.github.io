@@ -439,3 +439,136 @@ TN.Layout.prototype.radarPos=function(){
   const r=el?el.getBoundingClientRect():null;
   p.style.left=(r?r.left/k:16)+'px';p.style.top=(r?r.bottom/k+12:76)+'px';
 };
+
+/* ---------- (Dec 22) the dropped pin: tap anywhere on the map, like CoDriver or Apple Maps ----------
+   A tap (not a drag, not on a button) drops a 3D pin (scene.js buildPin) where it lands: on the roof of the building you tapped, or on
+   the ground, snapped to the nearest street within 15 m. A card floats above the pin (on phones, under 760 px, it docks above the
+   bottom of the screen so it never covers the car or the search bar): "Dropped pin", the place's name (a map label right there, then
+   the street from a reverse lookup), the coordinates and the distance, and three actions: Navigate (the route is worked out and
+   turn-by-turn starts at once), Report here (the report menu, for that spot) and Save (into your favorites, so it shows in search).
+   Tapping elsewhere moves the pin there smoothly; the x, Escape or starting a route clears it. Not while driving a route. */
+TN.DropPin=function(o){
+  this.map=o.map;this.scene=o.scene;this.net=o.net;this.at=null;this.n=0;
+  const st=document.createElement('style');st.id='tn-dropcss';
+  st.textContent=
+    '#tn-drop{position:absolute;z-index:30;width:340px;box-sizing:border-box;padding:14px 14px 12px 16px;border-radius:20px;background:rgb(var(--tn-panel-rgb) / .97);color:var(--tn-text);'+
+      'font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;box-shadow:0 10px 30px rgba(0,0,0,.35),0 1px 0 rgba(255,255,255,.06) inset;display:none;pointer-events:auto}'+
+    '#tn-drop.on{display:block;animation:tndrop .22s ease-out}#tn-drop.glide{transition:left .3s ease,top .3s ease}'+
+    '@keyframes tndrop{from{opacity:0;transform:translateY(8px) scale(.97)}to{opacity:1;transform:none}}'+
+    '#tn-drop::after{content:"";position:absolute;left:var(--ax,50%);bottom:-8px;width:16px;height:16px;margin-left:-8px;background:inherit;transform:rotate(45deg);border-radius:0 0 4px 0;box-shadow:4px 4px 8px rgba(0,0,0,.18)}'+
+    '#tn-drop.below::after{bottom:auto;top:-8px;border-radius:4px 0 0 0;box-shadow:none}#tn-drop.dock::after{display:none}'+
+    '#tn-drop .hd{display:flex;align-items:flex-start;gap:10px;padding-right:34px;min-height:44px}'+
+    '#tn-drop .ic{flex:none;width:36px;height:36px;border-radius:50%;background:rgba(229,57,53,.16);display:flex;align-items:center;justify-content:center}'+
+    '#tn-drop .tt{min-width:0}#tn-drop b{display:block;font-size:17px;line-height:1.2}#tn-drop .nm{display:block;font-size:14px;color:var(--tn-text);opacity:.92;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px}'+
+    '#tn-drop small{display:block;font-size:12.5px;color:var(--tn-sub);margin-top:3px;font-variant-numeric:tabular-nums}'+
+    '#tn-drop .x{position:absolute;right:10px;top:10px;width:34px;height:34px;border-radius:50%;border:0;background:rgba(127,140,160,.18);color:var(--tn-text);font:400 22px/34px system-ui;cursor:pointer;padding:0}'+
+    '#tn-drop .ac{display:flex;gap:8px;margin-top:12px}#tn-drop .ac button{flex:1;height:46px;border-radius:23px;border:0;font:600 15px system-ui,sans-serif;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;padding:0 10px}'+
+    '#tn-drop .ac .go{flex:1.35;background:#2f6fe4;color:#fff;box-shadow:0 4px 12px rgba(47,111,228,.4)}#tn-drop .ac .rp,#tn-drop .ac .sv{background:rgba(127,140,160,.18);color:var(--tn-text)}'+
+    '#tn-drop .ac .sv.ok{background:rgba(250,204,21,.2);color:#facc15}#tn-drop .ac button:active,#tn-drop .x:active{transform:scale(.96)}'+
+    '#tn-drop.dock{left:12px!important;right:12px;width:auto;top:auto!important}';
+  document.head.appendChild(st);
+  const c=this.card=document.createElement('div');c.id='tn-drop';
+  c.innerHTML='<button class="x" aria-label="Close">\u00d7</button><div class="hd"><div class="ic"><svg width="20" height="20" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 5 7 13 7 13s7-8 7-13a7 7 0 0 0-7-7z" fill="#e53935"/><circle cx="12" cy="9" r="2.6" fill="#fff"/></svg></div>'+
+    '<div class="tt"><b>Dropped pin</b><span class="nm"></span><small class="ll"></small></div></div>'+
+    '<div class="ac"><button class="go"><svg width="18" height="18" viewBox="0 0 24 24"><path d="M3 11l18-8-8 18-2-8z" fill="#fff"/></svg><span>Navigate</span></button><button class="rp"><span>Report here</span></button><button class="sv"><span>Save</span></button></div>';
+  document.body.appendChild(c);
+  for(const ev of ['mousedown','touchstart','click','dblclick','wheel']) c.addEventListener(ev,e=>e.stopPropagation(),{passive:true});
+  c.querySelector('.x').onclick=()=>this.clear();
+  c.querySelector('.go').onclick=()=>this.navigate();
+  c.querySelector('.rp').onclick=()=>this.report();
+  c.querySelector('.sv').onclick=()=>this.save();
+  this.map.on('render',()=>{if(this.at) this.place();});   /* (after each frame, so it follows the pin exactly as the 3D draws it) */
+  window.addEventListener('resize',()=>this.place());
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&this.at) this.clear();});
+};
+/* may a tap drop a pin right now? (not while driving a route, nor over the route overview, search results or the report menu) */
+TN.DropPin.prototype.allowed=function(){
+  const N=TN.nav,B=document.body;if(TN.ORBIT||B.classList.contains('tn-reporting')||B.classList.contains('tn-intro')) return false;
+  if(N){if(N.active) return false;if(N.ov&&N.ov.style.display!=='none'&&N.ov.style.display!=='') return false;if(N.res&&N.res.style.display!=='none'&&N.res.style.display!=='') return false;if(N.pins&&N.pins.length) return false;}
+  return true;
+};
+/* a tap at map point (px,py) */
+TN.DropPin.prototype.tap=function(px,py){
+  if(!this.allowed()) return false;
+  const S=this.scene;let p=null;try{p=S.pickAt(px,py);}catch(e){}
+  if(!p){const ll=this.map.unproject([px,py]),q=TN.toLocal(ll.lng,ll.lat);p={x:q[0],y:0,z:q[1],bld:false};}
+  /* a ground tap snaps onto the nearest street within 15 m */
+  if(!p.bld&&this.net&&this.net.near){let best=null;
+    for(const [ox,oz] of [[0,0],[15,15],[-15,15],[15,-15],[-15,-15]]) this.net.near(p.x+ox,p.z+oz,15,(w,i)=>{
+      const a=w.pts[i],b=w.pts[i+1],ex=b[0]-a[0],ez=b[1]-a[1],l2=ex*ex+ez*ez||1,f=Math.max(0,Math.min(1,((p.x-a[0])*ex+(p.z-a[1])*ez)/l2)),x=a[0]+ex*f,z=a[1]+ez*f,d=Math.hypot(x-p.x,z-p.z);
+      if(d<=15&&(!best||d<best.d)) best={x:x,z:z,d:d};});
+    if(best){p.x=best.x;p.z=best.z;p.road=true;}}
+  const ll=TN.fromLocal(p.x,p.z);
+  /* a name right there: a map label within 24 px of the tap */
+  let poi='';try{const fs=this.map.queryRenderedFeatures([[px-24,py-24],[px+24,py+24]]);for(const f of fs){const pr=f.properties||{},nm=pr['name:en']||pr.name;if(nm&&f.layer&&f.layer.type==='symbol'&&!/road|street|highway|transport|water|place/.test(f.layer.id)){poi=nm;break;}}}catch(e){}
+  this.show(ll[0],ll[1],p,poi);return true;
+};
+TN.DropPin.prototype.show=function(lng,lat,p,poi){
+  const moved=!!this.at,my=++this.n;
+  if(!p){const q=TN.toLocal(lng,lat);p={x:q[0],y:0,z:q[1]};}
+  this.at={lng:lng,lat:lat,name:poi||'',street:'',city:''};
+  try{this.scene.setPin(p);}catch(e){}
+  const c=this.card;c.classList.add('on');
+  c.querySelector('.nm').textContent=poi||'\u2026';
+  const d=TN.nav&&TN.nav.here?TN.distLL(TN.nav.here(),[lng,lat]):null;
+  c.querySelector('.ll').textContent=lat.toFixed(5)+', '+lng.toFixed(5)+(d!=null?' \u00b7 '+(d<1000?Math.round(d/10)*10+' m':(d/1000).toFixed(d<10000?1:0)+' km')+' away':'');
+  this.syncSave();
+  if(moved){c.classList.add('glide');clearTimeout(this.gt);this.gt=setTimeout(()=>c.classList.remove('glide'),320);}
+  this.place();
+  /* the street (and a name if the map had none) from a reverse lookup */
+  fetch('https://photon.komoot.io/reverse?lat='+lat.toFixed(6)+'&lon='+lng.toFixed(6)+'&lang=en').then(r=>r.ok?r.json():null).then(j=>{
+    if(my!==this.n||!this.at||!j) return;const pr=(j.features&&j.features[0]&&j.features[0].properties)||{};
+    const street=[pr.housenumber,pr.street].filter(Boolean).join(' ');this.at.street=street;this.at.city=pr.city||'';
+    if(!this.at.name&&pr.name&&pr.name!==pr.street) this.at.name=pr.name;
+    c.querySelector('.nm').textContent=[this.at.name,street].filter(Boolean).join(' \u00b7 ')||pr.city||'Unnamed spot';this.syncSave();
+  }).catch(()=>{if(my===this.n&&!this.at.name) c.querySelector('.nm').textContent='Unnamed spot';});
+};
+/* above the pin (below it if there is no room up top); docked at the bottom on phones */
+TN.DropPin.prototype.place=function(){
+  if(!this.at) return;const c=this.card,k=window.TN_UIK||1,W=window.innerWidth,H=window.innerHeight;
+  if(W<760){if(!c.classList.contains('dock')){c.classList.add('dock');c.classList.remove('below');c.style.left='';c.style.top='';c.style.bottom=(118/k)+'px';this.unhide();this.hideUnder();}return;}
+  if(c.classList.contains('dock')){c.classList.remove('dock');c.style.bottom='';this.unhide();}
+  /* the top of the pin's head as the 3D draws it (it may stand on a roof), else the spot on the ground */
+  let pt=null;try{pt=this.scene.pinScreen();}catch(e){}
+  const lift=pt?0:64;if(!pt) pt=this.map.project([this.at.lng,this.at.lat]);
+  const cw=c.offsetWidth*k||340*k,ch=c.offsetHeight*k||150*k;
+  let left=pt.x-cw/2,top=pt.y-lift-ch-14,below=false;
+  if(top<96){top=pt.y+(lift?22:70);below=true;}
+  top=Math.max(80,Math.min(H-100-ch,top));left=Math.max(12,Math.min(W-cw-84,left));
+  c.classList.toggle('below',below);
+  c.style.setProperty('--ax',Math.max(22,Math.min(cw/k-22,(pt.x-left)/k))+'px');
+  c.style.left=(left/k)+'px';c.style.top=(top/k)+'px';
+};
+/* docked on a phone: the map buttons it would half cover are hidden while it is open (like a sheet in Apple Maps), and come back after */
+TN.DropPin.prototype.hideUnder=function(){
+  const r=this.card.getBoundingClientRect();this.hid=this.hid||[];
+  for(const e of document.body.children){if(e===this.card||e.id==='map'||/^(SCRIPT|STYLE|TEMPLATE|LINK)$/.test(e.tagName)) continue;
+    const s=getComputedStyle(e);if(s.display==='none'||s.visibility==='hidden'||(s.position!=='absolute'&&s.position!=='fixed')) continue;
+    const q=e.getBoundingClientRect();if(q.width<4||q.height<4) continue;
+    if(q.left<r.right&&q.right>r.left&&q.top<r.bottom&&q.bottom>r.top){this.hid.push([e,e.style.visibility]);e.style.visibility='hidden';}}
+};
+TN.DropPin.prototype.unhide=function(){if(this.hid) for(const [e,v] of this.hid) e.style.visibility=v;this.hid=[];};
+TN.DropPin.prototype.item=function(){const a=this.at;if(!a) return null;
+  const name=a.name||a.street||'Dropped pin',sub=[a.name?a.street:'',a.city].filter(Boolean).join(' \u00b7 ')||(a.lat.toFixed(5)+', '+a.lng.toFixed(5));
+  return {name:name,sub:sub,lng:a.lng,lat:a.lat};};
+TN.DropPin.prototype.syncSave=function(){const N=TN.nav,b=this.card.querySelector('.sv'),f=!!(N&&this.at&&N.isFav&&N.isFav(this.at));
+  b.classList.toggle('ok',f);b.querySelector('span').textContent=f?'Saved':'Save';};
+TN.DropPin.prototype.clear=function(){
+  if(!this.at&&!this.card.classList.contains('on')) return;
+  this.at=null;this.n++;this.card.classList.remove('on','glide','below','dock');this.unhide();try{this.scene.setPin(null);}catch(e){}
+};
+TN.DropPin.prototype.navigate=function(){
+  const it=this.item(),N=TN.nav;if(!it||!N) return;
+  this.clear();N.goNext=true;   /* (nav.js plan: Go as soon as the route is in, no overview to confirm) */
+  N.pick(it);
+};
+TN.DropPin.prototype.report=function(){
+  const a=this.at,I=TN.incidentsObj;if(!a||!I) return;const at={lng:a.lng,lat:a.lat};
+  this.clear();I.openReport(at);
+};
+TN.DropPin.prototype.save=function(){
+  const N=TN.nav,it=this.item();if(!N||!it) return;
+  if(N.isFav(it)){N.places.favs=N.places.favs.filter(f=>!(Math.abs(f.lat-it.lat)<1e-5&&Math.abs(f.lng-it.lng)<1e-5));N.savePlaces();N.toast(it.name+' removed from favorites');}
+  else{N.places.favs.unshift(N.slim(it));N.places.favs=N.places.favs.slice(0,20);N.savePlaces();N.toast(it.name+' added to favorites');}
+  this.syncSave();
+};

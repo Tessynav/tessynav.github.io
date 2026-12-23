@@ -277,6 +277,7 @@ TN.Nav.prototype.search=async function(q){
 };
 TN.Nav.prototype.qn=0;
 TN.Nav.prototype.pick=async function(it){
+  if(TN.dropPin&&!this.setting) TN.dropPin.clear();   /* (Dec 22: a route to somewhere: the dropped pin and its card go) */
   this.closeSearch();this.input.value=it.name;
   if(it.lng==null&&it.mbid){
     try{const r=await fetch('https://api.mapbox.com/search/searchbox/v1/retrieve/'+encodeURIComponent(it.mbid)+'?session_token='+this.sess+'&access_token='+TN.MBX);
@@ -612,8 +613,10 @@ TN.Nav.prototype.plan=async function(reroute){
     try{this.noteRoute(rt);}catch(e){}
     try{const d=this.dest,to=TN.routeTo(d),C=rt.geometry.coordinates,e=C[C.length-1];
       this.note('route to',{name:d.name,place:[+d.lng.toFixed(5),+d.lat.toFixed(5)],to:[+to[0].toFixed(5),+to[1].toFixed(5)],end:[+e[0].toFixed(5),+e[1].toFixed(5)],km:+(rt.distance/1000).toFixed(2),reroute:!!reroute});}catch(e){}
-    if(!reroute) this.overview();
-  }catch(e){
+    if(!reroute){this.overview();
+      /* (Dec 22) Navigate on a dropped pin: turn-by-turn starts as soon as the route is in */
+      if(this.goNext){this.goNext=false;this.go();}}
+  }catch(e){if(!reroute) this.goNext=false;
     this.note('route failed',{reroute:!!reroute,err:String(e&&e.message||e)},true);
     if(!reroute){this.ov.innerHTML='<div>Could not find a route</div><button class="cancel">Close</button>';this.ov.querySelector('.cancel').onclick=()=>{this.ov.style.display='none';};}
   }
@@ -1732,7 +1735,7 @@ TN.Nav.prototype.junctionSvg=function(nx){
     '<path d="'+path+'" stroke="#2f8cff" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'+arrow+car+sign+rx2+'</svg>';
 };
 TN.Nav.prototype.go=function(){
-  this.clearAlts();
+  this.clearAlts();if(TN.dropPin) TN.dropPin.clear();
   /* while driving, the 3D line shows the route; the flat map line was only for the overview */
   try{for(const id of ['tn-route-casing','tn-route-line']) if(this.api.map.getLayer(id)) this.api.map.setLayoutProperty(id,'visibility','none');}catch(e){}
   this.ov.style.display='none';this.active=true;TN.navActive=true;{const self=this;TN.routeNear=(x,z)=>self.routeDist(x,z);}this.saidArrive=false;this.parkT=0;this.latGo=false;document.body.classList.add('tn-routing');

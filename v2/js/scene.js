@@ -38,10 +38,11 @@ TN.Scene.prototype.layer=function(){
       const matrix=arg&&arg.modelViewProjectionMatrix?arg.modelViewProjectionMatrix:arg;
       T.camera.projectionMatrix=new THREE.Matrix4().fromArray(matrix).multiply(T.model);
       try{
-        const inv=T.camera.projectionMatrix.clone().invert();
+        const inv=T.camera.projectionMatrix.clone().invert();S.camInv=inv;   /* (also for a tap on the map: see pickAt) */
         TN.CUTU.cutCam.value.set(0,0,-1).applyMatrix4(inv);
         S.updateSky(TN.CUTU.cutCam.value);
         try{S.sunTick();}catch(e){}
+        try{S.updatePin();}catch(e){if(!S.pinErr){S.pinErr=1;console.warn('pin',e);}}
         try{S.updateXmas();}catch(e){if(!S.xmasErr){S.xmasErr=1;console.warn('xmas',e);}}   /* (Christmas mode: the hat follows the setting at once, every drawn frame) */
         const c=S.car3d;
         if(c&&TN.LIFTCAR) TN.LIFTCAR.value.set(c.position.x,c.position.y,c.position.z);   /* (the blue line keeps off the car: nav.js liftPatch) */
@@ -475,6 +476,75 @@ TN.Scene.prototype.loadCar=async function(){
     this.addBrakeGlow(body);
     this.addSilhouette(body);
   }catch(e){console.warn('car model',e.message);}
+};
+/* ---------- (Dec 22) the dropped pin: tap anywhere on the map ----------
+   pickAt: what a tap at screen point (px,py) lands on, in the 3D world. A ray from the camera through that point: the first of our
+   buildings it hits (the pin then stands on that building's roof), otherwise the ground. The app then snaps a ground tap to the
+   nearest street within 15 m (app.js). Returns {x,y,z,bld} in local metres. */
+TN.Scene.prototype.pickAt=function(px,py){
+  const T=this.three,inv=this.camInv;if(!T||!inv) return null;
+  const cv=this.map.getCanvas(),W=cv.clientWidth||1,H=cv.clientHeight||1,nx=px/W*2-1,ny=1-py/H*2;
+  const a=new THREE.Vector3(nx,ny,-1).applyMatrix4(inv),b=new THREE.Vector3(nx,ny,1).applyMatrix4(inv);
+  const dir=b.clone().sub(a);if(dir.lengthSq()<1e-12) return null;dir.normalize();
+  /* the ground (y = 0) */
+  let g=null;if(Math.abs(dir.y)>1e-6){const t=-a.y/dir.y;if(t>0) g=a.clone().addScaledVector(dir,t);}
+  /* our buildings: the nearest hit before the ground */
+  const B=TN.buildings,rc=new THREE.Raycaster(a,dir,0,g?a.distanceTo(g)+1:1e5);let hit=null;
+  if(B&&B.cells) for(const e of B.cells.values()){const m=e&&e.mesh;if(!m||!m.visible) continue;
+    const hs=rc.intersectObject(m,false);if(hs.length&&(!hit||hs[0].distance<hit.distance)) hit=hs[0];}
+  if(hit){
+    /* stand on the roof: 0.6 m further into the building, then straight down from high above */
+    const p=hit.point.clone().addScaledVector(dir,0.6),down=new THREE.Raycaster(new THREE.Vector3(p.x,2000,p.z),new THREE.Vector3(0,-1,0),0,2100);
+    let top=hit.point.y;for(const e of B.cells.values()){const m=e&&e.mesh;if(!m||!m.visible) continue;const hs=down.intersectObject(m,false);if(hs.length) top=Math.max(top,hs[0].point.y);}
+    return {x:p.x,y:top,z:p.z,bld:true};}
+  return g?{x:g.x,y:0,z:g.z,bld:false}:null;
+};
+/* the pin itself: a glossy red head with a white band on a slim red point, standing on a soft blue pulse ring and a dark contact shadow.
+   It keeps the same size on screen (about 50 px tall) at any zoom, drops in with a little bounce, and glides when moved. */
+TN.Scene.prototype.buildPin=function(){
+  const g=new THREE.Group(),L=(c,o)=>new THREE.MeshLambertMaterial(Object.assign({color:c},o||{}));
+  const red=L(0xe53935,{emissive:0x5a0b0b}),white=L(0xffffff,{emissive:0x555555}),blue=new THREE.MeshBasicMaterial({color:0x3b82f6,transparent:true,opacity:0.55,depthWrite:false,side:THREE.DoubleSide});
+  const head=new THREE.Mesh(new THREE.SphereGeometry(1,24,18),red);head.position.y=3.3;
+  const band=new THREE.Mesh(new THREE.TorusGeometry(0.62,0.16,10,28),white);band.position.y=3.3;band.rotation.x=Math.PI/2;
+  const dot=new THREE.Mesh(new THREE.SphereGeometry(0.36,16,12),white);dot.position.y=4.25;
+  const tip=new THREE.Mesh(new THREE.ConeGeometry(0.62,2.6,20,1,true),red);tip.position.y=1.45;tip.rotation.x=Math.PI;
+  const stem=new THREE.Group();stem.add(head,band,dot,tip);g.add(stem);
+  const ring=new THREE.Mesh(new THREE.RingGeometry(0.75,1.0,40),blue);ring.rotation.x=-Math.PI/2;ring.position.y=0.05;g.add(ring);
+  const sh=new THREE.Mesh(new THREE.CircleGeometry(0.55,24),new THREE.MeshBasicMaterial({color:0x0b1220,transparent:true,opacity:0.35,depthWrite:false}));sh.rotation.x=-Math.PI/2;sh.position.y=0.04;g.add(sh);
+  g.traverse(o=>{if(o.isMesh){o.renderOrder=60;o.frustumCulled=false;}});
+  g.visible=false;this.three.scene.add(g);
+  return {g:g,stem:stem,ring:ring,sh:sh,to:null,at:null,t0:0};
+};
+/* where the top of the pin's head is on the screen (map pixels), for its card; null if it is behind the camera */
+TN.Scene.prototype.pinScreen=function(){
+  const P=this.pin3d,T=this.three;if(!P||!P.to||!T) return null;
+  const v=new THREE.Vector4(P.to.x,P.to.y+4.6*(P.g.scale.x||1),P.to.z,1).applyMatrix4(T.camera.projectionMatrix);if(v.w<=0) return null;
+  const cv=this.map.getCanvas();return {x:(v.x/v.w+1)/2*cv.clientWidth,y:(1-v.y/v.w)/2*cv.clientHeight};
+};
+/* show the pin at local (x,y,z), or hide it (null) */
+TN.Scene.prototype.setPin=function(p){
+  if(!this.three) return;if(!this.pin3d) this.pin3d=this.buildPin();const P=this.pin3d;
+  if(!p){P.g.visible=false;P.to=null;P.at=null;return;}
+  const first=!P.g.visible||!P.at;P.to={x:p.x,y:p.y,z:p.z};
+  if(first){P.at={x:p.x,y:p.y,z:p.z};P.t0=performance.now();}
+  P.g.visible=true;try{this.map.triggerRepaint();}catch(e){}
+};
+TN.Scene.prototype.updatePin=function(){
+  const P=this.pin3d;if(!P||!P.g.visible||!P.to) return;
+  const now=performance.now(),dt=Math.min(0.1,(now-(P.tl||now))/1000);P.tl=now;
+  /* glide toward the new spot */
+  const k=1-Math.exp(-dt*12);let moving=false;
+  for(const c of ['x','y','z']){const d=P.to[c]-P.at[c];if(Math.abs(d)>0.01){P.at[c]+=d*k;moving=true;}else P.at[c]=P.to[c];}
+  /* the same size on screen: ~50 px tall (metres per pixel at this zoom and latitude) */
+  const m=this.map,lat=m.getCenter().lat,mpp=40075016.686*Math.cos(lat*Math.PI/180)/(512*Math.pow(2,m.getZoom()));
+  const sc=Math.max(0.35,Math.min(40,50*mpp/4.6));
+  /* drop in: falls from 3 pin heights with a small bounce (0.55 s), the ring pulses */
+  const u=Math.min(1,(now-P.t0)/550),fall=u<0.7?(1-u/0.7)*(1-u/0.7)*3:Math.sin((u-0.7)/0.3*Math.PI)*0.18;
+  P.g.position.set(P.at.x,P.at.y,P.at.z);P.g.scale.setScalar(sc);P.stem.position.y=fall*4.6;
+  const q=(now%1600)/1600;P.ring.scale.setScalar(1+q*1.6);P.ring.material.opacity=0.6*(1-q);
+  P.sh.material.opacity=0.35*(1-Math.min(1,fall/3));
+  /* every frame while it falls or glides; then about 16 times a second for the pulse (the map only redraws when asked) */
+  if(moving||u<1) m.triggerRepaint();else if(!P.rp) P.rp=setTimeout(()=>{P.rp=0;try{if(P.g.visible) m.triggerRepaint();}catch(e){}},60);
 };
 /* (Christmas mode) a small low-poly Santa hat on the roof, red with a white band and pom-pom, leaning back a little. It is part of the
    car's body (it leans with it) and only shown while Settings -> Christmas mode is on (see placeCar). */

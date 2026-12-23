@@ -34,6 +34,7 @@ const D={
   'Place':'Lieu','Quebec':'Québec','Search is not available right now':'La recherche n’est pas disponible pour le moment','Could not open that place':'Impossible d’ouvrir ce lieu',
   'Close':'Fermer','Add a stop on the way':'Ajouter un arrêt en chemin','Tap a pin to choose':'Touchez une épingle pour choisir','Tap a pin':'Touchez une épingle',
   'Go':'Y aller','Back':'Retour','Dropped pin':'Épingle','Save':'Enregistrer','☆ Save':'☆ Enregistrer','Set as Home':'Définir comme domicile','Set as Work':'Définir comme travail',
+  'Navigate':'Naviguer','Report here':'Signaler ici','Saved':'Enregistré','Unnamed spot':'Lieu sans nom',
   'Remove from favorites':'Retirer des favoris','Add to favorites':'Ajouter aux favoris','Your trip':'Votre trajet','Trip':'Trajet',
   /* route overview and guidance */
   'Calculating the route…':'Calcul de l’itinéraire…','Could not find a route':'Aucun itinéraire trouvé','End route':'Terminer','+ Stop':'+ Arrêt',

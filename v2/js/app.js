@@ -100,11 +100,17 @@ return qrcode;})();
   if(TN.ScreenDrops&&!TN.screenDrops){try{TN.screenDrops=new TN.ScreenDrops();}catch(e){}}   /* (drops on the screen when it rains or snows) */
   if(weather&&TN.settings&&TN.settings.weather===false) weather.setOn(false);
   if(settings) settings.m.weather=weather;
-  /* long-press anywhere on the map: drop a pin there (then Go) */
+  /* (Dec 22) tap anywhere on the map (a tap, not a drag, and on the map itself, not a button or a pin): a 3D dropped pin there
+     with its card (layout.js TN.DropPin); a long-press does the same */
+  const dropTap=(x,y)=>{try{if(!TN.DropPin) return false;if(!TN.dropPin) TN.dropPin=new TN.DropPin({map:map,scene:scene,net:net});return TN.dropPin.tap(x,y);}catch(e){console.warn('pin',e);return false;}};
+  {let tq=0;   /* (a double-tap zooms, it doesn't drop a pin: the drop waits 260 ms for a second tap) */
+   map.on('click',e=>{const t=e.originalEvent&&e.originalEvent.target;if(t&&t!==map.getCanvas()) return;const x=e.point.x,y=e.point.y;
+     if(tq){clearTimeout(tq);tq=0;return;}tq=setTimeout(()=>{tq=0;dropTap(x,y);},260);});
+   map.on('dblclick',()=>{if(tq){clearTimeout(tq);tq=0;}});}
   try{let lp=null;const cv=map.getCanvasContainer();
    const down=e=>{if(nav&&nav.active) return;const pt=e.touches?e.touches[0]:e;if(e.touches&&e.touches.length>1){lp&&clearTimeout(lp.t);lp=null;return;}
      const r=cv.getBoundingClientRect(),x=pt.clientX-r.left,y=pt.clientY-r.top;
-     lp&&clearTimeout(lp.t);lp={x:x,y:y,t:setTimeout(()=>{const ll=map.unproject([x,y]);if(nav) nav.dropAt(ll.lng,ll.lat);lp=null;},650)};};
+     lp&&clearTimeout(lp.t);lp={x:x,y:y,t:setTimeout(()=>{if(!dropTap(x,y)){const ll=map.unproject([x,y]);if(nav) nav.dropAt(ll.lng,ll.lat);}lp=null;},650)};};
    const move=e=>{if(!lp) return;const pt=e.touches?e.touches[0]:e,r=cv.getBoundingClientRect();if(Math.hypot(pt.clientX-r.left-lp.x,pt.clientY-r.top-lp.y)>12){clearTimeout(lp.t);lp=null;}};
    const up=()=>{if(lp){clearTimeout(lp.t);lp=null;}};
    cv.addEventListener('touchstart',down,{passive:true});cv.addEventListener('touchmove',move,{passive:true});cv.addEventListener('touchend',up);
