@@ -1,4 +1,5 @@
-/* MapKoon v2 — copilot.js (v6 Dec 24: where the car's browser can't use speech recognition (Tesla: "service-not-allowed"), Rocco records
+/* MapKoon v2 — copilot.js (v7 Dec 24: Rocco's AI gets 15 s to answer (a search-grounded answer takes longer than 8 s), and whatever
+   reply the service sends is the one on his card and said aloud, never swapped for a stock "I can't answer" line; v6 Dec 24: where the car's browser can't use speech recognition (Tesla: "service-not-allowed"), Rocco records
    what you say himself (the microphone and MediaRecorder, up to 5 s, "Done / Send" on his headphones card to finish early; the bars follow
    your voice) and rocco-ai turns it into words: a command still does the real thing on the car, anything else gets his answer card, out loud;
    where even the microphone is blocked, his card asks "Ask Rocco..." with one-tap Find Supercharger, Report Police, Report Pothole and
@@ -387,7 +388,7 @@ TN.Copilot.prototype.hear=async function(blob,type){
   try{if(navigator.onLine===false) throw new Error('offline');
     const r=await fetch(TN.ROCCO_AI,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',referrerPolicy:'origin',signal:c.signal,
       body:JSON.stringify({audioBase64:await this.b64(blob),mimeType:type,lang:fr?'fr':'en',context:this.context()})});
-    try{j=await r.json();}catch(e){}if(!r.ok||!j||typeof j!=='object') throw new Error('http '+r.status);}
+    try{j=await r.json();}catch(e){}if(!j||typeof j!=='object'||(!r.ok&&!TN.Copilot.reply(j))) throw new Error('http '+r.status);}
   catch(e){j=null;why=e&&e.name==='AbortError'?'slow':navigator.onLine===false?'offline':'failed';}
   clearTimeout(tm);if(id!==this.askN) return;   /* (closed, or another command since) */
   this.askC=null;if(this.mode==='run') this.mode=null;
@@ -398,7 +399,7 @@ TN.Copilot.prototype.hear=async function(blob,type){
 /* { transcript, reply }: a command in what was said is done right here (route, Supercharger, report, snow); anything else, Rocco's answer */
 TN.Copilot.prototype.heardAI=function(j){
   const fr=this.fr(),C=TN.Copilot,t=String(j.transcript||'').replace(/\s+/g,' ').trim().slice(0,400);
-  let a=String(j.reply||j.answer||'').replace(/[*_#`]+/g,'').replace(/\s+/g,' ').trim().slice(0,600);if(C.badReply(a)) a='';
+  const a=C.reply(j);
   this.note('voice heard',{said:t.slice(0,120)});
   const end=p=>{this.mode='run';return Promise.resolve(p).catch(e=>console.warn('copilot',e)).then(()=>{if(this.mode==='run') this.mode=null;});};
   if(t&&C.parse(t).intent){this.hideListening();return end(this.run(t));}
@@ -490,10 +491,12 @@ TN.Copilot.prototype.run=async function(said){
 };
 /* ---------- (v5) any other question: Rocco's AI ----------
    The question goes as text, with a line of context (the car's model, driving or parked, the units, how far the trip still is, and the last question and
-   answer), never the position, the destination or who is asking. One request at a time, 8 s at most; the map keeps running meanwhile. */
-TN.ROCCO_AI='https://rocco-ai.mznwattar.workers.dev';TN.ASK_MS=8000;TN.ANSWER_MS=12000;
-/* the service passes its own failures on as if they were answers ("This model ... is no longer available"): not something to read to a driver */
-TN.Copilot.badReply=t=>!t||/https?:\/\/|googleapis|aistudio|\bmodels\/|\bgemini-|\bapi[ _-]?key\b|exceeded your|quota exceeded|resource has been exhausted|high demand|model is overloaded|internal error|rocco ai is temporarily|couldn['\u2019]t get an answer/i.test(t);
+   answer), never the position, the destination or who is asking. One request at a time, 15 s at most (TN.ASK_MS: Gemini with Google Search grounding can take well over 8 s); the map keeps running meanwhile. */
+TN.ROCCO_AI='https://rocco-ai.mznwattar.workers.dev';TN.ASK_MS=15000;TN.ANSWER_MS=12000;
+/* (v7) the reply the service sent, made fit to read and say: markdown links keep their words, a bare link only its site (example.com), citation marks ([1]) and markdown
+   go; nothing else is taken out, so a reply is always the one shown (the stock "I can't answer" line is only for no reply at all) */
+TN.Copilot.reply=j=>String(j&&(j.reply||j.answer)||'').replace(/\[([^\]]*)\]\((?:https?:)?[^)\s]*\)/g,'$1').replace(/\bhttps?:\/\/(?:www\.)?([^\/\s)]+)[^\s)]*/g,'$1').replace(/\[\d+(?:\s*,\s*\d+)*\]/g,'')
+  .replace(/[*_#`]+/g,'').replace(/\s+([.,;:!?])/g,'$1').replace(/\s+/g,' ').trim().slice(0,600);
 TN.Copilot.prototype.context=function(){
   const N=TN.nav,b=[],L=this.last;let car='';try{car=TN.vehicleName?TN.vehicleName().split(' \u00b7 ')[0]:'';}catch(e){}
   if(car) b.push('Vehicle: Tesla '+car+'.');b.push(TN.Snow&&TN.Snow.driving()?'Driving now.':'Parked or stopped.');b.push('Area: Greater Montreal, Quebec, Canada. Local time: '+new Date().toLocaleString('en-CA',{weekday:'long',year:'numeric',month:'long',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})+'. Units: '+(TN.isMi&&TN.isMi()?'miles':'kilometres')+'.');
@@ -507,8 +510,8 @@ TN.Copilot.prototype.ask=async function(q){
   this.follow=false;q=String(q).trim().slice(0,400);this.showListening(q,false,true);
   try{if(navigator.onLine===false) throw new Error('offline');
     const r=await fetch(TN.ROCCO_AI,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',referrerPolicy:'origin',signal:c.signal,body:JSON.stringify({question:q,lang:fr?'fr':'en',context:this.context()})});
-    const j=await r.json();if(!r.ok) throw new Error('http '+r.status);
-    a=String(j&&(j.reply||j.answer)||'').replace(/[*_#`]+/g,'').replace(/\s+/g,' ').trim().slice(0,600);if(TN.Copilot.badReply(a)){why='service';a='';}
+    let j=null;try{j=await r.json();}catch(e){}
+    a=TN.Copilot.reply(j);if(!a&&!r.ok) throw new Error('http '+r.status);if(!a) why='service';
   }catch(e){why=e&&e.name==='AbortError'?'slow':navigator.onLine===false?'offline':'failed';}
   clearTimeout(tm);if(id!==this.askN) return;   /* (closed, or another command since) */
   this.askC=null;this.hideListening();
