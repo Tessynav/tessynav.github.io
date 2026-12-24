@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=142;
+TN.APPBUILD=143;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -14,11 +14,15 @@ return qrcode;})();
   const $=id=>document.getElementById(id);
   /* (declared first: the navigation and alert modules can ask about it while the app is still starting) */
   let follow=false,userZoom=0;
-  const start=(()=>{try{return JSON.parse(localStorage.getItem('lastPos'))||TN.ORIGIN;}catch(e){return TN.ORIGIN;}})();
+  /* (Dec 24) app.mapkoon.com/v2/#lat,lon (or #lat,lon,zoom): opens the map on that spot with a pin, without following the car
+     (the admin page's Inspect in 3D Map); Recenter goes back to the car */
+  TN.PEEK=(()=>{const m=/^#(-?\d{1,2}(?:\.\d+)?),(-?\d{1,3}(?:\.\d+)?)(?:,(\d{1,2}(?:\.\d+)?))?$/.exec(location.hash||'');
+    if(!m) return null;const la=+m[1],lo=+m[2];return Math.abs(la)<=90&&Math.abs(lo)<=180?{ll:[lo,la],z:m[3]?Math.min(20,+m[3]):17.5}:null;})();
+  const start=TN.PEEK?TN.PEEK.ll:(()=>{try{return JSON.parse(localStorage.getItem('lastPos'))||TN.ORIGIN;}catch(e){return TN.ORIGIN;}})();
   /* (Nov 24, test mode ?mbx=1: Mapbox's own 3D map, "Mapbox Standard", draws the city; see index.html) */
   TN.MBXMODE=!!(window.TN_MBXMODE&&window.mapboxgl);
   if(TN.MBXMODE) try{mapboxgl.accessToken=TN.MBX;}catch(e){}
-  const map=new maplibregl.Map({container:'map',style:TN.MBXMODE?'mapbox://styles/mapbox/standard':'https://tiles.openfreemap.org/styles/liberty',center:start,zoom:17,pitch:60,maxPitch:85,
+  const map=new maplibregl.Map({container:'map',style:TN.MBXMODE?'mapbox://styles/mapbox/standard':'https://tiles.openfreemap.org/styles/liberty',center:start,zoom:TN.PEEK?TN.PEEK.z:17,pitch:60,maxPitch:85,
     ...(TN.MBXMODE?{projection:'mercator',config:{basemap:{showPointOfInterestLabels:false,showTransitLabels:false,show3dObjects:true}}}:{}),
     fadeDuration:0,pixelRatio:1,
     attributionControl:{customAttribution:'Roads: © OpenStreetMap contributors | Signs: Ville de Montréal'}});
@@ -337,6 +341,7 @@ return qrcode;})();
   }
   (function autoStart(){
     if(TN.ORBIT) return;   /* (filming mode: no GPS, the camera circles a landmark instead) */
+    if(TN.PEEK){$('btn').classList.add('free');try{new maplibregl.Marker({color:'#22d3ee'}).setLngLat(TN.PEEK.ll).addTo(map);}catch(e){}return;}   /* (a spot to look at: no GPS until Recenter) */
     let ok=false;try{ok=localStorage.getItem('tn2_gpsok')==='1';}catch(e){}
     // Map and model downloads must not block the GPS watch.
     const go=()=>{if(watchId===null){$('status').textContent='Finding your car…';startFollow();}};
