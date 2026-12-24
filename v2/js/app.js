@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=140;
+TN.APPBUILD=141;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -854,6 +854,10 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   }
   function update(target){
     if(rec.rec){panel('Stop the recording first, then update.',[['Close',hide]]);return;}
+    /* (v223) at most one update reload per session: never a reload loop */
+    let done=false;try{done=!!sessionStorage.getItem('tn2_reloaded');}catch(e){}
+    if(done){panel('MapKoon already reloaded once for an update. Close and reopen it to get the newest files.',[['Close',hide]]);setTimeout(()=>{try{if(/already reloaded/.test($('panel').textContent)) hide();}catch(e){}},6000);return;}
+    try{sessionStorage.setItem('tn2_reloaded',String(Date.now()));}catch(e){return;}
     try{sessionStorage.setItem('tn2_target',JSON.stringify(target));sessionStorage.setItem('tn2_tries','0');sessionStorage.setItem('tn2_prev',JSON.stringify(mine));}catch(e){}
     hide();
     if(!document.getElementById('tn-upd')){
@@ -908,32 +912,30 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
    bar.querySelector('.u').onclick=()=>{bar.style.display='none';if(pendingUpd) update(pendingUpd);};
    bar.querySelector('.l').onclick=()=>{bar.style.display='none';updDismissed=pendingUpd.join('|');try{sessionStorage.setItem('tn2_upd_later',updDismissed);}catch(e){}};
    const tick=()=>{
-     if(!pendingUpd||updDismissed===pendingUpd.join('|')){bar.style.display='none';pill.style.display='none';return;}
+     let used=false;try{used=!!sessionStorage.getItem('tn2_reloaded');}catch(e){}
+     if(!pendingUpd||used||updDismissed===pendingUpd.join('|')){bar.style.display='none';pill.style.display='none';return;}
      const L=track.last,stopped=!follow||!L||L.v<1.4;
      bar.style.display=stopped?'flex':'none';pill.style.display=stopped?'none':'block';
    };
    setInterval(tick,2000);window.TN_updTick=tick;
    TN.doUpdate=()=>{if(pendingUpd) update(pendingUpd);};   /* (the Update now button in Settings) */}catch(e){}
-  /* after "Update now": did the new files arrive? */
+  /* after "Update now": did the new files arrive? (v223) Never a countdown, never a blocking card, never a second reload:
+     the update reloads the page at most once per session (sessionStorage tn2_reloaded, set by update()). If the page that came
+     back is the new one: a short "Updated" note. If it is still the old one (the CDN or a slow connection served the saved
+     copy): one quiet note and the app simply keeps running; the gear's dot offers the update again later. */
   (function(){
-    let target=null,tries=0,prev=null;
-    try{target=JSON.parse(sessionStorage.getItem('tn2_target')||'null');tries=+sessionStorage.getItem('tn2_tries')||0;prev=JSON.parse(sessionStorage.getItem('tn2_prev')||'null');}catch(e){}
-    if(!target) return;
+    let target=null,prev=null;
+    try{target=JSON.parse(sessionStorage.getItem('tn2_target')||'null');prev=JSON.parse(sessionStorage.getItem('tn2_prev')||'null');
+      sessionStorage.removeItem('tn2_target');sessionStorage.removeItem('tn2_tries');}catch(e){}
+    if(!Array.isArray(target)) return;
     const legacyTarget=!target.some(x=>x.startsWith('revision:'));
     const installed=legacyTarget?mine.filter(x=>!x.startsWith('revision:')):mine;
-    if(target.join('|')===installed.join('|')){
-      try{sessionStorage.removeItem('tn2_target');}catch(e){}
-      const changed=mine.filter(x=>!prev||prev.indexOf(x)<0).map(label).join(', ');
-      setTimeout(()=>panel('Updated: <b>'+(changed||mine.map(label).join(', '))+'</b>',[['Close',hide]]),800);
-      return;
-    }
-    if(tries>=8){try{sessionStorage.removeItem('tn2_target');}catch(e){}
-      setTimeout(()=>panel('Cloudflare is taking longer than usual to deliver the update. Try Version again in a few minutes.',[['Close',hide]]),800);return;}
-    try{sessionStorage.setItem('tn2_tries',String(tries+1));}catch(e){}
-    let left=20;
-    const tick=()=>{panel('Finishing the update… Cloudflare is still delivering the new files.<br><small>Trying again in '+left+' s (try '+(tries+1)+' of 8)</small>',[['Cancel',()=>{try{sessionStorage.removeItem('tn2_target');}catch(e){}hide();clearInterval(iv2);}]]);
-      if(left--<=0){clearInterval(iv2);location.replace(location.pathname+TN.keepQuery('r='+Date.now()));}};
-    const iv2=setInterval(tick,1000);setTimeout(tick,500);
+    const changed=(Array.isArray(prev)?mine.filter(x=>prev.indexOf(x)<0):[]).map(label).join(', ');
+    let msg;
+    if(target.join('|')===installed.join('|')) msg='Updated: <b>'+(changed||'MapKoon')+'</b>';
+    else if(changed) msg='Updated: <b>'+changed+'</b><br><small>More is still on its way; it will be offered again later.</small>';
+    else msg='The update is still on its way. MapKoon keeps running; it will be offered again later.';
+    setTimeout(()=>{panel(msg,[['Close',hide]]);setTimeout(()=>{try{if(/Updated|still on its way/.test($('panel').textContent)) hide();}catch(e){}},6000);},800);
   })();
   /* every 2 minutes, a quiet check: the Version button turns into "Update ready" (it never reloads by itself) */
   setInterval(async()=>{

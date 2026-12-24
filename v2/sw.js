@@ -1,4 +1,4 @@
-/* TessyNav v2 — sw.js (offline mode, v1)
+/* TessyNav v2 — sw.js (offline mode, v2: network-first page and version.json)
    Keeps a copy of TessyNav on the car so it opens and drives without internet (no Premium Connectivity, a tunnel,
    a dead zone):
    - the app itself (the page, its files, the 3D car, the map and 3D libraries): saved on the first visit, and
@@ -73,9 +73,20 @@ self.addEventListener('fetch',e=>{
     const keep=net.then(async r=>{if(!r.ok) return;const c=r.clone(),ac=await caches.open(APP),old=await ac.match(SCOPE),h=await c.clone().text();
       const was=old?await old.text():'';await ac.put(SCOPE,c);await saveApp(h,!!was&&was!==h);}).catch(()=>{});
     e.waitUntil(keep);
+    /* (v2: network-first, strictly) the saved copy only when the car is offline or the internet fails, never just because it
+       is slow: a slow answer used to bring back the old page right after an update (new files announced, old page shown), so the
+       update check kept finding a mismatch. A reload after an update (?r= / ?bust=) always waits for the internet; any other
+       visit falls back to the saved copy after 12 s of silence (a tunnel, a parking garage). */
+    const fresh=/[?&](r|bust)=\d/.test(u.search);
     e.respondWith((async()=>{
-      try{return await timeout(net,4000);}
-      catch(x){const hit=await caches.match(SCOPE);if(hit) return hit;try{return await net;}catch(y){return Response.error();}}})());
+      const saved=()=>caches.open(APP).then(c=>c.match(SCOPE));
+      if(self.navigator&&self.navigator.onLine===false){const hit=await saved();if(hit) return hit;}
+      try{return fresh?await net:await timeout(net,12000);}
+      catch(x){const hit=await saved();if(hit) return hit;try{return await net;}catch(y){return Response.error();}}})());
+    return;}
+  /* version.json (and the update check, ?check=): always the internet, never a saved copy, so the page and its files can't disagree */
+  if(u.origin===location.origin&&/\/version\.json$/.test(u.pathname)){
+    e.respondWith(fetch(req.url,{cache:'no-store'}).catch(async()=>(await caches.match(req.url,{ignoreSearch:true}))||Response.error()));
     return;}
   /* the road / building / tree pack lists: internet first, the newest saved one otherwise */
   if(/^\/tessynav-(roads|buildings)\/index\.json$/.test(u.pathname)||/\/trees\/index\.json$/.test(u.pathname)){
