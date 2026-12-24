@@ -113,6 +113,8 @@ button.hud{border:0;cursor:pointer}
 </style>
 </head>
 <body>
+<!-- (Dec 24) the PIN lock: shown at once on a device not unlocked yet; the app loads underneath -->
+<script src="js/lock.js?v=1"></script>
 <div id="tn-boot"><div class="road"></div><div class="beam"></div><div class="hl l"></div><div class="hl r"></div><div class="nm">Map<b>Koon</b></div><div class="sub">Navigation for Tesla</div></div>
 <script>
 window.TN_T0=performance.now();
@@ -194,7 +196,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/ground.js?v=9"></script>
 <script src="js/water.js?v=4"></script>
 <script src="js/weather.js?v=11"></script>
-<script src="js/settings.js?v=83"></script>
+<script src="js/settings.js?v=84"></script>
 <script src="js/voice.js?v=7"></script>
 <script src="js/nav.js?v=181"></script>
 <script src="js/incidents.js?v=39"></script>

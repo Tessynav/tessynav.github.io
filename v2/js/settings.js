@@ -1,4 +1,5 @@
-/* MapKoon v2 — settings.js (v83 Dec 24: Rocco Voice in Navigation & Alerts -> Voice co-pilot: four neural voices or the device's own, with Test Voice;
+/* MapKoon v2 — settings.js (v84 Dec 24: Account & System -> PIN LOCK: a new 4-digit PIN for this device and Lock App;
+   v83 Dec 24: Rocco Voice in Navigation & Alerts -> Voice co-pilot: four neural voices or the device's own, with Test Voice;
    v68 Dec 23: four sections: Navigation & Alerts, Appearance & Map, 3D World & Seasons, Account & System;
    My Tesla vehicle (model cards + paint swatches, the 3D car follows), Units km/mi, Alert style, Charger filter 150 kW+; the route-glue,
    sun-lit walls, street light glow, welcome flight, night look and see-through switches left the menu: always on, as recommended.
@@ -193,6 +194,8 @@ TN.Settings.prototype.build=function(){
      html:()=>acctHtml()+'<div class="h">PREMIUM</div><div class="r"><div>'+(TN.proLabel?TN.esc(TN.proLabel()):'Premium')+'<div class="sub">Plans, sign-in and billing</div></div><a class="lnk" href="../account.html" style="color:inherit;text-decoration:none">Account \u203a</a></div>'+
        '<div class="h">LANGUAGE</div><div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Language<div class="sub">Français · Québec: the way it’s spoken here, with the Canadian French voice</div></div><div class="seg notr" data-k="lang" style="flex:1 1 100%;display:flex"><span data-v="en" style="flex:1;text-align:center">English</span><span data-v="fr" style="flex:1.3;text-align:center">Français · Québec</span><span data-v="frfr" style="flex:1.3;text-align:center">Français · France</span></div></div>'+
        '<div class="h">TESLA</div><div class="r"><div>Tesla account<div class="sub">'+(TN.tesla&&TN.tesla.connected()?'Connected'+((TN.tesla.load()||{}).name?' \u00b7 '+TN.esc((TN.tesla.load()||{}).name):'')+(TN.carInfo&&TN.carInfo.model?' \u00b7 '+TN.esc(TN.carInfo.model+(TN.carInfo.color?', '+TN.carInfo.color:'')):''):'Not connected')+'</div></div><div class="lnk" id="tn-tesla">'+(TN.tesla&&TN.tesla.connected()?'Disconnect':'Connect ›')+'</div></div>'+
+       '<div class="h">PIN LOCK</div><div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">App PIN<div class="sub">Asked once on each new device or browser \u00b7 '+(TN.lock&&TN.lock.custom()?'Your own PIN on this device':'The default PIN, 2026')+'</div></div>'+
+         '<div id="tn-pin" style="flex:1 1 100%;display:flex;gap:8px;align-items:center"><input type="password" inputmode="numeric" maxlength="4" placeholder="New PIN" autocomplete="off" style="flex:1;min-width:0;padding:9px 12px;border-radius:10px;border:1px solid var(--tn-line);background:rgba(255,255,255,.06);color:inherit;font:600 16px system-ui,sans-serif;letter-spacing:6px"><button class="mg sv" style="flex:none;border:1px solid var(--tn-off);background:transparent;color:var(--tn-text);border-radius:10px;padding:9px 14px;font:600 14px system-ui,sans-serif;cursor:pointer">Save PIN</button><button class="lk" style="flex:none;border:0;border-radius:10px;padding:9px 14px;font:600 14px system-ui,sans-serif;background:var(--tn-accent);color:var(--tn-on-accent);cursor:pointer">Lock App</button></div><div class="sub ms" style="flex:1 1 100%;min-height:16px"></div></div>'+
        '<div class="h">APP</div>'+tog('intro','Opening animation')+'<div class="r"><div>Check for updates<div class="sub">Version and what\u2019s new</div></div><div class="lnk" id="tn-setver">Check \u203a</div></div>'+legal+
        (S.dev?'<div class="h">DEVELOPER & TESTING</div>'+tog('record','Record and Trips buttons','For test drives (hidden while navigating)'):'')+TN.envHtml()}];   /* (Dec 23: the Environment preview always shown, Developer mode or not) */
   /* (Nov 22, option B: two panes like the car's own settings: the sections on the left, their switches on the right;
@@ -241,6 +244,13 @@ TN.Settings.prototype.build=function(){
         t.style.cssText='position:fixed;left:50%;top:40%;transform:translateX(-50%);background:#111;color:#fff;padding:12px 20px;border-radius:12px;font:600 16px system-ui;z-index:99';document.body.appendChild(t);setTimeout(()=>t.remove(),1800);}catch(e){}return;}
       this.vtTo=setTimeout(()=>{if(this.vt===1){p.style.display='none';const v=document.getElementById('ver');if(v) v.click();}},700);};
     p.querySelectorAll('#tn-legal a').forEach(a=>{a.style.cursor='pointer';a.style.textDecoration='underline';a.onclick=()=>{const u=a.dataset.u;try{if(!window.open(u,'_blank')) location.href=u;}catch(e){location.href=u;}};});
+    /* (Dec 24) the PIN lock: a new 4-digit PIN for this device, and Lock App (lock.js) */
+    {const pn=p.querySelector('#tn-pin');if(pn&&TN.lock){const inp=pn.querySelector('input'),ms=pn.parentNode.querySelector('.ms');
+      for(const t of ['keydown','keyup','keypress']) inp.addEventListener(t,ev=>ev.stopPropagation());
+      inp.oninput=()=>{inp.value=inp.value.replace(/\D/g,'').slice(0,4);ms.textContent='';};
+      pn.querySelector('.sv').onclick=()=>{const v=inp.value;if(!/^\d{4}$/.test(v)){ms.textContent='The PIN is 4 digits';return;}
+        TN.lock.setPin(v).then(ok=>{inp.value='';if(ok){show(id,true);const m2=p.querySelector('#tn-pin');if(m2) m2.parentNode.querySelector('.ms').textContent='PIN saved \u2713';}});};
+      pn.querySelector('.lk').onclick=()=>{p.style.display='none';TN.lock.lockNow();};}}
     const ac=p.querySelector('#tn-acct');if(ac) ac.onclick=()=>{try{const w=window.open(TN.ACCOUNT_URL,'_blank');if(!w) location.href=TN.ACCOUNT_URL;}catch(e){location.href=TN.ACCOUNT_URL;}};
     const ub=p.querySelector('#tn-setupd .updnow');if(ub) ub.onclick=()=>{p.style.display='none';if(TN.doUpdate) TN.doUpdate();else{const v=document.getElementById('ver');if(v) v.click();}};
   };
