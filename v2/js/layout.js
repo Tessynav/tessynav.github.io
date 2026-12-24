@@ -1,4 +1,4 @@
-/* MapKoon v2 — layout.js (v40 Dec 24: map buttons faded on a phone come back when the screen gets wide; v36 Dec 23: the "Hey Rocco" mic button in the map buttons; on a phone the buttons stack above the open route card and fade out under the snow notice or the voice pill; v22 Nov 25: round map buttons, End in the column, Rerouting card, speed-radar pill; v21 Nov 25: calmer screen (Record/Trips/GPS only in Developer mode, short credits, lighter buttons); v20: map credit line above the bottom bar; v19: badge lower, moon after sunset; v18: street name box stops before the search box; v17: weather as a see-through badge on the map while navigating; v16: weather inside the arrival box while navigating; v15: weather while navigating (button, Arrival tab, Rocco rain/snow warnings); v14: 7-day bars coloured by the real temperature; v13: coloured weather icons; v12: tighter fit in the normal (not full-screen) view; v11: Rocco weather tip, smaller Set Work; v10: weather card (today / 7 days), music shrinks for Home/Work/weather; v9: weather without GPS; v8: weather no longer hidden by the music's empty space; v7: Home/Work/weather when idle, scrolling song names; v1, Nov 22 2026: the cleaner main screen, "style 1")
+/* MapKoon v2 — layout.js (v41 Dec 24: the Day / Night HUD combo: no bottom bar, floating frosted glass by day and smoked obsidian glass at night, a round speed gauge, the right buttons in one capsule under Rocco, a sky haze, cyan routes at night; v40 Dec 24: map buttons faded on a phone come back when the screen gets wide; v36 Dec 23: the "Hey Rocco" mic button in the map buttons; on a phone the buttons stack above the open route card and fade out under the snow notice or the voice pill; v22 Nov 25: round map buttons, End in the column, Rerouting card, speed-radar pill; v21 Nov 25: calmer screen (Record/Trips/GPS only in Developer mode, short credits, lighter buttons); v20: map credit line above the bottom bar; v19: badge lower, moon after sunset; v18: street name box stops before the search box; v17: weather as a see-through badge on the map while navigating; v16: weather inside the arrival box while navigating; v15: weather while navigating (button, Arrival tab, Rocco rain/snow warnings); v14: 7-day bars coloured by the real temperature; v13: coloured weather icons; v12: tighter fit in the normal (not full-screen) view; v11: Rocco weather tip, smaller Set Work; v10: weather card (today / 7 days), music shrinks for Home/Work/weather; v9: weather without GPS; v8: weather no longer hidden by the music's empty space; v7: Home/Work/weather when idle, scrolling song names; v1, Nov 22 2026: the cleaner main screen, "style 1")
    Everything you need while driving in clear places, in the same look as the settings:
    - one bar across the bottom: your speed and the limit on the left, the music in the middle, and while navigating
      the arrival time, "Faster?" and "End" on the right;
@@ -139,11 +139,72 @@ TN.Layout=function(){
   'body.tn-l1.tn-lwide :is(#zin,#zout){width:60px!important;height:60px!important;min-width:0!important;padding:0!important;right:20px!important;left:auto!important;bottom:auto!important;border-radius:50%!important;display:flex;align-items:center;justify-content:center;background:rgb(var(--tn-panel-rgb) / var(--tn-gA,.94))!important}'+
   'body.tn-l1.tn-short.tn-lwide :is(.tn-incol,#zin,#zout){width:52px!important;height:52px!important}body.tn-l1.tn-short.tn-lwide .tn-incol[data-lbl]::after{display:none}body.tn-l1.tn-short.tn-lwide .tn-incol[data-lbl]{padding-bottom:0!important}'+
   'body.tn-l1.tn-lwide .tn-incol{border-color:rgba(255,255,255,.22)!important}html[data-theme="teslaDay"] body.tn-l1.tn-lwide .tn-incol{border-color:rgba(0,0,0,.14)!important}';
-  st.textContent+=ALL+COLS;
+  /* (v41 Dec 24) the Day / Night HUD combo: no solid bar across the bottom any more, the map runs edge to edge under floating glass.
+     By day (the map's own day, Settings -> Appearance & Map -> Light: Auto / Day / Night): bright frosted acrylic, white glass with a white rim
+     and a soft blue shadow, a pale blue haze at the top of the 3D view. At night: smoked obsidian glass with a cyan rim glow, a deep
+     midnight-blue sky haze, cyan route lines. The speed is a round gauge with an arc that fills with the speed; Record and Trips float
+     beside it; the right buttons share one glass capsule under Rocco (Settings). body.tn-hud + tn-hday / tn-hnight; ?hud=0 for the old look. */
+  this.hud=!/[?&]hud=0/.test(location.search);
+  const A=':root body.tn-l1.tn-hud:not(.tn-nohud)',D=A+'.tn-hday',N=A+'.tn-hnight',
+    RB=':is(#tn-viewbtn,#tn-compass,#btn,#tn-mute,#tn-report,#tn-fbbtn,#tn-mic,#zin,#zout)',
+    GL=':is(#status,#tn-search,#tn-mus,#tn-bar,#speed,#rec,#trips,#tn-rcol,#tn-quick>div,#tn-beta,#tn-wxr,#tn-gear,#tn-roadname,'+RB+':not(.tn-incol))',
+    S=(p,sel,css)=>sel.split('|').map(x=>p+' '+x).join(',')+'{'+css+'}';
+  const HUD=
+  '@property --tnSpd{syntax:"<number>";inherits:true;initial-value:0}'+
+  /* the glass */
+  S(D,GL,'--tn-panel-rgb:255 255 255;--tn-text:#111827;--tn-sub:#4b5563;--tn-line:rgba(15,23,42,.10);color:var(--tn-text)!important;background:rgba(255,255,255,.74)!important;-webkit-backdrop-filter:blur(16px) saturate(160%);backdrop-filter:blur(16px) saturate(160%);border:1px solid rgba(255,255,255,.85)!important;box-shadow:0 10px 30px -6px rgba(30,64,120,.24),0 2px 6px rgba(30,64,120,.10),inset 0 1px 0 rgba(255,255,255,.9)!important;text-shadow:none!important')+
+  S(N,GL,'--tn-panel-rgb:11 18 32;--tn-text:#e6f1fb;--tn-sub:#93a9c2;--tn-line:rgba(56,189,248,.16);color:var(--tn-text)!important;background:rgba(11,18,32,.76)!important;-webkit-backdrop-filter:blur(16px);backdrop-filter:blur(16px);border:1px solid rgba(56,189,248,.32)!important;box-shadow:0 0 14px rgba(56,189,248,.12),0 10px 28px -4px rgba(0,0,0,.55),inset 0 1px 0 rgba(125,211,252,.10)!important;text-shadow:none!important')+
+  S(A,'#tn-search input|#tn-mus *','text-shadow:none!important')+
+  S(A,':is(#speed,#rec,#trips,#tn-rcol,#tn-gear)','transition:opacity .6s,background-color .6s,border-color .6s,box-shadow .6s,color .4s')+
+  /* no bar across the bottom: the map shows under everything */
+  S(A,'#tn-bbar|#tn-beta::before|#tn-mus::before','display:none!important')+
+  /* the speed: a round gauge, the arc (270 degrees, open at the bottom) filling with the speed */
+  S(A,'#speed','display:flex!important;flex-direction:column;align-items:center;justify-content:center;box-sizing:border-box;width:132px;height:132px;min-width:0!important;padding:0 0 6px!important;border-radius:50%!important;left:16px!important;bottom:16px!important;font-size:46px!important;font-weight:800!important;letter-spacing:-1px;line-height:1!important;text-align:center;font-variant-numeric:tabular-nums;transition:--tnSpd .6s ease-out,opacity .6s,background-color .6s,border-color .6s,box-shadow .6s')+
+  S(A,'#speed small','display:block;margin-top:5px;font-size:13px!important;font-weight:700!important;letter-spacing:.06em!important;text-transform:uppercase;opacity:.7!important')+
+  S(A,'#speed::before','content:"";position:absolute;inset:6px;border-radius:50%;pointer-events:none;background:conic-gradient(from 225deg,var(--tnG1) 0deg,var(--tnG2) calc(max(var(--tnSpd),.015) * 270deg),var(--tnGt) 0deg,var(--tnGt) 270deg,transparent 0deg);-webkit-mask:radial-gradient(farthest-side,transparent calc(100% - 6px),#000 calc(100% - 5px));mask:radial-gradient(farthest-side,transparent calc(100% - 6px),#000 calc(100% - 5px))')+
+  S(A,'#speed::after','content:"";position:absolute;left:50%;bottom:13px;width:26px;height:3px;margin-left:-13px;border-radius:2px;background:var(--tnG2);opacity:.55;pointer-events:none')+
+  S(D,'#speed','--tnG1:#2563eb;--tnG2:#38bdf8;--tnGt:rgba(15,23,42,.14)')+
+  S(N,'#speed','--tnG1:#0891b2;--tnG2:#22d3ee;--tnGt:rgba(56,189,248,.16)')+
+  S(N,'#speed::before','filter:drop-shadow(0 0 5px rgba(34,211,238,.75))')+
+  S(N,'#speed#speed','text-shadow:0 0 14px rgba(34,211,238,.35)!important')+
+  /* the speed limit sign beside the gauge, Record and Trips floating after it (tick() sets their left) */
+  S(A,'#tn-limit','bottom:49px!important')+
+  S(A+'.tn-lcol',':is(#rec,#trips)','top:auto!important;bottom:58px!important;z-index:6!important;height:48px;border-radius:24px!important')+
+  S(A,'#tn-roadname','bottom:160px!important;border-radius:14px!important')+
+  /* Home / Work / weather and the arrival time: floating glass chips at the bottom right */
+  S(A,'#tn-quick','bottom:16px!important')+S(A,'#tn-quick>div','border-radius:18px!important;height:54px!important')+
+  S(A,'#tn-beta','bottom:16px!important;height:auto!important;padding:8px 16px;border-radius:18px!important;box-sizing:border-box')+
+  S(A,'#tn-alt','bottom:22px!important')+S(A,'#tn-wxr','bottom:37px!important;border-radius:16px!important;padding:5px 12px 5px 8px!important')+
+  /* the right buttons in one glass capsule, Rocco (Settings) at its top */
+  S(A,'#tn-rcol','right:12px;width:80px;border-radius:40px!important;z-index:4;pointer-events:none;box-sizing:border-box')+
+  S(A,'.tn-incol'+RB,'background:transparent!important;border-color:transparent!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;text-shadow:none!important')+
+  S(D,'.tn-incol'+RB,'background:rgba(15,23,42,.05)!important;color:#111827!important;--tn-text:#111827;--tn-sub:#4b5563')+
+  S(N,'.tn-incol'+RB,'background:rgba(56,189,248,.08)!important;color:#e6f1fb!important;--tn-text:#e6f1fb;--tn-sub:#93a9c2')+
+  S(A+'.tn-lwide',':is(#zin,#zout)','background:transparent!important;border-color:transparent!important;box-shadow:none!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;text-shadow:none!important')+
+  S(D+'.tn-lwide',':is(#zin,#zout)','background:rgba(15,23,42,.05)!important;color:#111827!important')+
+  S(N+'.tn-lwide',':is(#zin,#zout)','background:rgba(56,189,248,.08)!important;color:#e6f1fb!important')+
+  S(A,'.tn-incol:is(#tn-mute,#tn-report)','color:var(--tn-text)!important')+
+  '@media (min-width:760px){'+S(A,'.maplibregl-ctrl-bottom-right','right:100px!important')+S(A,'#tn-gear','right:20px!important;top:18px!important;width:60px!important;height:60px!important;border-radius:50%!important;z-index:6!important')+'}'+
+  S(A,'#tn-gear','border-radius:50%!important')+S(D,'#tn-gear#tn-gear','box-shadow:0 0 0 2px rgba(56,189,248,.45),0 6px 18px -4px rgba(30,64,120,.3)!important')+
+  S(N,'#tn-gear#tn-gear','box-shadow:0 0 0 2px rgba(56,189,248,.55),0 0 18px rgba(56,189,248,.35)!important')+
+  /* the sky over the 3D view: a soft blue haze by day, deep midnight blue at night (one still layer, nothing redrawn per frame) */
+  '#tn-atmo{position:fixed;left:0;top:0;width:100%;height:52%;z-index:1;pointer-events:none}#tn-atmo::before,#tn-atmo::after{content:"";position:absolute;inset:0;opacity:0;transition:opacity 1.2s}'+
+  '#tn-atmo::before{background:linear-gradient(180deg,rgba(110,175,240,.30) 0%,rgba(160,205,248,.14) 30%,rgba(200,225,250,0) 100%)}'+
+  '#tn-atmo::after{background:linear-gradient(180deg,rgba(5,10,36,.55) 0%,rgba(10,24,64,.22) 36%,rgba(10,24,64,0) 100%)}'+
+  'body.tn-hday #tn-atmo::before,body.tn-hnight #tn-atmo::after{opacity:1}body.tn-intro #tn-atmo{display:none}'+
+  /* phones: a smaller gauge */
+  '@media (max-width:759.98px){'+S(A,'#speed','width:108px;height:108px;font-size:38px!important')+S(A,'#speed small','font-size:11px!important;margin-top:3px')+S(A,'#tn-limit','bottom:37px!important')+S(A,'#tn-roadname','bottom:136px!important')+'}';
+  st.textContent+=ALL+COLS+(this.hud?HUD:'');
   document.head.appendChild(st);
   const mk=(id)=>{let e=document.getElementById(id);if(!e){e=document.createElement('div');e.id=id;document.body.appendChild(e);}return e;};
   this.bbar=mk('tn-bbar');this.rcol=mk('tn-rcol');this.beta=mk('tn-beta');this.quick=mk('tn-quick');this.quick.onclick=ev=>this.quickTap(ev);this.wxr=mk('tn-wxr');this.wxr.onclick=ev=>{ev.stopPropagation();this.wxCard();};
   this.beta.onclick=ev=>{if(ev&&ev.target.closest&&ev.target.closest('.wxi')){ev.stopPropagation();this.wxCard();return;}const d=document.querySelector('#tn-bar .dst');if(d) d.click();};   /* (the destination: opens the route overview, as before) */
+  if(this.hud){document.body.classList.add('tn-hud');const at=mk('tn-atmo');
+    const map=document.getElementById('map');if(map&&map.nextSibling!==at) map.parentNode.insertBefore(at,map.nextSibling);   /* (right above the map, under every card) */
+    const sp=document.getElementById('speed');
+    if(sp&&window.MutationObserver){const f=()=>{const v=parseFloat(sp.textContent)||0,mx=/mph/i.test(sp.textContent)?90:140,x=Math.max(0,Math.min(1,v/mx));
+        if(Math.abs(x-(this.spdX||0))>.004||x===0){this.spdX=x;sp.style.setProperty('--tnSpd',x.toFixed(3));}};
+      new MutationObserver(f).observe(sp,{childList:true,characterData:true,subtree:true});f();}}
   this.tick();setInterval(()=>this.tick(),700);
 };
 /* the right column: the map buttons that are showing right now, one under the other */
@@ -165,7 +226,11 @@ TN.Layout.prototype.tick=function(){
   /* the speed limit right after the speed (76 km/h is wider than 0 km/h), the music after them */
   if(wide){const k1=window.TN_UIK||1,sp=document.getElementById('speed'),lim=document.getElementById('tn-limit'),mus=document.getElementById('tn-mus');
     let x=sp?sp.getBoundingClientRect().right/k1+10:112;if(lim){lim.style.setProperty('left',x+'px','important');if(getComputedStyle(lim).display!=='none') x=lim.getBoundingClientRect().right/k1;}
-    if(mus&&!col) mus.style.setProperty('left',(x+26)+'px','important');}
+    if(mus&&!col) mus.style.setProperty('left',(x+26)+'px','important');
+    if(this.hud&&col){let rx=x+14;for(const id of ['rec','trips']){const e=document.getElementById(id);if(!e) continue;e.style.setProperty('left',rx+'px','important');this.rtSet=1;
+        const w=e.getBoundingClientRect().width/k1;if(w&&getComputedStyle(e).display!=='none') rx+=w+10;}}}
+  if(this.rtSet&&!(this.hud&&wide&&col)){this.rtSet=0;for(const id of ['rec','trips']){const e=document.getElementById(id);if(e) e.style.removeProperty('left');}}
+  if(this.hud) this.hudMode();
   /* "Faster?" just left of "End" */
   if(wide){const en=document.getElementById('tn-end'),al=document.getElementById('tn-alt'),k0=window.TN_UIK||1;
     if(en&&al){const r=en.getBoundingClientRect(),on=getComputedStyle(en).display!=='none'&&r.width;al.style.setProperty('right',(on?(innerWidth-r.left)/k0+10:16)+'px','important');}}
@@ -205,12 +270,13 @@ TN.Layout.prototype.tick=function(){
     keep.forEach(k=>ci.appendChild(k));}}catch(e){}
   if(document.body.classList.contains('tn-routing')) try{this.wxDrive();}catch(e){}
   if(wide&&document.body.classList.contains('tn-routing')) try{this.wxRoute();}catch(e){}else if(this.wxr) this.wxr.classList.remove('ok');
+  if(this.hud&&wide&&this.wxr){const k=window.TN_UIK||1,bq=this.beta.getBoundingClientRect();this.wxr.style.right=(bq.width?(innerWidth-bq.left)/k+10:18)+'px';}   /* (v41: the weather chip left of the arrival time, clear of the buttons) */
   let y=84+6,n=0,cn=0;
   /* (Dec 20) the right buttons: down the right edge, and when the screen is not tall enough (a phone on its side, or the bottom bar in the way)
      into a second and third column to the left, never into the bottom bar */
   const short=innerHeight<480,step=short?58:70;document.body.classList.toggle('tn-short',short);
   const putc=(b,extra,base)=>{const k=window.TN_UIK||1,bar=document.getElementById('tn-bbar'),br=bar&&bar.getBoundingClientRect(),
-      lim=((br&&br.height)?br.top:innerHeight)/k-8,h=short?52:60;
+      lim=((br&&br.height&&!this.hud)?br.top:innerHeight-(this.hud?(short?16:92):0))/k-8,h=short?52:60;
     if(y+h>lim&&y>100){y=96;cn++;}
     b.style.setProperty('top',(y+extra)+'px','important');
     if(cn) b.style.setProperty('right',(base+cn*(h+12))+'px','important');else b.style.removeProperty('right');
@@ -243,9 +309,28 @@ TN.Layout.prototype.tick=function(){
       this.colWas=true;}
     else if(this.colWas){this.colWas=false;   /* (changed shape: the cards go back to their own places) */
       for(const id of ids.concat(['tn-res','zin','zout','rec','trips','tn-end','tn-mic','tn-fbbtn','tn-report','tn-mute','btn','tn-compass','tn-viewbtn'])){const e=document.getElementById(id);if(e) for(const p of S.concat(['top'])) e.style.removeProperty(p);}}}catch(e){}
-  this.rcol.style.display='none';   /* (v22: round buttons, no panel behind them) */
+  if(this.hud&&wide){   /* (v41: one glass capsule from Rocco down to the last button) */
+    const k=window.TN_UIK||1;let t=1e9,b=-1e9,l=1e9,r=-1e9;
+    for(const e of [document.getElementById('tn-gear'),...document.querySelectorAll('.tn-incol'),...(lwide?[document.getElementById('zin'),document.getElementById('zout')]:[])]){
+      if(!e) continue;const cs=getComputedStyle(e);if(cs.display==='none'||cs.visibility==='hidden') continue;const q=e.getBoundingClientRect();if(!q.width||q.left<innerWidth*.5) continue;
+      t=Math.min(t,q.top);b=Math.max(b,q.bottom+(e.id==='tn-end'?14:0));l=Math.min(l,q.left);r=Math.max(r,q.right);}
+    if(b>t){const R=this.rcol.style;R.display='block';R.top=((t/k)-8)+'px';R.height=((b-t)/k+16)+'px';R.right=((innerWidth-r)/k-10)+'px';R.width=((r-l)/k+20)+'px';}
+    else this.rcol.style.display='none';}
+  else this.rcol.style.display='none';   /* (v22: round buttons, no panel behind them) */
   try{this.radarPos();}catch(e){}
   this.bbar.style.display=wide?'block':'none';
+};
+/* (v41) the HUD's day or night look, from the map's own day and night (Settings -> Appearance & Map -> Light: Auto, Day, Night);
+   at night the route is cyan (the map's line, and the 3D ribbon, redrawn once) */
+TN.Layout.prototype.hudMode=function(){
+  const sc=TN.app&&TN.app.scene,night=!!(sc&&(sc.night||0)>0.5),B=document.body;
+  try{const nv=TN.nav,cm=nv&&nv.caseMat,want=night?0x0e7490:0x1a56db;if(cm&&cm.userData.tnHud!==want){cm.userData.tnHud=want;cm.color.set(want);if(nv.mesh) nv.drawVer='';}}catch(e){}   /* (the ribbon's edge: also when it is made after the switch) */
+  if(this.hudNight===night&&B.classList.contains(night?'tn-hnight':'tn-hday')) return;
+  this.hudNight=night;B.classList.toggle('tn-hnight',night);B.classList.toggle('tn-hday',!night);
+  const from=night?'#3b82f6':'#22d3ee',to=night?'#22d3ee':'#3b82f6';
+  if(TN.TRAFFIC_COL){TN.TRAFFIC_COL.low=to;TN.TRAFFIC_COL.unknown=to;}
+  try{const map=TN.app.map;if(map&&map.getLayer('tn-route-line')){const sw=v=>Array.isArray(v)?v.map(sw):v===from?to:v;map.setPaintProperty('tn-route-line','line-color',sw(map.getPaintProperty('tn-route-line','line-color')));}}catch(e){}
+  try{const nv=TN.nav;if(nv&&nv.mesh) nv.drawVer='';}catch(e){}
 };
 /* (Dec 23) the cards at the top left, each under the one before it, 10 px apart; gives the next free place. Also run at once when one of them
    appears, goes or changes height (watchCards): with the 0.7 s tick alone, "GPS unavailable" lay over the search box for a moment when a route closed */

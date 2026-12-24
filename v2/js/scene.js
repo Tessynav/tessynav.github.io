@@ -1,4 +1,4 @@
-/* TessyNav v2 — scene.js (v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
+/* TessyNav v2 — scene.js (v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
    The map (OpenFreeMap) for ground, water, parks and buildings; our own 3D layer for roads, bridges and the car.
    Road areas are built once and kept (one area at a time so nothing freezes); areas far behind are deleted.
    Roads have no lighting to compute: their colors are baked in, with a gentle darkening at night. */
@@ -1525,7 +1525,8 @@ TN.Scene.prototype.sunTick=function(force){
   L.position.lerp(K.dir,k);L.color.lerp(K.col,k);L.intensity+=(K.I-L.intensity)*k;
   if(this.hemiLight) this.hemiLight.intensity+=(K.H-this.hemiLight.intensity)*k;
   if(TN.SUNU){if(!TN.SUNU.sunCol) TN.SUNU.sunCol={value:new THREE.Vector3(1,1,1)};
-    const w=TN.SUNU.sunCol.value,t=[1.0,1.0-0.13*K.gk,1.0-0.30*K.gk];w.x+=(t[0]-w.x)*k;w.y+=(t[1]-w.y)*k;w.z+=(t[2]-w.z)*k;}
+    /* (v120 Dec 24: by day the sunlit walls are a touch warm even at noon, against the cooler shaded side: the daylight look of the HUD combo) */
+    const w=TN.SUNU.sunCol.value,wd=Math.max(0,1-2*(this.night||0)),t=[1.0,1.0-0.035*wd-0.13*K.gk,1.0-0.09*wd-0.30*K.gk];w.x+=(t[0]-w.x)*k;w.y+=(t[1]-w.y)*k;w.z+=(t[2]-w.z)*k;}
 };
 TN.Scene.prototype.reapplyNight=function(){if(this.wxNt!=null) this.applyNight(this.wxNt);};
 TN.Scene.prototype.applyNight=function(nt){
