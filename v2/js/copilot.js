@@ -1,4 +1,9 @@
-/* MapKoon v2 — copilot.js (v8 Dec 24: Rocco's six moods (assets/rocco-moods.png): on his answer card and his confirmation pill, the Rocco that fits
+/* MapKoon v2 — copilot.js (v9 Dec 24: "Take me to / Show me / Find the nearest Tim Hortons" (and "le café le plus proche"): the filler words go and
+   the places are sorted only by how far they are from the car (the Quebec places file first, Mapbox's place search near here, within 50 km);
+   "Show me" puts the nearest on the map and asks "Start navigation?", and "Yes", "Sure", "Go", "Oui", "Vas-y" (for 30 s) starts it; after
+   he has said an answer, the microphone stays open by itself for 5 s, the Follow Up button running out, so the driver answers without a tap;
+   his mood picture is bigger (80 px, 64 px on a phone);
+   v8 Dec 24: Rocco's six moods (assets/rocco-moods.png): on his answer card and his confirmation pill, the Rocco that fits
    what you asked: pilot cap for directions, parka for the weather and snow, coffee and bags for shops and food, a charging plug for
    Superchargers and the car, the safety vest and cone for police, potholes, traffic and snow removal, the cyan headphones for anything
    else; his lines on the cards go to the neural voice chosen in Settings (see voice.js), never a line with a place name in it;
@@ -14,6 +19,8 @@
    While listening, a frosted-glass pill with Rocco and what he hears so far.
    What he understands, in English and French:
      - "Take me to / Navigate to / Drive to [place]", "Aller à / Emmène-moi à [lieu]": searches, picks the best match, shows the route.
+     - "Show me / Find / Where is the nearest [place]", "Montre-moi [lieu] le plus proche": the nearest one on the map and his card,
+       "Start navigation?"; "Yes" / "Go" / "Oui" within 30 s starts it.
      - "Add a stop at [place]", "Ajouter un arrêt à [lieu]": a stop on the route (with no route, a route there).
      - "Find a Supercharger", "Trouve un Superchargeur": the best Supercharger along the route (a stop), or the nearest one.
      - "Report police / pothole / accident / snow plow / hazard...", "Signaler police / nid-de-poule...": a driver alert where
@@ -98,6 +105,13 @@ TN.Copilot.prototype.build=function(){
     '.vctl .row{display:flex;gap:8px;align-items:center}.vctl .go{flex:none;min-height:46px;padding:0 18px;border:0;border-radius:14px;background:linear-gradient(140deg,#06b6d4,#10b981);color:#04202a;font:700 16px system-ui,-apple-system,Segoe UI,sans-serif;cursor:pointer;box-shadow:0 4px 14px rgba(16,185,129,.35)}.vctl .go.wide{flex:1}'+
     '.vctl input{flex:1;min-width:0;height:46px;box-sizing:border-box;padding:0 12px;border-radius:14px;border:1px solid rgba(125,231,255,.35);background:rgba(255,255,255,.08);color:#f3f6fa;font:500 16px system-ui,-apple-system,Segoe UI,sans-serif;outline:none}.vctl input:focus{border-color:#22d3ee;box-shadow:0 0 0 3px rgba(34,211,238,.25)}.vctl input::placeholder{color:rgba(243,246,250,.5)}'+
     '.vctl .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}.vctl .chip{flex:1 1 calc(50% - 8px);min-height:44px;padding:0 10px;border-radius:999px;border:1px solid rgba(125,231,255,.3);background:rgba(255,255,255,.09);color:#f3f6fa;font:600 14px system-ui,-apple-system,Segoe UI,sans-serif;cursor:pointer}.vctl .chip:active,.vctl .go:active{transform:scale(.97)}'+
+    /* (v9) his picture bigger, a soft cyan ring; the Follow Up button running out while he listens by himself */
+    '#tn-ask .av{width:80px;height:80px;margin:2px 0 0 2px}#tn-ask .av .fc{border:2px solid rgba(56,189,248,.45);box-sizing:border-box;box-shadow:0 0 16px rgba(34,211,238,.35)}'+
+    '#tn-vpill.md .av{width:80px;height:80px;padding:0;background:none;box-shadow:0 0 16px rgba(34,211,238,.35)}#tn-vpill.md .av .mdi{box-sizing:border-box;border:2px solid rgba(56,189,248,.45)}'+
+    '@media (max-width:767.98px){#tn-ask .av,#tn-vpill.md .av{width:64px;height:64px}}'+
+    '#tn-ask .fu{position:relative;overflow:hidden;isolation:isolate}#tn-ask .fu::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(140deg,#06b6d4,#10b981);transform-origin:left;transform:scaleX(0)}'+
+    '#tn-ask.al .fu{background:rgba(16,185,129,.18);color:#f3f6fa;text-shadow:0 1px 2px rgba(0,0,0,.45);box-shadow:inset 0 0 0 2px rgba(52,211,153,.6)}#tn-ask.al .fu::before{animation:tnFuCd 5s linear forwards}#tn-ask.al .fu svg{animation:tnFuP 1s ease-in-out infinite}'+
+    '@keyframes tnFuCd{from{transform:scaleX(1)}to{transform:scaleX(0)}}@keyframes tnFuP{50%{transform:scale(1.15)}}'+
     '@media (max-width:767.98px){#tn-wake#tn-wake#tn-wake{display:none!important}}@media (max-height:560px){#tn-wake .st{width:110px;height:110px}#tn-wake .eq{margin:6px 0 4px}}'+
     '@media (prefers-reduced-motion:reduce){#tn-wake .hd,#tn-wake .st>i,#tn-wake .gl,#tn-mic .wv,#tn-wake.think .lb,#tn-vpill.think .lt,#tn-wake.think .eq i,#tn-ask.in{animation:none!important}}'+
     '@media (max-width:560px){#tn-vpill{min-width:0;width:calc(100vw - 24px);padding-right:14px}#tn-vpill .q{font-size:15px}}';
@@ -124,7 +138,7 @@ TN.Copilot.prototype.build=function(){
   setInterval(()=>{if(this.rec&&Date.now()-this.recAt>90000&&this.mode!=='cmd') this.close();this.keepOn();},10000);
   this.setWake(!!(TN.settings&&TN.settings.heyRocco),false);
   /* (v8) his six moods, cut a few seconds after the start, one at a time when the browser is idle, so the map never misses a frame */
-  setTimeout(()=>{TN.moodLoad().then(()=>{if(this.card&&this.card.classList.contains('in')) this.mood(this.moodK);});},3000);
+  setTimeout(()=>{TN.moodLoad().then(()=>{if(this.card&&this.card.classList.contains('in')) this.mood(this.moodK);TN.Copilot.warmNear();});},3000);
 };
 /* ---------- (v8) Rocco's six moods: assets/rocco-moods.png, 3 across, 2 down ----------
    Each is cut like the report pictures (TN.roccoKey in incidents.js: the white around him made see-through, his own whites kept; a light
@@ -138,7 +152,7 @@ TN.MOOD_RX=[['alert',/(?<![a-z\u00e0-\u00ff])(police|cops?|radar|pothole|acciden
   ['shop',/(?<![a-z\u00e0-\u00ff])(shop|shopping|store|mall|coffee|tim hortons|timmies|starbucks|food|restaurants?|grocery|groceries|eat|lunch|dinner|breakfast|pizza|magasin|caf[\u00e9e]|[\u00e9e]picerie|bouffe|manger|resto)(?![a-z\u00e0-\u00ff])/i],
   ['nav',/(?<![a-z\u00e0-\u00ff])(take me|navigate|route|directions?|drive to|go to|how far|aller [\u00e0a]|emm[\u00e8e]ne|itin[\u00e9e]raire|trajet|conduis)/i]];
 TN.Copilot.moodOf=function(t,intent){t=String(t||'');for(const [k,rx] of TN.MOOD_RX) if(rx.test(t)) return k;
-  return {go:'nav',stop:'nav',charger:'ev',report:'alert',snow:'alert'}[intent]||'ai';};
+  return {go:'nav',stop:'nav',find:'nav',yes:'nav',charger:'ev',report:'alert',snow:'alert'}[intent]||'ai';};
 TN.moodLoad=function(){
   if(TN.moodP) return TN.moodP;
   TN.moodP=new Promise(res=>{if(typeof Image==='undefined'||typeof document==='undefined'){res(null);return;}const im=new Image();
@@ -162,7 +176,7 @@ TN.moodCut=function(im,i){
   let s=Math.round(Math.min(w,bh*0.86));const q=g.getImageData(0,0,w,h).data;let rx=-1;
   for(let y=Math.max(0,Math.round(y1-s*0.06));y<Math.min(h,y1+s*0.68);y++) for(let x=w-1;x>rx;x--) if(q[(y*w+x)*4+3]>40){rx=x;break;}
   let need=rx-(cx+s/2-s*0.1);if(need>0){const sh=Math.min(need,s*0.2);cx+=sh;need-=sh;if(need>0) s=Math.round(Math.min(w*1.1,s+2*need));}
-  const sy=Math.round(y1-s*0.06),sx=Math.round(cx-s/2),S=160,o=document.createElement('canvas');o.width=o.height=S;
+  const sy=Math.round(y1-s*0.06),sx=Math.round(cx-s/2),S=Math.round(80*Math.min(3,Math.max(2,globalThis.devicePixelRatio||1))),o=document.createElement('canvas');o.width=o.height=S;
   const og=o.getContext('2d');og.imageSmoothingQuality='high';og.drawImage(cv,sx,sy,s,s,0,0,S,S);
   return o.toDataURL('image/png');
 };
@@ -262,10 +276,10 @@ TN.Copilot.prototype.note=function(what,o){try{if(TN.app&&TN.app.rec&&TN.app.rec
    it starts again after 250 ms (longer after repeated instant failures, up to 8 s, so a car without a microphone isn't kept busy), and
    stops only when the microphone is refused. */
 TN.COPILOT_WAIT=8000;   /* silence allowed after waking up */
-TN.Copilot.prototype.micTap=function(){if(this.mode==='rec'){this.finishRec();return;}   /* (a second tap while recording: done, send it) */
+TN.Copilot.prototype.micTap=function(){if(this.auto){this.autoEnd();this.listen();return;}if(this.mode==='rec'){this.finishRec();return;}   /* (a second tap while recording: done, send it) */
   if(this.mode==='cmd'){this.stopCmd(true);return;}this.listen();};
 /* the Follow Up button: listening again, the question and answer on the card kept in mind */
-TN.Copilot.prototype.followUp=function(){this.follow=true;if(!this.listen()) this.follow=false;};
+TN.Copilot.prototype.followUp=function(){if(this.auto) this.autoEnd();this.follow=true;if(!this.listen()) this.follow=false;};
 TN.Copilot.prototype.listen=function(){
   if(this.mode==='rec'||this.recState) return false;
   if(!this.SR||this.srBroken){this.dropAsk();this.closeAnswer(true);this.chime();this.nomic(this.srBroken||'unsupported');return true;}
@@ -284,10 +298,10 @@ TN.Copilot.prototype.onRoccoWakeUp=function(how){
   if(!this.rec) this.open();
 };
 /* is the command whole? (a place alone may still be coming: "Take me to\u2026") */
-TN.Copilot.whole=function(t){const P=TN.Copilot.parse(t);return (P.intent==='go'||P.intent==='stop')?(P.q?(/^\d+$/.test(P.q)?1:2):0):P.intent==='report'?(P.kind?2:0):P.intent?2:0;};
+TN.Copilot.whole=function(t){const P=TN.Copilot.parse(t);return (P.intent==='go'||P.intent==='stop'||P.intent==='find')?(P.q?(/^\d+$/.test(P.q)?1:2):0):P.intent==='report'?(P.kind?2:0):P.intent?2:0;};
 TN.Copilot.prototype.cmdTick=function(){
   if(this.mode!=='cmd') return;const now=Date.now(),q=now-this.tq,t=this.cur;
-  if(!t){if(q>=TN.COPILOT_WAIT) this.finish('');return;}
+  if(!t){if(this.auto){if(now>=this.auto.end) this.autoEnd();return;}if(q>=TN.COPILOT_WAIT) this.finish('');return;}
   const w=TN.Copilot.whole(t),known=w||TN.Copilot.parse(t).intent;
   /* whole and final: at once; a bare street number: a little more; not finished ("Take me to"): the full wait; not understood: 3 s */
   const ask=!known&&TN.Copilot.isAsk(t,this.follow);   /* (a question is whole soon after the last word) */
@@ -303,7 +317,7 @@ TN.Copilot.prototype.finish=function(t){
   Promise.resolve(ask?this.ask(t):this.run(t)).catch(e=>{console.warn('copilot',e);}).then(()=>{if(this.mode==='run'&&n===this.runN) this.mode=null;this.again();});
 };
 TN.Copilot.prototype.endCmd=function(){clearInterval(this.cmdT);this.mode=null;this.close();this.btn&&this.btn.classList.remove('on');};
-TN.Copilot.prototype.stopCmd=function(hide){if(this.recState){this.recState.cancel=true;this.finishRec();}if(this.mode==='cmd') this.endCmd();this.follow=false;this.dropAsk();this.hideListening();if(hide) this.hidePill();this.again();};
+TN.Copilot.prototype.stopCmd=function(hide){if(this.auto) this.autoEnd();if(this.recState){this.recState.cancel=true;this.finishRec();}if(this.mode==='cmd') this.endCmd();this.follow=false;this.dropAsk();this.hideListening();if(hide) this.hidePill();this.again();};
 /* ---- the session ---- */
 TN.Copilot.prototype.close=function(){clearTimeout(this.openT);this.openT=null;const r=this.rec;this.rec=null;if(r){try{r.abort();}catch(e){}}};
 TN.Copilot.prototype.wants=function(){return !!this.SR&&!this.srBroken&&(this.mode==='cmd'||(this.wakeOn&&!this.mode&&!this.wakeFail));};
@@ -312,7 +326,7 @@ TN.Copilot.prototype.again=function(ms){clearTimeout(this.openT);this.openT=null
 TN.Copilot.prototype.keepOn=function(){if(!this.rec&&!this.openT) this.again();};
 TN.Copilot.prototype.open=function(){
   if(this.rec||!this.wants()) return;
-  let r;try{r=new this.SR();}catch(e){this.fails++;if(this.mode==='cmd'){this.endCmd();this.hideListening();this.nomic('constructor');}return;}
+  let r;try{r=new this.SR();}catch(e){this.fails++;if(this.auto){this.autoEnd();return;}if(this.mode==='cmd'){this.endCmd();this.hideListening();this.nomic('constructor');}return;}
   r.lang=this.lang();r.continuous=true;r.interimResults=true;r.maxAlternatives=3;
   this.rec=r;this.recT=this.recAt=Date.now();this.from=0;let err=null,heard=false;const live=()=>this.rec===r;
   r.onstart=()=>{if(live()){this.recAt=Date.now();if(this.blocked){this.blocked=false;}this.stat();}};
@@ -325,10 +339,10 @@ TN.Copilot.prototype.open=function(){
     if(!heard&&(Date.now()-this.recT<1500||(err&&err!=='no-speech'))) this.fails++;else if(err!=='network') this.fails=0;
     if(this.mode==='cmd'){
       /* refused, no microphone, or the browser's speech service can't be reached: said once, on the screen */
-      if(this.wakeFail||err==='audio-capture'||this.fails>=4){this.endCmd();this.hideListening();this.nomic(this.wakeFail||err||'ended');this.again();return;}
+      if(this.wakeFail||err==='audio-capture'||this.fails>=4){if(this.auto){this.autoEnd();this.again();return;}this.endCmd();this.hideListening();this.nomic(this.wakeFail||err||'ended');this.again();return;}
       this.carry=this.cur;this.from=0;}   /* (what was said so far is kept) */
     this.again();};
-  try{r.start();}catch(e){this.rec=null;this.fails++;if(this.mode==='cmd'&&this.fails>=4){this.endCmd();this.hideListening();this.nomic('start');return;}this.again();}
+  try{r.start();}catch(e){this.rec=null;this.fails++;if(this.auto){this.autoEnd();return;}if(this.mode==='cmd'&&this.fails>=4){this.endCmd();this.hideListening();this.nomic('start');return;}this.again();}
 };
 /* the words from result n on, the first of them read as given (the engine's other guesses are tried for the wake phrase) */
 TN.Copilot.words=function(R,n,first){let t='';for(let i=n;i<R.length;i++){const s=String((i===n&&first!=null?first:R[i][0].transcript)||'').trim();
@@ -350,10 +364,12 @@ TN.Copilot.prototype.heard=function(ev){
     for(let a=1;!m&&a<(R[this.from].length||1);a++){const u=C.words(R,this.from,R[this.from][a].transcript);m=C.wakeIn(u);if(m) t=u;}
     /* (heard again as something else once final: its first two words were the wake phrase) */
     t=m?t.slice(m.end):t.replace(/^\s*\S+(\s+\S+)?\s*/,'');}
-  else if(this.how==='tap'&&!this.carry){const m=C.wakeIn(t);if(m&&m.end&&TN.COPILOT_WAKE.exec(t).index===0) t=t.slice(m.end);}
+  else if((this.how==='tap'||this.how==='auto')&&!this.carry){const m=C.wakeIn(t);if(m&&m.end&&TN.COPILOT_WAKE.exec(t).index===0) t=t.slice(m.end);}
   t=(this.carry+' '+t).trim().replace(/^[\s,.!?:]+/,'');
   this.fin=!!(R.length&&R[R.length-1].isFinal);
-  if(t!==this.cur){this.cur=t;this.tq=Date.now();if(t) this.showListening(t,false);}
+  if(t!==this.cur){this.cur=t;this.tq=Date.now();
+    if(t){if(this.auto){this.auto=null;if(this.card) this.card.classList.remove('al');this.closeAnswer(true);}   /* (v9: he heard an answer: the card goes, what he hears shows) */
+      this.showListening(t,false);}}
 };
 
 /* the status under the setting: listening, blocked or off */
@@ -503,6 +519,8 @@ TN.COPILOT_KINDS=[
 TN.Copilot.parse=function(said){
   const s0=String(said||'').trim(),wk=TN.COPILOT_WAKE.exec(s0),raw=(wk&&wk.index===0?s0.slice(wk[0].length):s0).trim(),n=TN.Copilot.norm(raw);
   if(!n) return {intent:null};
+  /* (v9) "Yes", "Sure", "Go", "Take me there", "Oui", "Vas-y": the place he just found, while it is still there (30 s) */
+  if(TN.Copilot.pending()&&TN.Copilot.YES.test(n)) return {intent:'yes'};
   const about=TN.Copilot.QABOUT.test(n),gen=re=>about&&!re.test(n);
   /* the place keeps its own spelling: the words after the command, as heard */
   const tail=(re)=>{const m=re.exec(raw);return m?raw.slice(m.index+m[0].length).replace(/^[\s,:]+|[\s.?!]+$/g,'').trim():'';};
@@ -525,6 +543,10 @@ TN.Copilot.parse=function(said){
     if(!rest) return {intent:"charger"};}
   if(st) return {intent:"stop",q:q};
   if(nv) return {intent:"go",q:q};
+  /* (v9) "Show me / Find / Where is the nearest Tim Hortons", "Montre-moi le caf\u00e9 le plus proche": a place nearby (said as the nearest one,
+     or a name with several places around: a chain), not "Show me the weather" */
+  if(!about){const FD=/\b(?:show me|find me|find|where is|where'?s|locate|montre[- ]moi|montrez[- ]moi|trouve[- ]moi|trouvez[- ]moi|trouve|trouvez|o[u\u00f9] est|o[u\u00f9] se trouve)(?=\s|$)/i,fq=FD.test(raw)?tail(FD):'';
+    if(fq){const nq=TN.Copilot.nearQ(fq);if(nq.q&&(nq.near||TN.Copilot.chain(nq.q))) return {intent:'find',q:fq};}}
   return {intent:null};
 };
 
@@ -533,11 +555,13 @@ TN.Copilot.prototype.run=async function(said){
   const P=TN.Copilot.parse(said),fr=this.fr();this.moodK=TN.Copilot.moodOf(said,P.intent);
   try{if(TN.app&&TN.app.rec&&TN.app.rec.rec) TN.app.rec.note('voice command',{said:String(said).slice(0,120),intent:P.intent});}catch(e){}
   const label=t=>this.showPill('Rocco',t,false,true);
-  if(P.intent==='go'){if(!P.q){label(fr?'O\u00f9 voulez-vous aller?':'Where to?');this.say('Where to?','O\u00f9 voulez-vous aller?');return;}return this.go(P.q,false);}
+  if(P.intent==='yes') return this.confirm();
+  if(P.intent==='find') return this.near(said,P.q,'show');
+  if(P.intent==='go'){if(!P.q){label(fr?'O\u00f9 voulez-vous aller?':'Where to?');this.say('Where to?','O\u00f9 voulez-vous aller?');return;}return TN.Copilot.wantsNear(P.q)?this.near(said,P.q,'go'):this.go(P.q,false);}
   if(P.intent==='stop'){const N=TN.nav;
     if(!P.q){if(N&&N.dest){label(fr?'Cherchez l\u2019arr\u00eat':'Search for the stop');N.addStop();this.say('Where should I add the stop?','O\u00f9 dois-je ajouter l\u2019arr\u00eat?');}
       else{label(fr?'Aucun trajet':'No route yet');this.say('Tell me where to go first.','Dites-moi d\u2019abord o\u00f9 aller.');}return;}
-    return this.go(P.q,!!(N&&N.dest));}
+    return TN.Copilot.wantsNear(P.q)?this.near(said,P.q,N&&N.dest?'stop':'go'):this.go(P.q,!!(N&&N.dest));}
   if(P.intent==='charger') return this.charger();
   if(P.intent==='report') return this.report(P);
   if(P.intent==='snow') return this.snow();
@@ -577,17 +601,44 @@ TN.Copilot.prototype.ask=async function(q){
 TN.Copilot.prototype.placeAnswer=function(){const c=this.card;c.classList.remove('tn-toast');const top=TN.toastTop?TN.toastTop():84;c.classList.add('tn-toast');this.placeWake(top,c);};
 /* the answer: on the card for 12 s (or until he has finished saying it), with a line that runs out, and out loud, a sentence at a time so that a turn
    instruction never waits for the whole of it */
-TN.Copilot.prototype.answer=function(q,a){
+TN.Copilot.prototype.answer=function(q,a,local){
   const c=this.card,fr=this.fr();clearInterval(this.ansT);this.hidePill();
   this.mood(this.moodK);c.querySelector('.uq').textContent=q;c.querySelector('.an').textContent=a;c.querySelector('.fu span').textContent=fr?'Autre question':'Follow Up';c.querySelector('.x').setAttribute('aria-label',fr?'Fermer':'Close');
   c.classList.add('in');this.placeAnswer();c.querySelector('.an').scrollTop=0;
   const parts=a.replace(/([.!?])\s+(?=[^a-z])/g,'$1\u0001').split('\u0001');while(parts.length>3) parts.push(parts.splice(-2).join(' '));
-  this.said=new Set(parts.map(t=>{t=TN.tr?TN.tr(t):t;return t.charAt(0).toUpperCase()+t.slice(1);}));for(const t of parts) this.say(t,t);
-  let end=Date.now()+TN.ANSWER_MS;const bar=c.querySelector('.tm'),tick=()=>{const now=Date.now();if(this.talking()) end=Math.max(end,now+4000);this.under(c);bar.style.transform='scaleX('+Math.max(0,Math.min(1,(end-now)/TN.ANSWER_MS)).toFixed(3)+')';if(now>=end) this.closeAnswer();};
+  this.said=new Set(parts.map(t=>{t=TN.tr?TN.tr(t):t;return t.charAt(0).toUpperCase()+t.slice(1);}));for(const t of parts) this.say(t,t,!!local);
+  const t0=Date.now();this.ansEnd=t0+TN.ANSWER_MS;this.autoDone=false;
+  const bar=c.querySelector('.tm'),tick=()=>{const now=Date.now();
+    if(this.talking()) this.ansEnd=Math.max(this.ansEnd,now+4000);
+    /* (v9) he has finished saying it: the microphone opens by itself for 5 s, the Follow Up button running out */
+    else if(!this.autoDone&&now-t0>900&&this.canAuto()){this.autoDone=true;this.autoListen();}
+    if(this.auto) this.ansEnd=Math.max(this.ansEnd,now+1500);
+    this.under(c);bar.style.transform='scaleX('+Math.max(0,Math.min(1,(this.ansEnd-now)/TN.ANSWER_MS)).toFixed(3)+')';if(now>=this.ansEnd) this.closeAnswer();};
   tick();this.ansT=setInterval(tick,250);
 };
 TN.Copilot.prototype.talking=function(){const V=TN.voice,S=this.said;return !!(V&&S&&((V.busy&&S.has(V.last))||V.q.some(x=>S.has(x))));};
+/* ---------- (v9) hands-free follow-up: after an answer (or "Start navigation?") he listens 5 s by himself ----------
+   The same listening as a tap on Follow Up, without the chime and with his card kept: the button says "Listening..." and runs out.
+   Nothing heard: the microphone closes quietly (no "I didn't catch that") and the card stays a few seconds more. Something heard:
+   the card goes and it is done like any command or question. Never while he is still talking (his own voice), and never where
+   the browser can't listen (the car's recorder needs a tap). */
+TN.Copilot.AUTO_MS=5000;
+TN.Copilot.prototype.canAuto=function(){return !!this.SR&&!this.srBroken&&!this.wakeFail&&!this.recState&&!this.mode&&!document.hidden&&!!this.card&&this.card.classList.contains('in');};
+TN.Copilot.prototype.autoListen=function(){
+  const now=Date.now(),c=this.card,fr=this.fr();this.close();
+  this.auto={end:now+TN.Copilot.AUTO_MS};this.follow=true;this.mode='cmd';this.how='auto';this.carry='';this.cur='';this.fin=false;this.t0=this.tq=now;this.level=0.9;this.speaking=false;this.from=0;
+  this.btn&&this.btn.classList.add('on');c.classList.add('al');c.querySelector('.fu span').textContent=fr?'Rocco \u00e9coute\u2026':'Listening\u2026';
+  clearInterval(this.cmdT);this.cmdT=setInterval(()=>this.cmdTick(),150);this.stat();
+  this.open();if(!this.rec&&this.auto) this.autoEnd();
+};
+TN.Copilot.prototype.autoEnd=function(){
+  if(!this.auto) return;this.auto=null;const c=this.card,fr=this.fr();
+  if(c){c.classList.remove('al');c.querySelector('.fu span').textContent=fr?'Autre question':'Follow Up';}
+  if(this.mode==='cmd'&&this.how==='auto'){this.endCmd();this.follow=false;this.stat();this.again();}
+  this.ansEnd=Math.max(this.ansEnd||0,Date.now()+4000);
+};
 TN.Copilot.prototype.closeAnswer=function(hush){
+  if(this.auto) this.autoEnd();
   clearInterval(this.ansT);this.ansT=null;if(this.card) this.card.classList.remove('in','tn-toast');
   /* he stops talking; an instruction waiting behind him is said next */
   const V=TN.voice,S=this.said;if(hush&&V&&S){V.q=V.q.filter(x=>!S.has(x));if(V.busy&&S.has(V.last)){const q=V.q;V.stop();V.q=q;V.last=null;if(q.length) V.next();}}
@@ -607,9 +658,100 @@ TN.Copilot.prototype.go=async function(q,asStop){
   if(!best){if(asStop) N.cancelAddStop();else{N.res.style.display='none';}
     this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+q,false,true);this.say('Sorry, I couldn\u2019t find '+q+'.','D\u00e9sol\u00e9, je ne trouve pas '+q+'.',true);if(!N.results) N.results=before;return;}
   this.showPill(asStop?(fr?'Arr\u00eat ajout\u00e9':'Adding a stop'):(fr?'Itin\u00e9raire':'Route to'),best.name+(best.sub?' \u00b7 '+best.sub:''),false,true);
-  await N.pick(best);
+  await N.pick(best);if(!asStop) TN.Copilot.setPending(best,false);
   this.say(asStop?'Adding a stop at '+best.name+'.':'Here\u2019s the route to '+best.name+'.',asStop?'J\u2019ajoute un arr\u00eat \u00e0 '+best.name+'.':'Voici l\u2019itin\u00e9raire vers '+best.name+'.',true);
 };
+/* ---------- (v9) the place he found, waiting for "Yes" (30 s): window.__roccoPendingDestination (and __roccoPendingStop when it
+   would be a stop on the route already planned) ---------- */
+TN.Copilot.PENDING_MS=30000;
+TN.Copilot.YES=/^(?:(?:yes|yeah|yep|yup|sure|ok|okay|oui|ouais|d accord|alright|all right)\s*)*(?:yes|yeah|yep|yup|sure|ok|okay|alright|start|start it|start navigation|start the navigation|start the route|go|go ahead|go there|let s go|lets go|take me|take me there|navigate|navigate there|do it|oui|ouais|vas y|allez y|allons y|on y va|d accord|c est parti|lance la navigation|demarre|demarre la navigation)?(?:\s+(?:please|rocco|there|now|thanks|thank you|svp|s il te plait|s il vous plait|merci))*$/;
+TN.Copilot.setPending=function(it,stop){if(typeof window==='undefined') return;window.__roccoPendingDestination=it||null;window.__roccoPendingStop=stop?it:null;window.__roccoPendingUntil=Date.now()+TN.Copilot.PENDING_MS;
+  clearTimeout(TN.Copilot.pendT);TN.Copilot.pendT=setTimeout(TN.Copilot.clearPending,TN.Copilot.PENDING_MS);};
+TN.Copilot.clearPending=function(){clearTimeout(TN.Copilot.pendT);if(typeof window==='undefined') return;window.__roccoPendingDestination=null;window.__roccoPendingStop=null;window.__roccoPendingUntil=0;};
+TN.Copilot.pending=function(){return typeof window!=='undefined'&&Date.now()<(window.__roccoPendingUntil||0)?(window.__roccoPendingStop||window.__roccoPendingDestination||null):null;};
+/* "Yes": a stop on the route (when that is what he offered), the route already shown started, or a route there started at once */
+TN.Copilot.prototype.confirm=async function(){
+  const N=TN.nav,fr=this.fr(),st=window.__roccoPendingStop,it=st||window.__roccoPendingDestination;TN.Copilot.clearPending();
+  if(!N||!it) return;this.moodK='nav';this.closeAnswer(true);
+  const same=!!N.dest&&Math.abs(N.dest.lat-it.lat)<1e-5&&Math.abs(N.dest.lng-it.lng)<1e-5;
+  N.clearPins();N.ov.style.display='none';
+  if(st&&N.dest&&!same){this.showPill(fr?'Arr\u00eat ajout\u00e9':'Adding a stop',it.name,false,true);N.insertStop(Object.assign({},it));this.say('Adding a stop at '+it.name+'.','J\u2019ajoute un arr\u00eat \u00e0 '+it.name+'.',true);return;}
+  this.showPill(fr?'C\u2019est parti':'Starting navigation',it.name,false,true);
+  if(same&&N.active) return;
+  if(same&&N.route){N.go();return;}
+  if(TN.dropPin) TN.dropPin.clear();N.goNext=true;await N.pick(Object.assign({},it));
+};
+/* ---------- (v9) the nearest one: "Take me to / Show me / Find the nearest Tim Hortons" ----------
+   The filler words go ("the nearest", "closest", "near me", "le plus proche"), then the places are sorted only by how far they are
+   (in a straight line) from the car, or the map's centre without GPS: the Quebec places file (data/quebec-pois.json, already loaded for
+   the place names) and Mapbox's place search near here, within 50 km; only when there is none that close, further away. */
+TN.Copilot.NEAR_M=50000;
+TN.Copilot.nearQ=function(q){let s=' '+String(q||'')+' ';const before=s;
+  s=s.replace(/\s(?:the\s+|a\s+)?(?:nearest|closest|nearby|near\s+me|near\s+here|close\s+by|close\s+to\s+me|around\s+here|around\s+me)(?=[\s,.?!])/gi,' ')
+   .replace(/\s(?:le|la|les)?\s*plus\s+(?:proches?|pr[e\u00e8]s)(?=[\s,.?!])/gi,' ').replace(/\s(?:[a\u00e0]\s+proximit[e\u00e9]|pr[e\u00e8]s\s+d['\u2019]ici|autour\s+de\s+moi|dans\s+le\s+coin)(?=[\s,.?!])/gi,' ');
+  const near=s!==before;s=s.replace(/[\s,.?!]+$/,'').trim();
+  for(let i=0;i<2;i++) s=s.replace(/^(?:the|a|an|some|any|le|la|les|un|une|des|du|de\s+la)\s+|^l['\u2019]\s*/i,'').trim();
+  return {q:s,near:near};};
+/* the places file around here that fit the words (or, exact, are called that: the places of a chain); each row's words made once */
+TN.Copilot.qcNear=function(q,h,maxM,exact){
+  const Nm=TN.names,M=Nm&&Nm.qcRaw;if(!M||!h||!TN.Names) return [];const G=TN.Names.GRID,nq=TN.Copilot.norm(q),ws=nq.split(' ').filter(Boolean);if(!ws.length) return [];
+  const dy=maxM/111320,dx=dy/Math.max(0.2,Math.cos(h[1]*Math.PI/180)),out=[];
+  for(let cx=Math.floor((h[0]-dx)/G);cx<=Math.floor((h[0]+dx)/G);cx++) for(let cy=Math.floor((h[1]-dy)/G);cy<=Math.floor((h[1]+dy)/G);cy++){
+    const L=M.get(cx+'_'+cy);if(!L) continue;
+    for(const r of L){if(r[5]==null) TN.Copilot.prepRow(r);
+      if(exact?!(r[6]===nq||r[7]===nq||r[7].startsWith(nq+' ')):!ws.every(w=>r[5].includes(' '+w))) continue;
+      const d=TN.distLL(h,[r[3],r[4]]);if(d<=maxM) out.push({name:r[0],sub:String(r[1]||'').replace(/_/g,' '),lng:r[3],lat:r[4],d:d});}}
+  return out.sort((a,b)=>a.d-b.d);};
+TN.Copilot.prepRow=function(r){r[6]=TN.Copilot.norm(r[0]);r[7]=TN.Copilot.norm(r[2]);r[5]=' '+r[6]+' '+r[7]+' '+String(r[1]||'').replace(/_/g,' ')+' ';};
+/* (the words of the places within 50 km made ready ahead, a few squares per idle moment: the first "nearest" costs no frame) */
+TN.Copilot.warmNear=function(tries){const Nm=TN.names,h=TN.nav&&TN.nav.here&&TN.nav.here();
+  if(!Nm||!Nm.qcRaw||!h||!TN.Names){if((tries||0)<20) setTimeout(()=>TN.Copilot.warmNear((tries||0)+1),3000);return;}
+  const G=TN.Names.GRID,dy=TN.Copilot.NEAR_M/111320,dx=dy/Math.max(0.2,Math.cos(h[1]*Math.PI/180)),ks=[];
+  for(let cx=Math.floor((h[0]-dx)/G);cx<=Math.floor((h[0]+dx)/G);cx++) for(let cy=Math.floor((h[1]-dy)/G);cy<=Math.floor((h[1]+dy)/G);cy++){const L=Nm.qcRaw.get(cx+'_'+cy);if(L) ks.push(L);}
+  const idle=cb=>typeof requestIdleCallback==='function'?requestIdleCallback(cb,{timeout:2000}):setTimeout(()=>cb({timeRemaining:()=>4}),60);
+  const step=dl=>{while(ks.length&&dl.timeRemaining()>2){for(const r of ks.pop()) if(r[5]==null) TN.Copilot.prepRow(r);}if(ks.length) idle(step);};idle(step);};
+/* a name with several places around (Tim Hortons, Costco, IGA): the nearest one is meant, also without "nearest" (remembered per place) */
+TN.Copilot.chain=function(q){const h=TN.nav&&TN.nav.here&&TN.nav.here();if(!h||!TN.names||!TN.names.qcRaw) return false;
+  const k=TN.Copilot.norm(q)+'@'+h[0].toFixed(2)+','+h[1].toFixed(2),M=TN.Copilot.chainM||(TN.Copilot.chainM=new Map());
+  if(!M.has(k)){if(M.size>60) M.clear();M.set(k,TN.Copilot.qcNear(q,h,TN.Copilot.NEAR_M,true).length>=2);}return M.get(k);};
+TN.Copilot.wantsNear=function(q){const n=TN.Copilot.nearQ(q);return !!n.q&&!/^\d/.test(n.q)&&(n.near||TN.Copilot.chain(n.q));};
+TN.Copilot.mbxNear=async function(q,h){if(!TN.MBX||!h) return [];
+  try{const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),5000);
+    const u='https://api.mapbox.com/search/searchbox/v1/forward?q='+encodeURIComponent(q)+'&types=poi&limit=10&country=ca,us&language='+(TN.LANG||'en')+'&proximity='+h[0].toFixed(5)+','+h[1].toFixed(5)+'&access_token='+TN.MBX;
+    const r=await fetch(u,{signal:ctl.signal});clearTimeout(tm);if(!r.ok) return [];const j=await r.json();
+    return (j.features||[]).map(f=>{const c=f.geometry&&f.geometry.coordinates,p=f.properties||{};return c?{name:p.name||q,sub:p.full_address||p.place_formatted||'',lng:c[0],lat:c[1],d:TN.distLL(h,c)}:null;}).filter(Boolean).sort((a,b)=>a.d-b.d);
+  }catch(e){return [];}};
+TN.Copilot.prototype.findNear=async function(q,h){
+  const Nm=TN.names;if(Nm&&!Nm.qcRaw&&Nm.loadQc) try{Nm.loadQc();}catch(e){}
+  const mb=TN.Copilot.mbxNear(q,h);
+  for(let i=0;i<30&&Nm&&!Nm.qcRaw&&Nm.qcS==='loading';i++) await new Promise(r=>setTimeout(r,100));   /* (the file, if it is still coming: up to 3 s) */
+  const R=TN.Copilot.NEAR_M,loc=TN.Copilot.qcNear(q,h,R),web=await mb,all=loc.concat(web).sort((a,b)=>a.d-b.d);
+  let b=all.find(x=>x.d<=R)||TN.Copilot.qcNear(q,h,4*R)[0]||all[0]||null;
+  /* (the same shop in Mapbox: its street address on the card) */
+  if(b&&loc.includes(b)){const m=web.find(x=>TN.distLL([x.lng,x.lat],[b.lng,b.lat])<120);if(m) b=m;}
+  return b;};
+/* "Take me to the nearest...": the route there at once; "Show me...": on the map and his card, "Start navigation?"; as a stop on the route */
+TN.Copilot.prototype.near=async function(said,q,how){
+  const N=TN.nav,fr=this.fr();if(!N) return;const s=TN.Copilot.nearQ(q).q||String(q).trim();
+  this.showPill(fr?'Recherche':'Searching',s,false);
+  const h=N.here(),b=await this.findNear(s,h);
+  if(!b){this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+s,false,true);this.say('Sorry, I couldn\u2019t find '+s+' nearby.','D\u00e9sol\u00e9, je ne trouve pas '+s+' pr\u00e8s d\u2019ici.',true);return;}
+  const it={name:b.name,sub:b.sub||'',lng:b.lng,lat:b.lat},d=TN.distLL(h,[it.lng,it.lat]),km=TN.fmtDist(d);
+  this.note('rocco nearest',{q:s,how:how,km:+(d/1000).toFixed(2)});
+  if(how==='stop'&&N.dest){this.showPill(fr?'Arr\u00eat ajout\u00e9':'Adding a stop',it.name+' \u00b7 '+km,false,true);N.insertStop(it);
+    this.say('Adding a stop at '+it.name+', '+TN.sayDistWords(d)+' away.','J\u2019ajoute un arr\u00eat \u00e0 '+it.name+'.',true);return;}
+  if(how==='go'){this.showPill(fr?'Itin\u00e9raire':'Route to',it.name+' \u00b7 '+km,false,true);N.clearPins();await N.pick(it);TN.Copilot.setPending(it,false);
+    this.say('Here\u2019s the route to '+it.name+', '+TN.sayDistWords(d)+' away.','Voici l\u2019itin\u00e9raire vers '+it.name+', \u00e0 '+TN.sayDistWords(d)+'.',true);return;}
+  const asStop=!!(N.dest&&N.route);TN.Copilot.setPending(it,asStop);this.preview(it,s);
+  this.answer(said,fr?'Trouv\u00e9 : '+it.name+', \u00e0 '+km+'. '+(asStop?'L\u2019ajouter comme arr\u00eat?':'Lancer la navigation?'):'Found '+it.name+' '+km+' away. '+(asStop?'Add it as a stop?':'Start navigation?'),true);
+};
+/* the place on the map: its pin, the car's blue dot, both in view, with the place's card (Go) */
+TN.Copilot.prototype.preview=function(it,q){const N=TN.nav;if(!N||N.active||typeof maplibregl==='undefined') return;   /* (while driving the map keeps following the car) */
+  try{if(N.closeSearch) N.closeSearch();N.clearPins();const h=N.here(),map=N.api.map,el=document.createElement('div');el.innerHTML=TN.ICON('pin',34);el.style.transform='translateY(-14px)';el.style.cursor='pointer';
+    el.onclick=ev=>{ev.stopPropagation();N.pinCard(it,0,q);};N.pins=[new maplibregl.Marker({element:el,anchor:'bottom'}).setLngLat([it.lng,it.lat]).addTo(map)];
+    const me=document.createElement('div');me.innerHTML='<div style="width:20px;height:20px;border-radius:50%;background:#3b82f6;border:4px solid #fff;box-shadow:0 0 0 6px rgba(59,130,246,.3)"></div>';
+    N.meDot=new maplibregl.Marker({element:me}).setLngLat(h).addTo(map);
+    N.api.setFollow(false);N.fitView([h,[it.lng,it.lat]]);N.pinCard(it,0,q);}catch(e){console.warn('copilot preview',e);}};
 /* the best Supercharger along the route ahead (a stop), or with no route the nearest one (a route there) */
 TN.Copilot.prototype.charger=async function(){
   const N=TN.nav,C=TN.chargers,fr=this.fr();
@@ -631,7 +773,7 @@ TN.Copilot.prototype.charger=async function(){
     N.insertStop({name:nm(near),sub:'Tesla Supercharger',lng:near.ll[0],lat:near.ll[1],charger:near.id});
     this.say('Added the nearest Supercharger, '+TN.sayDistWords(dn)+' away.','J\u2019ajoute le Superchargeur le plus proche.');return;}
   this.showPill(fr?'Superchargeur le plus proche':'Nearest Supercharger',nm(near)+' \u00b7 '+TN.fmtDist(dn),false,true);
-  await N.pick({name:nm(near),sub:'Tesla Supercharger'+(near.kw?' \u00b7 '+Math.round(near.kw)+' kW':''),lng:near.ll[0],lat:near.ll[1]});
+  const it0={name:nm(near),sub:'Tesla Supercharger'+(near.kw?' \u00b7 '+Math.round(near.kw)+' kW':''),lng:near.ll[0],lat:near.ll[1]};await N.pick(it0);TN.Copilot.setPending(it0,false);
   this.say('The nearest Supercharger is '+TN.sayDistWords(dn)+' away. Here\u2019s the route.','Le Superchargeur le plus proche est \u00e0 '+TN.sayDistWords(dn)+'. Voici l\u2019itin\u00e9raire.');
 };
 TN.sayDistWords=function(m){if(TN.sayDist) try{return String(TN.sayDist(m)).replace(/^in /i,'');}catch(e){}return m<1000?Math.round(m/50)*50+' metres':(m/1000).toFixed(m<10000?1:0)+' kilometres';};
