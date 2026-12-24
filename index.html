@@ -4,10 +4,10 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>MapKoon</title>
-<!-- MapKoon: the app lives in /v2/. This page sends you there at once, keeping anything after the address
-     (for example ?schooltest=1 or #...). The old version is still available at /v1.html -->
-<script>location.replace('/v2/'+location.search+location.hash);</script>
-<meta http-equiv="refresh" content="0; url=/v2/">
+<!-- MapKoon: the app lives in /v2/. This page sends you there at once, keeping the query and the hash
+     (Tesla / Spotify sign-in ?code=...&state=..., #...). The old v1 app: /index-v1-legacy.html (also /v1.html) -->
+<script>window.location.replace('/v2/' + window.location.search + window.location.hash);</script>
+<meta http-equiv="refresh" content="0;url=/v2/">
 <style>body{margin:0;background:#2b2d31;color:#f3f1ec;font:16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh}a{color:#f2b55a}</style>
 </head>
 <body><p>Opening MapKoon… <a href="/v2/">Tap here</a> if nothing happens.</p></body>
