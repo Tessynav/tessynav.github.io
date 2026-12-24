@@ -417,7 +417,8 @@ return qrcode;})();
   $('rec').onclick=async(ev,force)=>{
     /* (a drive not uploaded yet: offered first, so a new recording doesn't replace it) */
     if(!rec.rec&&!force){const old=rec.saved();if(old&&old.g&&old.g.length>50){panel('Your last drive ('+Math.round((old.dur||0)/60000)+' min) isn’t uploaded yet.',
-      [['Upload it',()=>uploadTrip(old)],['Record anyway',()=>{hide();try{localStorage.removeItem('tn2_rec');}catch(e){}$('rec').onclick(null,true);}],['Close',hide]]);return;}}
+      [['Upload it',()=>uploadTrip(old)],['Record anyway',async()=>{hide();try{if(TN.trips) await TN.trips.keep(TN.up.name(old),old);}catch(e){}   /* (its trace stays in the Trips list) */
+        try{localStorage.removeItem('tn2_rec');}catch(e){}$('rec').onclick(null,true);}],['Close',hide]]);return;}}
     if(!rec.rec){rec.start();try{if(nav&&nav.active) nav.noteRoute();}catch(e){}$('rec').textContent='■ Stop 0:00';$('rec').style.color='#ff6b6b';$('rec').classList.add('on');
       recTick=setInterval(()=>{if(rec.rec) $('rec').textContent='■ Stop '+recTime();},1000);return;}
     if(recTick){clearInterval(recTick);recTick=null;}
@@ -472,7 +473,11 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     try{const q=TN.qrLib(0,'L');q.addData(url,'Byte');q.make();const n=q.getModuleCount(),cell=Math.max(3,Math.floor(240/n));img=q.createDataURL(cell,0);px=n*cell;}catch(e){panel('Couldn’t make the QR code: '+String(e.message||e).replace(/[<>&]/g,''),[['Close',hide]]);return;}
     panel('<div style="text-align:center"><img alt="QR code" src="'+img+'" style="width:'+px+'px;height:'+px+'px;box-sizing:content-box;padding:12px;background:#fff;border-radius:12px;image-rendering:pixelated"><br>Scan with your phone camera to download this trip recording<br><small>This code holds your access: don’t share a photo of it.</small></div>',[['Close',hide]]);
   }
-  function showTrip(n){
+  function showTrip(n,local){
+    /* only on this device: what works without the trips repository */
+    if(local){const fr=TN.LANG==='fr',s=rec.rec?null:rec.saved(),mine=s&&s.g&&TN.up.name(s)===n;
+      panel('<div class="notr"><b style="font-size:22px;user-select:all">'+n+'</b><br><small>'+(mine?(fr?'Pas encore t\u00e9l\u00e9vers\u00e9, gard\u00e9 sur cet appareil.':'Not uploaded yet, kept on this device.'):(fr?'Gard\u00e9 sur cet appareil.':'Kept on this device.'))+'</small></div>',
+        [[fr?'Relecture 3D':'3D Replay',()=>openTrip(n,'fly')],[fr?'Partager':'Share Card',()=>openTrip(n,'card')]].concat(mine?[['Upload it',()=>uploadTrip(s)]]:[],[['Back',showTrips],['Close',hide]]));return;}
     panel('Trip name:<br><b style="font-size:22px;user-select:all">'+n+'</b><br><small>Send this name to Claude.</small>',
       [['\u25b6 Replay',()=>replay(n)],['Phone QR',()=>showTripQR(n)],['Export diagnostics',()=>replay(n,undefined,true)],['Copy',()=>{try{navigator.clipboard.writeText(n).then(()=>panel('Copied:<br><b>'+n+'</b>',[['Close',hide]]),()=>{});}catch(e){}}],['Back',showTrips],['Close',hide]]);
   }
@@ -483,6 +488,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   /* a trip from the trips repository, unlocked with the trip password (asked for when it isn't known: again(password) starts over); null when it
      couldn't be opened, and then the panel says why */
   async function fetchTrip(n,passTry,again){
+    {const s=rec.rec?null:rec.saved();if(s&&s.g&&TN.up.name(s)===n) return s;}   /* (a drive not uploaded yet: it is right here) */
     let pass=passTry||TN.up.get('pass');try{if(!pass) pass=sessionStorage.getItem('tn_rp_pass')||'';}catch(e){}
     if(!pass){
       panel('Trip password<br><small>The password the recordings are locked with (kept only until this page closes).</small><br><input id="tn-rpp" type="password" style="margin-top:10px;width:90%;font-size:18px;padding:10px;border-radius:10px;border:1px solid var(--tn-line);background:transparent;color:inherit">',
@@ -711,12 +717,12 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   }
   async function showTrips(){
     let L=[];try{L=JSON.parse(localStorage.getItem('tn2_trips')||'[]');}catch(e){}
-    let more=null,repoErr='',kept=[];const shaOf={};
+    let more=null,sync='',kept=[],here=false,unsent=null;const shaOf={};   /* sync: '' fine or not known yet, 'off' no access, 'net' not reachable; here: the drives on this device are read */
     /* deleting a trip: from this car's list and from the trips repository (so it's gone everywhere) */
     const delTrip=async(n,row)=>{
       L=L.filter(x=>x.n!==n);try{localStorage.setItem('tn2_trips',JSON.stringify(L));}catch(e){}
       if(more) more=more.filter(m=>m!==n);
-      kept=kept.filter(m=>m!==n);try{await TN.trips.del(n);const old=rec.rec?null:rec.saved();if(old&&TN.up.name(old)===n) localStorage.removeItem('tn2_rec');}catch(e){}
+      kept=kept.filter(m=>m!==n);try{await TN.trips.del(n);const old=rec.rec?null:rec.saved();if(old&&TN.up.name(old)===n) localStorage.removeItem('tn2_rec');}catch(e){}if(unsent&&unsent.n===n) unsent=null;
       let ok=true;
       try{const tok=TN.up.get('token');
         if(tok){const h={'Accept':'application/vnd.github+json','Authorization':'Bearer '+tok};
@@ -731,19 +737,25 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       '<button data-act="'+k+'" data-n="'+n+'" style="flex:1;min-width:0;height:46px;padding:0 10px;border:0;border-radius:12px;background:'+(k==='fly'?'var(--tn-accent);color:var(--tn-on-accent)':'var(--tn-btn);color:var(--tn-text)')+';font:700 15px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap;cursor:pointer">'+TN.tripIcon(i,18)+l+'</button>').join('')+'</div>';
     /* the sample drive: always there, so both can be tried before the first recording */
     const demoRow=()=>'<div style="padding:10px;text-align:left"><span class="notr">'+TN.trips.demoName()+'</span><br><small class="notr" style="color:var(--tn-sub)">'+(fr?'Vieux-Port \u2192 Griffintown \u2192 rue Peel \u00b7 exemple':'Old Port \u2192 Griffintown \u2192 Rue Peel \u00b7 example')+'</small>'+acts(TN.trips.DEMO)+'</div>';
-    const wire=()=>document.querySelectorAll('#panel [data-act]').forEach(b=>b.onclick=()=>openTrip(b.dataset.n,b.dataset.act));
+    /* the trips repository can't be read: one line above the list, the drives of this device stay */
+    const note=()=>!sync?'':'<div id="tn-sync" class="notr" role="status" style="display:flex;align-items:center;gap:10px;margin:10px auto 0;padding:6px 6px 6px 12px;border-radius:12px;background:var(--tn-btn);text-align:left;font-size:14px;line-height:1.3;width:min(480px,72vw);box-sizing:border-box"><span style="flex:1;min-width:0">'+
+      (sync==='off'?(fr?'Synchro GitHub d\u00e9connect\u00e9e':'GitHub sync disconnected'):(fr?'GitHub injoignable pour l\u2019instant':'GitHub can\u2019t be reached right now'))+'</span><button data-sync style="flex:none;height:44px;padding:0 14px;border:0;border-radius:10px;background:transparent;color:var(--tn-accent);font:700 15px system-ui,sans-serif;cursor:pointer">'+
+      (sync==='off'?(fr?'Reconnecter':'Reconnect'):(fr?'R\u00e9essayer':'Try again'))+'</button></div>';
+    const wire=()=>{document.querySelectorAll('#panel [data-act]').forEach(b=>b.onclick=()=>openTrip(b.dataset.n,b.dataset.act));
+      const b=document.querySelector('#tn-sync [data-sync]');if(b) b.onclick=()=>sync==='off'?upCode(null):showTrips();};
     const render=()=>{
-      const mine=new Set(L.map(x=>x.n));
-      const rows=L.map(x=>({n:x.n,sub:tripLabel(x.n)+(x.d?' \u00b7 '+x.d+' min':'')+' \u00b7 this car'})).concat((more||[]).filter(n=>!mine.has(n)).map(n=>({n:n,sub:tripLabel(n)})))
-        .concat(kept.filter(n=>!mine.has(n)&&!(more||[]).includes(n)).map(n=>({n:n,sub:tripLabel(n)+(fr?' \u00b7 sur cet appareil':' \u00b7 on this device')}))).sort((a,b)=>a.n<b.n?1:a.n>b.n?-1:0);
-      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(repoErr?repoErr:more===null?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div><div style="margin-top:12px;border:1px solid var(--tn-line);border-radius:14px">'+demoRow()+'</div>',[['Reconnect',()=>upCode(null)],['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);wire();return;}
+      /* the drives of this device first (all of them), then up to 30 more from the trips repository; the newest at the top */
+      const mine=new Set(L.map(x=>x.n)),repo=new Set(more||[]),dev=kept.map(t=>({n:t.n,min:Math.round(t.dur/60000)}));if(unsent&&!dev.some(d=>d.n===unsent.n)) dev.push(unsent);const has=new Set(dev.map(d=>d.n));
+      const rows=L.map(x=>({n:x.n,sub:tripLabel(x.n)+(x.d?' \u00b7 '+x.d+' min':'')+' \u00b7 this car'})).concat((more||[]).filter(n=>!mine.has(n)&&!has.has(n)).map(n=>({n:n,sub:tripLabel(n)})))
+        .concat(dev.filter(d=>!mine.has(d.n)).map(d=>({n:d.n,local:!repo.has(d.n),sub:'<span class="notr">'+tripLabel(d.n)+(d.min?' \u00b7 '+d.min+' min':'')+(unsent&&unsent.n===d.n?(fr?' \u00b7 pas encore t\u00e9l\u00e9vers\u00e9':' \u00b7 not uploaded yet'):(fr?' \u00b7 sur cet appareil':' \u00b7 on this device'))+'</span>'}))).sort((a,b)=>a.n<b.n?1:a.n>b.n?-1:0);
+      if(!rows.length){panel((TN.roccoSVG?'<div style="text-align:center;margin-bottom:6px">'+TN.roccoSVG(64)+'</div>':'')+'<div id="tn-trips-empty">'+(more===null||!here?'Looking for your recordings…':'No recordings yet.')+'<br><small>'+(more===null||!here?'Checking the trips repository.':'Use Record on a drive, then they show up here. Rocco is waiting for your first one.')+'</small></div>'+note()+'<div style="margin-top:12px;border:1px solid var(--tn-line);border-radius:14px">'+demoRow()+'</div>',[['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);wire();return;}
       const bin='<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>';
       const top=($('tn-trips')||{}).scrollTop||0;
-      panel('<b>Recordings</b><div id="tn-trips" style="max-height:50vh;overflow:auto;margin-top:10px;text-align:left;width:min(480px,72vw)">'+
-        rows.slice(0,30).map((r,i)=>'<div style="padding:8px 6px 12px 10px;border-bottom:1px solid var(--tn-line)"><div data-row="'+i+'" style="display:flex;align-items:center;gap:8px;border-radius:10px">'+
+      panel('<b>Recordings</b>'+note()+'<div id="tn-trips" style="max-height:50vh;overflow:auto;margin-top:10px;text-align:left;width:min(480px,72vw)">'+
+        rows.map((r,i)=>'<div style="padding:8px 6px 12px 10px;border-bottom:1px solid var(--tn-line)"><div data-row="'+i+'" style="display:flex;align-items:center;gap:8px;border-radius:10px">'+
           '<div data-i="'+i+'" style="flex:1;min-width:0;padding:4px 0;cursor:pointer">'+r.n+'<br><small style="color:var(--tn-sub)">'+r.sub+'</small></div>'+
           '<button data-del="'+i+'" aria-label="Delete trip" style="flex:none;width:48px;height:48px;border:none;border-radius:10px;background:transparent;color:#e5534b;display:flex;align-items:center;justify-content:center;cursor:pointer">'+bin+'</button></div>'+acts(r.n)+'</div>').join('')+demoRow()+'</div>',[['Private video',()=>TN.configurePrivateVideo()],['Close',hide]]);wire();$('tn-trips').scrollTop=top;
-      document.querySelectorAll('#tn-trips [data-i]').forEach(el=>el.onclick=()=>showTrip(rows[+el.dataset.i].n));
+      document.querySelectorAll('#tn-trips [data-i]').forEach(el=>el.onclick=()=>{const r=rows[+el.dataset.i];showTrip(r.n,r.local);});
       /* the trash button asks first, right in that row */
       document.querySelectorAll('#tn-trips [data-del]').forEach(el=>el.onclick=()=>{
         const i=+el.dataset.del,row=document.querySelector('#tn-trips [data-row="'+i+'"]');if(!row) return;
@@ -757,18 +769,19 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     };
     render();
     /* the traces kept here: a drive not uploaded yet (or saved when the app closed) can be replayed too */
-    (async()=>{try{const old=rec.rec?null:rec.saved();if(old&&old.g&&old.g.length>50&&!(await TN.trips.get(TN.up.name(old)))) await TN.trips.keep(TN.up.name(old),old);
-      kept=(await TN.trips.list()).map(t=>t.n);if(kept.length&&($('tn-trips')||$('tn-trips-empty'))) render();}catch(e){}})();
+    const open=()=>$('tn-trips')||$('tn-trips-empty');
+    (async()=>{try{const old=rec.rec?null:rec.saved();
+      if(old&&old.g&&old.g.length){const n=TN.up.name(old);unsent={n:n,min:Math.round((old.dur||0)/60000)};if(!(await TN.trips.get(n))) await TN.trips.keep(n,old);}
+      kept=await TN.trips.list();}catch(e){}here=true;if(open()) render();})();
     /* also the latest ones in the trips repo (recordings from other devices) */
-    try{const tok=TN.up.get('token'),h={'Accept':'application/vnd.github+json'};if(tok) h.Authorization='Bearer '+tok;
+    const tok=TN.up.get('token');if(!tok){more=[];sync='off';if(open()) render();return;}   /* (a private repository: without a token there is nothing to ask) */
+    try{const h={'Accept':'application/vnd.github+json',Authorization:'Bearer '+tok};
       const r=await fetch('https://api.github.com/repos/Tessynav/tessynav-trips/contents/trips?t='+Date.now(),{headers:h,cache:'no-store'});
       if(r.ok){const j=await r.json();for(const f of j) shaOf[f.name.replace(/\.json$/,'')]=f.sha;
         more=j.map(f=>f.name.replace(/\.json$/,'')).filter(n=>/^trip-/.test(n)).sort().reverse().slice(0,30);
-        if($('tn-trips')||$('tn-trips-empty')) render();}
-      /* (the list from the trips repository couldn't be read: say why, instead of "No recordings yet") */
-      else{more=[];repoErr=(r.status===404||r.status===401||r.status===403)?'Couldn\'t open the trips repository (error '+r.status+'): this browser needs a GitHub token that can read tessynav-trips.':'Couldn\'t reach the trips repository (error '+r.status+'). Try again in a minute.';
-        if($('tn-trips-empty')) render();}}
-    catch(e){more=[];repoErr='Couldn\'t reach the trips repository (no connection?).';if($('tn-trips-empty')) render();}
+        if(open()) render();}
+      else{more=[];sync=(r.status===404||r.status===401||r.status===403)?'off':'net';if(open()) render();}}
+    catch(e){more=[];sync='net';if(open()) render();}
   }
   if($('trips')) $('trips').onclick=showTrips;
   /* (v169) opened from the Phone QR: download this trip's diagnostics file straight to the phone */
