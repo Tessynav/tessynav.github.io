@@ -113,8 +113,9 @@ button.hud{border:0;cursor:pointer}
 </style>
 </head>
 <body>
-<!-- (Dec 24) the PIN lock: shown at once on a device not unlocked yet; the app loads underneath -->
-<script src="js/lock.js?v=1"></script>
+<!-- (Dec 24) the PIN lock: shown at once on a device not unlocked yet; the app loads underneath.
+     Written ./js/ on purpose: the update check compares only the js/ files of the tn-files list below, so a js/ tag outside it would always look like a new file (endless "Update now") -->
+<script src="./js/lock.js?v=1"></script>
 <div id="tn-boot"><div class="road"></div><div class="beam"></div><div class="hl l"></div><div class="hl r"></div><div class="nm">Map<b>Koon</b></div><div class="sub">Navigation for Tesla</div></div>
 <script>
 window.TN_T0=performance.now();
@@ -129,8 +130,6 @@ window.TN_PROGRESS=function(){};
   try{const shot=sessionStorage.getItem('tn2_shot');if(shot){const im=document.createElement('img');im.className='shot';im.src=shot;d.insertBefore(im,d.firstChild);
     d.style.background='rgba(8,14,26,.45)';sessionStorage.removeItem('tn2_shot');}}catch(e){}
   document.body.appendChild(d);
-  /* (never stuck: the progress screen goes away after 30 s whatever happens) */
-  setTimeout(function(){if(d.parentNode){d.style.opacity='0';setTimeout(function(){if(d.parentNode) d.parentNode.removeChild(d);},450);}},30000);
   let cur=0;
   window.TN_PROGRESS=function(p,label){p=Math.max(cur,Math.min(100,Math.round(p)));cur=p;
     d.querySelector('.fill').style.width=p+'%';d.querySelector('.s').textContent=(label||'Loading the new version…')+' '+p+'%';
@@ -213,7 +212,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/video-queue.js?v=1"></script>
 <script src="js/rec.js?v=13"></script>
 <script src="js/trip3d.js?v=3"></script>
-<script src="js/app.js?v=223"></script>
+<script src="js/app.js?v=224"></script>
 <script src="js/layout.js?v=41"></script>
 <script src="js/copilot.js?v=9"></script>
 <script src="js/music.js?v=15"></script>
