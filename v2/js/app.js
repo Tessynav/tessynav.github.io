@@ -247,6 +247,7 @@ return qrcode;})();
   }
   function startGpsWatch(){
     if(watchId!==null||TN.replay||gpsDenied)return;
+    if(TN.driveCard&&TN.driveCard.shared){TN.driveCard.shared.then(startGpsWatch);return;}   /* (a drive card opened from its QR code: no location question over it) */
     if(!navigator.geolocation){$('status').textContent='Location unavailable in this browser';return;}
     gpsStartT=Date.now();
     const generation=++gpsGeneration;
@@ -591,7 +592,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     watchId=-1;   /* (the real GPS stays off; Recenter just recentres) */
     const FILM_G=[
       /* (Nov 21: Film chooses what stays on screen, for the videos; remembered on this device. The map credits always stay) */
-      ['ui','Buttons & search','#tn-search,#status,#tag,#rec,#trips,#ver,#btn,#zin,#zout,#panel,#tn-viewbtn,#tn-compass,#tn-gear,#tn-set,#tn-fbbtn,#tn-mic,#tn-vpill,#tn-report,#tn-mute,#tn-upd,#tn-updpill,#tn-updbar,#tn-savemenu,#tn-park,#tn-chgcard,#tn-garage',false],
+      ['ui','Buttons & search','#tn-search,#status,#tag,#rec,#trips,#ver,#btn,#zin,#zout,#panel,#tn-viewbtn,#tn-compass,#tn-gear,#tn-set,#tn-fbbtn,#tn-mic,#tn-vpill,#tn-ask,#tn-report,#tn-mute,#tn-upd,#tn-updpill,#tn-updbar,#tn-savemenu,#tn-park,#tn-chgcard,#tn-garage',false],
       ['turn','Next turn (top card)','#tn-bar',true],
       ['dest','Destination & arrival time','#tn-ov,#tn-end,#tn-stopbtn',false],
       ['spd','Speed & speed limit','#speed,#tn-limit,#tn-roadname',false],
@@ -983,7 +984,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     /* (Nov 24) Settings -> Map and view -> Welcome flight: every start (default), first start only, or off.
        Not after an update reload. */
     let wm='always';try{wm=(JSON.parse(localStorage.getItem('tn2_settings')||'{}').welcome)||'always';}catch(e){}
-    const want=wm==='always'||(wm==='first'&&first);
+    const want=!(TN.driveCard&&TN.driveCard.shared)&&(wm==='always'||(wm==='first'&&first));
     const forced=/[?&]welcome=1/.test(q);
     if(!/[?&]welcome=0/.test(q)&&!TN.ORBIT&&(forced||(want&&!/[?&]r=\d/.test(q)))){
       TN.welcome={t0:0,dur:6200,done:false,forced};

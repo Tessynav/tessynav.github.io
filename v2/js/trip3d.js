@@ -1,11 +1,12 @@
-/* MapKoon v2 — trip3d.js (v1 Dec 23): Trips -> "3D Replay" and "Share Card".
+/* MapKoon v2 — trip3d.js (v2 Dec 23: a QR code on the drive card, read by a phone, which then opens the same card; v1 Dec 23): Trips -> "3D Replay" and "Share Card".
    - TN.trips: a small copy of each drive's trace (time, place, speed, height) kept in this browser (IndexedDB), so a trip opens at once and
      without a password; a trip recorded elsewhere is downloaded once through the usual encrypted way (app.js) and then kept here too.
      TN.trips.demo() is the sample drive (Old Port -> Griffintown -> Peel), made up from the streets' own geometry.
    - TN.TripPath: the trace as one smooth line, with "where is the car at time t" (place, heading, speed, distance).
    - TN.fly: the 3D flyover on the live map: the car, the glowing line (driven / ahead), the chase camera and the control bar. app.js draws the
      city around it (flyFrame) and puts the normal map and GPS back afterwards.
-   - TN.driveCard: the 1080 x 1350 picture of a drive (canvas), Download PNG and Share. */
+   - TN.driveCard: the 1080 x 1350 picture of a drive (canvas), Download PNG and Share.
+   - TN.shareCode: the whole card packed into a short link (?shareCard=...), for the QR code: no server, nothing is uploaded. */
 var TN=globalThis.TN||{};globalThis.TN=TN;
 (function(){
 const T=(en,fr)=>TN.LANG==='fr'?fr:en;
@@ -147,7 +148,7 @@ const CSS='body.tn-fly>*:not(#map):not(#tn-fly):not(#tn-dcard):not(#panel):not(#
   '#tn-fly .line{grid-area:line;min-width:0;display:flex;align-items:center}#tn-fly input{-webkit-appearance:none;appearance:none;width:100%;height:44px;margin:0;background:none;cursor:pointer;touch-action:none}#tn-fly input::-webkit-slider-runnable-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#2ee6b0,#38bdf8) 0/var(--p,0%) 100% no-repeat,rgba(255,255,255,.22)}#tn-fly input::-moz-range-track{height:8px;border-radius:4px;background:linear-gradient(90deg,#2ee6b0,#38bdf8) 0/var(--p,0%) 100% no-repeat,rgba(255,255,255,.22)}#tn-fly input::-webkit-slider-thumb{-webkit-appearance:none;width:24px;height:24px;margin-top:-8px;border-radius:50%;background:#fff;border:0;box-shadow:0 2px 10px rgba(0,0,0,.45),0 0 0 5px rgba(46,230,176,.28)}#tn-fly input::-moz-range-thumb{width:24px;height:24px;border-radius:50%;background:#fff;border:0;box-shadow:0 0 0 5px rgba(46,230,176,.28)}'+
   '@media (max-width:700px){#tn-fly{left:10px;right:10px;bottom:10px;padding:12px 12px 12px;gap:8px 8px;grid-template-columns:auto 1fr auto;grid-template-areas:"tele tele tele" "line line line" "pp ks x"}#tn-fly .tele{flex-wrap:wrap;justify-content:space-between;gap:6px 10px}#tn-fly .nm{flex:1 0 100%}#tn-fly .nm small{display:inline;margin-left:6px}#tn-fly .m{font-size:18px}#tn-fly .m.sp{font-size:26px;min-width:88px}#tn-fly .m.el,#tn-fly .m.ds{min-width:0}#tn-fly input{height:34px}#tn-fly .pp{width:52px;height:52px}#tn-fly .ks{justify-content:space-between}#tn-fly .ks button{min-width:0;flex:1;padding:0 4px}#tn-fly .x{padding:0 12px}}'+
   '#tn-dcard{position:fixed;inset:0;z-index:60;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:16px;box-sizing:border-box;background:rgba(5,9,16,.74);-webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);color:#f3f7fb;font:600 16px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}'+
-  '#tn-dcard canvas{flex:0 1 auto;min-height:0;max-width:100%;height:auto;width:auto;max-height:calc(100% - 66px);border-radius:20px;box-shadow:0 18px 60px rgba(0,0,0,.6)}#tn-dcard .bt{flex:none;display:flex;gap:10px;justify-content:center;max-width:100%}#tn-dcard button{height:52px;padding:0 20px;border:1px solid rgba(255,255,255,.16);border-radius:16px;background:rgba(255,255,255,.12);color:inherit;font:700 16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;white-space:nowrap}#tn-dcard button.go{background:#2ee6b0;color:#04241b;border-color:transparent}#tn-dcard button:disabled{opacity:.5}'+
+  '#tn-dcard .bd{flex:none;display:flex;gap:20px;align-items:center;justify-content:center}#tn-dcard .bd.col{flex-direction:column;gap:12px}#tn-dcard canvas.pic{flex:none;width:200px;height:250px;border-radius:20px;box-shadow:0 18px 60px rgba(0,0,0,.6)}#tn-dcard .qr{flex:none;display:flex;flex-direction:column;align-items:center;gap:12px;text-align:center}#tn-dcard .qr canvas{display:block;flex:none;border-radius:14px;background:#fff;box-shadow:0 10px 30px rgba(0,0,0,.45)}#tn-dcard .qr p{margin:0;max-width:190px;font-size:15px;line-height:1.35;font-weight:600}#tn-dcard .bd.col .qr{flex-direction:row;gap:16px;text-align:left}#tn-dcard .bd.col .qr p{max-width:150px}#tn-dcard .bt{flex:none;display:flex;gap:10px;justify-content:center;max-width:100%}#tn-dcard button{height:52px;padding:0 20px;border:1px solid rgba(255,255,255,.16);border-radius:16px;background:rgba(255,255,255,.12);color:inherit;font:700 16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;gap:9px;cursor:pointer;white-space:nowrap}#tn-dcard button.go{background:#2ee6b0;color:#04241b;border-color:transparent}#tn-dcard button:disabled{opacity:.5}'+
   '#tn-dcard .ms{position:absolute;left:50%;top:22px;transform:translateX(-50%);padding:11px 18px;border-radius:14px;background:#0f172a;border:1px solid rgba(255,255,255,.18);font-size:15px;opacity:0;transition:opacity .25s;pointer-events:none;max-width:84%;text-align:center}#tn-dcard .ms.on{opacity:1}@media (max-width:480px){#tn-dcard .bt{width:100%;gap:8px}#tn-dcard button{flex:1 1 auto;padding:0 10px;font-size:15px}}';
 const css=()=>{if(document.getElementById('tn-t3css')) return;const st=document.createElement('style');st.id='tn-t3css';st.textContent=CSS;document.head.appendChild(st);};
 
@@ -266,8 +267,10 @@ TN.vehicleName=function(){const s=TN.settings||{},k=TN.carModelKey?TN.carModelKe
   own=TN.tesla&&TN.tesla.connected&&TN.tesla.connected()&&TN.carInfo&&TN.carInfo.color,c=(TN.CAR_COLORS.find(x=>x[0]===s.carColor)||[])[1]||(k==='cybertruck'?T('Brushed stainless','Acier brossé'):own||'Stealth Grey');return m+' \u00b7 '+c;};
 const RAMP=[[0,[59,130,246]],[0.35,[34,211,238]],[0.6,[52,211,153]],[0.8,[251,191,36]],[1,[249,115,22]]],
   heat=k=>{k=Math.max(0,Math.min(1,k));let i=0;while(i<RAMP.length-2&&k>RAMP[i+1][0]) i++;const a=RAMP[i],b=RAMP[i+1],u=(k-a[0])/(b[0]-a[0]);return 'rgb('+a[1].map((v,j)=>Math.round(v+(b[1][j]-v)*u)).join(',')+')';};
-TN.driveStats=function(path){const s=path.dur/1000;return {dist:path.L,dur:path.dur,avg:s>0?path.L/s:0,max:path.max};};
+TN.driveStats=function(path){if(path.stats) return path.stats;const s=path.dur/1000;return {dist:path.L,dur:path.dur,avg:s>0?path.L/s:0,max:path.max};};
+TN.driveTitle=t=>t.title||(t.demo?TN.trips.demoName():T('My drive','Mon trajet'));
 TN.drawDriveCard=function(cv,trace,path,face){
+  const mi=trace.mi!=null?trace.mi:TN.isMi(),distU=()=>mi?'mi':'km',distN=m=>{const d=m/(mi?1609.344:1000);return d.toFixed(d<100?1:0);},spdU=mi?'mph':'km/h',spdN=k=>Math.round(mi?k/1.609344:k),car=trace.car||{name:TN.vehicleName(),hex:TN.carPaintHex()>>>0};
   const W=cv.width=1080,H=cv.height=1350,g=cv.getContext('2d'),S=TN.driveStats(path),font=(w,s)=>w+' '+s+'px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   const glass=(x,y,w,h,r)=>{g.beginPath();g.roundRect(x,y,w,h,r);const f=g.createLinearGradient(0,y,0,y+h);f.addColorStop(0,'rgba(255,255,255,.095)');f.addColorStop(1,'rgba(255,255,255,.04)');g.fillStyle=f;g.fill();g.lineWidth=1.5;g.strokeStyle='rgba(255,255,255,.14)';g.stroke();};
   const text=(s,x,y,f,c,al)=>{g.font=f;g.fillStyle=c;g.textAlign=al||'left';g.fillText(s,x,y);return g.measureText(s).width;};
@@ -280,7 +283,7 @@ TN.drawDriveCard=function(cv,trace,path,face){
   if(face&&face.naturalWidth){const z=r*2*1.13;g.drawImage(face,cx-z/2,cy-z/2,z,z);}g.restore();g.beginPath();g.arc(cx,cy,r+3,0,7);g.lineWidth=5;g.strokeStyle='#2ee6b0';g.stroke();
   let x=198;x+=text('Map',x,114,font(800,54),'#f6f8fb');x+=text('Koon',x,114,font(800,54),'#e8913a')+16;
   g.beginPath();g.roundRect(x,74,62,42,13);g.fillStyle='rgba(46,230,176,.18)';g.fill();text('v2',x+31,104,font(800,26),'#5ff0c6','center');
-  text(trace.demo?TN.trips.demoName():T('My drive','Mon trajet'),200,156,font(600,28),'rgba(226,236,248,.8)');
+  fitText(TN.driveTitle(trace),200,156,600,28,800,'rgba(226,236,248,.8)');
   /* the map panel: a grid, the route coloured by speed */
   const X=60,Y=208,MW=960,MH=590;glass(X,Y,MW,MH,36);g.save();g.beginPath();g.roundRect(X,Y,MW,MH,36);g.clip();g.fillStyle='rgba(4,9,18,.55)';g.fillRect(X,Y,MW,MH);
   for(let i=1;i*40<MW;i++){g.fillStyle=i%4?'rgba(140,180,230,.055)':'rgba(140,180,230,.13)';g.fillRect(X+i*40,Y,1.5,MH);if(i*40<MH) g.fillRect(X,Y+i*40,MW,1.5);}
@@ -297,29 +300,75 @@ TN.drawDriveCard=function(cv,trace,path,face){
     if(end){g.save();g.beginPath();g.arc(hx,hy,14,0,7);g.clip();g.fillStyle='#0b1220';for(let a=0;a<4;a++)for(let b=0;b<4;b++) if((a+b)%2) g.fillRect(hx-14+a*7,hy-14+b*7,7,7);g.restore();}else{g.beginPath();g.moveTo(hx-4,hy-7);g.lineTo(hx+8,hy);g.lineTo(hx-4,hy+7);g.closePath();g.fillStyle=c;g.fill();}};
   const A=pts[0],B=pts[pts.length-1],same=Math.hypot(A[0]-B[0],A[1]-B[1])<52;pin(A,'#10b981',same?-30:0);pin(B,'#f97316',same?30:0,true);
   /* what the colours mean */
-  const u=' '+TN.speedUnit(),lx=X+32,ly=Y+MH-32,a=text('0',lx,ly+7,font(600,22),'rgba(226,236,248,.8)')+14;q=g.createLinearGradient(lx+a,0,lx+a+220,0);RAMP.forEach(c=>q.addColorStop(c[0],'rgb('+c[1]+')'));g.beginPath();g.roundRect(lx+a,ly-5,220,10,5);g.fillStyle=q;g.fill();
-  text(TN.speedNum(S.max*3.6)+u,lx+a+234,ly+7,font(600,22),'rgba(226,236,248,.8)');g.restore();
+  const u=' '+spdU,lx=X+32,ly=Y+MH-32,a=text('0',lx,ly+7,font(600,22),'rgba(226,236,248,.8)')+14;q=g.createLinearGradient(lx+a,0,lx+a+220,0);RAMP.forEach(c=>q.addColorStop(c[0],'rgb('+c[1]+')'));g.beginPath();g.roundRect(lx+a,ly-5,220,10,5);g.fillStyle=q;g.fill();
+  text(spdN(S.max*3.6)+u,lx+a+234,ly+7,font(600,22),'rgba(226,236,248,.8)');g.restore();
   /* the figures */
   const mins=Math.round(S.dur/60000),box=(x,y,w,h,l,v,un)=>{glass(x,y,w,h,28);text(l,x+30,y+45,font(600,24),'rgba(190,206,226,.85)');const n=text(v,x+30,y+110,font(800,62),'#f8fafc');if(un) text(un,x+30+n+12,y+110,font(600,28),'rgba(226,236,248,.75)');};
   box(60,822,470,136,T('Total distance','Distance totale'),distN(S.dist),distU());box(550,822,470,136,T('Duration','Durée'),two(Math.floor(mins/60))+':'+two(mins%60),'h:min');
-  box(60,976,470,136,T('Average speed','Vitesse moyenne'),String(TN.speedNum(S.avg*3.6)),TN.speedUnit());box(550,976,470,136,T('Max speed','Vitesse max'),String(TN.speedNum(S.max*3.6)),TN.speedUnit());
+  box(60,976,470,136,T('Average speed','Vitesse moyenne'),String(spdN(S.avg*3.6)),spdU);box(550,976,470,136,T('Max speed','Vitesse max'),String(spdN(S.max*3.6)),spdU);
   const d0=new Date(trace.start),loc=T('en-CA','fr-CA'),hm=d=>two(d.getHours())+':'+two(d.getMinutes());
   glass(60,1130,470,128,28);text(T('Date and time','Date et heure'),90,1174,font(600,24),'rgba(190,206,226,.85)');fitText(d0.toLocaleDateString(loc,{month:'short',day:'numeric',year:'numeric'})+' \u00b7 '+hm(d0),90,1225,700,36,410,'#f8fafc');
-  glass(550,1130,470,128,28);text(T('Vehicle','Véhicule'),580,1174,font(600,24),'rgba(190,206,226,.85)');g.beginPath();g.arc(593,1213,13,0,7);g.fillStyle='#'+(TN.carPaintHex()>>>0).toString(16).padStart(6,'0');g.fill();g.lineWidth=2.5;g.strokeStyle='rgba(255,255,255,.7)';g.stroke();fitText(TN.vehicleName(),620,1225,700,34,376,'#f8fafc');
+  glass(550,1130,470,128,28);text(T('Vehicle','Véhicule'),580,1174,font(600,24),'rgba(190,206,226,.85)');g.beginPath();g.arc(593,1213,13,0,7);g.fillStyle='#'+car.hex.toString(16).padStart(6,'0');g.fill();g.lineWidth=2.5;g.strokeStyle='rgba(255,255,255,.7)';g.stroke();fitText(car.name,620,1225,700,34,376,'#f8fafc');
   text('app.mapkoon.com',W/2,1310,font(600,26),'rgba(190,206,226,.75)','center');
 };
+/* ---------- the card in a link ----------
+   Everything the picture shows, in about 140 bytes (base64url), so the QR code stays coarse enough to scan from the driver's seat: the date (as the
+   clock in the car read), distance, duration, average and top speed, the car and its paint, the route as up to 25 points and the speed at 32 places
+   along it. The points say only the route's shape (metres from its own corner): where in the world it was, and so where someone lives, is not in the link. */
+const PTS=25,SPD=32,LINK='https://app.mapkoon.com/v2/?shareCard=';
+/* the n points that keep the line's shape best: each time the one farthest from the line drawn so far */
+function simplest(P,n){
+  const far=(a,b)=>{const A=P[a],B=P[b],dx=B[0]-A[0],dz=B[1]-A[1],l=dx*dx+dz*dz;let m=0,at=-1;
+      for(let i=a+1;i<b;i++){const u=l?Math.max(0,Math.min(1,((P[i][0]-A[0])*dx+(P[i][1]-A[1])*dz)/l)):0,d=Math.hypot(P[i][0]-A[0]-u*dx,P[i][1]-A[1]-u*dz);if(d>m){m=d;at=i;}}return {a,b,m,at};},
+    S=[far(0,P.length-1)],K=[0,P.length-1];
+  while(K.length<n){let k=0;for(let i=1;i<S.length;i++) if(S[i].m>S[k].m) k=i;const s=S[k];if(!(s.m>0.5)) break;K.push(s.at);S.splice(k,1,far(s.a,s.at),far(s.at,s.b));}
+  return K.sort((a,b)=>a-b).map(i=>P[i]);}
+/* the speed at s metres along the drive */
+const speedAt=(path,s)=>{let i=0;const m=path.t.length;while(i<m-2&&path.s[i+1]<s) i++;const ds=path.s[i+1]-path.s[i],u=ds>0?Math.max(0,Math.min(1,(s-path.s[i])/ds)):0;return path.speed(path.t[i]+(path.t[i+1]-path.t[i])*u);};
+TN.shareCode={
+  link:(trace,path)=>LINK+TN.shareCode.pack(trace,path),
+  pack(trace,path){
+    const S=TN.driveStats(path),b=[],u=(v,n)=>{v=Math.max(0,Math.min(2**(8*n)-1,Math.round(v)||0));for(let i=n-1;i>=0;i--) b.push(Math.floor(v/2**(8*i))%256);},
+      str=(t,n)=>{let c=[...String(t)],e;do{e=new TextEncoder().encode(c.join(''));}while(e.length>n&&c.pop());b.push(e.length,...e);};
+    const d=new Date(trace.start),car=trace.car||{name:TN.vehicleName(),hex:TN.carPaintHex()>>>0},mi=trace.mi!=null?trace.mi:TN.isMi();
+    u(1,1);u((trace.demo?1:0)+(mi?2:0)+(trace.title?4:0),1);u((trace.start-d.getTimezoneOffset()*60000)/1000,4);u(S.dist,3);u(S.dur/100,3);u(S.avg*36,2);u(S.max*36,2);u(car.hex,3);str(car.name,40);if(trace.title) str(trace.title,40);
+    const P=simplest(path.pts,PTS);let x0=1e12,x1=-1e12,z0=1e12,z1=-1e12;for(const p of P){x0=Math.min(x0,p[0]);x1=Math.max(x1,p[0]);z0=Math.min(z0,p[1]);z1=Math.max(z1,p[1]);}
+    const w=Math.max(1,x1-x0,z1-z0);u(w,3);u(P.length,1);for(const p of P) u(Math.round((p[0]-x0)/w*4095)*4096+Math.round((p[1]-z0)/w*4095),3);
+    const v=[];for(let i=0;i<SPD;i++) v.push(Math.round(15*Math.min(1,speedAt(path,path.L*i/(SPD-1))/Math.max(0.1,S.max))));for(let i=0;i<SPD;i+=2) b.push(v[i]*16+v[i+1]);
+    return btoa(String.fromCharCode(...b)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');},
+  /* -> a trace ready for the card, or null when the link is cut short or isn't one */
+  read(code){try{
+    if(!/^[\w-]{40,600}$/.test(code)) return null;
+    const b=Uint8Array.from(atob(code.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));let o=0;
+    const u=n=>{if(o+n>b.length) throw 0;let v=0;while(n--) v=v*256+b[o++];return v;},str=()=>{const n=u(1);if(n>40||o+n>b.length) throw 0;return new TextDecoder().decode(b.slice(o,o+=n));};
+    if(u(1)!==1) return null;
+    const fl=u(1),wall=new Date(u(4)*1000),dist=u(3),dur=u(3)*100,avg=u(2)/36,max=u(2)/36,hex=u(3),name=str(),title=fl&4?str():'',w=u(3),n=u(1);if(n<2||n>PTS) return null;
+    const pts=[];for(let i=0;i<n;i++){const v=u(3);pts.push([Math.floor(v/4096)/4095*w,(v%4096)/4095*w,0]);}
+    const v=[];for(let i=0;i<SPD;i+=2){const k=u(1);v.push((k>>4)/15*max,(k&15)/15*max);}
+    const cum=[0];for(let i=1;i<n;i++) cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));const L=cum[n-1];if(!(L>0)) return null;
+    const path={pts,cum,L,dur,max,stats:{dist,dur,avg,max},at:TN.TripPath.prototype.at,t:v.map((_,i)=>i),s:v.map((_,i)=>L*i/(SPD-1)),speed:x=>{const i=Math.max(0,Math.min(SPD-2,Math.floor(x)));return v[i]+(v[i+1]-v[i])*Math.max(0,Math.min(1,x-i));}};
+    return {v:1,shared:true,demo:!!(fl&1),mi:!!(fl&2),title,car:{name,hex},path,dur,
+      start:+new Date(wall.getUTCFullYear(),wall.getUTCMonth(),wall.getUTCDate(),wall.getUTCHours(),wall.getUTCMinutes(),wall.getUTCSeconds())};}catch(e){return null;}}
+};
+/* the code itself, drawn with whole screen pixels per square (about 160 px, plus the white border scanners need) */
+function drawQR(cv,url){const q=TN.qrLib(0,'L');q.addData(url,'Byte');q.make();const n=q.getModuleCount(),D=(window.devicePixelRatio||1)*(window.TN_UIK||1),c=Math.max(2,Math.round(160*D/n)),W=(n+8)*c,g=cv.getContext('2d');
+  cv.width=cv.height=W;cv.style.width=cv.style.height=(W/D)+'px';g.fillStyle='#fff';g.fillRect(0,0,W,W);g.fillStyle='#000';for(let y=0;y<n;y++) for(let x=0;x<n;x++) if(q.isDark(y,x)) g.fillRect((x+4)*c,(y+4)*c,c,c);}
 let faceP=null;const face=()=>faceP||(faceP=new Promise(ok=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>{faceP=null;ok(null);};i.src='assets/rocco.png';}));
 TN.driveCard={
   async open(trace){
     css();TN.driveCard.close();TN.hide&&TN.hide();
     const el=document.createElement('div');el.id='tn-dcard';el.className='notr';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label',T('Share Card','Carte à partager'));
-    el.innerHTML='<canvas width="1080" height="1350" role="img"></canvas><div class="bt"><button class="go dl" disabled>'+TN.tripIcon('down',20)+T('Download PNG','Télécharger')+'</button><button class="sh" disabled>'+TN.tripIcon('share',20)+T('Share','Partager')+'</button><button class="cl">'+T('Close','Fermer')+'</button></div><div class="ms" role="status"></div>';
+    el.innerHTML='<div class="bd"><canvas class="pic" width="1080" height="1350" role="img"></canvas>'+(trace.shared?'':'<div class="qr"><canvas role="img"></canvas><p>'+T('Scan with phone to save or share PNG','Balayez avec le téléphone pour enregistrer ou partager l’image')+'</p></div>')+'</div><div class="bt"><button class="go dl" disabled>'+TN.tripIcon('down',20)+T('Download PNG','Télécharger')+'</button><button class="sh" disabled>'+TN.tripIcon('share',20)+T('Share','Partager')+'</button><button class="cl">'+T('Close','Fermer')+'</button></div><div class="ms" role="status"></div>';
     document.body.appendChild(el);
-    const q=s=>el.querySelector(s),cv=q('canvas'),path=new TN.TripPath(trace),d=new Date(trace.start),name='mapkoon-drive-'+d.getFullYear()+two(d.getMonth()+1)+two(d.getDate())+'-'+two(d.getHours())+two(d.getMinutes())+'.png';
+    const q=s=>el.querySelector(s),cv=q('canvas.pic'),path=trace.path||new TN.TripPath(trace),d=new Date(trace.start),name='mapkoon-drive-'+d.getFullYear()+two(d.getMonth()+1)+two(d.getDate())+'-'+two(d.getHours())+two(d.getMinutes())+'.png';
     let mt=0;const say=t=>{const m=q('.ms');m.textContent=t;m.classList.add('on');clearTimeout(mt);mt=setTimeout(()=>m.classList.remove('on'),3200);};
-    const close=TN.driveCard.close=()=>{el.remove();document.removeEventListener('keydown',key);TN.driveCard.close=()=>{};},key=e=>{if(e.key==='Escape') close();};
+    if(!trace.shared) try{const c=q('.qr canvas');c.setAttribute('aria-label',T('QR code','Code QR'));drawQR(c,TN.shareCode.link(trace,path));}catch(e){console.warn('drive card QR',e);q('.qr').remove();}
+    /* the picture as large as fits: the code beside it on a wide screen, under it on a tall one */
+    const fit=()=>{const W=el.clientWidth-32,H=el.clientHeight-32-66,c=q('.qr'),side=W>H,bd=q('.bd');bd.classList.toggle('col',!side);const h=Math.max(120,Math.min(...(side?[H,(W-(c?c.offsetWidth+20:0))*1.25]:[H-(c?c.offsetHeight+12:0),W*1.25])));cv.style.height=h+'px';cv.style.width=h*0.8+'px';};
+    fit();addEventListener('resize',fit);
+    const close=TN.driveCard.close=()=>{el.remove();removeEventListener('resize',fit);document.removeEventListener('keydown',key);if(trace.shared) TN.driveCard.leave();TN.driveCard.close=()=>{};},key=e=>{if(e.key==='Escape') close();};
     document.addEventListener('keydown',key);q('.cl').onclick=close;el.onclick=e=>{if(e.target===el) close();};
-    const S=TN.driveStats(path);cv.setAttribute('aria-label',distN(S.dist)+' '+distU()+', '+clock(S.dur)+', '+TN.vehicleName());
+    const S=TN.driveStats(path);cv.setAttribute('aria-label',distN(S.dist)+' '+distU()+', '+clock(S.dur)+', '+(trace.car?trace.car.name:TN.vehicleName()));
     TN.drawDriveCard(cv,trace,path,await face());
     /* the picture is made now, so that Share runs straight from the tap (browsers ask for that) */
     const blob=await new Promise(ok=>cv.toBlob(ok,'image/png'));if(!el.isConnected) return;if(!blob){say(T('The picture couldn’t be made','L’image n’a pas pu être créée'));return;}
@@ -331,6 +380,13 @@ TN.driveCard={
       try{await navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);say(T('Picture copied: paste it anywhere','Image copiée : collez-la où vous voulez'));}
       catch(e){save();say(T('Sharing isn’t available here: picture downloaded','Partage indisponible ici : image téléchargée'));}};
     q('.dl').disabled=q('.sh').disabled=false;},
-  close(){}
+  close(){},shared:null,leave(){}
 };
+/* opened from the QR code (?shareCard=...): the card at once, before the map is there. The app keeps loading behind it, but asks for the location
+   (and says hello) only once the card is closed (app.js waits for TN.driveCard.shared) */
+try{const m=/[?&]shareCard=([^&]*)/.exec(location.search);if(m){
+  const clean=()=>{try{const r=location.search.slice(1).split('&').filter(x=>x&&!/^shareCard=/.test(x)).join('&');history.replaceState(null,'',location.pathname+(r?'?'+r:'')+location.hash);}catch(e){}},t=TN.shareCode.read(m[1]);
+  if(t){TN.driveCard.shared=new Promise(ok=>{TN.driveCard.leave=()=>{TN.driveCard.shared=null;TN.driveCard.leave=()=>{};clean();ok();};});TN.driveCard.open(t).catch(e=>console.warn('shared card',e));}
+  else{clean();setTimeout(()=>{if(TN.nav&&TN.nav.toast) TN.nav.toast(T('This drive card link is incomplete. Scan the code again.','Ce lien de carte est incomplet. Balayez le code à nouveau.'));},7000);}
+}}catch(e){console.warn('shared card',e);}
 })();

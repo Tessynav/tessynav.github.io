@@ -232,7 +232,7 @@ TN.Layout.prototype.tick=function(){
           const h=e.getBoundingClientRect().height/k||56;if(yb-h<lim&&yb<start-1){yb=start;c2++;}
           e.style.setProperty('top',(yb-h)+'px','important');e.style.setProperty('bottom','auto','important');e.style.setProperty('right',(12+c2*66)+'px','important');yb-=h+8;}}
       /* (Dec 23) on a phone, the map buttons (on a wide screen, Record / Trips) under Rocco's snow notice or the "Hey Rocco" pill fade out while it is open (like a sheet), and come back after */
-      {const cov=(wide?['tn-snow']:['tn-snow','tn-vpill']).map(id=>{const e=document.getElementById(id);if(!e||getComputedStyle(e).display==='none') return null;const r=e.getBoundingClientRect();return r.width&&r.height?r:null;}).filter(Boolean);
+      {const cov=(wide?['tn-snow']:['tn-snow','tn-vpill','tn-ask']).map(id=>{const e=document.getElementById(id);if(!e||getComputedStyle(e).display==='none') return null;const r=e.getBoundingClientRect();return r.width&&r.height?r:null;}).filter(Boolean);
         for(const id of (wide?['rec','trips']:['zout','zin','tn-end','tn-mic','tn-fbbtn','tn-report','tn-mute','btn','tn-compass','tn-viewbtn','rec','trips'])){const e=document.getElementById(id);if(!e) continue;const r=e.getBoundingClientRect(),hit=r.width&&cov.some(q=>q.left<r.right&&q.right>r.left&&q.top<r.bottom&&q.bottom>r.top);
           if(hit&&!e.dataset.tnCov){e.dataset.tnCov='1';e.style.setProperty('opacity','0','important');e.style.setProperty('pointer-events','none','important');}
           else if(!hit&&e.dataset.tnCov){delete e.dataset.tnCov;e.style.removeProperty('opacity');e.style.removeProperty('pointer-events');}}}
