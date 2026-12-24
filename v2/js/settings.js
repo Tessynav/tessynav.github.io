@@ -1,4 +1,5 @@
-/* MapKoon v2 — settings.js (v68 Dec 23: four sections: Navigation & Alerts, Appearance & Map, 3D World & Seasons, Account & System;
+/* MapKoon v2 — settings.js (v83 Dec 24: Rocco Voice in Navigation & Alerts -> Voice co-pilot: four neural voices or the device's own, with Test Voice;
+   v68 Dec 23: four sections: Navigation & Alerts, Appearance & Map, 3D World & Seasons, Account & System;
    My Tesla vehicle (model cards + paint swatches, the 3D car follows), Units km/mi, Alert style, Charger filter 150 kW+; the route-glue,
    sun-lit walls, street light glow, welcome flight, night look and see-through switches left the menu: always on, as recommended.
    v62 Nov 25: Normal text size by default; v49, Nov 22: two panes, sections on the left)
@@ -6,7 +7,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.ACCOUNT_URL=new URL('../account.html',location.href).href;   /* (the MapKoon website's Account page; mapkoon.com once the domain is set up) */
-TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn:false,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,snow:true,heyRocco:false,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
+TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',roccoVoice:'orion',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn:false,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,snow:true,heyRocco:false,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
   carModel:'auto',carColor:'',units:'km',alertStyle:'voice'};
 /* (Dec 23) switches that left the menu: always at these values (an old saved choice is dropped, so nobody stays stuck on it) */
 TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'always',nightLook:'soft'};
@@ -74,6 +75,7 @@ TN.Settings.prototype.apply=function(k){
   try{
     if(k==='habits'&&!s.habits&&TN.habits) TN.habits.forget();
     if(k==='chime'&&s.chime&&TN.voice){TN.voice.unlock();setTimeout(()=>{try{TN.voice.chime(()=>{});}catch(e){}},150);}
+    if(k==='roccoVoice'&&TN.voice&&this.userTap){try{TN.voice.test();}catch(e){}}   /* (v83: a new voice says hello) */
     if(k==='voiceVol'&&TN.voice){TN.voice.unlock();setTimeout(()=>{try{TN.voice.say(s.voiceVol==='xloud'?'Extra loud':s.voiceVol==='loud'?'Loud':'Normal volume',true);}catch(e){}},200);}
     if(k==='trees'&&m.trees){const T=m.trees;
       if(!s.trees){T.on=false;for(const c of [...T.cells.keys()]) T.free(c);}
@@ -130,6 +132,8 @@ TN.Settings.prototype.build=function(){
   '@media (max-width:700px){#tn-set{flex-direction:column;height:calc(100% - 140px)}#tn-set .rail{width:auto;flex-direction:row;overflow-x:auto;overflow-y:hidden;padding:10px;gap:6px}#tn-set .rh{display:none}#tn-set .tab{flex:none;padding:10px 12px;font-size:14px}#tn-set .tab.adv{margin-top:0}}'+
 
   '#tn-set .h{font-size:11px;letter-spacing:.08em;color:var(--tn-sub);margin:16px 0 2px;font-weight:600}#tn-set .r{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 0;border-bottom:1px solid var(--tn-line)}'+
+  '#tn-set .vsel{display:flex;gap:8px;flex:1 1 100%}#tn-set .vsel select{flex:1;min-width:0;height:44px;border-radius:12px;border:1px solid var(--tn-off);background:var(--tn-btn);color:var(--tn-text);font:500 15px system-ui,sans-serif;padding:0 10px}'+
+  '#tn-set .vsel button{flex:none;height:44px;padding:0 16px;border:0;border-radius:12px;background:var(--tn-accent);color:var(--tn-on-accent);font:600 15px system-ui,sans-serif;cursor:pointer}#tn-set .vsel :focus-visible{outline:2px solid var(--tn-link);outline-offset:2px}'+
   '#tn-set .sub{font-size:12px;color:var(--tn-sub)}#tn-set .t{width:46px;height:28px;border-radius:14px;background:var(--tn-accent);position:relative;flex-shrink:0;cursor:pointer}'+
   '#tn-set .t:after{content:"";position:absolute;top:4px;left:22px;width:20px;height:20px;border-radius:50%;background:#fff;transition:left .2s}#tn-set .t.off{background:var(--tn-off)}#tn-set .t.off:after{left:4px}'+
   '#tn-set .seg{display:flex;border-radius:8px;overflow:hidden;border:1px solid var(--tn-off)}#tn-set .seg span{padding:6px 11px;font-size:13px;cursor:pointer}#tn-set .seg span.on{background:var(--tn-accent);color:var(--tn-on-accent)}'+
@@ -161,7 +165,9 @@ TN.Settings.prototype.build=function(){
        '<div class="h">ROUTE PREFERENCES</div><div class="sub" style="margin-bottom:2px">For your next route</div><div class="chips">'+[['avoidToll','No tolls'],['avoidHwy','No highways'],['avoidFerry','No ferries'],['avoidUnpaved','No unpaved roads']].map(([k,l])=>'<span class="ch'+(S[k]?' on':'')+'" data-k="'+k+'">'+l+'</span>').join('')+'</div>'+
        '<div class="h">DRIVER ALERTS</div>'+tog('incidents','Road incidents','Accidents, closures, works and traffic on your way')+tog('cameras','Speed cameras','Fixed, red-light and mobile zones (Quebec) \u00b7 licence plate readers in 3D (OpenStreetMap)')+
        tog('rail','Railway crossings','Before level crossings on your way')+tog('schools','School zones','Weekdays 7:00 to 17:00, September to June')+tog('limits','Speed limit sign','Turns red when you are over')+tog('snow','Montreal snow-removal status','Snow loading by street side on the map (red: scheduled or under way, amber: being rescheduled, slate: nothing planned) and a notice where you stop \u00b7 Ville de Montr\u00e9al Planif-Neige \u00b7 posted signs always prevail')+
-       '<div class="h">VOICE CO-PILOT</div>'+tog('heyRocco','\u201cHey Rocco\u201d wake phrase','Say \u201cHey Rocco\u201d, then \u201cTake me to\u2026\u201d, \u201cAdd a stop at\u2026\u201d, \u201cFind a Supercharger\u201d, \u201cReport police\u201d or \u201cCheck snow removal here\u201d (English or French). Any other question is answered by an online AI (Google Gemini), sent as text without your location. Off: tap the mic button to talk \u00b7 <span id="tn-wakest" class="notr">'+(TN.copilot?TN.copilot.statusHtml():'')+'</span>')+tog('fun','Rocco AI Co-Pilot','Rocco the raccoon on alert cards \u00b7 his jokes and trip comments with Premium')+
+       '<div class="h">VOICE CO-PILOT</div>'+
+       '<div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Rocco Voice<div class="sub">How Rocco sounds on his cards. Neural voices are made online by Rocco\u2019s AI from what he says there, never your location, destination or turn instructions; in French or offline, the device\u2019s voice</div></div>'+
+       '<div class="vsel notr"><select id="tn-rvoice" aria-label="Rocco Voice">'+TN.ROCCO_VOICES.map(([v,l])=>'<option value="'+v+'"'+((S.roccoVoice||'orion')===v?' selected':'')+'>'+l+'</option>').join('')+'</select><button id="tn-rvtest">Test Voice</button></div></div>'+tog('heyRocco','\u201cHey Rocco\u201d wake phrase','Say \u201cHey Rocco\u201d, then \u201cTake me to\u2026\u201d, \u201cAdd a stop at\u2026\u201d, \u201cFind a Supercharger\u201d, \u201cReport police\u201d or \u201cCheck snow removal here\u201d (English or French). Any other question is answered by an online AI (Google Gemini), sent as text without your location. Off: tap the mic button to talk \u00b7 <span id="tn-wakest" class="notr">'+(TN.copilot?TN.copilot.statusHtml():'')+'</span>')+tog('fun','Rocco AI Co-Pilot','Rocco the raccoon on alert cards \u00b7 his jokes and trip comments with Premium')+
        '<div class="h">LEARNING</div>'+tog('habits','Learn my usual routes','Picks the way you usually drive when it\u2019s not slower. Kept on this car only; turning it off forgets it')},
     {id:'map',t:'Appearance & Map',
      html:()=>'<div class="h">MY TESLA</div>'+TN.carPickHtml()+
@@ -215,6 +221,8 @@ TN.Settings.prototype.build=function(){
     p.querySelector('.x').onclick=()=>{p.style.display='none';};
     p.querySelectorAll('.t').forEach(t=>t.onclick=()=>{const k=t.dataset.k,v=!this.s[k];t.classList.toggle('off',!v);this.userTap=true;try{this.set(k,v);}finally{this.userTap=false;}});
     {const sm=p.querySelector('#tn-snowsim');if(sm) sm.onclick=()=>{if(!TN.snow) return;TN.snow.setSim(!TN.snow.sim);sm.classList.toggle('off',!TN.snow.sim);const i=p.querySelector('#tn-envurl input');if(i) i.value=location.href;};}
+    {const rv=p.querySelector('#tn-rvoice'),rt=p.querySelector('#tn-rvtest');if(rv){rv.onchange=()=>{this.userTap=true;try{this.set('roccoVoice',rv.value);}finally{this.userTap=false;}};
+       for(const t of ['keydown','keyup','keypress']) rv.addEventListener(t,ev=>ev.stopPropagation());}if(rt) rt.onclick=()=>{try{TN.voice&&TN.voice.test();}catch(e){}};}
     p.querySelectorAll('.chips .ch').forEach(t=>t.onclick=()=>{const k=t.dataset.k,v=!this.s[k];t.classList.toggle('on',v);this.set(k,v);});
     p.querySelectorAll('.seg').forEach(sg=>{const key=sg.dataset.k;const mark=()=>sg.querySelectorAll('span').forEach(x=>x.classList.toggle('on',x.dataset.v===this.s[key]));mark();sg.querySelectorAll('span').forEach(x=>x.onclick=()=>{
       /* (Premium: the Tesla and Futuristic themes, Always day and Always night) */

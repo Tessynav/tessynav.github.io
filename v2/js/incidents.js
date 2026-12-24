@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -110,12 +110,22 @@ TN.roccoSlice=function(im){
   const cv=document.createElement('canvas'),g=cv.getContext('2d',{willReadFrequently:true});
   for(let r=0;r<R;r++) for(let c=0;c<C;c++){
     const kind=TN.REPORT_KINDS[r*C+c];if(!kind) continue;
-    const x0=Math.round(c*cw),y0=Math.round(r*ch),w=Math.round((c+1)*cw)-x0,h=Math.round((r+1)*ch)-y0,n=w*h;
+    const x0=Math.round(c*cw),y0=Math.round(r*ch),w=Math.round((c+1)*cw)-x0,h=Math.round((r+1)*ch)-y0;
     cv.width=w;cv.height=h;g.clearRect(0,0,w,h);g.drawImage(im,x0,y0,w,h,0,0,w,h);
-    const d=g.getImageData(0,0,w,h),p=d.data;
+    const bb=TN.roccoKey(g,w,h,24);if(!bb) continue;const [x1,y1,x2,y2]=bb;
+    /* trimmed, centred in a square, 192 px (sharp on the car's screen and on phones) */
+    const bw=x2-x1+1,bh=y2-y1+1,sc=(S-8)/Math.max(bw,bh),o=document.createElement('canvas');o.width=o.height=S;
+    const og=o.getContext('2d');og.imageSmoothingQuality='high';og.drawImage(cv,x1,y1,bw,bh,(S-bw*sc)/2,(S-bh*sc)/2,bw*sc,bh*sc);
+    out[kind]=o.toDataURL('image/png');}
+  return out;
+};
+/* the paper white around a picture on canvas g (w x h) made see-through: the light pixels reached from the edge, unblended from the white; a pixel
+   more coloured than gate (max - min of its channels) is never background. Gives the box of what is left [x1,y1,x2,y2], or null */
+TN.roccoKey=function(g,w,h,gate){
+    const n=w*h,d=g.getImageData(0,0,w,h),p=d.data;
     /* how close to paper white each pixel is: 0 (a colour) to 1 (white); greys lighter than about 214 count, coloured pixels never */
     const wh=new Float32Array(n);
-    for(let i=0;i<n;i++){const a=p[i*4],b=p[i*4+1],e=p[i*4+2],mn=Math.min(a,b,e),mx=Math.max(a,b,e);wh[i]=mx-mn>24?0:Math.max(0,Math.min(1,(mn-214)/(247-214)));}
+    for(let i=0;i<n;i++){const a=p[i*4],b=p[i*4+1],e=p[i*4+2],mn=Math.min(a,b,e),mx=Math.max(a,b,e);wh[i]=mx-mn>gate?0:Math.max(0,Math.min(1,(mn-214)/(247-214)));}
     /* the background: the light pixels reached from the tile's edge */
     const bg=new Uint8Array(n),st=[];
     for(let x=0;x<w;x++) st.push(x,(h-1)*w+x);for(let y=0;y<h;y++) st.push(y*w,y*w+w-1);
@@ -127,13 +137,8 @@ TN.roccoSlice=function(im){
       for(let k=0;k<3;k++) p[q+k]=Math.max(0,Math.min(255,Math.round((p[q+k]-255*(1-al))/al)));   /* (unblended from the white) */
       p[q+3]=Math.round(255*al);}
     for(let i=0;i<n;i++) if(p[i*4+3]>24){const x=i%w,y=(i-x)/w;if(x<x1) x1=x;if(x>x2) x2=x;if(y<y1) y1=y;if(y>y2) y2=y;}
-    if(x2<x1) continue;
-    g.putImageData(d,0,0);
-    /* trimmed, centred in a square, 192 px (sharp on the car's screen and on phones) */
-    const bw=x2-x1+1,bh=y2-y1+1,sc=(S-8)/Math.max(bw,bh),o=document.createElement('canvas');o.width=o.height=S;
-    const og=o.getContext('2d');og.imageSmoothingQuality='high';og.drawImage(cv,x1,y1,bw,bh,(S-bw*sc)/2,(S-bh*sc)/2,bw*sc,bh*sc);
-    out[kind]=o.toDataURL('image/png');}
-  return out;
+    if(x2<x1) return null;
+    g.putImageData(d,0,0);return [x1,y1,x2,y2];
 };
 /* a picture of Rocco for an incident kind ('stand' for a standstill): the 3D one when it is there, else the drawing */
 TN.reportPic=function(kind){return (TN.roccoPics&&TN.roccoPics[kind])||null;};

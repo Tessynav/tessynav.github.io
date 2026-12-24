@@ -2,10 +2,15 @@
    Spoken instructions: the browser's own voice when it has one, otherwise Mapbox's voice service (the same words as
    audio), so it works even where the car's browser has no voices installed. One sentence at a time, newest first.
    v3: Voice volume (Normal / Loud / Extra loud): the voice is played through a compressor and a boost, so it's louder
-   than the music without crackling; and an optional soft chime just before a turn. */
+   than the music without crackling; and an optional soft chime just before a turn.
+   v7 Dec 24: Rocco's neural voices. Settings -> Navigation & Alerts -> Rocco Voice: Orion (the default), Asteria, Arcas or Luna, made by
+   rocco-ai from { ttsText, speaker } and played as audio/mpeg; or the device's own voice, the best one it has (a "Natural", "Neural",
+   "Premium" or "Enhanced" voice first). Only what Rocco says on his cards goes to the neural voice (his answers and the lines he says
+   without a place name in them); turn instructions, street names and destinations stay on the device's voice, said on time and never
+   sent anywhere. French, offline, or the service failing (a minute's rest after that): the device's voice, at once. */
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.Voice=function(){
-  this.q=[];this.busy=false;this.audio=null;
+  this.q=[];this.busy=false;this.audio=null;this.tok=0;this.cloudOK=new Set();this.cloudOff=0;this.ttsM=new Map();
   this.synth=typeof speechSynthesis!=='undefined'?speechSynthesis:null;
   if(this.synth&&this.synth.getVoices) this.synth.getVoices();   /* (voices load in the background) */
 };
@@ -34,17 +39,61 @@ TN.Voice.prototype.chime=function(next){
       o.connect(e);e.connect(g);o.start(t0+dt);o.stop(t0+dt+0.4);}
     setTimeout(next,520);}catch(e){next();}
 };
+/* (v7) the device's best voice in the language: a natural-sounding one first ("Natural", "Neural", "Premium", "Enhanced", Siri, Google), then
+   the region (Canada, then the US or France), then one that works without a connection */
 TN.Voice.prototype.englishVoice=function(){
   if(!this.synth||!this.synth.getVoices) return null;
   const vs=this.synth.getVoices()||[];if(!vs.length) return null;
-  if(TN.LANG==='fr') return vs.find(v=>/fr[-_]CA/i.test(v.lang))||vs.find(v=>/fr[-_]FR/i.test(v.lang))||vs.find(v=>/^fr/i.test(v.lang))||null;
-  return vs.find(v=>/en[-_]CA/i.test(v.lang))||vs.find(v=>/en[-_]US/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang))||null;
+  const fr=TN.LANG==='fr',L=vs.filter(v=>fr?/^fr/i.test(v.lang):/^en/i.test(v.lang));if(!L.length) return null;
+  const score=v=>(/natural|neural|premium|enhanced/i.test(v.name)?8:/siri|google/i.test(v.name)?4:0)+(fr?(/fr[-_]CA/i.test(v.lang)?3:/fr[-_]FR/i.test(v.lang)?2:0):(/en[-_]CA/i.test(v.lang)?3:/en[-_]US/i.test(v.lang)?2:0))+(v.localService?1:0);
+  let best=L[0],bs=-1;for(const v of L){const s=score(v);if(s>bs){bs=s;best=v;}}return best;
+};
+/* ---------- (v7) Rocco's neural voices ---------- */
+TN.ROCCO_VOICES=[['orion','Rocco Neural \u2014 Orion (Warm Male)'],['asteria','Rocco Neural \u2014 Asteria (Friendly Female)'],['arcas','Rocco Neural \u2014 Arcas (Deep Co-Pilot)'],['luna','Rocco Neural \u2014 Luna (Smooth Female)'],['device','Device Natural Voice (Instant Offline)']];
+TN.TTS_URL='https://rocco-ai.mznwattar.workers.dev';TN.TTS_MS=6000;
+/* the neural speaker for this line, or null for the device's voice */
+TN.Voice.prototype.neural=function(t){
+  const sp=(TN.settings&&TN.settings.roccoVoice)||'orion';if(sp==='device'||!TN.ROCCO_VOICES.some(v=>v[0]===sp)) return null;
+  if(!this.cloudOK.has(t)||TN.LANG==='fr'||(typeof navigator!=='undefined'&&navigator.onLine===false)||Date.now()<this.cloudOff||typeof fetch==='undefined'||typeof Audio==='undefined') return null;
+  return sp;
+};
+/* the sound of a line, fetched once (the last few are kept: Test Voice, "Okay, cancelled"...) */
+TN.Voice.prototype.tts=function(t,sp){
+  const k=sp+'|'+t,M=this.ttsM;if(M.has(k)){const p=M.get(k);M.delete(k);M.set(k,p);return p;}
+  const c=new AbortController(),tm=setTimeout(()=>c.abort(),TN.TTS_MS);
+  const p=fetch(TN.TTS_URL,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',referrerPolicy:'origin',signal:c.signal,body:JSON.stringify({ttsText:t,speaker:sp})})
+    .then(r=>{if(!r.ok||!/^audio\//i.test(r.headers.get('content-type')||'')) throw new Error('tts '+r.status);return r.blob();})
+    .then(b=>{clearTimeout(tm);if(!b||b.size<200) throw new Error('tts empty');return b;});
+  p.catch(()=>{clearTimeout(tm);M.delete(k);});M.set(k,p);while(M.size>8) M.delete(M.keys().next().value);return p;
+};
+/* say it in the neural voice; anything wrong: the device's voice instead (fb) */
+TN.Voice.prototype.cloud=function(t,sp,done,fb){
+  const tok=this.tok,live=()=>tok===this.tok&&this.busy&&this.last===t;this.mode='neural:'+sp;
+  /* (the next line of the answer is fetched while this one is said) */
+  const nx=this.q.find(x=>typeof x==='string'&&this.neural(x));if(nx) this.tts(nx,sp).catch(()=>{});
+  this.tts(t,sp).then(b=>{if(!live()) return;
+    const B=this.boost(),ac=B>1?this.ctx():null;
+    if(ac) return b.arrayBuffer().then(buf=>new Promise((ok,no)=>ac.decodeAudioData(buf,ok,no))).then(ab=>{if(!live()) return;
+      const s=ac.createBufferSource();s.buffer=ab;this.gain.gain.value=B;s.connect(this.comp);this.src=s;let end=false;
+      const fin=()=>{if(!end){end=true;clearTimeout(st);done();}},st=setTimeout(()=>{if(live()) fin();},ab.duration*1000+4000);
+      s.onended=()=>{if(tok===this.tok) fin();};s.start();});
+    const u=URL.createObjectURL(b),a=new Audio(u);this.audio=a;let end=false;
+    const fin=ok=>{if(end) return;end=true;clearTimeout(st);setTimeout(()=>URL.revokeObjectURL(u),1000);if(tok!==this.tok) return;ok?done():fb();},st=setTimeout(()=>{if(live()) fin(true);},30000);
+    a.onended=()=>fin(true);a.onerror=()=>fin(false);const pl=a.play();if(pl&&pl.catch) pl.catch(()=>fin(false));
+  }).catch(e=>{if(!live()) return;this.cloudOff=Date.now()+60000;this.cloudErr=String(e&&e.message||e);fb();});
+};
+/* Settings -> Rocco Voice -> Test Voice */
+TN.Voice.prototype.test=function(){
+  this.unlock();this.stop();const fr=TN.LANG==='fr';this.cloudOff=0;
+  this.say(fr?'Salut, c\u2019est Rocco, votre copilote. On y va?':'Hi, I\u2019m Rocco, your co-pilot. Where are we going today?',true,null,true);
 };
 /* say something; "urgent" replaces whatever is waiting (an instruction about to happen beats an older one) */
-TN.Voice.prototype.say=function(text,urgent,turn){
+/* (v7) cloud: Rocco's own line, with nothing private in it: his neural voice may say it (see neural) */
+TN.Voice.prototype.say=function(text,urgent,turn,cloud){
   if(TN.tr) text=TN.tr(text);   /* (French when the app is in French) */
   if(!this.on()||!text) return;
   text=text.charAt(0).toUpperCase()+text.slice(1);
+  if(cloud){this.cloudOK.add(text);if(this.cloudOK.size>40) this.cloudOK.delete(this.cloudOK.values().next().value);}
   if(urgent) this.q=[];
   this.q.push(turn?{t:text,chime:turn}:text);if(this.q.length>3) this.q.shift();
   if(!this.busy) this.next();
@@ -53,8 +102,13 @@ TN.Voice.prototype.next=function(){
   let t=this.q.shift();if(!t){this.busy=false;return;}
   /* (the chime, when on, only right before the instruction at the turn itself) */
   if(typeof t==='object'){const tt=t.t;if(t.chime&&(t.chime==='alert'||TN.settings&&TN.settings.chime)){this.busy=true;this.chime(()=>{this.q.unshift(tt);this.next();});return;}t=tt;}
-  this.busy=true;this.last=t;
-  const done=()=>{this.busy=false;setTimeout(()=>this.next(),150);};
+  this.busy=true;this.last=t;const tok=this.tok;
+  const done=()=>{if(tok!==this.tok) return;this.busy=false;setTimeout(()=>this.next(),150);};
+  const sp=this.neural(t);if(sp){this.cloud(t,sp,done,()=>this.local(t,done));return;}
+  this.local(t,done);
+};
+/* the device's voice (or Mapbox's voice service where it has none) */
+TN.Voice.prototype.local=function(t,done){
   const v=this.englishVoice();
   if(v){try{const u=new SpeechSynthesisUtterance(t);u.voice=v;u.lang=v.lang;u.rate=1.02;u.onend=done;u.onerror=done;this.synth.speak(u);this.mode='browser';
       setTimeout(()=>{if(this.busy&&this.last===t) done();},12000);return;}catch(e){}}
@@ -82,5 +136,5 @@ TN.Voice.prototype.plain=function(url,t,done){
     setTimeout(()=>{if(this.busy&&this.last===t) done();},12000);
   }catch(e){done();}
 };
-TN.Voice.prototype.stop=function(){this.q=[];try{this.synth&&this.synth.cancel();}catch(e){}try{this.audio&&this.audio.pause();}catch(e){}try{this.src&&this.src.stop();}catch(e){}this.busy=false;};
+TN.Voice.prototype.stop=function(){this.q=[];this.tok++;try{this.synth&&this.synth.cancel();}catch(e){}try{this.audio&&this.audio.pause();}catch(e){}try{this.src&&this.src.stop();}catch(e){}this.busy=false;};
 TN.voice=new TN.Voice();

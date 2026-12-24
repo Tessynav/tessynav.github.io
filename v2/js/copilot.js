@@ -1,4 +1,8 @@
-/* MapKoon v2 — copilot.js (v7 Dec 24: Rocco's AI gets 15 s to answer (a search-grounded answer takes longer than 8 s), and whatever
+/* MapKoon v2 — copilot.js (v8 Dec 24: Rocco's six moods (assets/rocco-moods.png): on his answer card and his confirmation pill, the Rocco that fits
+   what you asked: pilot cap for directions, parka for the weather and snow, coffee and bags for shops and food, a charging plug for
+   Superchargers and the car, the safety vest and cone for police, potholes, traffic and snow removal, the cyan headphones for anything
+   else; his lines on the cards go to the neural voice chosen in Settings (see voice.js), never a line with a place name in it;
+   v7 Dec 24: Rocco's AI gets 15 s to answer (a search-grounded answer takes longer than 8 s), and whatever
    reply the service sends is the one on his card and said aloud, never swapped for a stock "I can't answer" line; v6 Dec 24: where the car's browser can't use speech recognition (Tesla: "service-not-allowed"), Rocco records
    what you say himself (the microphone and MediaRecorder, up to 5 s, "Done / Send" on his headphones card to finish early; the bars follow
    your voice) and rocco-ai turns it into words: a command still does the real thing on the car, anything else gets his answer card, out loud;
@@ -53,7 +57,8 @@ TN.Copilot.prototype.build=function(){
       'border:1px solid rgba(148,197,255,.3);box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.08);color:#f3f6fa;font:500 15px system-ui,-apple-system,Segoe UI,sans-serif;pointer-events:auto}'+
     '#tn-vpill.in{display:flex;animation:tnVpIn .28s cubic-bezier(.2,.9,.3,1.2)}@keyframes tnVpIn{from{opacity:0;transform:translate(-50%,-8px) scale(.96)}to{opacity:1;transform:translate(-50%,0)}}'+
     '#tn-vpill .av{position:relative;flex:none;width:48px;height:48px;border-radius:50%;padding:2px;background:conic-gradient(from 200deg,#38bdf8,#a5f3fc,#2f6fe4 55%,#38bdf8);box-shadow:0 0 14px rgba(56,189,248,.5)}'+
-    '#tn-vpill .av .tn-rocco{width:100%!important;height:100%!important;display:block}'+
+    '#tn-vpill .av .tn-rocco{width:100%!important;height:100%!important;display:block}#tn-vpill .av .mdi{display:none;width:100%;height:100%;border-radius:50%;background:#14223a}#tn-vpill.md .av .mdi{display:block}#tn-vpill.md .av .tn-rocco{display:none!important}'+
+    '#tn-ask .av.md .hp{display:none}#tn-ask .av.md .fc img{transform:none}'+
     '#tn-vpill .tx{flex:1;min-width:0;line-height:1.25}#tn-vpill .lb{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#7dd3fc}'+
     '#tn-vpill .bars{display:inline-flex;gap:2px;align-items:center;height:12px}#tn-vpill .bars i{width:3px;border-radius:2px;background:#7dd3fc;animation:tnVpBar .9s ease-in-out infinite}'+
     '#tn-vpill .bars i:nth-child(1){height:5px}#tn-vpill .bars i:nth-child(2){height:11px;animation-delay:.15s}#tn-vpill .bars i:nth-child(3){height:8px;animation-delay:.3s}#tn-vpill .bars i:nth-child(4){height:4px;animation-delay:.45s}'+
@@ -101,7 +106,7 @@ TN.Copilot.prototype.build=function(){
   b.innerHTML=TN.COPILOT_MIC+'<i class="wv"></i><i class="wv"></i><i class="dot"></i>';document.body.appendChild(b);this.btn=b;
   b.onclick=ev=>{ev.stopPropagation();this.micTap();};
   const p=document.createElement('div');p.id='tn-vpill';p.className='notr tn-toast';   /* (tn-toast: other messages stack under it) */p.setAttribute('role','status');p.setAttribute('aria-live','polite');
-  p.innerHTML='<span class="av">'+(TN.roccoSVG?TN.roccoSVG(44):'')+'</span><div class="tx"><span class="lb"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="lt"></span></span><span class="q"></span></div><button class="x" aria-label="Stop listening">\u2715</button>';
+  p.innerHTML='<span class="av">'+(TN.roccoSVG?TN.roccoSVG(44):'')+'<img class="mdi" alt="" draggable="false"></span><div class="tx"><span class="lb"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="lt"></span></span><span class="q"></span></div><button class="x" aria-label="Stop listening">\u2715</button>';
   document.body.appendChild(p);this.pill=p;
   p.querySelector('.x').onclick=ev=>{ev.stopPropagation();this.stopCmd(true);};
   const w=document.createElement('div');w.id='tn-wake';w.className='notr';w.setAttribute('role','status');w.setAttribute('aria-live','polite');
@@ -118,7 +123,53 @@ TN.Copilot.prototype.build=function(){
   /* (a session the browser dropped without a word, or one gone deaf: a new one) */
   setInterval(()=>{if(this.rec&&Date.now()-this.recAt>90000&&this.mode!=='cmd') this.close();this.keepOn();},10000);
   this.setWake(!!(TN.settings&&TN.settings.heyRocco),false);
+  /* (v8) his six moods, cut a few seconds after the start, one at a time when the browser is idle, so the map never misses a frame */
+  setTimeout(()=>{TN.moodLoad().then(()=>{if(this.card&&this.card.classList.contains('in')) this.mood(this.moodK);});},3000);
 };
+/* ---------- (v8) Rocco's six moods: assets/rocco-moods.png, 3 across, 2 down ----------
+   Each is cut like the report pictures (TN.roccoKey in incidents.js: the white around him made see-through, his own whites kept; a light
+   glow or snowflake stays, it isn't paper), then framed for a round picture: his head in the middle, down to his waist, so what he holds
+   (the map pin, the coffee, the plug, the cone) is in it. Until it is ready (or if it can't be loaded): the usual Rocco. */
+TN.ROCCO_MOODS_SHEET='assets/rocco-moods.png';TN.MOODS=['nav','weather','shop','ev','alert','ai'];TN.roccoMoods=null;
+/* what the question is about, in English or French (the first that fits: alerts before the weather, so "snow removal" is an alert) */
+TN.MOOD_RX=[['alert',/(?<![a-z\u00e0-\u00ff])(police|cops?|radar|pothole|accident|crash|collision|traffic|hazard|snow ?removal|snow ?plows?|road ?works?|construction|signal(?:er|e)|nids?[- ]de[- ]poule|d[\u00e9e]neig|bouchon|trafic|danger|travaux)/i],
+  ['ev',/(?<![a-z\u00e0-\u00ff])(super ?charg|charg|battery|batterie|tesla|ev|evs|recharg|borne|kwh|range|autonomie)(?![a-z\u00e0-\u00ff])|(?<![a-z\u00e0-\u00ff])(super ?charg|charg|recharg)/i],
+  ['weather',/(?<![a-z\u00e0-\u00ff])(weather|temperature|snow|snowing|rain|raining|forecast|cold|storm|ice|icy|sunny|m[\u00e9e]t[\u00e9e]o|neig\w*|pluie|temp[\u00e9e]rature|froid|verglas|temp[\u00eae]te)(?![a-z\u00e0-\u00ff])/i],
+  ['shop',/(?<![a-z\u00e0-\u00ff])(shop|shopping|store|mall|coffee|tim hortons|timmies|starbucks|food|restaurants?|grocery|groceries|eat|lunch|dinner|breakfast|pizza|magasin|caf[\u00e9e]|[\u00e9e]picerie|bouffe|manger|resto)(?![a-z\u00e0-\u00ff])/i],
+  ['nav',/(?<![a-z\u00e0-\u00ff])(take me|navigate|route|directions?|drive to|go to|how far|aller [\u00e0a]|emm[\u00e8e]ne|itin[\u00e9e]raire|trajet|conduis)/i]];
+TN.Copilot.moodOf=function(t,intent){t=String(t||'');for(const [k,rx] of TN.MOOD_RX) if(rx.test(t)) return k;
+  return {go:'nav',stop:'nav',charger:'ev',report:'alert',snow:'alert'}[intent]||'ai';};
+TN.moodLoad=function(){
+  if(TN.moodP) return TN.moodP;
+  TN.moodP=new Promise(res=>{if(typeof Image==='undefined'||typeof document==='undefined'){res(null);return;}const im=new Image();
+    const idle=cb=>typeof requestIdleCallback==='function'?requestIdleCallback(cb,{timeout:1500}):setTimeout(cb,40);
+    im.onload=()=>{const out={},ks=TN.MOODS.slice(),step=()=>{const k=ks.shift();
+        if(!k){TN.roccoMoods=out;res(out);try{document.dispatchEvent(new Event('tn-moods'));}catch(e){}return;}
+        try{const u=TN.moodCut(im,TN.MOODS.indexOf(k));if(u) out[k]=u;}catch(e){console.warn('rocco mood',k,e);}idle(step);};idle(step);};
+    im.onerror=()=>{TN.moodP=null;res(null);};im.src=TN.ROCCO_MOODS_SHEET;});
+  return TN.moodP;
+};
+TN.moodCut=function(im,i){
+  if(!TN.roccoKey) return null;
+  const C=3,R=2,cw=im.naturalWidth/C,ch=im.naturalHeight/R,c=i%C,r=(i/C)|0,x0=Math.round(c*cw),y0=Math.round(r*ch),w=Math.round((c+1)*cw)-x0,h=Math.round((r+1)*ch)-y0;
+  const cv=document.createElement('canvas');cv.width=w;cv.height=h;const g=cv.getContext('2d',{willReadFrequently:true});g.drawImage(im,x0,y0,w,h,0,0,w,h);
+  const bb=TN.roccoKey(g,w,h,60);if(!bb) return null;const [x1,y1,x2,y2]=bb,bh=y2-y1+1;
+  /* his head: the middle of what is there in the top third (weighted, so a snowflake or the tip of an ear doesn't move it) */
+  const band=Math.round(bh*0.34),p=g.getImageData(0,y1,w,band).data,col=new Float64Array(w);let tot=0;
+  for(let y=0;y<band;y++) for(let x=0;x<w;x++){const a=p[(y*w+x)*4+3];col[x]+=a;tot+=a;}
+  let cx=(x1+x2)/2;if(tot){let acc=0;for(let x=0;x<w;x++){acc+=col[x];if(acc>=tot/2){cx=x;break;}}}
+  /* (what he holds out on the right, the plug or the cone: the frame moves over to take it in, his head staying well inside) */
+  let s=Math.round(Math.min(w,bh*0.86));const q=g.getImageData(0,0,w,h).data;let rx=-1;
+  for(let y=Math.max(0,Math.round(y1-s*0.06));y<Math.min(h,y1+s*0.68);y++) for(let x=w-1;x>rx;x--) if(q[(y*w+x)*4+3]>40){rx=x;break;}
+  let need=rx-(cx+s/2-s*0.1);if(need>0){const sh=Math.min(need,s*0.2);cx+=sh;need-=sh;if(need>0) s=Math.round(Math.min(w*1.1,s+2*need));}
+  const sy=Math.round(y1-s*0.06),sx=Math.round(cx-s/2),S=160,o=document.createElement('canvas');o.width=o.height=S;
+  const og=o.getContext('2d');og.imageSmoothingQuality='high';og.drawImage(cv,sx,sy,s,s,0,0,S,S);
+  return o.toDataURL('image/png');
+};
+/* Rocco's face for this mood on the answer card (and the pill, when it says what he did) */
+TN.Copilot.prototype.mood=function(k){k=k||'ai';const u=TN.roccoMoods&&TN.roccoMoods[k],c=this.card;if(!c) return;
+  const av=c.querySelector('.av'),img=av.querySelector('.fc img'),src=u||'assets/rocco.png';if(img.getAttribute('src')!==src) img.setAttribute('src',src);
+  av.classList.toggle('md',!!u);av.dataset.mood=u?k:'';};
 /* the headphones, fitted to assets/rocco.png (1024 x 1024): the band over his head between the ears, a cushion, a shell and a glowing ring on each side;
    the right one covers the small headset already in the picture (its microphone stays) */
 TN.COPILOT_PHONES=(()=>{const cup=(x,y,rx,ry,a,dir)=>'<g transform="translate('+x+' '+y+') rotate('+a+')"><ellipse cx="'+(-dir*rx*.5)+'" rx="'+rx*.72+'" ry="'+ry*.94+'" fill="url(#tnhpC)"/><ellipse rx="'+rx+'" ry="'+ry+'" fill="url(#tnhpS)" stroke="#0b1524" stroke-width="4"/>'+
@@ -133,6 +184,7 @@ TN.COPILOT_PHONES=(()=>{const cup=(x,y,rx,ry,a,dir)=>'<g transform="translate('+
 TN.Copilot.prototype.wide=function(){return innerWidth>=768;};
 /* what he hears, live: the card with the headphones on a wide screen, the small pill on a narrow one */
 TN.Copilot.prototype.showListening=function(text,hint,think,label){
+  if(!think) this.moodK=null;   /* (v8: a new command, a new mood) */
   this.view=[text,hint,think,label];const fr=this.fr(),lb=label?label:think?(fr?'Rocco r\u00e9fl\u00e9chit\u2026':'Rocco is thinking\u2026'):fr?'Rocco \u00e9coute\u2026':'Rocco is listening\u2026',w=this.wk;
   if(w) w.classList.toggle('think',!!think);if(this.pill) this.pill.classList.toggle('think',!!think);if(w) w.classList.toggle('ask',!!label);
   if(!w||!this.wide()){if(w) w.classList.remove('in','out','tn-toast');this.showPill(lb,text,hint);this.ctlTo();return;}
@@ -175,6 +227,8 @@ TN.Copilot.prototype.showPill=function(label,text,hint,done){
   const p=this.pill;if(!p) return;
   p.querySelector('.lt').textContent=label;const q=p.querySelector('.q');q.textContent=text||'';q.classList.toggle('hint',!!hint);
   p.classList.toggle('done',!!done);
+  /* (v8) what he did, with the Rocco for it */
+  const u=done&&this.moodK&&TN.roccoMoods&&TN.roccoMoods[this.moodK],mi=p.querySelector('.mdi');if(mi){if(u&&mi.getAttribute('src')!==u) mi.setAttribute('src',u);p.classList.toggle('md',!!u);p.dataset.mood=u?this.moodK:'';}
   if(!p.classList.contains('in')){p.classList.add('in');this.placePill();}
   clearTimeout(this.pillT);if(done) this.pillT=setTimeout(()=>this.hidePill(),3200);
 };
@@ -193,7 +247,8 @@ TN.Copilot.prototype.placePill=function(){
 TN.Copilot.prototype.hidePill=function(){if(this.pill) this.pill.classList.remove('in');};
 TN.Copilot.prototype.toast=function(m){const N=TN.nav;if(N&&N.toast) N.toast(m);else if(TN.incidentsObj) TN.incidentsObj.toast(m);};
 /* Rocco answers out loud (the app's voice, so the Voice setting and its volume apply) */
-TN.Copilot.prototype.say=function(en,fr){const t=this.fr()&&fr?fr:en;try{if(TN.voice) TN.voice.say(t);}catch(e){}};
+/* (v8) his neural voice may say it (Settings -> Rocco Voice), unless local: a line with a place or what you said in it stays on the device */
+TN.Copilot.prototype.say=function(en,fr,local){const t=this.fr()&&fr?fr:en;try{if(TN.voice) TN.voice.say(t,false,null,!local);}catch(e){}};
 /* (v6) the speech recognition can't hear: Rocco records it himself (see record); with no microphone either, his card with the chips */
 TN.Copilot.prototype.nomic=function(why){
   why=String(why||'');if(TN.COPILOT_SR_DEAD.test(why)){this.srBroken=why;this.wakeFail=null;}
@@ -475,7 +530,7 @@ TN.Copilot.parse=function(said){
 
 /* ---------- doing it ---------- */
 TN.Copilot.prototype.run=async function(said){
-  const P=TN.Copilot.parse(said),fr=this.fr();
+  const P=TN.Copilot.parse(said),fr=this.fr();this.moodK=TN.Copilot.moodOf(said,P.intent);
   try{if(TN.app&&TN.app.rec&&TN.app.rec.rec) TN.app.rec.note('voice command',{said:String(said).slice(0,120),intent:P.intent});}catch(e){}
   const label=t=>this.showPill('Rocco',t,false,true);
   if(P.intent==='go'){if(!P.q){label(fr?'O\u00f9 voulez-vous aller?':'Where to?');this.say('Where to?','O\u00f9 voulez-vous aller?');return;}return this.go(P.q,false);}
@@ -507,7 +562,7 @@ TN.Copilot.prototype.context=function(){
 TN.Copilot.prototype.dropAsk=function(){this.askN=(this.askN||0)+1;const c=this.askC;this.askC=null;if(c) c.abort();};
 TN.Copilot.prototype.ask=async function(q){
   this.dropAsk();const id=this.askN,fr=this.fr(),c=this.askC=new AbortController(),tm=setTimeout(()=>c.abort(),TN.ASK_MS);let a='',why='';
-  this.follow=false;q=String(q).trim().slice(0,400);this.showListening(q,false,true);
+  this.follow=false;q=String(q).trim().slice(0,400);this.moodK=TN.Copilot.moodOf(q,null);this.showListening(q,false,true);
   try{if(navigator.onLine===false) throw new Error('offline');
     const r=await fetch(TN.ROCCO_AI,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',referrerPolicy:'origin',signal:c.signal,body:JSON.stringify({question:q,lang:fr?'fr':'en',context:this.context()})});
     let j=null;try{j=await r.json();}catch(e){}
@@ -524,7 +579,7 @@ TN.Copilot.prototype.placeAnswer=function(){const c=this.card;c.classList.remove
    instruction never waits for the whole of it */
 TN.Copilot.prototype.answer=function(q,a){
   const c=this.card,fr=this.fr();clearInterval(this.ansT);this.hidePill();
-  c.querySelector('.uq').textContent=q;c.querySelector('.an').textContent=a;c.querySelector('.fu span').textContent=fr?'Autre question':'Follow Up';c.querySelector('.x').setAttribute('aria-label',fr?'Fermer':'Close');
+  this.mood(this.moodK);c.querySelector('.uq').textContent=q;c.querySelector('.an').textContent=a;c.querySelector('.fu span').textContent=fr?'Autre question':'Follow Up';c.querySelector('.x').setAttribute('aria-label',fr?'Fermer':'Close');
   c.classList.add('in');this.placeAnswer();c.querySelector('.an').scrollTop=0;
   const parts=a.replace(/([.!?])\s+(?=[^a-z])/g,'$1\u0001').split('\u0001');while(parts.length>3) parts.push(parts.splice(-2).join(' '));
   this.said=new Set(parts.map(t=>{t=TN.tr?TN.tr(t):t;return t.charAt(0).toUpperCase()+t.slice(1);}));for(const t of parts) this.say(t,t);
@@ -550,10 +605,10 @@ TN.Copilot.prototype.go=async function(q,asStop){
   /* a street address said out loud: the result with that number, else one on that street, before a place that only shares a word with it */
   const best=(n&&(L.find(r=>new RegExp('^'+n+'\\b').test(r.name))||L.find(r=>new RegExp('(^|\\D)'+n+'\\b').test(r.sub||''))||L.find(r=>r.name&&nq.includes(TN.Copilot.norm(r.name)))))||L[0];
   if(!best){if(asStop) N.cancelAddStop();else{N.res.style.display='none';}
-    this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+q,false,true);this.say('Sorry, I couldn\u2019t find '+q+'.','D\u00e9sol\u00e9, je ne trouve pas '+q+'.');if(!N.results) N.results=before;return;}
+    this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+q,false,true);this.say('Sorry, I couldn\u2019t find '+q+'.','D\u00e9sol\u00e9, je ne trouve pas '+q+'.',true);if(!N.results) N.results=before;return;}
   this.showPill(asStop?(fr?'Arr\u00eat ajout\u00e9':'Adding a stop'):(fr?'Itin\u00e9raire':'Route to'),best.name+(best.sub?' \u00b7 '+best.sub:''),false,true);
   await N.pick(best);
-  this.say(asStop?'Adding a stop at '+best.name+'.':'Here\u2019s the route to '+best.name+'.',asStop?'J\u2019ajoute un arr\u00eat \u00e0 '+best.name+'.':'Voici l\u2019itin\u00e9raire vers '+best.name+'.');
+  this.say(asStop?'Adding a stop at '+best.name+'.':'Here\u2019s the route to '+best.name+'.',asStop?'J\u2019ajoute un arr\u00eat \u00e0 '+best.name+'.':'Voici l\u2019itin\u00e9raire vers '+best.name+'.',true);
 };
 /* the best Supercharger along the route ahead (a stop), or with no route the nearest one (a route there) */
 TN.Copilot.prototype.charger=async function(){
@@ -569,7 +624,7 @@ TN.Copilot.prototype.charger=async function(){
   if(best){const s=best.s;
     this.showPill(fr?'Arr\u00eat Superchargeur':'Supercharger stop',nm(s)+' \u00b7 '+TN.fmtDist(best.a.at-(N.alongRoute(h)||{at:0}).at),false,true);
     N.insertStop({name:nm(s),sub:'Tesla Supercharger'+(s.kw?' \u00b7 '+Math.round(s.kw)+' kW':''),lng:s.ll[0],lat:s.ll[1],charger:s.id,chg:{kw:Math.round(s.kw||250),min:null}});
-    this.say('Added '+nm(s)+' as a charging stop.','J\u2019ajoute '+nm(s)+' comme arr\u00eat de recharge.');return;}
+    this.say('Added '+nm(s)+' as a charging stop.','J\u2019ajoute '+nm(s)+' comme arr\u00eat de recharge.',true);return;}
   let near=null,dn=1e18;for(const s of L){const d=TN.distLL(h,s.ll);if(d<dn){dn=d;near=s;}}
   if(N.dest&&N.curRt){   /* (none along the route: the nearest one, as a stop) */
     this.showPill(fr?'Arr\u00eat Superchargeur':'Supercharger stop',nm(near)+' \u00b7 '+TN.fmtDist(dn),false,true);
