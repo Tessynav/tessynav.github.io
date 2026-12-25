@@ -11,6 +11,8 @@
    repository (you get an email for each). Nothing personal is sent beyond what the user ticks. */
 var TN=globalThis.TN||{};globalThis.TN=TN;
 /* (its own text escaping, named fbEsc: browsers share one space for all scripts) */
+/* (Dec 25) Admin Mode (settings.js): only then the background clip, the quiet screenshots and the GPS trail; public drivers opt in to one still and their position */
+var fbAdmin=()=>!!(TN.isAdmin&&TN.isAdmin());
 var fbEsc=t=>String(t==null?'':t).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 TN.Feedback=function(api){
   this.api=api;this.log=[];this.errs=[];this.sec=[];this.gps=[];this.auto=[];this.autoT=0;
@@ -18,7 +20,7 @@ TN.Feedback=function(api){
   this.pend=ld('tn2_fbpend')||[];this.queue=ld('tn2_fbqueue')||[];this.loc=ld('tn2_fbloc');if(this.loc==null) this.loc=true;
   const me=this;
   /* a GPS point every 3 s for the last hour (sent only when the user allows the location) */
-  setInterval(()=>{const c=me.api.getCar&&me.api.getCar();if(c&&c.x!=null&&TN.fromLocal){const ll=TN.fromLocal(c.x,c.z);
+  setInterval(()=>{if(!fbAdmin()) return;const c=me.api.getCar&&me.api.getCar();if(c&&c.x!=null&&TN.fromLocal){const ll=TN.fromLocal(c.x,c.z);
     me.gps.push([Date.now(),+ll[1].toFixed(5),+ll[0].toFixed(5)]);if(me.gps.length>1200) me.gps.shift();}},3000);
   setInterval(()=>me.flush(),60000);setTimeout(()=>me.flush(),15000);
   /* the clip: one small picture per second while driving, the last 15 kept (sent with a report) */
@@ -41,7 +43,7 @@ TN.Feedback.prototype.second=function(fps,worst){
 };
 /* a quiet screenshot when something goes wrong: at most 3 kept, one a minute at most */
 TN.Feedback.prototype.snap=function(why){
-  const now=Date.now();if(now-this.autoT<60000) return;this.autoT=now;
+  if(!fbAdmin()) return;const now=Date.now();if(now-this.autoT<60000) return;this.autoT=now;
   const place=this.place();this.capture(true).then(img=>{if(!img) return;this.auto.push({t:now,why:why,place:place,img:img});if(this.auto.length>3) this.auto.shift();});
 };
 TN.Feedback.prototype.place=function(){
@@ -76,12 +78,15 @@ TN.Feedback.prototype.open=function(){
     '<div class="k">'+kinds.map(k=>'<button data-k="'+k[0]+'" class="'+(k[0]==='bug'?'on':'')+'">'+k[1]+'</button>').join('')+'</div>'+
     '<textarea placeholder="What happened? (optional)"></textarea>'+
     '<input class="tst" maxlength="24" placeholder="Your name (beta testers, optional)" value="'+fbEsc(this.tester())+'" style="width:100%;box-sizing:border-box;margin-top:8px;border-radius:12px;border:1px solid rgba(127,127,127,.35);background:rgba(0,0,0,.15);color:inherit;padding:10px;font:15px system-ui,sans-serif">'+
-    '<label><input type="checkbox" class="sh" checked> Include a screenshot</label>'+
-    '<label><input type="checkbox" class="lo" checked> Include my location</label>'+
+    (fbAdmin()?'<label><input type="checkbox" class="sh" checked> Include a screenshot</label>'+
+    '<label><input type="checkbox" class="lo" checked> Include my location</label>':
+    /* (public: nothing is attached unless ticked: one still picture, and the car's position) */
+    '<label><input type="checkbox" class="sh"> Include a screenshot (one still picture)</label>'+
+    '<label><input type="checkbox" class="lo"> Include GPS location</label>')+
     '<div class="row"><button class="cancel">Cancel</button><button class="send">Send</button></div>';
   P.style.display='block';
   P.querySelectorAll('.k button').forEach(x=>x.onclick=()=>{this.kind=x.dataset.k;P.querySelectorAll('.k button').forEach(y=>y.classList.toggle('on',y===x));});
-  P.querySelector('.cancel').onclick=()=>{P.style.display='none';};
+  P.querySelector('.cancel').onclick=()=>{P.style.display='none';this.shot=null;};
   P.querySelector('.send').onclick=()=>this.send(P);
 };
 /* a picture of the 3D view: read from the map's canvas right after it draws (the only moment it can be read) */
@@ -99,11 +104,11 @@ TN.Feedback.prototype.report=function(withLoc){
   const nav=this.api.nav,r=nav&&nav.route;
   const info={build:TN.APPBUILD,files:(window.TN_FILES||[]).map(f=>f.replace('js/','')),lang:TN.LANG,ua:navigator.userAgent,screen:[window.innerWidth,window.innerHeight,window.devicePixelRatio],
     time:new Date().toString(),settings:safe,tesla:!!(TN.tesla&&TN.tesla.connected()),car:TN.carInfo||null,
-    route:r?{active:!!nav.active,dest:nav.dest&&nav.dest.name,km:+(r.L/1000).toFixed(2),at:nav.ps!=null?Math.round(nav.ps):null}:null,
+    route:r?{active:!!nav.active,dest:fbAdmin()?nav.dest&&nav.dest.name:undefined,km:+(r.L/1000).toFixed(2),at:nav.ps!=null?Math.round(nav.ps):null}:null,
     gps:g?{acc:g.acc!=null?Math.round(g.acc):null,speed:Math.round((g.v||0)*3.6)}:null,snapped:!!(c&&c.snapped),
     tester:this.tester(),garage:!!TN.inGarage,spotify:(()=>{try{return !!localStorage.getItem('tn_sp_tok');}catch(e){return false;}})()};
   if(withLoc&&c&&c.x!=null&&TN.fromLocal){const ll=TN.fromLocal(c.x,c.z);info.position=[+ll[1].toFixed(5),+ll[0].toFixed(5)];}
-  return {info:info,errors:this.errs.slice(),events:this.log.slice(-400),seconds:this.sec.slice(-1800),gps:withLoc?this.gps.slice(-600):[],
+  return {info:info,errors:this.errs.slice(),events:this.log.slice(-400),seconds:this.sec.slice(-1800),gps:withLoc&&fbAdmin()?this.gps.slice(-600):[],
     auto:this.auto.map(a=>({t:a.t,why:a.why,place:a.place}))};
 };
 TN.Feedback.prototype.send=async function(P){
@@ -111,10 +116,10 @@ TN.Feedback.prototype.send=async function(P){
   btn.disabled=true;btn.textContent='Sending…';
   if(!this.shot&&P.querySelector('.sh').checked) await new Promise(r=>setTimeout(r,600));
   {const tv=P.querySelector('.tst');if(tv){try{localStorage.setItem('tn2_tester',tv.value.trim().slice(0,24));}catch(e){}}}
-  this.loc=P.querySelector('.lo').checked;try{localStorage.setItem('tn2_fbloc',JSON.stringify(this.loc));}catch(e){}
+  const adm=fbAdmin(),lo=P.querySelector('.lo').checked;if(adm){this.loc=lo;try{localStorage.setItem('tn2_fbloc',JSON.stringify(lo));}catch(e){}}
   const cl=P.querySelector('.sh').checked?await this.clipData():{img:[],t:[]};
-  const body={kind:this.kind,text:P.querySelector('textarea').value.slice(0,2000),report:Object.assign(this.report(this.loc),{clipT:cl.t}),
-    screenshot:P.querySelector('.sh').checked?this.shot:null,shots:this.auto.map(a=>a.img),clip:cl.img};
+  const body={kind:this.kind,text:P.querySelector('textarea').value.slice(0,2000),report:Object.assign(this.report(lo),{clipT:cl.t}),
+    screenshot:P.querySelector('.sh').checked?this.shot:null,shots:adm?this.auto.map(a=>a.img):[],clip:cl.img};this.shot=null;
   try{
     const r=await fetch((TN.TESLA_SERVER||'https://tessynav.mznwattar.workers.dev')+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));
@@ -133,8 +138,8 @@ TN.Feedback.prototype.moment=async function(){
   const t=Date.now(),place=this.place();
   this.flash();
   const img=await this.capture();
-  const cl=await this.clipData();
-  const body={kind:'moment',quick:true,text:'',place:place,report:Object.assign(this.report(this.loc),{clipT:cl.t}),screenshot:img,shots:this.auto.map(a=>a.img),clip:cl.img};
+  const cl=await this.clipData(),adm=fbAdmin();   /* (public: the one picture the driver asked for by tapping, no clip, no position) */
+  const body={kind:'moment',quick:true,text:'',place:place,report:Object.assign(this.report(adm&&this.loc),{clipT:cl.t}),screenshot:img,shots:adm?this.auto.map(a=>a.img):[],clip:cl.img};
   const fr=TN.LANG==='fr',hm=new Date(t).toLocaleTimeString(fr?'fr-CA':'en-CA',{hour:'2-digit',minute:'2-digit'});
   try{const j=await this.post('/feedback',body);this.auto=[];
     this.pend.push({num:j.num,key:j.key,t:t,place:place,asked:false});this.save();
@@ -192,6 +197,7 @@ TN.Feedback.prototype.details=function(){
 
 /* one picture for the clip: 320 px wide, encoded in the background (toBlob), skipped when the screen is busy */
 TN.Feedback.prototype.clipTick=function(){
+  if(!fbAdmin()){if(this.clip.length) this.clip.length=0;return;}
   const map=this.api.map;if(!map||!map.getCanvas||!this.driving()||document.visibilityState==='hidden'||(this.fps||60)<40) return;
   try{map.once('render',()=>{try{const c=map.getCanvas();if(!c||!c.width) return;const w=320,h=Math.max(1,Math.round(c.height*w/c.width));
       const o=this.clipCv||(this.clipCv=document.createElement('canvas'));o.width=w;o.height=h;o.getContext('2d').drawImage(c,0,0,w,h);
@@ -199,6 +205,7 @@ TN.Feedback.prototype.clipTick=function(){
     if(map.triggerRepaint) map.triggerRepaint();}catch(e){}
 };
 TN.Feedback.prototype.clipData=function(){
+  if(!fbAdmin()) return Promise.resolve({img:[],t:[]});
   const now=Date.now(),list=this.clip.filter(c=>now-c.t<20000);
   return Promise.all(list.map(c=>new Promise(res=>{try{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>res(null);fr.readAsDataURL(c.b);}catch(e){res(null);}})))
     .then(a=>({img:a.filter(Boolean),t:list.map(c=>c.t)})).catch(()=>({img:[],t:[]}));

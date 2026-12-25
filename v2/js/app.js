@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=144;
+TN.APPBUILD=145;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -420,6 +420,7 @@ return qrcode;})();
   };
   const recTime=()=>{const s=Math.max(0,Math.floor((Date.now()-rec.t0)/1000));return Math.floor(s/60)+':'+String(s%60).padStart(2,'0');};
   $('rec').onclick=async(ev,force)=>{
+    if(!rec.rec&&!TN.isAdmin()) return;   /* (Dec 25: recording is for Admin Mode only) */
     /* (a drive not uploaded yet: offered first, so a new recording doesn't replace it) */
     if(!rec.rec&&!force){const old=rec.saved();if(old&&old.g&&old.g.length>50){panel('Your last drive ('+Math.round((old.dur||0)/60000)+' min) isn’t uploaded yet.',
       [['Upload it',()=>uploadTrip(old)],['Record anyway',async()=>{hide();try{if(TN.trips) await TN.trips.keep(TN.up.name(old),old);}catch(e){}   /* (its trace stays in the Trips list) */
@@ -1031,7 +1032,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     try{frameBody();}catch(e){if(loopErr++<5) console.warn('frame',e);}
     finally{if(measure&&TN.replay)TN.replay.previousMainMs=performance.now()-start;if(record)rec.previousFrameMs=performance.now()-start;}
   }
-  const replayTelemetry=new URLSearchParams(location.search).has('replayTelemetry');
+  const replayTelemetry=new URLSearchParams(location.search).has('replayTelemetry')&&TN.isAdmin();
   function appendReplayTelemetry(report,rows,row,limit){
     if(rows.length<limit)rows.push(row);else report.dropped++;
   }

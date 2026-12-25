@@ -12,11 +12,17 @@ TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',roccoVoice:
   carModel:'auto',carColor:'',units:'km',alertStyle:'voice'};
 /* (Dec 23) switches that left the menu: always at these values (an old saved choice is dropped, so nobody stays stuck on it) */
 TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'always',nightLook:'soft'};
+/* (Dec 25) Admin Mode (index.html reads ?admin=1 / ?admin=0 before anything else): the developer and testing tools, for the team only */
+TN.isAdmin=function(){try{return localStorage.getItem('mk_admin')==='1';}catch(e){return false;}};
+TN.setAdmin=function(on){try{if(on) localStorage.setItem('mk_admin','1');else localStorage.removeItem('mk_admin');}catch(e){}
+  document.documentElement.classList.toggle('mk-admin',!!on);
+  if(!on){try{if(TN.recorder&&TN.recorder.rec){const b=document.getElementById('rec');if(b&&b.onclick) b.onclick(null,true);}}catch(e){}   /* (a recording in progress is stopped) */
+    try{if(TN.fb){TN.fb.clip.length=0;TN.fb.auto=[];TN.fb.gps=[];}}catch(e){}}};
 TN.loadSettings=function(){let s={};try{s=JSON.parse(localStorage.getItem('tn2_settings')||'{}')||{};}catch(e){}
   let ch=false;for(const k of Object.keys(TN.SETFIXED).concat(['glueRoute','glueAll'])) if(k in s){delete s[k];ch=true;}
   if(ch){try{localStorage.setItem('tn2_settings',JSON.stringify(s));}catch(e){}}
   if(s.holiday==null&&s.xmas===true) s.holiday='on';   /* (Dec 23: Christmas mode switched on before = Holiday vibe On) */
-  const r=Object.assign({},TN.SETDEF,s,TN.SETFIXED);r.xmas=TN.holidayOn(r);return r;};
+  const r=Object.assign({},TN.SETDEF,s,TN.SETFIXED);r.xmas=TN.holidayOn(r);r.dev=TN.isAdmin();return r;};   /* (Developer mode is Admin Mode now) */
 /* (Dec 23) the Holiday vibe: Auto (Dec 15 to Jan 3), On or Off. It drives Christmas mode (ornaments, house lights, the Santa hat on the car)
    and Rocco's Santa hat; settings.xmas is worked out from it, never saved */
 TN.holidayOn=function(s){s=s||TN.settings||{};const h=s.holiday||'auto';if(h==='on') return true;if(h==='off') return false;
@@ -45,7 +51,7 @@ TN.alertSay=function(text){const V=TN.voice,st=(TN.settings&&TN.settings.alertSt
 TN.Settings=function(m){
   this.m=m;this.s=TN.settings;this.panel=null;
 };
-TN.Settings.prototype.save=function(){const o=Object.assign({},this.s);for(const k in TN.SETFIXED) delete o[k];delete o.xmas;try{localStorage.setItem('tn2_settings',JSON.stringify(o));}catch(e){}};
+TN.Settings.prototype.save=function(){const o=Object.assign({},this.s);for(const k in TN.SETFIXED) delete o[k];delete o.xmas;delete o.dev;try{localStorage.setItem('tn2_settings',JSON.stringify(o));}catch(e){}};
 TN.Settings.prototype.set=function(k,v){this.s[k]=v;TN.settings=this.s;this.save();this.apply(k);
   /* the language: only when you change it, the app restarts in the new language (never at startup: if the
      translator file were missing or wrong, that used to restart the app again and again) */
@@ -197,7 +203,8 @@ TN.Settings.prototype.build=function(){
        '<div class="h">PIN LOCK</div><div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">App PIN<div class="sub">Asked once on each new device or browser \u00b7 '+(TN.lock&&TN.lock.custom()?'Your own PIN on this device':'The default PIN, 2026')+'</div></div>'+
          '<div id="tn-pin" style="flex:1 1 100%;display:flex;gap:8px;align-items:center"><input type="password" inputmode="numeric" maxlength="4" placeholder="New PIN" autocomplete="off" style="flex:1;min-width:0;padding:9px 12px;border-radius:10px;border:1px solid var(--tn-line);background:rgba(255,255,255,.06);color:inherit;font:600 16px system-ui,sans-serif;letter-spacing:6px"><button class="mg sv" style="flex:none;border:1px solid var(--tn-off);background:transparent;color:var(--tn-text);border-radius:10px;padding:9px 14px;font:600 14px system-ui,sans-serif;cursor:pointer">Save PIN</button><button class="lk" style="flex:none;border:0;border-radius:10px;padding:9px 14px;font:600 14px system-ui,sans-serif;background:var(--tn-accent);color:var(--tn-on-accent);cursor:pointer">Lock App</button></div><div class="sub ms" style="flex:1 1 100%;min-height:16px"></div></div>'+
        '<div class="h">APP</div>'+tog('intro','Opening animation')+'<div class="r"><div>Check for updates<div class="sub">Version and what\u2019s new</div></div><div class="lnk" id="tn-setver">Check \u203a</div></div>'+legal+
-       (S.dev?'<div class="h">DEVELOPER & TESTING</div>'+tog('record','Record and Trips buttons','For test drives (hidden while navigating)'):'')+TN.envHtml()}];   /* (Dec 23: the Environment preview always shown, Developer mode or not) */
+       '<div id="tn-build" class="notr" style="margin:10px 0 4px;font-size:12px;opacity:.5;user-select:none;-webkit-user-select:none;cursor:default">MapKoon v2 \u00b7 build '+TN.APPBUILD+(S.dev?' \u00b7 admin':'')+'</div>'+
+       (S.dev?'<div class="h">DEVELOPER & TESTING</div>'+tog('record','Record and Trips buttons','For test drives (hidden while navigating)')+TN.envHtml():'')}];   /* (Dec 25: the developer tools and the Environment preview only in Admin Mode) */
   /* (Nov 22, option B: two panes like the car's own settings: the sections on the left, their switches on the right;
      opens on the last section used. Your account card, the update notice and the links sit in Account) */
   const acctHtml=()=>{let t=null,sp=false;try{t=JSON.parse(localStorage.getItem('tn2_tesla')||'null');sp=!!localStorage.getItem('tn_sp_tok');}catch(e){}
@@ -238,11 +245,13 @@ TN.Settings.prototype.build=function(){
      const rs=p.querySelector('#tn-envurl .rs');if(rs) rs.onclick=()=>{this.envSet(null);show(id);};}
     const rg=p.querySelector('input[type=range]');if(rg) rg.oninput=()=>this.set('nightLevel',rg.value/100);
     const tb=p.querySelector('#tn-tesla');if(tb) tb.onclick=()=>{if(!TN.tesla) return;if(TN.tesla.connected()){TN.tesla.signOut();show(id);}else TN.tesla.signIn();};
-    /* (Nov 25) one tap: the version and update check, as before; 7 quick taps: Developer mode on / off (Record, Trips, GPS accuracy) */
-    const vb=p.querySelector('#tn-setver');if(vb) vb.onclick=()=>{const now=Date.now();this.vt=(now-(this.vtT||0)<1500)?(this.vt||0)+1:1;this.vtT=now;clearTimeout(this.vtTo);
-      if(this.vt>=7){this.vt=0;this.set('dev',!this.s.dev);show(id,true);try{const t=document.createElement('div');t.textContent=this.s.dev?'Developer mode on':'Developer mode off';
-        t.style.cssText='position:fixed;left:50%;top:40%;transform:translateX(-50%);background:#111;color:#fff;padding:12px 20px;border-radius:12px;font:600 16px system-ui;z-index:99';document.body.appendChild(t);setTimeout(()=>t.remove(),1800);}catch(e){}return;}
-      this.vtTo=setTimeout(()=>{if(this.vt===1){p.style.display='none';const v=document.getElementById('ver');if(v) v.click();}},700);};
+    /* the version and update check */
+    const vb=p.querySelector('#tn-setver');if(vb) vb.onclick=()=>{p.style.display='none';const v=document.getElementById('ver');if(v) v.click();};
+    /* (Dec 25) 5 taps on the build label within 3 s: Admin Mode on / off (kept in this browser) */
+    const bl=p.querySelector('#tn-build');if(bl) bl.onclick=()=>{const now=Date.now();if(!this.bt||now-this.bt0>3000){this.bt=0;this.bt0=now;}
+      if(++this.bt<5) return;this.bt=0;const on=!TN.isAdmin();TN.setAdmin(on);this.set('dev',on);this.apply('record');show(id,true);
+      try{const t=document.createElement('div');t.className='notr';t.textContent=on?'Admin mode enabled':'Admin mode disabled';
+        t.style.cssText='position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:rgba(17,17,17,.82);color:#fff;padding:7px 14px;border-radius:10px;font:500 13px system-ui,sans-serif;z-index:99;pointer-events:none';document.body.appendChild(t);setTimeout(()=>t.remove(),1600);}catch(e){}};
     p.querySelectorAll('#tn-legal a').forEach(a=>{a.style.cursor='pointer';a.style.textDecoration='underline';a.onclick=()=>{const u=a.dataset.u;try{if(!window.open(u,'_blank')) location.href=u;}catch(e){location.href=u;}};});
     /* (Dec 24) the PIN lock: a new 4-digit PIN for this device, and Lock App (lock.js) */
     {const pn=p.querySelector('#tn-pin');if(pn&&TN.lock){const inp=pn.querySelector('input'),ms=pn.parentNode.querySelector('.ms');
