@@ -54,6 +54,7 @@ TN.Track.prototype.gps=function(t,lng,lat,acc,speed,heading){
     const dt=Math.max(0.05,(t-this.kfT)/1000);
     TN.kfPredict(this.kf.x,dt,9);TN.kfPredict(this.kf.z,dt,9);
   }
+  heading=this.trueHeading(t,x,z,speed,heading);
   this.kfT=t;
   const r=Math.pow(Math.max(2,(acc||5)*0.7),2);
   TN.kfPos(this.kf.x,x,r);TN.kfPos(this.kf.z,z,r);
@@ -90,6 +91,31 @@ TN.Track.prototype.gps=function(t,lng,lat,acc,speed,heading){
   this.last={t:t,dr:!!this.dr,x:fx,z:fz,v:sp!=null?sp:v,acc:acc||5,rx:x,rz:z,hd:this.rev?this.hd:(heading!=null&&!isNaN(heading))?heading:null,rev:!!this.rev};
   this.match();
   return this.last;
+};
+
+/* (v57 Dec 24) a compass that is stuck (it kept saying 0 = north on an east-west street, and the car turned across the road): when the way the
+   GPS really moves is over 60 degrees from the given direction for 2 readings in a row, that direction is ignored until they agree again.
+   Only above 3 m/s, over 8 m or more, and when the distance covered fits the speed (not a GPS jump) */
+TN.Track.prototype.trueHeading=function(t,x,z,speed,heading){
+  const F=this.trail||(this.trail=[]);F.push([t,x,z]);while(F.length>2&&t-F[0][0]>4000) F.shift();
+  if(heading==null||isNaN(heading)) return null;
+  if(speed==null||isNaN(speed)||speed<3){return this.badHd>=2?null:heading;}
+  for(let i=F.length-2;i>=0;i--){const dx=x-F[i][1],dz=z-F[i][2],d=Math.hypot(dx,dz),dt=(t-F[i][0])/1000;if(d<8) continue;
+    if(dt<=0||d<speed*dt*0.5||d>speed*dt*1.6+4) break;
+    if(TN.angDiff((Math.atan2(dx,-dz)/TN.R+360)%360,heading)>60) this.badHd=Math.min(3,(this.badHd||0)+1);else this.badHd=0;
+    break;}
+  return this.badHd>=2?null:heading;
+};
+/* (v57 Dec 24) which way the car faces when the GPS gives no direction (parked, or the app just opened): along the route when one is under way
+   nearby, else along the nearest road, on its right-hand side. It was 0 (north), so on an east-west street the car stood across it, 90 degrees off.
+   Worked out again only when the car has moved, the roads loaded or the route changed. null: no road near */
+TN.Track.prototype.restHd=function(x,z){
+  const R=TN.navActive&&TN.nav&&TN.nav.route||null,c=this.rest,now=this.last?this.last.t:0;
+  if(c&&c.R===R&&Math.hypot(c.x-x,c.z-z)<4&&(c.v===this.net.ver||now-c.t<1000)) return c.hd;
+  let hd=R&&TN.nav.routeHd?TN.nav.routeHd(x,z,40):null;
+  if(hd==null){let bd=1e9;this.net.near(x,z,45,(w,i)=>{if(w.tun) return;const r=TN.seg(w,i,x,z),d=r.d-TN.width(w)/2+(w.cls==='service'?6:0);if(d>=bd) return;
+    bd=d;const k=w.ow===1?1:w.ow===-1?-1:(r.lat<0?-1:1);hd=(Math.atan2(r.tx*k,-r.tz*k)/TN.R+360)%360;});}
+  this.rest={x:x,z:z,R:R,v:this.net.ver,t:now,hd:hd};return hd;
 };
 
 /* ---------- 2. road matching along the network ---------- */
@@ -138,6 +164,8 @@ TN.Track.prototype.emit=function(h){
     if(h.jx!=null&&Math.hypot(L.x-h.jx,L.z-h.jz)<25) he*=0.05;
     e+=he;
   }
+  /* (v57) no direction known yet, a route under way: the road's side that goes the route's way */
+  if(this.hd==null&&TN.navActive){const rh=this.restHd(L.x,L.z);if(rh!=null&&TN.angDiff(h.hd,rh)>90) e+=1.5;}
   /* navigating: where a ramp splits off and runs alongside the main road (after the Champlain Bridge toward the
      A-10 loop, both share the same lanes for 100 m), the GPS can't tell them apart. The route can: a road whose next
      30-60 m leave the blue line costs more, so the car takes the route's branch right at the split instead of riding
@@ -417,7 +445,7 @@ TN.Track.prototype.frame=function(now,dt){
     if(!this.stall||now-(this.stallT||0)>3000){/* (Nov 21: the car's real direction (the Tesla's compass), not the direction of the road it was drawn on: parked
        nose-in, the car points across the aisle, so every space was refused as "turned the wrong way" and the car stayed
        in the middle of the aisle. Trip 15:38: compass 341°, aisle 73°) */
-      const rh=L.hd!=null?L.hd:this.hd!=null?this.hd:(this.car&&this.car.hd!=null?this.car.hd:0);
+      const rh=L.hd!=null?L.hd:this.hd!=null?this.hd:(this.car&&this.car.hd!=null?this.car.hd:this.restHd(L.x,L.z)||0);
       this.stall=this.net.stallNear(L.x,L.z,rh);this.stallT=now;}
     const S=this.stall,c=this.car;
     if(S&&c&&c.x!=null){
@@ -525,11 +553,11 @@ TN.Track.prototype.frame=function(now,dt){
     /* height while turning: the road the car is going onto (on a ramp coming down off a bridge the height was held,
        then dropped in steps when the car got back on a road piece) */
     {const yT=this.heightNear(car.x,car.z,h,car.y);if(yT!=null) car.y+=(yT-car.y)*Math.min(1,dt*4);}
-    car.w=null;car.snapped=true;car.turning=true;car.cls=h.w.cls;this.car=car;return car;
+    car.w=null;car.snapped=true;car.turning=true;car.cls=h.w.cls;car.wid=h.w.id;this.car=car;return car;   /* (v57: the road it is turning on or onto, so the drive log never shows road 0 in a corner) */
   }
   if(!snapped){
     /* off the road network (parking lot, missing road): follow the filtered GPS smoothly */
-    const hd=this.hd!=null?this.hd:(car?car.hd:0);
+    let hd=this.hd;if(hd==null) hd=this.restHd(L.x,L.z);if(hd==null) hd=car?car.hd:0;
     const tx=L.x+Math.sin(hd*TN.R)*L.v*age,tz=L.z-Math.cos(hd*TN.R)*L.v*age;
     if(!car||Math.hypot(car.x-tx,car.z-tz)>30) car={x:tx,z:tz,hd:hd,v:L.v,y:0};
     const k=1-Math.exp(-dt*4);car.x+=(tx-car.x)*k;car.z+=(tz-car.z)*k;

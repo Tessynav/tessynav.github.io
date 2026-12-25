@@ -1,4 +1,4 @@
-/* TessyNav v2 — scene.js (v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
+/* TessyNav v2 — scene.js (v121 Dec 24: every car file turned nose first (TN.carYaw); v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
    The map (OpenFreeMap) for ground, water, parks and buildings; our own 3D layer for roads, bridges and the car.
    Road areas are built once and kept (one area at a time so nothing freezes); areas far behind are deleted.
    Roads have no lighting to compute: their colors are baked in, with a gentle darkening at night. */
@@ -517,10 +517,13 @@ TN.Scene.prototype.carBuild=async function(buf,len){
   /* (the wheels are kept apart from the body, so the body can lean and dip on its springs while the wheels stay on the road) */
   const wheelsG=new THREE.Group();norm.add(body);norm.add(wheelsG);
   const nodes=(j.scenes&&j.scenes[j.scene||0]&&j.scenes[j.scene||0].nodes)||j.nodes.map((n,i)=>i);
+  const nodeM=nd=>{const M=new THREE.Matrix4();if(nd.matrix) return M.fromArray(nd.matrix);const t=nd.translation||[0,0,0],q=nd.rotation||[0,0,0,1],k=nd.scale||[1,1,1];
+    return M.compose(new THREE.Vector3(t[0],t[1],t[2]),new THREE.Quaternion(q[0],q[1],q[2],q[3]),new THREE.Vector3(k[0],k[1],k[2]));};
+  /* (v121) the nose always toward -z, whatever way the file was made: its long side is found, then its front (see TN.carYaw) */
+  const yaw=TN.carYaw(j,nodes,nodeM),yawM=new THREE.Matrix4().makeRotationY(yaw);
   for(const ni of nodes){
     const nd=j.nodes[ni];if(!nd||nd.mesh==null) continue;
-    const M=new THREE.Matrix4();
-    if(nd.matrix) M.fromArray(nd.matrix);else if(nd.translation) M.makeTranslation(nd.translation[0],nd.translation[1],nd.translation[2]);
+    const M=nodeM(nd).premultiply(yawM);
     const rm=(nd.name||'').match(/^(?:Body|Wheel[FR][LR])_([a-z]+)$/);
     for(const pr of j.meshes[nd.mesh].primitives){
       const g=new THREE.BufferGeometry();
@@ -538,7 +541,7 @@ TN.Scene.prototype.carBuild=async function(buf,len){
       /* the inside faces of each panel are drawn by a twin, nudged well behind (see carBack) */
       if(!mt.m.transparent){const back=new THREE.Mesh(g,mt.b);back.frustumCulled=false;mesh.add(back);}
       const wk=(nd.name||'').match(/^(Wheel[FR][LR])_/);
-      if(wk){let w=this.wheels.find(x=>x.name===wk[1]);if(!w){w=new THREE.Group();w.name=wk[1];w.position.setFromMatrixPosition(M);wheelsG.add(w);this.wheels.push(w);}w.add(mesh);}
+      if(wk){let w=this.wheels.find(x=>x.name===wk[1]);if(!w){w=new THREE.Group();w.name=wk[1];w.position.setFromMatrixPosition(M);wheelsG.add(w);this.wheels.push(w);}mesh.quaternion.setFromRotationMatrix(M);mesh.scale.setFromMatrixScale(M);w.add(mesh);}
       else{mesh.applyMatrix4(M);body.add(mesh);}
     }
   }
@@ -550,6 +553,20 @@ TN.Scene.prototype.carBuild=async function(buf,len){
   const s=(len||4.72)/sz.z;norm.scale.setScalar(s);norm.position.set(-ct.x*s,TN.CAR_LIFT-bx.min.y*s,-ct.z*s);
   return {norm:norm,body:body,wheels:wheelsG};
 };
+/* (v121 Dec 24) how far to turn a car file so its nose points to -z: the box's long side is the car's length (a car is longer than wide); the
+   front is the end with the front wheels, else the end away from the tail lights, else (nothing to tell) the file is taken to be the right way.
+   Every file in assets/ gives 0 today; a new one made sideways or backwards is turned here instead of driving like a crab. */
+TN.carYaw=function(j,nodes,nodeM){
+  const all=new THREE.Box3(),f=new THREE.Vector3(),b=new THREE.Vector3(),tl=new THREE.Vector3(),c=new THREE.Vector3();let nf=0,nb=0,nt=0;
+  for(const ni of nodes){const nd=j.nodes[ni];if(!nd||nd.mesh==null) continue;const M=nodeM(nd);
+    for(const pr of j.meshes[nd.mesh].primitives){const a=j.accessors[pr.attributes.POSITION];if(!a||!a.min||!a.max) continue;
+      const bx=new THREE.Box3(new THREE.Vector3().fromArray(a.min),new THREE.Vector3().fromArray(a.max)).applyMatrix4(M);all.union(bx);bx.getCenter(c);
+      const nm=nd.name||'';if(/^WheelF/.test(nm)){f.add(c);nf++;}else if(/^WheelR/.test(nm)){b.add(c);nb++;}else if(/_tail$/.test(nm)){tl.add(c);nt++;}}}
+  if(all.isEmpty()) return 0;const s=all.getSize(new THREE.Vector3()),side=s.x>s.z*1.05;all.getCenter(c);
+  let d=null;if(nf&&nb) d=f.divideScalar(nf).sub(b.divideScalar(nb));else if(nt) d=c.clone().sub(tl.divideScalar(nt));   /* (toward the front) */
+  const v=d?(side?d.x:d.z):0;
+  if(side) return v<0?-Math.PI/2:Math.PI/2;   /* (front at +x: a quarter turn to the left; at -x: to the right) */
+  return v>s.z*0.1?Math.PI:0;};
 /* the new car takes the old one's place on the map, and the old one is freed */
 TN.Scene.prototype.carSwapDone=function(root){
   const old=this.carOld;if(!old||this.car3d!==root) return;this.carOld=null;

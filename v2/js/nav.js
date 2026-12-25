@@ -1913,6 +1913,14 @@ TN.Nav.prototype.go=function(){
 };
 /* how far a point is from the route line, looked up around where the car is on it (used by the car's road matching
    to pick the route's branch where a ramp splits off alongside the main road) */
+/* (Dec 24) the route's direction at the nearest point of it, within lim metres (null: further away): for the car when the GPS gives no direction */
+TN.Nav.prototype.routeHd=function(x,z,lim){
+  const R=this.route;if(!R||!R.pts||R.pts.length<2) return null;let m=lim*lim,hd=null;
+  const c=Math.max(0,this.pi||this.idx||0);
+  for(let i=Math.max(0,c-40);i<Math.min(R.pts.length-1,c+300);i++){const a=R.pts[i],b=R.pts[i+1],dx=b[0]-a[0],dz=b[1]-a[1],l=dx*dx+dz*dz;if(l<0.01) continue;
+    const u=Math.max(0,Math.min(1,((x-a[0])*dx+(z-a[1])*dz)/l)),d=(a[0]+dx*u-x)**2+(a[1]+dz*u-z)**2;if(d<m){m=d;hd=(Math.atan2(dx,-dz)*180/Math.PI+360)%360;}}
+  return hd;
+};
 TN.Nav.prototype.routeDist=function(x,z){
   const R=this.route;if(!R||!R.pts||R.pts.length<2) return null;
   const c=Math.max(0,Math.min(R.pts.length-2,this.pi||this.idx||0));let m=1e18;

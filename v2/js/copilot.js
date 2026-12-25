@@ -1,4 +1,5 @@
-/* MapKoon v2 — copilot.js (v9 Dec 24: "Take me to / Show me / Find the nearest Tim Hortons" (and "le café le plus proche"): the filler words go and
+/* MapKoon v2 — copilot.js (v11 Dec 24: the mic button always leads somewhere: a speech recognition or a microphone that never answers gives way to
+   recording, then to typing and the chips; "Heard: ..." on every spoken command and question; v9 Dec 24: "Take me to / Show me / Find the nearest Tim Hortons" (and "le café le plus proche"): the filler words go and
    the places are sorted only by how far they are from the car (the Quebec places file first, Mapbox's place search near here, within 50 km);
    "Show me" puts the nearest on the map and asks "Start navigation?", and "Yes", "Sure", "Go", "Oui", "Vas-y" (for 30 s) starts it; after
    he has said an answer, the microphone stays open by itself for 5 s, the Follow Up button running out, so the driver answers without a tap;
@@ -241,8 +242,11 @@ TN.Copilot.prototype.chime=function(){
         e.gain.setValueAtTime(0.0001,t0+dt);e.gain.linearRampToValueAtTime(vol*g,t0+dt+0.012);e.gain.exponentialRampToValueAtTime(0.0008,t0+dt+len);o.connect(e);e.connect(ac.destination);o.start(t0+dt);o.stop(t0+dt+len+0.03);}};
     if(ac.state==='running') play();else ac.resume().then(play,()=>{});}catch(e){}
 };
+/* what he heard, as shown on his cards */
+TN.Copilot.prototype.heardTxt=function(t){return (this.fr()?'Entendu : ':'Heard: ')+'\u201c'+t+'\u201d';};
 TN.Copilot.prototype.showPill=function(label,text,hint,done){
   const p=this.pill;if(!p) return;
+  if(done&&this.voiceGo&&label==='Rocco') label=this.heardTxt(this.voiceGo);   /* (v11: a spoken command: what he heard, above what he did) */
   p.querySelector('.lt').textContent=label;const q=p.querySelector('.q');q.textContent=text||'';q.classList.toggle('hint',!!hint);
   p.classList.toggle('done',!!done);
   /* (v8) what he did, with the Rocco for it */
@@ -315,11 +319,11 @@ TN.Copilot.prototype.cmdTick=function(){
 };
 TN.Copilot.prototype.finish=function(t){
   this.endCmd();const ask=!!t&&!TN.Copilot.parse(t).intent&&TN.Copilot.isAsk(t,this.follow);
-  if(ask) this.showListening(t,false,true);else this.hideListening();
+  if(ask) this.showListening(this.heardTxt(t),false,true);else this.hideListening();
   if(!t){this.follow=false;this.showPill('Rocco',this.fr()?'Je n\u2019ai rien entendu':'I didn\u2019t catch that',false,true);this.again();return;}
   this.mode='run';this.stat();
   const n=this.runN=(this.runN||0)+1;
-  if(!ask) this.voiceGo=t;
+  this.askHeard=ask;if(!ask) this.voiceGo=t;
   Promise.resolve(ask?this.ask(t):this.run(t)).finally(()=>{if(this.voiceGo===t) this.voiceGo=null;}).catch(e=>{console.warn('copilot',e);}).then(()=>{if(this.mode==='run'&&n===this.runN) this.mode=null;this.again();});
 };
 TN.Copilot.prototype.endCmd=function(){clearInterval(this.cmdT);this.mode=null;this.close();this.btn&&this.btn.classList.remove('on');};
@@ -348,6 +352,10 @@ TN.Copilot.prototype.open=function(){
       if(this.wakeFail||err==='audio-capture'||this.fails>=4){if(this.auto){this.autoEnd();this.again();return;}this.endCmd();this.hideListening();this.nomic(this.wakeFail||err||'ended');this.again();return;}
       this.carry=this.cur;this.from=0;}   /* (what was said so far is kept) */
     this.again();};
+  /* (v11) some browsers have a speech recognition that never starts and never says why: after 3 s without a sign (10 s while the browser may be asking
+     for the microphone), Rocco records it himself */
+  if(this.mode==='cmd'&&!this.auto){let on=false;const s0=r.onstart;r.onstart=ev=>{on=true;s0(ev);};const N=this.runT0=Date.now(),chk=()=>{if(live()&&!on&&!heard&&this.mode==='cmd'){this.endCmd();this.hideListening();this.nomic('ended');}};
+    TN.micAsked().then(asked=>{setTimeout(chk,Math.max(0,(asked?10000:3000)-(Date.now()-N)));});}
   try{r.start();}catch(e){this.rec=null;this.fails++;if(this.auto){this.autoEnd();return;}if(this.mode==='cmd'&&this.fails>=4){this.endCmd();this.hideListening();this.nomic('start');return;}this.again();}
 };
 /* the words from result n on, the first of them read as given (the engine's other guesses are tried for the wake phrase) */
@@ -428,6 +436,8 @@ TN.Copilot.prototype.ctlTo=function(place){const d=this.ctlEl;if(!d) return;cons
 TN.Copilot.prototype.recMime=function(){const MR=globalThis.MediaRecorder;if(!MR||!MR.isTypeSupported) return '';
   for(const m of ['audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus','audio/mp4','audio/aac']) try{if(MR.isTypeSupported(m)) return m;}catch(e){}
   return '';};
+/* is the browser going to ask for the microphone (true), or is that settled already (false)? */
+TN.micAsked=async function(){try{const s=await navigator.permissions.query({name:'microphone'});return s.state==='prompt';}catch(e){return false;}};
 TN.Copilot.prototype.record=async function(why){
   if(this.recState) return false;
   const fr=this.fr(),md=navigator.mediaDevices;
@@ -436,8 +446,14 @@ TN.Copilot.prototype.record=async function(why){
   this.btn&&this.btn.classList.add('on');this.level=0.3;this.speaking=false;
   this.showListening(fr?'Parlez, puis touchez Termin\u00e9':'Speak now, then tap Done',true);this.ctl('rec');
   const fail=(e,what)=>{this.recEnd(R);this.note('voice no mic',{why:what});this.askCard();};
+  /* (v11) a microphone that never answers (the car's browser can neither open it nor refuse it): after 6 s (20 s while the browser may be asking), or
+     as soon as Done is tapped, the card turns to typing and the chips instead of sitting there; a microphone that comes too late is closed again */
+  const gone=new Promise((ok,no)=>{R.giveUp=()=>no({name:'NoAnswer'});TN.micAsked().then(asked=>{R.wt=setTimeout(R.giveUp,asked?20000:6000);});});gone.catch(()=>{});
   let stream;
-  try{stream=await md.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});}catch(e){fail(e,e&&e.name||'getUserMedia');return false;}
+  try{const gm=md.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+    gm.then(s=>{if(this.recState!==R) s.getTracks().forEach(t=>t.stop());},()=>{});
+    stream=await Promise.race([gm,gone]);}catch(e){clearTimeout(R.wt);if(this.recState!==R) return false;if(R.cancel){this.recEnd(R);this.hideListening();this.again();return false;}fail(e,e&&e.name||'getUserMedia');return false;}
+  clearTimeout(R.wt);R.giveUp=null;if(this.ctlMode==='rec') this.ctl('rec');   /* (the 5 s line starts when the microphone does) */
   R.stream=stream;if(R.cancel){this.recEnd(R);this.hideListening();this.again();return false;}
   /* the bars follow the voice (the sound level, read from the same stream) */
   try{const AC=globalThis.AudioContext||globalThis.webkitAudioContext,ac=R.ac=new AC(),an=ac.createAnalyser();an.fftSize=512;ac.createMediaStreamSource(stream).connect(an);
@@ -456,7 +472,7 @@ TN.Copilot.prototype.record=async function(why){
   return true;
 };
 TN.Copilot.prototype.finishRec=function(){const R=this.recState;if(!R) return;R.done=true;clearTimeout(R.t);
-  if(R.mr&&R.mr.state!=='inactive'){try{R.mr.stop();}catch(e){this.recEnd(R);}}else if(R.cancel&&R.stream){this.recEnd(R);this.hideListening();}};
+  if(R.mr&&R.mr.state!=='inactive'){try{R.mr.stop();}catch(e){this.recEnd(R);}}else if(R.giveUp) R.giveUp();else if(R.cancel&&R.stream){this.recEnd(R);this.hideListening();}};
 TN.Copilot.prototype.recEnd=function(R){if(!R) return;clearTimeout(R.t);clearInterval(R.lv);try{R.stream&&R.stream.getTracks().forEach(t=>t.stop());}catch(e){}try{R.ac&&R.ac.close();}catch(e){}
   if(this.recState===R){this.recState=null;if(this.mode==='rec') this.mode=null;}this.speaking=false;this.btn&&this.btn.classList.remove('on');if(this.ctlMode==='rec') this.ctl(null);};
 TN.Copilot.prototype.b64=function(blob){return new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(String(r.result).replace(/^data:[^,]*,/,''));r.onerror=()=>no(r.error);r.readAsDataURL(blob);});};
@@ -474,6 +490,7 @@ TN.Copilot.prototype.hear=async function(blob,type){
   catch(e){j=null;why=e&&e.name==='AbortError'?'slow':navigator.onLine===false?'offline':'failed';}
   clearTimeout(tm);if(id!==this.askN) return;   /* (closed, or another command since) */
   this.askC=null;if(this.mode==='run') this.mode=null;
+  if(j&&!String(j.transcript||'').trim()&&/^\s*Rocco AI error/i.test(TN.Copilot.reply(j))){j=null;why='audio';}   /* (v11: the service couldn't read the recording: typing instead, not its error as an answer) */
   if(!j){this.note('rocco ai voice',{why:why});
     this.askCard(fr?'Rocco est injoignable \u2014 \u00e9crivez ou touchez ci-dessous':'Couldn\u2019t reach Rocco \u2014 type or tap below');return;}
   return this.heardAI(j);
@@ -487,7 +504,7 @@ TN.Copilot.prototype.heardAI=function(j){
   const vrun=()=>{this.voiceGo=t;return end(Promise.resolve(this.run(t)).finally(()=>{if(this.voiceGo===t) this.voiceGo=null;}));};
   if(t&&C.parse(t).intent){this.hideListening();return vrun();}
   if(a){this.hideListening();this.last={q:t||'',a:a,t:Date.now()};this.answer(t?(fr?'Entendu : ':'Heard: ')+'\u201c'+t+'\u201d':(fr?'(message vocal)':'(voice message)'),a);return;}
-  if(t&&C.isAsk&&C.isAsk(t,false)) return end(this.ask(t));
+  if(t&&C.isAsk&&C.isAsk(t,false)){this.askHeard=true;return end(this.ask(t));}
   this.hideListening();
   if(t) return vrun();
   this.showPill('Rocco',fr?'Je n\u2019ai rien entendu':'I didn\u2019t catch that',false,true);
@@ -567,6 +584,7 @@ TN.Copilot.prototype.run=async function(said){
   const P=TN.Copilot.parse(said),fr=this.fr();this.moodK=TN.Copilot.moodOf(said,P.intent);
   try{if(TN.app&&TN.app.rec&&TN.app.rec.rec) TN.app.rec.note('voice command',{said:String(said).slice(0,120),intent:P.intent});}catch(e){}
   const label=t=>this.showPill('Rocco',t,false,true);
+  if(this.voiceGo&&P.intent!=='go') this.showPill(this.heardTxt(this.voiceGo),fr?'Un instant\u2026':'One moment\u2026',true,true);   /* (v11) what he heard, at once */
   if(P.intent==='yes') return this.confirm();
   if(P.intent==='find') return this.near(said,P.q,'show');
   if(P.intent==='go'){if(!P.q){label(fr?'O\u00f9 voulez-vous aller?':'Where to?');this.say('Where to?','O\u00f9 voulez-vous aller?');return;}return TN.Copilot.wantsNear(P.q)?this.near(said,P.q,'go'):this.go(P.q,false);}
@@ -575,7 +593,7 @@ TN.Copilot.prototype.run=async function(said){
       else{label(fr?'Aucun trajet':'No route yet');this.say('Tell me where to go first.','Dites-moi d\u2019abord o\u00f9 aller.');}return;}
     return TN.Copilot.wantsNear(P.q)?this.near(said,P.q,N&&N.dest?'stop':'go'):this.go(P.q,!!(N&&N.dest));}
   if(P.intent==='charger') return this.charger();
-  if(P.intent==='report') return this.report(P);
+  if(P.intent==='report'){if(this.voiceGo&&P.kind) await new Promise(r=>setTimeout(r,1200));return this.report(P);}   /* (a moment to read what he heard: the alert's own message with Undo takes its place) */
   if(P.intent==='snow') return this.snow();
   label(fr?'Essayez \u00ab Aller \u00e0 \u2026 \u00bb':'Try \u201cTake me to\u2026\u201d');
   this.say('Sorry, I didn\u2019t get that. Try: take me to, report police, or find a Supercharger.','D\u00e9sol\u00e9, je n\u2019ai pas compris. Essayez : aller \u00e0, signaler police, ou trouve un Superchargeur.');
@@ -598,7 +616,8 @@ TN.Copilot.prototype.context=function(){
 TN.Copilot.prototype.dropAsk=function(){this.askN=(this.askN||0)+1;const c=this.askC;this.askC=null;if(c) c.abort();};
 TN.Copilot.prototype.ask=async function(q){
   this.dropAsk();const id=this.askN,fr=this.fr(),c=this.askC=new AbortController(),tm=setTimeout(()=>c.abort(),TN.ASK_MS);let a='',why='';
-  this.follow=false;q=String(q).trim().slice(0,400);this.moodK=TN.Copilot.moodOf(q,null);this.showListening(q,false,true);
+  const hq=this.askHeard?this.heardTxt(q):q;this.askHeard=false;   /* (v11: said, not typed: 'Heard: ...') */
+  this.follow=false;q=String(q).trim().slice(0,400);this.moodK=TN.Copilot.moodOf(q,null);this.showListening(hq,false,true);
   try{if(navigator.onLine===false) throw new Error('offline');
     const r=await fetch(TN.ROCCO_AI,{method:'POST',headers:{'Content-Type':'application/json'},credentials:'omit',referrerPolicy:'origin',signal:c.signal,body:JSON.stringify({question:q,lang:fr?'fr':'en',context:this.context()})});
     let j=null;try{j=await r.json();}catch(e){}
@@ -608,7 +627,7 @@ TN.Copilot.prototype.ask=async function(q){
   this.askC=null;this.hideListening();
   if(!a){const T={offline:['No connection right now. The other commands still work.','Pas de connexion pour l\u2019instant. Les autres commandes fonctionnent toujours.'],slow:['That took too long. Try again in a moment.','C\u2019est trop long. R\u00e9essayez dans un instant.']}[why]||['I can\u2019t answer questions right now.','Je ne peux pas r\u00e9pondre aux questions pour l\u2019instant.'];
     this.showPill('Rocco',T[fr?1:0],false,true);this.say(T[0],T[1]);try{if(TN.app&&TN.app.rec&&TN.app.rec.rec) TN.app.rec.note('rocco ai',{why:why});}catch(e){}return;}
-  this.last={q:q,a:a,t:Date.now()};this.answer(q,a);
+  this.last={q:q,a:a,t:Date.now()};this.answer(hq,a);
 };
 TN.Copilot.prototype.placeAnswer=function(){const c=this.card;c.classList.remove('tn-toast');const top=TN.toastTop?TN.toastTop():84;c.classList.add('tn-toast');this.placeWake(top,c);};
 /* the answer: on the card for 12 s (or until he has finished saying it), with a line that runs out, and out loud, a sentence at a time so that a turn
