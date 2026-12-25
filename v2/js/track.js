@@ -148,6 +148,9 @@ TN.Track.prototype.emit=function(h){
       if(g!=null&&g<12){const s=h.r.s!=null?h.r.s:0,d=Math.max(...[30,60].map(a=>{const p=this.pointOn(h.w,s+h.dir*a,0,h.dir);return TN.routeNear(p.x,p.z);}));
         if(d!=null&&d>2.5){const q=Math.min(2,(d-2.5)/3);e+=q*q;}}}catch(err){}
   }
+  /* (Dec 24, 90-degree left turn, Tesla drive log: the car lost its road for about 5 s) in the turn zone (nav.js, a turn within 65 m ahead or
+     passed less than 5 s ago) the route's own road pieces come first, the one you turn onto included, at any speed */
+  if(TN.navActive&&TN.navTurnZone&&TN.navTurnZone()){const ids=TN.nav&&TN.nav.wayIds;if(ids&&ids.size){if(ids.has(h.w.id)) e*=0.6;else e+=1.5;}}
   return e;
 };
 /* move a hypothesis along its road to the GPS; spawn the roads that branch off at junctions it passes */
@@ -173,7 +176,8 @@ TN.Track.prototype.advance=function(h,out){
     const key=w.keys[j];if(key===h.lastKey) continue;
     const l=this.net.keys.get(key);if(!l||l.length<2) continue;
     /* branch only once the GPS is close to the junction (or past it) */
-    if(Math.hypot(w.pts[j][0]-L.x,w.pts[j][1]-L.z)>15&&j===endV) continue;
+    /* (Dec 24: 18 m in the turn zone, see match) */
+    if(Math.hypot(w.pts[j][0]-L.x,w.pts[j][1]-L.z)>(TN.navActive&&TN.navTurnZone&&TN.navTurnZone()?TN.TURN_ZONE_LAT:15)&&j===endV) continue;
     h.lastKey=key;
     for(const [v,vi] of l){
       if(v===w&&vi===j) continue;
@@ -221,6 +225,20 @@ TN.Track.prototype.match=function(){
     if(!next.some(h=>h.w===c.w&&h.dir===-c.dir)){
       const r=Object.assign({},c,{dir:-c.dir,cost:c.cost+6,parent:c,lastKey:null,born:L.t});r.hd=(c.hd+180)%360;
       r.r=TN.seg(c.w,c.i,L.x,L.z);next.push(r);}}
+  /* (Dec 24, 90-degree left turn, Tesla drive log: lost road for ~5 s) a road branches off only once the GPS is within 15 m of the junction
+     point, and a GPS that cuts a wide corner never gets that close: the road you turn onto never became a candidate, the car stayed on the
+     road you came from until it was lost. In the turn zone (nav.js), the route's own road pieces connected to the current road, within 18 m
+     and not behind you, join the candidates right away (each once, at its nearest piece). Connected: directly, or through one other route
+     piece (the short piece across a wide intersection, e.g. onto René-Lévesque) */
+  if(TN.navActive&&this.cur&&this.cur.w&&TN.navTurnZone&&TN.navTurnZone()){const ids=TN.nav&&TN.nav.wayIds,c=this.cur;
+    if(ids&&ids.size&&c.w.keys){const ck=new Set(c.w.keys),bestV=new Map();
+      for(const k of c.w.keys) for(const e of (this.net.keys.get(k)||[])) if(e[0]!==c.w&&ids.has(e[0].id)&&e[0].keys) for(const k2 of e[0].keys) ck.add(k2);
+      this.net.near(L.x,L.z,TN.TURN_ZONE_LAT,(v,i)=>{if(v===c.w||!ids.has(v.id)||!!v.tun!==!!c.w.tun||!v.keys||!v.keys.some(k=>ck.has(k))) return;
+        const r=TN.seg(v,i,L.x,L.z);if(r.d>TN.TURN_ZONE_LAT) return;const b=bestV.get(v);if(!b||r.d<b[1]) bestV.set(v,[i,r.d]);});
+      for(const [v,[i]] of bestV) for(const dir of this.dirsFor(v)){if(next.some(h=>h.w===v&&h.dir===dir)) continue;
+        const si=Math.max(0,Math.min(v.pts.length-2,i)),hh=this.hypAt(v,si,dir,L.x,L.z);
+        if(this.hd!=null&&TN.angDiff(hh.hd,this.hd)>100) continue;
+        hh.cost=c.cost+0.5;hh.parent=c;hh.born=L.t;next.push(hh);}}}
   for(const h of next){h.cost=h.cost*0.88+this.emit(h);}
   /* one hypothesis per road and direction (the cheaper one) */
   const by=new Map();
@@ -267,14 +285,18 @@ TN.Track.prototype.match=function(){
      matches it, follow that road right away (no driving on past the corner, then jumping) */
   if(this.cur&&this.hd!=null&&L.v>2&&TN.angDiff(this.cur.hd,this.hd)>35&&!tunHold(this.cur)){
     let alt=null;
-    for(const h of hs){if(h===this.cur) continue;const a=TN.angDiff(h.hd,this.hd);
-      if(a<25&&(h.side!=null?h.side:h.r.d)<TN.width(h.w)/2+6&&(!alt||a<TN.angDiff(alt.hd,this.hd))) alt=h;}
+    /* (Dec 24: in the turn zone a road of the route wins, and may be up to 10 m off its edge instead of 6) */
+    const tzJ=!!(TN.navTurnZone&&TN.navTurnZone()),ids=tzJ&&TN.nav&&TN.nav.wayIds,pen=h=>(ids&&ids.size&&!ids.has(h.w.id))?15:0;
+    for(const h of hs){if(h===this.cur) continue;const a=TN.angDiff(h.hd,this.hd)+pen(h);
+      if(a<25&&(h.side!=null?h.side:h.r.d)<TN.width(h.w)/2+(tzJ?10:6)&&(!alt||a<TN.angDiff(alt.hd,this.hd)+pen(alt))) alt=h;}
     if(alt) this.cur=alt;
   }
   /* lost: every road is far away -> look again around the GPS */
-  if(!this.cur||this.cur.r.d>TN.width(this.cur.w)/2+(tunHold(this.cur)?40:12)){
+  /* (Dec 24: in the turn zone the road is kept up to 18 m off its edge, and looked for again after 2 readings instead of 5) */
+  const tzL=!!(TN.navActive&&TN.navTurnZone&&TN.navTurnZone());
+  if(!this.cur||this.cur.r.d>TN.width(this.cur.w)/2+(tunHold(this.cur)?40:(tzL?TN.TURN_ZONE_LAT:12))){
     this.lost++;
-    if(this.lost>=5){this.lost=0;this.acquire();}
+    if(this.lost>=(tzL?2:5)){this.lost=0;this.acquire();}
   }else this.lost=0;
 };
 
@@ -443,7 +465,11 @@ TN.Track.prototype.frame=function(now,dt){
      25 degrees): a one-second GPS spike must not knock the car off the road and back. The distance it may drift from the road
      before it lets go is 4 m more (10 m), and it must stay away for 2.2 s instead of 0.9 s before it does */
   const steady=!!h&&!svc&&!inTun&&!h.w.tun&&!this.offRoad&&L.v>3&&this.hd!=null&&h.hd!=null&&TN.angDiff(this.hd,h.hd)<25;
-  const tolOn=inTun?60:(svc?(this.offRoad?2:3):(this.offRoad?(L.v>8?4:2):6))+mergeTol+(steady?4:0);
+  let tolOn=inTun?60:(svc?(this.offRoad?2:3):(this.offRoad?(L.v>8?4:2):6))+mergeTol+(steady?4:0);
+  /* (Dec 24, 90-degree left turn, Tesla drive log: the GPS cut the corner by 11-13 m, more than 6 m past a narrow street's edge, so the car let go;
+     off the road it only came back within 2 m of the edge, about 5 s later. In the turn zone (nav.js: a turn within 65 m ahead, or passed less than
+     5 s ago), on the route's own road pieces, the car stays on, or comes back onto, the road while within 18 m of its centre line) */
+  if(h&&!svc&&!inTun&&TN.navActive&&TN.navTurnZone&&TN.navTurnZone()){const ids=TN.nav&&TN.nav.wayIds;if(ids&&ids.has(h.w.id)) tolOn=Math.max(tolOn,TN.TURN_ZONE_LAT-TN.width(h.w)/2);}
   const eligible=!!h&&dRoad<=tolOn&&!svcAway;
   // V44: require sustained fresh GPS evidence for marginal lock transitions.
   // Never hold a missing hypothesis or a clearly departed road.

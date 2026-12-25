@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=143;
+TN.APPBUILD=144;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -1197,7 +1197,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       const yT=TN.tunnel?.vehicleHeight()??(hybridPose&&car.snapped?presentation?.hit?.h:null)??(car.y||0);
       if(hybridPose||TN._ys==null||car.groundReset||Math.abs(yT-TN._ys)>30)TN._ys=yT;
       else{const st=5*Math.min(0.1,dt||0.016);TN._ys+=Math.max(-st,Math.min(st,yT-TN._ys));}
-      scene.placeCar(car.x,car.z,TN._ys,dispHd,track.last?track.last.v:0,dt);
+      scene.placeCar(car.x,car.z,TN._ys+(TN.carLift?TN.carLift(car.x,car.z,TN._ys,dt):0),dispHd,track.last?track.last.v:0,dt);
       if(ground){try{ground.update({x:car.x,z:car.z,hd:dispHd},dt);}catch(e){}}
       if(TN.shadows){try{const sl=TN.fromLocal(car.x,car.z);TN.shadows.update(sl[0],sl[1],{x:car.x,z:car.z,y:TN._ys,hd:dispHd,br:car.br});}catch(e){}}
       let beamHeading;

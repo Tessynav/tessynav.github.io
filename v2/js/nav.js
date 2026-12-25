@@ -1102,6 +1102,8 @@ TN.Nav.prototype.draw=function(from){
   const g=mk(shrink(CEN?0.72:1),gg=>{gg.setAttribute('color',new THREE.Float32BufferAttribute(col,3));gg.setAttribute('rd',new THREE.Float32BufferAttribute(rd,1));});
   this.ribbonDrawOffsets=offsets?{route:R,start:a0,offsets}:null;
   this.CL=CL;   /* (kept for the recording: the line's height near the car, see 'line height') */
+  /* (Dec 24) the road pieces the route runs on: in a turn the car's road matching prefers them (track.js) */
+  {const ids=new Set();if(R.fit) for(const f of R.fit) if(f&&!f.miss&&f.w!=null) ids.add(f.w);this.wayIds=ids;}
   this.mesh=new THREE.Mesh(g,TN.settings&&TN.settings.rainbow?this.rainbowMat():this.mat);this.mesh.frustumCulled=false;this.mesh.renderOrder=35;
   if(CEN){
     const ribMat=(o)=>{const m=new THREE.MeshBasicMaterial(Object.assign({transparent:true,opacity:0.92,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8},o));if(TN.CUTU) TN.liftPatch(m,0.9);return m;};
@@ -1945,6 +1947,7 @@ TN.Nav.prototype.noteRoute=function(rt){
   try{const d=this.dest;if(d) this.note('route to',{name:d.name,place:[+d.lng.toFixed(5),+d.lat.toFixed(5)],km:+(rt.distance/1000).toFixed(2),reroute:false,mid:true});}catch(e){}
 };
 TN.Nav.prototype.place=function(base,L,now,dt){
+  this.ribY=null;this.tz=false;
   /* (Nov 20, trip 22:08: in the last metres, turning into the driveway, the car was let go, caught again, let go again:
      a wobble just before arriving. In the last 25 m of the route the car is let go once, for good, and follows you) */
   if(this.noGlue) return null;
@@ -2006,6 +2009,8 @@ TN.Nav.prototype.place=function(base,L,now,dt){
   let ns=this.ps+v*dt+(sGps-this.ps)*Math.min(1,dt*(this.inTun?0.35:1.5));
   if(v>0.5&&ns<this.ps) ns=this.ps;
   this.ps=Math.max(0,Math.min(R.L,ns));
+  /* (Dec 24) the turn zone: a turn ahead within 65 m, or one passed less than 5 s ago (see turnZone) */
+  this.tz=this.turnZone(now);this.tzT=now;
   /* point and direction on the path at that distance */
   let j=Math.max(0,Math.min(R.pts.length-2,this.pi));while(j>0&&R.cum[j]>this.ps) j--;while(j<R.pts.length-2&&R.cum[j+1]<this.ps) j++;
   const P=R.pts[j],Q=R.pts[j+1],sg=R.cum[j+1]-R.cum[j]||1,t=(this.ps-R.cum[j])/sg;
@@ -2092,12 +2097,16 @@ TN.Nav.prototype.place=function(base,L,now,dt){
   if(base.x!=null){
     const latG=Math.abs((base.x-ox)*(-uz)+(base.z-oz)*ux),dyG=base.y!=null?Math.abs(mi(3)-base.y):0;
     /* (v170) the sideways limit grows with the road: at least 11.5 m, or the road's half width + 2.5 m (a wide bridge deck); the height limit stays */
-    const fG=R.fit&&R.fit[j],rhw=Math.max((fG&&!fG.miss&&fG.hw)||0,base.w?TN.width(base.w)/2:0),latLim=Math.max(11.5,rhw+2.5);
+    const fG=R.fit&&R.fit[j],rhw=Math.max((fG&&!fG.miss&&fG.hw)||0,base.w?TN.width(base.w)/2:0),latLim=Math.max(this.tz?TN.TURN_ZONE_LAT:11.5,rhw+2.5);   /* (Dec 24, 90-degree left turn: "glue skipped (lat 11.6)": 18 m in the turn zone) */
     const lim=this.glueSkip?[latLim-1,3.0]:[latLim,3.5];
     if(latG>lim[0]||dyG>lim[1]){
       if(!this.glueSkip||now-(this.gsT||0)>3000){this.gsT=now;this.note('glue skipped',{lat:+latG.toFixed(1),dy:+dyG.toFixed(1),v:+(L.v||0).toFixed(1)});}
       this.glueSkip=true;this.latD=null;this.turnW=0;return null;}
     this.glueSkip=false;}
+  /* (Dec 24) where the blue line is at the car, and how high (the line's own height + the slope shift): TN.carLift puts the tyres on it */
+  {const C=this.CL;if(C&&C.length>1){let k=this.clK|0;if(k>C.length-2||C[k][3]>this.ps) k=0;while(k<C.length-2&&C[k+1][3]<this.ps) k++;this.clK=k;
+    const A=C[k],B=C[k+1],tt=Math.max(0,Math.min(1,(this.ps-A[3])/((B[3]-A[3])||1)));
+    if(this.ps>=A[3]-5&&this.ps<=B[3]+5&&!A[4]&&!B[4]){this.ribY=A[1]+(B[1]-A[1])*tt+(this.lineDy||0);this.ribX=ox;this.ribZ=oz;this.ribUx=ux;this.ribUz=uz;this.ribT=now;}}}
   /* city turns: the route's corners sit in the middle of the intersection, while a driver starts turning earlier;
      near a turn at city speed, when the real direction clearly differs from the route line's, the car follows the
      real path (the GPS) through the turn, blended in smoothly, and goes back onto the route line after */
@@ -2140,6 +2149,32 @@ TN.Nav.prototype.place=function(base,L,now,dt){
    oh=this.hdS;}
   return Object.assign({},base,{x:ox,z:oz,hd:oh,y:y,onRoute:true});
 };
+/* (Dec 24, Tesla drive log: in a 90-degree left turn the car lost its road for about 5 s, "glue skipped (lat 11.6 m)" then no road)
+   The turn zone: a turn (not straight on, not the start or the end) within 65 m ahead, or one passed less than 5 s ago. In it the route keeps
+   the car up to 18 m to the side (instead of 11.5), and the road matching (track.js) prefers the route's own road pieces, looks 18 m wide and
+   looks again after 2 GPS readings instead of 5. Steps are in route order, so the loop stops at the first one past 65 m. */
+TN.TURN_ZONE_M=65;TN.TURN_AFTER_MS=5000;TN.TURN_ZONE_LAT=18;
+TN.Nav.prototype.turnZone=function(now){const R=this.route;if(!R||!R.steps||this.ps==null) return false;
+  for(const st of R.steps){if(st.type==='depart'||st.type==='arrive'||st.stop||/straight/.test(st.mod||'')) continue;
+    const d=st.at-this.ps;if(d>TN.TURN_ZONE_M) break;
+    if(d>=0) return true;
+    if(d>-80&&this.tzAt!==st.at){this.tzAt=st.at;this.tzPassT=now;}}
+  return this.tzPassT!=null&&now-this.tzPassT<TN.TURN_AFTER_MS;};
+TN.navTurnZone=function(){const N=TN.nav;return !!(N&&N.active&&N.tz&&Date.now()-(N.tzT||0)<1500);};
+/* (Dec 24, Tesla drive log: the blue line lies 0.28 m over the road ("line height": gap 0.32, car 0), so from the camera it covered the
+   bottom of the tyres and the car looked sunk. The car's own model already rests on the asphalt (its tyres 0.05 m above its origin, the asphalt
+   0.04-0.06 m), so off the line nothing changes; over the line the car rises so its tyres sit 0.04 m above the line, and eases back down
+   (about 0.2 s) when it leaves it or is let go. Nothing new is drawn: one number per frame.) */
+TN.RIBBON_CLEAR=0.04;
+TN.carTyreBase=function(c){const u=c.userData,n=c.children.length;
+  if(u.tnTyre==null||u.tnTyreN!==n){try{c.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(c);u.tnTyre=b.isEmpty()?null:Math.max(-0.3,Math.min(0.3,b.min.y-c.position.y));}catch(e){u.tnTyre=null;}u.tnTyreN=n;}
+  return u.tnTyre;};
+TN.carLift=function(x,z,y,dt){const N=TN.nav,S=TN.app&&TN.app.scene,c=S&&S.car3d;let want=0;
+  if(N&&N.active&&N.ribY!=null&&Date.now()-(N.ribT||0)<400&&c&&y!=null&&x!=null){
+    const lat=Math.abs((x-N.ribX)*(-N.ribUz)+(z-N.ribZ)*N.ribUx),f=lat<0.6?1:Math.max(0,1-(lat-0.6));
+    const tb=f>0?TN.carTyreBase(c):null;
+    if(tb!=null) want=f*Math.max(0,Math.min(0.5,N.ribY+TN.RIBBON_CLEAR-(y+tb)));}
+  const k=Math.min(1,(dt||0.016)*8),l=TN._lift||0;TN._lift=l+(want-l)*k;if(want===0&&TN._lift<0.002) TN._lift=0;return TN._lift;};
 /* the speed limit sign next to your speed (null hides it): a white North American sign, "SPEED LIMIT" (in French "VITESSE
    MAXIMUM"), in mph when Units is mi. (Dec 23) Red and pulsing at 10 km/h (6 mph) over or more, with one chime by Alert style
    (once each time you go over, at most every 30 s); back to white under the limit + 5 */
