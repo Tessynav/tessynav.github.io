@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -880,9 +880,9 @@ TN.Snow.prototype.tap=function(px,py){
 TN.Snow.prototype.build=function(use){
   const T=this.api.scene.three,list=[],lin=c=>c.map(v=>Math.pow(v,2.2)),COL={};for(const k in TN.SNOW_HEX) COL[k]=lin(TN.snowRGB(TN.snowHex(k,this.sim)));   /* (the colours as drawn: sRGB to the scene's linear) */
   for(const [d,r,kd] of use){const pts=[];for(let i=0;i<r.f.length;i+=2) pts.push(TN.toLocal(r.f[i],r.f[i+1]));list.push({pts:pts,col:COL[kd]||COL.sched});}
-  /* about 4 px wide on the screen at any zoom, never under 1.2 m; the halo 2.4 times that */
-  const m=this.api.map,mpp=40075016.686*Math.cos(m.getCenter().lat*Math.PI/180)/(512*Math.pow(2,m.getZoom())),wd=Math.max(1.2,Math.min(4,4.5*mpp));
-  const g=TN.snowCurbGeo(list,this.api.net,wd,wd*2.4);
+  /* (v40) a thin edge strip on each curb, 0.45 m wide, its halo 0.7 m: no carpet across the driving lane under the car */
+  const wd=0.45;
+  const g=TN.snowCurbGeo(list,this.api.net,wd,0.7);
   if(!this.mesh){
     const mat=(op)=>new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:op,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
     this.glow=new THREE.Mesh(g.glow,mat(0.28));this.mesh=new THREE.Mesh(g.band,mat(0.92));

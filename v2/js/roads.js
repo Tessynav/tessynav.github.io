@@ -1,4 +1,4 @@
-/* TessyNav v2 — roads.js (v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
+/* TessyNav v2 — roads.js (v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
    One road network for everything: drawing, the car's road matching and the car's height all use the same data
    (our own road tiles, from OpenStreetMap). No map-tile roads, no patches.
    - TN.net: roads and bridges with their real width/lanes, joined at every shared point (junctions)
@@ -4197,7 +4197,8 @@ TN.limitFor=function(w,x,z,tagged,net){
 /* ---------- (Dec 23) Montreal snow loading (Planif-Neige, incidents.js TN.Snow): a coloured band along the curb ----------
    Each street side the city lists (its own line, offset ~4 m from the street's centre) is laid on the matching edge of OUR
    street: every ~6 m the nearest car way running the same way (within 14 m, not a tunnel, driveway or parking aisle), on
-   the side the city's line is on, 0.55 m in from the curb, at the road's height (bridges and slopes); where we have no such
+   the side the city's line is on, a thin strip hugging the curb (v114: its outer edge 0.1 m in from it, never nearer the
+   centre than 80% of the half-width, so the driving lane and the car's road stay clear), at the road's height (bridges and slopes); where we have no such
    way, the city's own line on the ground. Returns two geometries with vertex colours: the band (width wd) and a soft
    halo (width wg) under it. list: [{pts:[[x,z],...], col:[r,g,b]}] in local metres. */
 TN.snowCurbGeo=function(list,net,wd,wg){
@@ -4221,7 +4222,7 @@ TN.snowCurbGeo=function(list,net,wd,wg){
     for(let i=0;i<T.length;i++){const p=T[i],a=T[Math.max(0,i-1)],b=T[Math.min(T.length-1,i+1)];let dx=b[0]-a[0],dz=b[1]-a[1];const dl=Math.hypot(dx,dz)||1;dx/=dl;dz/=dl;
       let best=null;
       if(net&&net.near) net.near(p[0],p[1],14,(w,k)=>{if(w.tun||w.dw||w.pa) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>14||Math.abs(r.tx*dx+r.tz*dz)<0.6) return;if(!best||r.d<best.r.d) best={r:r,w:w};});
-      if(best){const r=best.r,sg=r.lat>=0?1:-1,o=Math.max(1.2,TN.width(best.w)/2-wd/2-0.15);let h=0;try{h=TN.heightAt(best.w,r.s)||0;}catch(e){}
+      if(best){const r=best.r,sg=r.lat>=0?1:-1,hw=TN.width(best.w)/2,o=Math.max(hw*0.8,hw-wd/2-0.1);   /* (v114: hugging the curb, never in the lane) */let h=0;try{h=TN.heightAt(best.w,r.s)||0;}catch(e){}
         Q.push([r.qx+(-r.tz)*sg*o,r.qz+r.tx*sg*o,h+0.09]);}
       else Q.push([p[0],p[1],0.09]);}
     /* a band along Q (each point's sideways direction from its neighbours) */
