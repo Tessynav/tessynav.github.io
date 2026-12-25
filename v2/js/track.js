@@ -54,7 +54,7 @@ TN.Track.prototype.gps=function(t,lng,lat,acc,speed,heading){
     const dt=Math.max(0.05,(t-this.kfT)/1000);
     TN.kfPredict(this.kf.x,dt,9);TN.kfPredict(this.kf.z,dt,9);
   }
-  heading=this.trueHeading(t,x,z,speed,heading);
+  heading=this.trueHeading(t,x,z,speed,heading,acc);
   this.kfT=t;
   const r=Math.pow(Math.max(2,(acc||5)*0.7),2);
   TN.kfPos(this.kf.x,x,r);TN.kfPos(this.kf.z,z,r);
@@ -79,6 +79,10 @@ TN.Track.prototype.gps=function(t,lng,lat,acc,speed,heading){
      direction you were driving. The car keeps facing forward (otherwise it turned around on screen and, on a
      two-way street, was put in the left half, as if parked on the wrong side) */
   const spd=sp!=null?sp:v;
+  /* (v58) slow, or no speed given: the direction worked out from the GPS is mostly noise and spun the car. It is only taken when it fits the compass,
+     the direction the car already has (within 45 degrees), or the way the GPS really moved over the last metres */
+  if(hNew!=null&&(sp==null||sp<3)&&!(heading!=null&&TN.angDiff(hNew,heading)<45)&&!(this.mvHd!=null&&TN.angDiff(hNew,this.mvHd)<45)&&
+     (this.hd==null||TN.angDiff(hNew,this.hd)>45)) hNew=this.okHd&&heading!=null&&sp>1?heading:null;
   if(hNew!=null){
     if(this.fwd!=null&&spd<3&&TN.angDiff(hNew,this.fwd)>135) this.rev=true;
     else if(this.fwd==null||TN.angDiff(hNew,this.fwd)<60||spd>=3) this.rev=false;
@@ -93,18 +97,30 @@ TN.Track.prototype.gps=function(t,lng,lat,acc,speed,heading){
   return this.last;
 };
 
-/* (v57 Dec 24) a compass that is stuck (it kept saying 0 = north on an east-west street, and the car turned across the road): when the way the
-   GPS really moves is over 60 degrees from the given direction for 2 readings in a row, that direction is ignored until they agree again.
-   Only above 3 m/s, over 8 m or more, and when the distance covered fits the speed (not a GPS jump) */
-TN.Track.prototype.trueHeading=function(t,x,z,speed,heading){
-  const F=this.trail||(this.trail=[]);F.push([t,x,z]);while(F.length>2&&t-F[0][0]>4000) F.shift();
+/* (v58 Dec 25) can the given direction be believed? A compass that is stuck (always 0 = north, say) turned the car across an east-west street.
+   The way the GPS really moves is the judge: over 60 degrees apart for 2 readings in a row and the given direction is ignored until they agree
+   again; v57 only judged above 3 m/s, so in slow traffic the car still stood sideways. Now at any speed, with a longer look back (15 s, and
+   3 times the GPS accuracy) when slow or when no speed is given. Until the compass has agreed with the movement once, below 3 m/s a direction
+   that points across the street (over 50 degrees from it) is not believed either. Parking lots and driveways: believed, a car does stand across there */
+TN.Track.prototype.movedHd=function(t,x,z,min){
+  const F=this.trail;if(!F) return null;
+  for(let i=F.length-1;i>=0;i--){const dx=x-F[i][1],dz=z-F[i][2],d=Math.hypot(dx,dz);if(d>=min) return {hd:(Math.atan2(dx,-dz)/TN.R+360)%360,d:d,dt:(t-F[i][0])/1000};}
+  return null;
+};
+TN.Track.prototype.trueHeading=function(t,x,z,speed,heading,acc){
+  const F=this.trail||(this.trail=[]);while(F.length&&(t-F[0][0]>15000||F[0][0]>=t)) F.shift();
+  const sp=speed==null||isNaN(speed)?null:speed,slow=sp==null||sp<3,m=this.movedHd(t,x,z,slow?Math.max(8,3*(acc||5)):8);
+  this.mvHd=m&&(sp==null||m.d<=sp*m.dt*1.6+(slow?8:4))?m.hd:null;F.push([t,x,z]);
   if(heading==null||isNaN(heading)) return null;
-  if(speed==null||isNaN(speed)||speed<3){return this.badHd>=2?null:heading;}
-  for(let i=F.length-2;i>=0;i--){const dx=x-F[i][1],dz=z-F[i][2],d=Math.hypot(dx,dz),dt=(t-F[i][0])/1000;if(d<8) continue;
-    if(dt<=0||d<speed*dt*0.5||d>speed*dt*1.6+4) break;
-    if(TN.angDiff((Math.atan2(dx,-dz)/TN.R+360)%360,heading)>60) this.badHd=Math.min(3,(this.badHd||0)+1);else this.badHd=0;
-    break;}
-  return this.badHd>=2?null:heading;
+  if(this.mvHd!=null&&(slow?sp==null||sp>0.5:m.dt<=4&&m.d>=sp*m.dt*0.5)){
+    const da=TN.angDiff(this.mvHd,heading);
+    if(slow&&this.okHd&&da>135){}   /* (a compass that was right, now the opposite of the movement: backing up) */
+    else if(da>60){this.badHd=Math.min(3,(this.badHd||0)+1);
+      if(this.badHd===2){this.okHd=false;if(slow){this.hd=this.mvHd;this.fwd=null;this.rev=false;}}}   /* (what it said so far is forgotten) */
+    else{this.badHd=0;if(da<35) this.okHd=true;}}
+  if(this.badHd>=2) return null;
+  if(slow&&!this.okHd){const r=this.restHd(x,z);if(r!=null&&!this.rest.svc&&Math.min(TN.angDiff(r,heading),TN.angDiff(r+180,heading))>50) return null;}
+  return heading;
 };
 /* (v57 Dec 24) which way the car faces when the GPS gives no direction (parked, or the app just opened): along the route when one is under way
    nearby, else along the nearest road, on its right-hand side. It was 0 (north), so on an east-west street the car stood across it, 90 degrees off.
@@ -112,10 +128,10 @@ TN.Track.prototype.trueHeading=function(t,x,z,speed,heading){
 TN.Track.prototype.restHd=function(x,z){
   const R=TN.navActive&&TN.nav&&TN.nav.route||null,c=this.rest,now=this.last?this.last.t:0;
   if(c&&c.R===R&&Math.hypot(c.x-x,c.z-z)<4&&(c.v===this.net.ver||now-c.t<1000)) return c.hd;
-  let hd=R&&TN.nav.routeHd?TN.nav.routeHd(x,z,40):null;
+  let hd=R&&TN.nav.routeHd?TN.nav.routeHd(x,z,40):null,svc=false;
   if(hd==null){let bd=1e9;this.net.near(x,z,45,(w,i)=>{if(w.tun) return;const r=TN.seg(w,i,x,z),d=r.d-TN.width(w)/2+(w.cls==='service'?6:0);if(d>=bd) return;
-    bd=d;const k=w.ow===1?1:w.ow===-1?-1:(r.lat<0?-1:1);hd=(Math.atan2(r.tx*k,-r.tz*k)/TN.R+360)%360;});}
-  this.rest={x:x,z:z,R:R,v:this.net.ver,t:now,hd:hd};return hd;
+    bd=d;svc=w.cls==='service';const k=w.ow===1?1:w.ow===-1?-1:(r.lat<0?-1:1);hd=(Math.atan2(r.tx*k,-r.tz*k)/TN.R+360)%360;});}
+  this.rest={x:x,z:z,R:R,v:this.net.ver,t:now,hd:hd,svc:svc};return hd;
 };
 
 /* ---------- 2. road matching along the network ---------- */

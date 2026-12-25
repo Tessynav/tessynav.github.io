@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=145;
+TN.APPBUILD=146;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -1126,10 +1126,10 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       if(!track.engine&&nav&&nav.active&&(glueAll||glueTurns)){try{const pc=nav.place(car,track.last,Date.now(),dt);
           /* (Nov 22, trip 16:00: in the tunnel the car's own position estimate drifted up to 9 m sideways and the car
              swung across the lanes: in a tunnel, on a route, the car stays on the route's line, moving at its speed) */
-          if(glueAll||(pc&&track.last&&track.last.dr)){if(pc) car=pc;frameBody.gw=0;}
+          if(glueAll||(pc&&track.last&&track.last.dr)){if(pc) car=pc;frameBody.gw=0;if(pc) car.ak=1;}
           else{const w=pc?nav.turnWeight():0;frameBody.gw=(frameBody.gw||0)+(w-(frameBody.gw||0))*Math.min(1,dt*2.5);const k=frameBody.gw;
             if(pc&&k>0.01){const dh=((pc.hd-car.hd+540)%360)-180;
-              car=Object.assign({},car,{x:car.x+(pc.x-car.x)*k,z:car.z+(pc.z-car.z)*k,y:(car.y||0)+((pc.y||0)-(car.y||0))*k,hd:(car.hd+dh*k+360)%360});}}}catch(e){}}
+              car=Object.assign({},car,{x:car.x+(pc.x-car.x)*k,z:car.z+(pc.z-car.z)*k,y:(car.y||0)+((pc.y||0)-(car.y||0))*k,hd:(car.hd+dh*k+360)%360,ax:pc.ax,az:pc.az,ak:k});}}}catch(e){}}
       else if(nav&&nav.ps!=null){nav.ps=null;nav.latS=null;nav.laneI=null;frameBody.gw=0;}
       /* the car on screen is DRIVEN like a real car: it only moves forward along its nose and steers toward where
          it should be (a point a little ahead on its path), within a real turning circle. Corrections happen by
@@ -1150,7 +1150,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        else if(vT>0.4||dist>1.5){
          /* steer toward a point ahead of where the car should be */
          const L=Math.max(3,vT*0.7),ch=car.hd*Math.PI/180;
-         const tx=car.x+Math.sin(ch)*L,tz=car.z-Math.cos(ch)*L;
+         let tx=car.x+Math.sin(ch)*L,tz=car.z-Math.cos(ch)*L;
+         if(car.ax!=null&&car.ak>0){tx+=(car.ax-tx)*car.ak;tz+=(car.az-tz)*car.ak;}   /* (Dec 25) on a curve of the route: the point ahead is on the blue line itself (nav.js place), not straight on along the tangent */
          let want=(Math.atan2(tx-dX,-(tz-dZ))*180/Math.PI+360)%360;
          /* steer only within 45 degrees of the road's direction: if the point to aim at ends up behind, the car
             slows down and lets it catch up instead of turning around */

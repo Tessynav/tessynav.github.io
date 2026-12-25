@@ -997,7 +997,7 @@ TN.Nav.prototype.draw=function(from){
   this.fitRange(Math.max(0,a0-40),a1);this.drawVer=this.api.net.ver+':'+(this.api.net.hVer||0);this.drawSurfaceEpoch=S.surfaceEpoch;
   const offsets=this.api.getCar()?.engine?new Float64Array(a1-a0+1):null;
   /* (Dec 22) the line on the road's centreline (no lane offset, no shifting toward the car's lane), 0.14 m above the road */
-  const CEN=TN.centerLine(),LIFT=0.28;   /* (Dec 22, Tesla night drive: 0.28 m, so it never dips under road, crosswalks or ramps) */
+  const drawT=Date.now(),CEN=TN.centerLine(),LIFT=0.28;   /* (Dec 22, Tesla night drive: 0.28 m, so it never dips under road, crosswalks or ramps) */
   for(let i=a0;i<=a1;i++){
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     const m=R.sm[i]||[0,0,0,0];let y=m[3]+LIFT;let lo=CEN?0:m[0];
@@ -1014,7 +1014,7 @@ TN.Nav.prototype.draw=function(from){
     // Use the selected carriageway for both rendered and fallback heights.
     // Never lift the route onto an unrelated crossing road.
     const fit=R.fit[i],wayId=fit?.w,projection=fit?.section?fit.projection:null;
-    let surface=null;
+    let surface=null,held=false;
     if(wayId!=null&&!fit.ambiguous){
       // Scene cells can finish asynchronously within a network revision.
       // Always prefer a newly available exact surface to the cached fallback.
@@ -1026,7 +1026,13 @@ TN.Nav.prototype.draw=function(from){
         const fitted=S.surfaceForWay(wayId,fx,fz);
         if(fitted){cx=fx;cz=fz;surface=fitted;}
       }
+      /* (v184 Dec 25) the road's surface is being rebuilt right now (about half a second, often on ramps): the whole blue line vanished until it was back.
+         The point keeps the height it had on the same road piece, for up to 60 s after it was last measured */
+      const okY=R.okY||(R.okY=[]),was=okY[i];
+      if(surface)okY[i]=[wayId,surface.h,drawT];
+      else if(was&&was[0]===wayId&&drawT-was[2]<60000){y=was[1]+LIFT;held=true;}
       if(surface)y=surface.h+LIFT;
+      else if(held){}
       else if(projection&&projection.x===cx&&projection.z===cz)y=projection.y;
       else try{
         let nearest=null;
@@ -1047,7 +1053,7 @@ TN.Nav.prototype.draw=function(from){
     if(fit&&fit.rb&&!fit.ambiguous){try{let top=-1e9;this.api.net.near(cx,cz,4,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,cx,cz);if(r.d>TN.width(w)/2) return;
         const h=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);if(h>top) top=h;});
       if(top>-1e8&&top-y<1&&y<top+0.18) y=top+0.18;}catch(e){}}
-    const ambiguous=!!fit?.ambiguous||S.requireRibbonSurface&&!surface&&!TN.tunnel?.hasSurface(wayId);
+    const ambiguous=!!fit?.ambiguous||S.requireRibbonSurface&&!surface&&!held&&!TN.tunnel?.hasSurface(wayId);
     CL.push([cx,y,cz,R.cum[i],ambiguous]);
     for(const side of [1,-1]){
       let d=side*hw,edgeY=y;
@@ -2026,8 +2032,10 @@ TN.Nav.prototype.place=function(base,L,now,dt){
   /* direction from a little behind to a little ahead: smooth through the curve */
   const at=sd=>{let k=j;sd=Math.max(0,Math.min(R.L,sd));while(k>0&&R.cum[k]>sd) k--;while(k<R.pts.length-2&&R.cum[k+1]<sd) k++;
     const a=R.pts[k],b=R.pts[k+1],g=R.cum[k+1]-R.cum[k]||1,tt=(sd-R.cum[k])/g;return [a[0]+(b[0]-a[0])*tt,a[1]+(b[1]-a[1])*tt];};
-  const p1=at(this.ps-3),p2=at(this.ps+3);
-  const hd=(Math.atan2(p2[0]-p1[0],-(p2[1]-p1[1]))*180/Math.PI+360)%360;
+  /* (v184 Dec 25) the direction looks 8 to 12 m ahead along the line (by speed; it was 3 m), like a driver: the car starts to turn with the curve, not after it.
+     The point to steer at is on the line too (ax, az below, used by app.js), so on tight curves and ramps the car stays on the blue line */
+  const lkA=Math.max(8,Math.min(12,v)),p1=at(this.ps-2),p2=at(this.ps+lkA),aimP=at(this.ps+Math.max(3,v*0.7)),aimT=at(this.ps+Math.max(3,v*0.7)+1);
+  const q1=at(this.ps-3),q2=at(this.ps+3),hd=(Math.atan2(q2[0]-q1[0],-(q2[1]-q1[1]))*180/Math.PI+360)%360,hdA=(Math.atan2(p2[0]-p1[0],-(p2[1]-p1[1]))*180/Math.PI+360)%360;
   const m0=(R.sm&&R.sm[j])||[0,0,0,0],m1=(R.sm&&R.sm[j+1])||m0,mi=k=>m0[k]+(m1[k]-m0[k])*t;
   let lo=mi(0);const ux=Math.sin(hd*Math.PI/180),uz=-Math.cos(hd*Math.PI/180);
   /* which lane, held steady (like Google and Tesla): on regular streets the car keeps its standard lane (GPS wobble is
@@ -2097,7 +2105,8 @@ TN.Nav.prototype.place=function(base,L,now,dt){
      on the route's centre, while the blue line is drawn where the car is across the road (latD): car in one lane, line
      in the next for 2-3 s. The point now uses the line's own place across the road, so the car is pulled onto the line) */
   const lp=(this.latD!=null&&!TN.glueAll()&&this.latS==null)?this.latD:lo;
-  let ox=px+mi(1)-uz*lp,oz=pz+mi(2)+ux*lp,oh=hd;
+  let ox=px+mi(1)-uz*lp,oz=pz+mi(2)+ux*lp,oh=hdA;
+  let ax=null,az=null;{const ex=aimT[0]-aimP[0],ez=aimT[1]-aimP[1],l=Math.hypot(ex,ez);if(l>0.01){ax=aimP[0]+mi(1)-ez/l*lp;az=aimP[1]+mi(2)+ex/l*lp;}}
   /* (Dec 20, trip 13:46 at 14:24-14:30: the route line ran 12-14.5 m to the side of the road the car was really on, and 12 m
      higher or lower (an upper deck or a parallel ramp), and the car was still pulled toward it. The car is never pulled toward
      a line that is more than 6.5 m to the side of it, or more than 3.5 m above or below the road it is matched to: it stays
@@ -2105,7 +2114,7 @@ TN.Nav.prototype.place=function(base,L,now,dt){
   if(base.x!=null){
     const latG=Math.abs((base.x-ox)*(-uz)+(base.z-oz)*ux),dyG=base.y!=null?Math.abs(mi(3)-base.y):0;
     /* (v170) the sideways limit grows with the road: at least 11.5 m, or the road's half width + 2.5 m (a wide bridge deck); the height limit stays */
-    const fG=R.fit&&R.fit[j],rhw=Math.max((fG&&!fG.miss&&fG.hw)||0,base.w?TN.width(base.w)/2:0),latLim=Math.max(this.tz?TN.TURN_ZONE_LAT:11.5,rhw+2.5);   /* (Dec 24, 90-degree left turn: "glue skipped (lat 11.6)": 18 m in the turn zone) */
+    const fG=R.fit&&R.fit[j],rhw=Math.max((fG&&!fG.miss&&fG.hw)||0,base.w?TN.width(base.w)/2:0),latLim=Math.max(this.tz?TN.TURN_ZONE_LAT:this.curveAt(this.ps)>0?15:11.5,rhw+2.5);   /* (v184: 15 m on a curve or a ramp) */   /* (Dec 24, 90-degree left turn: "glue skipped (lat 11.6)": 18 m in the turn zone) */
     const lim=this.glueSkip?[latLim-1,3.0]:[latLim,3.5];
     if(latG>lim[0]||dyG>lim[1]){
       if(!this.glueSkip||now-(this.gsT||0)>3000){this.gsT=now;this.note('glue skipped',{lat:+latG.toFixed(1),dy:+dyG.toFixed(1),v:+(L.v||0).toFixed(1)});}
@@ -2155,7 +2164,7 @@ TN.Nav.prototype.place=function(base,L,now,dt){
    if(this.hdS==null||gap>500||Math.abs(d)>100) this.hdS=oh;
    else this.hdS=(this.hdS+d*Math.min(1,dt*2.5)+360)%360;
    oh=this.hdS;}
-  return Object.assign({},base,{x:ox,z:oz,hd:oh,y:y,onRoute:true});
+  return Object.assign({},base,{x:ox,z:oz,hd:oh,y:y,onRoute:true,ax:ax,az:az});
 };
 /* (Dec 24, Tesla drive log: in a 90-degree left turn the car lost its road for about 5 s, "glue skipped (lat 11.6 m)" then no road)
    The turn zone: a turn (not straight on, not the start or the end) within 65 m ahead, or one passed less than 5 s ago. In it the route keeps
