@@ -18,6 +18,41 @@ TN.setAdmin=function(on){try{if(on) localStorage.setItem('mk_admin','1');else lo
   document.documentElement.classList.toggle('mk-admin',!!on);
   if(!on){try{if(TN.recorder&&TN.recorder.rec){const b=document.getElementById('rec');if(b&&b.onclick) b.onclick(null,true);}}catch(e){}   /* (a recording in progress is stopped) */
     try{if(TN.fb){TN.fb.clip.length=0;TN.fb.auto=[];TN.fb.gps=[];}}catch(e){}}};
+/* (Dec 25) the admin PIN: turning Admin Mode on (5 taps or ?admin=1) needs it; turning it off doesn't. Only its SHA-256 is here.
+   5 wrong PINs in a row: 30 s wait. (A curtain for the public beta, like the app lock: the page itself is public.) */
+TN.ADMIN_PIN_SHA='ed946f65d2c785d90e827c5ffd879ce3b49c68d4c88013074176a7e73bc58bcf';
+TN.adminToast=function(msg){try{const t=document.createElement('div');t.className='notr';t.textContent=msg;
+  t.style.cssText='position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:rgba(17,17,17,.82);color:#fff;padding:7px 14px;border-radius:10px;font:500 13px system-ui,sans-serif;z-index:2147483647;pointer-events:none';document.body.appendChild(t);setTimeout(()=>t.remove(),1600);}catch(e){}};
+TN.adminPin=function(ok){if(document.getElementById('mk-apin')) return;
+  const sha=s=>crypto.subtle.digest('SHA-256',new TextEncoder().encode(s)).then(b=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join(''));
+  const w=document.createElement('div');w.id='mk-apin';w.className='notr';
+  w.style.cssText='position:fixed;inset:0;z-index:2147483646;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.35);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;touch-action:manipulation;user-select:none;-webkit-user-select:none';
+  const k=n=>'<button data-k="'+n+'" style="height:46px;border:0;border-radius:12px;background:'+(/\d/.test(n)?'#f1f3f6':'transparent')+';color:#111;font-weight:500;font-size:'+(/\d/.test(n)?'20px':'15px')+';font-family:inherit;cursor:pointer">'+({b:'\u232B',x:'Cancel'}[n]||n)+'</button>';
+  w.innerHTML='<div class="c" style="width:232px;padding:18px 16px 14px;border-radius:18px;background:#fff;color:#111;box-shadow:0 18px 50px rgba(0,0,0,.35);text-align:center">'+
+    '<div style="font-weight:600;font-size:15px;margin-bottom:10px">Admin PIN</div><div class="d" style="display:flex;justify-content:center;gap:12px;height:14px;margin-bottom:8px">'+
+    '<i></i><i></i><i></i><i></i></div><div class="m" style="height:16px;font-size:12px;color:#c62828;margin-bottom:6px"></div>'+
+    '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px">'+['1','2','3','4','5','6','7','8','9','x','0','b'].map(k).join('')+'</div></div>';
+  w.querySelectorAll('.d i').forEach(i=>i.style.cssText='width:12px;height:12px;border-radius:50%;border:2px solid #555;box-sizing:border-box');
+  document.body.appendChild(w);
+  const ds=w.querySelectorAll('.d i'),ms=w.querySelector('.m'),cd=w.querySelector('.c');let buf='',busy=false;
+  const draw=()=>ds.forEach((d,i)=>d.style.background=i<buf.length?'#111':'transparent');
+  const close=()=>{w.remove();document.removeEventListener('keydown',kd,true);};
+  const wait=()=>{const u=+(localStorage.getItem('mk_apin_until')||0)-Date.now();return u>0?Math.ceil(u/1000):0;};
+  const press=n=>{if(busy) return;if(n==='x') return close();if(n==='b'){buf=buf.slice(0,-1);return draw();}
+    const s=wait();if(s){ms.textContent='Try again in '+s+' s';return;}
+    if(buf.length>=4) return;buf+=n;draw();if(buf.length<4) return;busy=true;
+    const p=(window.crypto&&crypto.subtle)?sha(buf):Promise.reject();
+    p.then(h=>{if(h===TN.ADMIN_PIN_SHA){localStorage.removeItem('mk_apin_bad');close();ok();return;}
+        const b=+(localStorage.getItem('mk_apin_bad')||0)+1;if(b>=5){localStorage.setItem('mk_apin_until',String(Date.now()+30000));localStorage.removeItem('mk_apin_bad');}else localStorage.setItem('mk_apin_bad',String(b));
+        ms.textContent=b>=5?'Too many tries: wait 30 s':'Wrong PIN';cd.animate&&cd.animate([{transform:'translateX(-8px)'},{transform:'translateX(8px)'},{transform:'none'}],{duration:240});})
+      .catch(()=>{ms.textContent='Needs a secure (https) page';})
+      .finally(()=>{buf='';busy=false;setTimeout(draw,180);});};
+  w.addEventListener('click',ev=>{const b=ev.target.closest('button');if(b) press(b.dataset.k);else if(ev.target===w) close();});
+  const kd=ev=>{ev.stopPropagation();if(/^\d$/.test(ev.key)) press(ev.key);else if(ev.key==='Backspace') press('b');else if(ev.key==='Escape') press('x');ev.preventDefault();};
+  document.addEventListener('keydown',kd,true);draw();};
+/* ?admin=1 (index.html set TN_ADMIN_ASK): the keypad once the page is up; on the right PIN, Admin Mode and a reload so every tool starts */
+if(globalThis.TN_ADMIN_ASK) addEventListener('load',()=>setTimeout(()=>TN.adminPin(()=>{TN.setAdmin(true);TN.adminToast('Admin mode enabled');
+  setTimeout(()=>{const u=new URL(location.href);u.searchParams.delete('admin');location.replace(u.href);},700);}),600));
 TN.loadSettings=function(){let s={};try{s=JSON.parse(localStorage.getItem('tn2_settings')||'{}')||{};}catch(e){}
   let ch=false;for(const k of Object.keys(TN.SETFIXED).concat(['glueRoute','glueAll'])) if(k in s){delete s[k];ch=true;}
   if(ch){try{localStorage.setItem('tn2_settings',JSON.stringify(s));}catch(e){}}
@@ -249,9 +284,9 @@ TN.Settings.prototype.build=function(){
     const vb=p.querySelector('#tn-setver');if(vb) vb.onclick=()=>{p.style.display='none';const v=document.getElementById('ver');if(v) v.click();};
     /* (Dec 25) 5 taps on the build label within 3 s: Admin Mode on / off (kept in this browser) */
     const bl=p.querySelector('#tn-build');if(bl) bl.onclick=()=>{const now=Date.now();if(!this.bt||now-this.bt0>3000){this.bt=0;this.bt0=now;}
-      if(++this.bt<5) return;this.bt=0;const on=!TN.isAdmin();TN.setAdmin(on);this.set('dev',on);this.apply('record');show(id,true);
-      try{const t=document.createElement('div');t.className='notr';t.textContent=on?'Admin mode enabled':'Admin mode disabled';
-        t.style.cssText='position:fixed;left:50%;bottom:28px;transform:translateX(-50%);background:rgba(17,17,17,.82);color:#fff;padding:7px 14px;border-radius:10px;font:500 13px system-ui,sans-serif;z-index:99;pointer-events:none';document.body.appendChild(t);setTimeout(()=>t.remove(),1600);}catch(e){}};
+      if(++this.bt<5) return;this.bt=0;const on=!TN.isAdmin();   /* (on needs the admin PIN, off doesn't) */
+      const go=()=>{TN.setAdmin(on);this.set('dev',on);this.apply('record');show(id,true);TN.adminToast(on?'Admin mode enabled':'Admin mode disabled');};
+      if(on) TN.adminPin(go);else go();};
     p.querySelectorAll('#tn-legal a').forEach(a=>{a.style.cursor='pointer';a.style.textDecoration='underline';a.onclick=()=>{const u=a.dataset.u;try{if(!window.open(u,'_blank')) location.href=u;}catch(e){location.href=u;}};});
     /* (Dec 24) the PIN lock: a new 4-digit PIN for this device, and Lock App (lock.js) */
     {const pn=p.querySelector('#tn-pin');if(pn&&TN.lock){const inp=pn.querySelector('input'),ms=pn.parentNode.querySelector('.ms');
