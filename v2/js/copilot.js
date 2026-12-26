@@ -1,4 +1,4 @@
-/* MapKoon v2 — copilot.js (v12 Dec 25: no wake phrase any more (nothing listens in the background): one tap on the mic records, in every browser, for up to 8 s with a countdown,
+/* MapKoon v2 — copilot.js (v13 Dec 26: spoken stops go to the next place along the route, alerts drop their pin at once, cancel / mute / unmute / arrival by voice (TN.Voice.intent in voice.js); v12 Dec 25: no wake phrase any more (nothing listens in the background): one tap on the mic records, in every browser, for up to 8 s with a countdown,
    Send Now, and by itself 1.6 s after you stop talking; the microphone is always let go after a clip; v11 Dec 24: the mic button always leads somewhere: a speech recognition or a microphone that never answers gives way to
    recording, then to typing and the chips; "Heard: ..." on every spoken command and question; v9 Dec 24: "Take me to / Show me / Find the nearest Tim Hortons" (and "le café le plus proche"): the filler words go and
    the places are sorted only by how far they are from the car (the Quebec places file first, Mapbox's place search near here, within 50 km);
@@ -24,7 +24,8 @@
      - "Add a stop at [place]", "Ajouter un arrêt à [lieu]": a stop on the route (with no route, a route there).
      - "Find a Supercharger", "Trouve un Superchargeur": the best Supercharger along the route (a stop), or the nearest one.
      - "Report police / pothole / accident / snow plow / hazard...", "Signaler police / nid-de-poule...": a driver alert where
-       the car is, with the same 5 seconds to undo as the Alert button, and Rocco says it is done.
+       the car is, on the map at once, with 5 seconds to undo before it is shared; also "Road closed ahead", "Speed camera".
+     - "Cancel route", "Mute voice", "Unmute voice", "How long until arrival".
      - "Check snow removal here", "Déneigement ici": Rocco's snow-removal notice for the street here (or the dropped pin).
        The notice card keeps Step 8's rule: only when stopped; while driving Rocco says the status instead.
      - Any other question ("How long does a Model Y take to charge?"): sent as text to Rocco's AI (TN.ROCCO_AI), never with the car's
@@ -475,6 +476,8 @@ TN.Copilot.QABOUT=/^(?:(?:so|and|but|ok|okay|well|please|rocco|et|mais|donc|alor
 TN.Copilot.isAsk=function(t,follow){const n=TN.Copilot.norm(t),w=n?n.split(' ').length:0;return !!n&&(!!follow||w>=3||(w===2&&TN.Copilot.QW.test(n)));};
 /* which driver alert a few words mean (TN.REPORT_KINDS); a snow plow is a hazard on the road */
 TN.COPILOT_KINDS=[
+  [/\b(speed ?cam(?:era)?s?|photo ?radars?|radars? photos?)\b/,'camera'],
+  [/\b(lanes? (?:is )?closed|closed lanes?|voies? fermees?)\b/,'lane'],
   [/\b(police|cops?|cop car|speed trap|radar|policier|policiers|flics?)\b/,'police'],
   [/\b(snow ?plows?|snow ?ploughs?|plows?|ploughs?|deneigeuses?|chasse ?neige|souffleuses?)\b/,'hazard','snowplow'],
   [/\b(pot ?holes?|nids? de poule)\b/,'pothole'],
@@ -493,6 +496,8 @@ TN.Copilot.parse=function(said){
   if(!n) return {intent:null};
   /* (v9) "Yes", "Sure", "Go", "Take me there", "Oui", "Vas-y": the place he just found, while it is still there (30 s) */
   if(TN.Copilot.pending()&&TN.Copilot.YES.test(n)) return {intent:'yes'};
+  /* (v13) the driver's commands first: a stop along the route, a road alert, cancel / mute / unmute / arrival (voice.js) */
+  const vi=TN.Voice&&TN.Voice.intent?TN.Voice.intent(raw):null;if(vi) return vi;
   const about=TN.Copilot.QABOUT.test(n),gen=re=>about&&!re.test(n);
   /* the place keeps its own spelling: the words after the command, as heard */
   const tail=(re)=>{const m=re.exec(raw);return m?raw.slice(m.index+m[0].length).replace(/^[\s,:]+|[\s.?!]+$/g,'').trim():'';};
@@ -528,15 +533,18 @@ TN.Copilot.prototype.run=async function(said){
   try{if(TN.app&&TN.app.rec&&TN.app.rec.rec) TN.app.rec.note('voice command',{said:String(said).slice(0,120),intent:P.intent});}catch(e){}
   const label=t=>this.showPill('Rocco',t,false,true);
   if(this.voiceGo&&P.intent!=='go') this.showPill(this.heardTxt(this.voiceGo),fr?'Un instant\u2026':'One moment\u2026',true,true);   /* (v11) what he heard, at once */
+  if(P.intent==='route') return this.routeCmd(P.cmd);
   if(P.intent==='yes') return this.confirm();
   if(P.intent==='find') return this.near(said,P.q,'show');
   if(P.intent==='go'){if(!P.q){label(fr?'O\u00f9 voulez-vous aller?':'Where to?');this.say('Where to?','O\u00f9 voulez-vous aller?');return;}return TN.Copilot.wantsNear(P.q)?this.near(said,P.q,'go'):this.go(P.q,false);}
-  if(P.intent==='stop'){const N=TN.nav;
-    if(!P.q){if(N&&N.dest){label(fr?'Cherchez l\u2019arr\u00eat':'Search for the stop');N.addStop();this.say('Where should I add the stop?','O\u00f9 dois-je ajouter l\u2019arr\u00eat?');}
+  if(P.intent==='stop'){const N=TN.nav,on=!!(N&&N.dest&&N.route);
+    if(!P.q){if(on){label(fr?'Cherchez l\u2019arr\u00eat':'Search for the stop');N.addStop();this.say('Where should I add the stop?','O\u00f9 dois-je ajouter l\u2019arr\u00eat?');}
       else{label(fr?'Aucun trajet':'No route yet');this.say('Tell me where to go first.','Dites-moi d\u2019abord o\u00f9 aller.');}return;}
-    return TN.Copilot.wantsNear(P.q)?this.near(said,P.q,N&&N.dest?'stop':'go'):this.go(P.q,!!(N&&N.dest));}
-  if(P.intent==='charger') return this.charger();
-  if(P.intent==='report'){if(this.voiceGo&&P.kind) await new Promise(r=>setTimeout(r,1200));return this.report(P);}   /* (a moment to read what he heard: the alert's own message with Undo takes its place) */
+    if(on) return this.stopAlong(said,P.q,P.along);
+    if(P.along){label(fr?'Aucun trajet':'No route yet');this.say('Tell me where to go first.','Dites-moi d\u2019abord o\u00f9 aller.');return;}
+    return TN.Copilot.wantsNear(P.q)||TN.STOP_CATS.some(c=>c[0].test(TN.Copilot.norm(TN.Copilot.nearQ(P.q).q)))?this.near(said,P.q,'go'):this.go(P.q,false);}
+  if(P.intent==='charger') return this.charger(P.along,P.stop);
+  if(P.intent==='report') return this.report(P);
   if(P.intent==='snow') return this.snow();
   label(fr?'Essayez \u00ab Aller \u00e0 \u2026 \u00bb':'Try \u201cTake me to\u2026\u201d');
   this.say('Sorry, I didn\u2019t get that. Try: take me to, report police, or find a Supercharger.','D\u00e9sol\u00e9, je n\u2019ai pas compris. Essayez : aller \u00e0, signaler police, ou trouve un Superchargeur.');
@@ -622,19 +630,19 @@ TN.Copilot.prototype.closeAnswer=function(hush){
 TN.Copilot.prototype.go=async function(q,asStop){
   const N=TN.nav,fr=this.fr();if(!N){return;}
   this.showPill(fr?'Recherche':'Searching',q,false);
-  if(asStop){N.addingStop=true;document.body.classList.add('tn-addstop');}
+  if(asStop){N.spokenStop={heard:this.voiceGo||''};N.addingStop=true;document.body.classList.add('tn-addstop');}
   N.input.value=q;N.syncX&&N.syncX();
   const before=N.results;N.results=null;
   try{await N.search(q);}catch(e){}
   const L=(N.results||[]).filter(r=>r&&(r.lng!=null||r.mbid)),n=(/^\d+/.exec(q)||[])[0],nq=TN.Copilot.norm(q);
   /* a street address said out loud: the result with that number, else one on that street, before a place that only shares a word with it */
-  const best=(n&&(L.find(r=>new RegExp('^'+n+'\\b').test(r.name))||L.find(r=>new RegExp('(^|\\D)'+n+'\\b').test(r.sub||''))||L.find(r=>r.name&&nq.includes(TN.Copilot.norm(r.name)))))||L[0];
-  if(!best){if(asStop) N.cancelAddStop();else{N.res.style.display='none';}
+  const best=(n&&(L.find(r=>new RegExp('^'+n+'\\b').test(r.name))||L.find(r=>new RegExp('(^|\\D)'+n+'\\b').test(r.sub||''))||L.find(r=>r.name&&nq.includes(TN.Copilot.norm(r.name)))))||(asStop&&L.find(r=>String(r.name||'').length<=48))||L[0];   /* (a stop: not a listing with a whole sentence for a name) */
+  if(!best){if(asStop){N.spokenStop=null;N.cancelAddStop();}else{N.res.style.display='none';}
     this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+q,false,true);this.say('Sorry, I couldn\u2019t find '+q+'.','D\u00e9sol\u00e9, je ne trouve pas '+q+'.',true);if(!N.results) N.results=before;return;}
-  this.showPill(asStop?(fr?'Arr\u00eat ajout\u00e9':'Adding a stop'):(fr?'Itin\u00e9raire':'Route to'),best.name+(best.sub?' \u00b7 '+best.sub:''),false,true);
-  await N.pick(best);if(!asStop) TN.Copilot.setPending(best,false);
+  if(!asStop) this.showPill(fr?'Itin\u00e9raire':'Route to',best.name+(best.sub?' \u00b7 '+best.sub:''),false,true);
+  await N.pick(best);if(asStop&&N.spokenStop){N.spokenStop=null;N.cancelAddStop();this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+q,false,true);this.say('Sorry, I couldn\u2019t find '+q+'.','D\u00e9sol\u00e9, je ne trouve pas '+q+'.',true);return;}if(!asStop) TN.Copilot.setPending(best,false);
   if(!asStop&&this.voiceGo){this.autoGo(best,this.voiceGo);return;}
-  this.say(asStop?'Adding a stop at '+best.name+'.':'Here\u2019s the route to '+best.name+'.',asStop?'J\u2019ajoute un arr\u00eat \u00e0 '+best.name+'.':'Voici l\u2019itin\u00e9raire vers '+best.name+'.',true);
+  this.say(asStop?'Added stop: '+best.name+'.':'Here\u2019s the route to '+best.name+'.',asStop?'Arr\u00eat ajout\u00e9 : '+best.name+'.':'Voici l\u2019itin\u00e9raire vers '+best.name+'.',true);
 };
 /* ---------- (v9) the place he found, waiting for "Yes" (30 s): window.__roccoPendingDestination (and __roccoPendingStop when it
    would be a stop on the route already planned) ---------- */
@@ -713,8 +721,8 @@ TN.Copilot.prototype.near=async function(said,q,how){
   if(!b){this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+s,false,true);this.say('Sorry, I couldn\u2019t find '+s+' nearby.','D\u00e9sol\u00e9, je ne trouve pas '+s+' pr\u00e8s d\u2019ici.',true);return;}
   const it={name:b.name,sub:b.sub||'',lng:b.lng,lat:b.lat},d=TN.distLL(h,[it.lng,it.lat]),km=TN.fmtDist(d);
   this.note('rocco nearest',{q:s,how:how,km:+(d/1000).toFixed(2)});
-  if(how==='stop'&&N.dest){this.showPill(fr?'Arr\u00eat ajout\u00e9':'Adding a stop',it.name+' \u00b7 '+km,false,true);N.insertStop(it);
-    this.say('Adding a stop at '+it.name+', '+TN.sayDistWords(d)+' away.','J\u2019ajoute un arr\u00eat \u00e0 '+it.name+'.',true);return;}
+  if(how==='stop'&&N.dest){N.voiceStop(it,this.voiceGo);
+    this.say('Added stop: '+it.name+', '+TN.sayDistWords(d)+' away.','Arr\u00eat ajout\u00e9 : '+it.name+'.',true);return;}
   if(how==='go'){this.showPill(fr?'Itin\u00e9raire':'Route to',it.name+' \u00b7 '+km,false,true);N.clearPins();await N.pick(it);TN.Copilot.setPending(it,false);
     if(this.voiceGo){this.autoGo(it,this.voiceGo);return;}
     this.say('Here\u2019s the route to '+it.name+', '+TN.sayDistWords(d)+' away.','Voici l\u2019itin\u00e9raire vers '+it.name+', \u00e0 '+TN.sayDistWords(d)+'.',true);return;}
@@ -729,46 +737,78 @@ TN.Copilot.prototype.preview=function(it,q){const N=TN.nav;if(!N||N.active||type
     N.meDot=new maplibregl.Marker({element:me}).setLngLat(h).addTo(map);
     N.api.setFollow(false);N.fitView([h,[it.lng,it.lat]]);N.pinCard(it,0,q);}catch(e){console.warn('copilot preview',e);}};
 /* the best Supercharger along the route ahead (a stop), or with no route the nearest one (a route there) */
-TN.Copilot.prototype.charger=async function(){
+TN.Copilot.prototype.charger=async function(along,stop){
   const N=TN.nav,C=TN.chargers,fr=this.fr();
   if(C&&!(C.list&&C.list.length)&&C.load){try{await C.load();}catch(e){}}
   const L=(C&&C.list||[]).filter(s=>s.kind==='sc'&&s.ll&&!(s.kw&&s.kw<72));
   if(!N||!L.length){this.showPill('Rocco',fr?'Superchargeurs non charg\u00e9s':'Superchargers aren\u2019t loaded yet',false,true);this.say('Sorry, I can\u2019t see any Superchargers right now.','D\u00e9sol\u00e9, je ne vois aucun Superchargeur pour l\u2019instant.');return;}
   const h=N.here();let best=null;
-  if(N.dest&&N.curRt&&N.alongRoute){const me=N.alongRoute(h),at0=me?me.at:0;
-    for(const s of L){const a=N.alongRoute(s.ll);if(!a||a.off>6000||a.at<at0+500||a.at>a.L-2000) continue;
+  if(N.dest&&N.route&&N.curRt&&N.alongRoute){const me=N.alongRoute(h),at0=me?me.at:0;
+    for(const s of L){const a=N.alongRoute(s.ll);if(!a||a.off>(stop&&a.L<40000?2500:6000)||a.at<at0+500||(!stop&&a.at>a.L-2000)) continue;   /* (asked for as a stop: also one near the destination, but not far off a short trip) */
       const cost=(a.at-at0)/1000*0.15+a.off/1000*3-Math.min(s.kw||250,250)/50;if(!best||cost<best.cost) best={s:s,cost:cost,a:a};}}
   const nm=s=>s.name&&!/^tesla supercharger$/i.test(s.name.trim())?s.name:'Tesla Supercharger';
   if(best){const s=best.s;
-    this.showPill(fr?'Arr\u00eat Superchargeur':'Supercharger stop',nm(s)+' \u00b7 '+TN.fmtDist(best.a.at-(N.alongRoute(h)||{at:0}).at),false,true);
-    N.insertStop({name:nm(s),sub:'Tesla Supercharger'+(s.kw?' \u00b7 '+Math.round(s.kw)+' kW':''),lng:s.ll[0],lat:s.ll[1],charger:s.id,chg:{kw:Math.round(s.kw||250),min:null}});
-    this.say('Added '+nm(s)+' as a charging stop.','J\u2019ajoute '+nm(s)+' comme arr\u00eat de recharge.',true);return;}
+    N.voiceStop({name:nm(s),sub:'Tesla Supercharger'+(s.kw?' \u00b7 '+Math.round(s.kw)+' kW':''),lng:s.ll[0],lat:s.ll[1],charger:s.id,chg:{kw:Math.round(s.kw||250),min:null}},this.voiceGo);
+    this.say('Added stop: '+nm(s)+'.','Arr\u00eat ajout\u00e9 : '+nm(s)+'.',true);return;}
   let near=null,dn=1e18;for(const s of L){const d=TN.distLL(h,s.ll);if(d<dn){dn=d;near=s;}}
-  if(N.dest&&N.curRt){   /* (none along the route: the nearest one, as a stop) */
-    this.showPill(fr?'Arr\u00eat Superchargeur':'Supercharger stop',nm(near)+' \u00b7 '+TN.fmtDist(dn),false,true);
-    N.insertStop({name:nm(near),sub:'Tesla Supercharger',lng:near.ll[0],lat:near.ll[1],charger:near.id});
+  if(N.dest&&N.route&&along){   /* (asked for on the route, and there is none: said so, never a detour nobody asked for) */
+    this.showPill('Rocco',(fr?'Aucun Superchargeur sur le trajet. Le plus proche : ':'No Supercharger along your route. Nearest: ')+TN.fmtDist(dn),false,true);
+    this.say('There\u2019s no Supercharger along your route. The nearest is '+TN.sayDistWords(dn)+' away.','Aucun Superchargeur sur votre trajet. Le plus proche est \u00e0 '+TN.sayDistWords(dn)+'.');return;}
+  if(N.dest&&N.route){   /* (none along the route: the nearest one, as a stop) */
+    N.voiceStop({name:nm(near),sub:'Tesla Supercharger',lng:near.ll[0],lat:near.ll[1],charger:near.id},this.voiceGo);
     this.say('Added the nearest Supercharger, '+TN.sayDistWords(dn)+' away.','J\u2019ajoute le Superchargeur le plus proche.');return;}
   this.showPill(fr?'Superchargeur le plus proche':'Nearest Supercharger',nm(near)+' \u00b7 '+TN.fmtDist(dn),false,true);
   const it0={name:nm(near),sub:'Tesla Supercharger'+(near.kw?' \u00b7 '+Math.round(near.kw)+' kW':''),lng:near.ll[0],lat:near.ll[1]};await N.pick(it0);TN.Copilot.setPending(it0,false);
   if(this.voiceGo){this.autoGo(it0,this.voiceGo);return;}
   this.say('The nearest Supercharger is '+TN.sayDistWords(dn)+' away. Here\u2019s the route.','Le Superchargeur le plus proche est \u00e0 '+TN.sayDistWords(dn)+'. Voici l\u2019itin\u00e9raire.');
 };
-TN.sayDistWords=function(m){if(TN.sayDist) try{return String(TN.sayDist(m)).replace(/^in /i,'');}catch(e){}return m<1000?Math.round(m/50)*50+' metres':(m/1000).toFixed(m<10000?1:0)+' kilometres';};
-/* a driver alert where the car is (or at the dropped pin), the same way as the Alert button: 5 seconds to undo */
+/* (v13) "add a stop at Tim Hortons", "add coffee on the way": the next one along the route ahead. An address, Home, Work or a favourite, a place with its
+   town, or a place that isn't along the route: the usual search, unless "on the way" was said (then he says there is none) */
+TN.Copilot.prototype.stopAlong=async function(said,q,along){
+  const N=TN.nav,fr=this.fr(),C=TN.Copilot,nq=C.norm(C.nearQ(q).q||q);
+  const own=/^(?:home|work|maison|travail|bureau)$/.test(nq)||((N.places&&N.places.favs)||[]).some(f=>C.norm(f.name)===nq);
+  if(own||/^\d/.test(nq)||(!along&&/\s(?:in|near|on|\u00e0|dans|pr\u00e8s de)\s+\S/i.test(q))) return this.go(q,true);
+  this.showPill(fr?'Recherche sur le trajet':'Searching along your route',q,false);
+  const R=N.route,b=await N.findAlong(q);
+  if(!N.route||!N.dest){this.hidePill();return;}   /* (the trip was ended meanwhile) */
+  if(b){N.voiceStop({name:b.name,sub:b.sub,lng:b.lng,lat:b.lat},this.voiceGo);
+    this.note('voice stop',{q:q,ahead:Math.round(b.ahead),off:Math.round(b.off)});
+    this.say('Added stop: '+b.name+', '+TN.sayDistWords(b.ahead)+' ahead.','Arr\u00eat ajout\u00e9 : '+b.name+', dans '+TN.sayDistWords(b.ahead)+'.',true);return;}
+  if(along){this.showPill('Rocco',(fr?'Rien sur le trajet : ':'None along your route: ')+q,false,true);this.say('I couldn\u2019t find '+q+' along your route.','Je ne trouve pas '+q+' sur votre trajet.',true);return;}
+  return C.wantsNear(q)?this.near(said,q,'stop'):this.go(q,true);
+};
+/* (v13) "cancel route", "mute voice", "unmute voice", "how long until arrival" */
+TN.Copilot.prototype.routeCmd=function(cmd){
+  const N=TN.nav,V=TN.voice,fr=this.fr(),tell=(en,f,local)=>{this.showPill('Rocco',fr?f:en,false,true);this.say(en,f,local);};
+  if(cmd==='mute'){if(!V.on()){this.showPill('Rocco',fr?'La voix est d\u00e9j\u00e0 coup\u00e9e':'Voice is already muted',false,true);return;}
+    V.stop();tell('Voice muted.','Voix coup\u00e9e.');V.setOn(false);return;}   /* (said first, then quiet) */
+  if(cmd==='unmute'){V.setOn(true);tell('Voice on.','Voix activ\u00e9e.');return;}
+  if(cmd==='cancel'){this.cancelAutoGo();TN.Copilot.clearPending();
+    if(!N||!(N.active||N.route)){tell('There\u2019s no active route.','Aucun trajet en cours.');return;}
+    V.stop();N.end('voice');tell('Route cancelled.','Trajet annul\u00e9.');return;}
+  const a=N&&N.arrival();if(!a){tell('There\u2019s no active route.','Aucun trajet en cours.');return;}
+  const min=Math.max(1,Math.round(a.s/60)),h=Math.floor(min/60),m=min%60,clock=a.at.toLocaleTimeString(fr?'fr-CA':'en-US',{hour:'numeric',minute:'2-digit'});
+  const en=(h?h+(h>1?' hours':' hour')+(m?' ':''):'')+(m||!h?m+(m===1?' minute':' minutes'):''),f=(h?h+(h>1?' heures':' heure')+(m?' ':''):'')+(m||!h?m+(m===1?' minute':' minutes'):'');
+  tell('You\u2019ll arrive in '+en+', at '+clock+'.','Arriv\u00e9e dans '+f+', \u00e0 '+clock+'.',true);
+};
+TN.sayDistWords=function(m){if(TN.sayDist) try{const t=String(TN.sayDist(m)).replace(/^in /i,'').replace(/\b(\d+)\.0 /,'$1 ').replace(/^1 (kilometre|mile)s\b/,'1 $1');
+    return TN.LANG==='fr'?t.replace(/(\d)\.(\d)/,'$1,$2').replace(/kilomet(?:re|er)/,'kilom\u00e8tre').replace(/\bmet(?:re|er)/,'m\u00e8tre'):t;}catch(e){}return m<1000?Math.round(m/50)*50+' metres':(m/1000).toFixed(m<10000?1:0)+' kilometres';};
+/* a driver alert where the car is: its pin at once, 5 seconds to undo before the other drivers get it (v13) */
 TN.Copilot.prototype.report=async function(P){
   const I=TN.incidentsObj,fr=this.fr();
   if(!P.kind){this.showPill('Rocco',fr?'Signaler quoi? Police, accident, nid-de-poule\u2026':'Report what? Police, accident, pothole\u2026',false,true);this.say('What should I report? Police, accident, pothole, snow plow or hazard.','Que dois-je signaler? Police, accident, nid-de-poule, d\u00e9neigeuse ou danger.');return;}
   if(!I||!I.sendReport||(TN.settings&&TN.settings.incidents===false)){this.showPill('Rocco',fr?'Alertes d\u00e9sactiv\u00e9es':'Road alerts are off',false,true);this.say('Road alerts are turned off in Settings.','Les alertes routi\u00e8res sont d\u00e9sactiv\u00e9es dans les r\u00e9glages.');return;}
-  const words={police:['Police','Police'],hazard:['Hazard','Danger'],snowplow:['Snow plow','D\u00e9neigeuse'],pothole:['Pothole','Nid-de-poule'],accident:['Accident','Accident'],jam:['Traffic jam','Bouchon'],closed:['Road closed','Route ferm\u00e9e'],works:['Road works','Travaux'],breakdown:['Stalled vehicle','V\u00e9hicule en panne'],lane:['Lane closed','Voie ferm\u00e9e'],ice:['Ice','Glace'],fog:['Fog','Brouillard'],flood:['Flooding','Inondation'],rain:['Heavy rain','Forte pluie'],wind:['Strong wind','Vents forts']};
+  const words={police:['Police','Police'],hazard:['Hazard','Danger'],snowplow:['Snow plow','D\u00e9neigeuse'],camera:['Speed camera','Radar photo'],pothole:['Pothole','Nid-de-poule'],accident:['Accident','Accident'],jam:['Traffic jam','Bouchon'],closed:['Road closed','Route ferm\u00e9e'],works:['Road works','Travaux'],breakdown:['Stalled vehicle','V\u00e9hicule en panne'],lane:['Lane closed','Voie ferm\u00e9e'],ice:['Ice','Glace'],fog:['Fog','Brouillard'],flood:['Flooding','Inondation'],rain:['Heavy rain','Forte pluie'],wind:['Strong wind','Vents forts']};
   const w=(words[P.sub]||words[P.kind]||[P.kind,P.kind])[fr?1:0];
-  const pin=TN.dropPin&&TN.dropPin.at?{lng:TN.dropPin.at.lng,lat:TN.dropPin.at.lat}:null;
+  const an={police:'police',accident:'an accident',ice:'ice',flood:'flooding',jam:'a traffic jam',closed:'a road closure',works:'road works',lane:'a closed lane',fog:'fog',rain:'heavy rain',wind:'strong wind'}[P.sub]||'a '+w.toLowerCase();
   this.hidePill();   /* (the alert's own 5-second message with its Undo button takes this place) */
-  this.say(w+(P.sub==='snowplow'?(fr?', signal\u00e9e comme danger.':', reported as a road hazard.'):'.')+(fr?' Envoi dans 5 secondes.':' Sending in 5 seconds.'),null);
-  const r=await I.sendReport(P.kind,pin);
-  if(r==='sent'||r==='offline') this.say('Got it. '+w+' reported. Thanks for looking out for other drivers.','C\u2019est not\u00e9 : '+w+' signal\u00e9. Merci de veiller sur les autres conducteurs.');
-  else if(r==='undone') this.say('Okay, cancelled.','D\u2019accord, annul\u00e9.');
-  else if(r==='nogps') this.say('I need your GPS position first.','J\u2019ai d\u2019abord besoin de votre position GPS.');
-  else if(r==='failed') this.say('Sorry, I couldn\u2019t send it right now.','D\u00e9sol\u00e9, impossible d\u2019envoyer pour l\u2019instant.');
+  const r=I.dropReport(P.kind,w);
+  if(!r){this.say('I need your GPS position first.','J\u2019ai d\u2019abord besoin de votre position GPS.');return;}
+  this.say('Reported '+an+' at your location.',w+' : signal\u00e9 \u00e0 votre position.');
+  /* (sharing it goes on by itself: he is free for the next command) */
+  r.shared.then(how=>{if(how==='undone') this.say('Okay, cancelled.','D\u2019accord, annul\u00e9.');
+    else if(how==='offline') I.toast(fr?'Enregistr\u00e9 : partag\u00e9 d\u00e8s le retour de la connexion':'Saved: Rocco will share it as soon as you are back online');
+    else if(how==='failed') I.toast(fr?'Gard\u00e9 sur votre carte seulement : le partage a \u00e9chou\u00e9':'Kept on your map only: it couldn\u2019t be shared');});
 };
 /* Rocco's snow-removal notice for the street here (or at the dropped pin). Step 8's rule stays: the card only when stopped
    (TN.Snow.driving); while driving or mid-route, Rocco says the status out loud instead of opening a card */
@@ -794,16 +834,17 @@ TN.Copilot.prototype.snow=async function(){
 /* (Dec 24) a place asked for out loud: "Heard: ..." and "Navigating to [Place]..." with a 3 s bar and Cancel; when the bar runs out the route starts
    (the same as saying "Yes", see confirm). Cancel: nothing starts, the route preview stays to look at or close. A misheard word never drives off. */
 TN.AUTOGO_MS=3000;
-TN.AUTOGO_CSS='#tn-autogo{position:fixed;left:50%;transform:translateX(-50%);z-index:14;width:min(460px,calc(100vw - 24px));box-sizing:border-box;padding:12px 14px 16px;border-radius:20px;overflow:hidden;color:#f3f6fa;font:500 17px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;'+
+TN.AUTOGO_CSS='.tn-autogo{position:fixed;left:50%;transform:translateX(-50%);z-index:14;width:min(460px,calc(100vw - 24px));box-sizing:border-box;padding:12px 14px 16px;border-radius:20px;overflow:hidden;color:#f3f6fa;font:500 17px/1.35 system-ui,-apple-system,Segoe UI,sans-serif;'+
   'background:radial-gradient(120% 90% at 0 0,rgba(34,211,238,.18),transparent 60%),rgba(9,15,26,.88);-webkit-backdrop-filter:blur(16px) saturate(1.3);backdrop-filter:blur(16px) saturate(1.3);border:1px solid rgba(125,231,255,.32);box-shadow:0 18px 50px rgba(0,0,0,.48);animation:tnVpIn .28s cubic-bezier(.2,.9,.3,1.2)}'+
-  '#tn-autogo .hq{font-size:14px;color:rgba(243,246,250,.75);margin:0 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tn-autogo .hq b{color:#f3f6fa;font-weight:600}'+
-  '#tn-autogo .rw{display:flex;align-items:center;gap:12px}#tn-autogo .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tn-autogo .tx b{color:#7dd3fc;font-weight:650}'+
-  '#tn-autogo .cx{flex:none;height:48px;padding:0 20px;border:0;border-radius:14px;background:rgba(255,255,255,.14);color:#fff;font:650 16px system-ui,sans-serif;cursor:pointer}'+
-  '#tn-autogo .br{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.08)}#tn-autogo .br i{display:block;height:100%;background:linear-gradient(90deg,#22d3ee,#34d399);transform-origin:left center}';
+  '.tn-autogo .hq{font-size:14px;color:rgba(243,246,250,.75);margin:0 0 6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tn-autogo .hq b{color:#f3f6fa;font-weight:600}'+
+  '.tn-autogo .rw{display:flex;align-items:center;gap:12px}.tn-autogo .tx{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tn-autogo .tx b{color:#7dd3fc;font-weight:650}'+
+  '.tn-autogo .cx{flex:none;height:48px;padding:0 20px;border:0;border-radius:14px;background:rgba(255,255,255,.14);color:#fff;font:650 16px system-ui,sans-serif;cursor:pointer}'+
+  '.tn-autogo .br{position:absolute;left:0;right:0;bottom:0;height:4px;background:rgba(255,255,255,.08)}.tn-autogo .br i{display:block;height:100%;background:linear-gradient(90deg,#22d3ee,#34d399);transform-origin:left center}';
+TN.Copilot.prototype.autoCss=function(){if(document.getElementById('tn-autogo-css')) return;const st=document.createElement('style');st.id='tn-autogo-css';st.textContent=TN.AUTOGO_CSS;document.head.appendChild(st);};
 TN.Copilot.prototype.autoGo=function(it,heard){
   const N=TN.nav,fr=this.fr();if(!N||!it) return;this.cancelAutoGo();this.hidePill();
-  if(!document.getElementById('tn-autogo-css')){const st=document.createElement('style');st.id='tn-autogo-css';st.textContent=TN.AUTOGO_CSS;document.head.appendChild(st);}
-  const el=document.createElement('div');el.id='tn-autogo';el.className='notr';el.setAttribute('role','status');
+  this.autoCss();
+  const el=document.createElement('div');el.id='tn-autogo';el.className='tn-autogo notr';el.setAttribute('role','status');
   el.innerHTML=(heard?'<div class="hq">'+(fr?'Entendu : ':'Heard: ')+'<b>\u201c'+TN.esc(heard)+'\u201d</b></div>':'')+
     '<div class="rw"><div class="tx">'+(fr?'En route vers ':'Navigating to ')+'<b>'+TN.esc(it.name)+'</b>\u2026</div><button type="button" class="cx">'+(fr?'Annuler':'Cancel')+'</button></div><div class="br"><i></i></div>';
   el.style.top=(TN.toastTop?TN.toastTop():84)+'px';document.body.appendChild(el);

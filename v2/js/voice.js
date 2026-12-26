@@ -1,4 +1,4 @@
-/* TessyNav v2 — voice.js
+/* TessyNav v2 — voice.js (v8 Dec 26: TN.Voice.intent, spoken commands: a stop along the route, road alerts, cancel / mute / unmute / arrival)
    Spoken instructions: the browser's own voice when it has one, otherwise Mapbox's voice service (the same words as
    audio), so it works even where the car's browser has no voices installed. One sentence at a time, newest first.
    v3: Voice volume (Normal / Loud / Extra loud): the voice is played through a compressor and a boost, so it's louder
@@ -137,4 +137,53 @@ TN.Voice.prototype.plain=function(url,t,done){
   }catch(e){done();}
 };
 TN.Voice.prototype.stop=function(){this.q=[];this.tok++;try{this.synth&&this.synth.cancel();}catch(e){}try{this.audio&&this.audio.pause();}catch(e){}try{this.src&&this.src.stop();}catch(e){}this.busy=false;};
+/* ---------- (v8 Dec 26) what the driver said -> what to do ----------
+   Asked first, before the destination search and before Rocco's AI (copilot.js, TN.Copilot.parse). Only whole commands count, from the first word on, in
+   English and French, so a question ("How do I report an accident to my insurance?") or a place name is never taken for one. Gives back
+     {intent:'route',cmd:'cancel'|'mute'|'unmute'|'eta'}
+     {intent:'report',kind,sub}               a road alert where the car is (kind as in TN.REPORT_KINDS)
+     {intent:'stop',q,along}                  a stop on the route; along: "on my route", "on the way"
+     {intent:'charger',along,stop:true}       the same for a Supercharger
+   or null: not one of these. */
+TN.Voice.LEAD=/^(?:(?:rocco|ok|okay|please|hey|so|and|can you|could you|would you|will you|let['\u2019]?s|i want to|i need to|i['\u2019]?d like to|we need to|we should|s['\u2019]il (?:te|vous) pla[i\u00ee]t|peux[- ]tu|pouvez[- ]vous|je veux|je voudrais|on veut)[\s,]+)+/i;
+TN.Voice.ONWAY=/[\s,]*(?:\b(?:on|along)\s+(?:the|my|our)\s+(?:way|route|trip)|\ben\s+route|\ben\s+chemin|\bsur\s+(?:le|la|mon|ma|notre)\s+(?:chemin|route|trajet))(?:\s+there)?$/i;
+TN.Voice.intent=function(said){
+  const C=TN.Copilot;if(!C||!C.norm) return null;
+  let raw=String(said||'').trim();const ask=/\?$/.test(raw);
+  raw=raw.replace(/[\s.!?,]+$/,'').replace(TN.Voice.LEAD,'').replace(/[\s,]+(?:please|rocco|thanks|thank you|merci|s['\u2019]il (?:te|vous) pla[i\u00ee]t)$/i,'').trim();
+  const n=C.norm(raw);if(!n) return null;
+  /* the route and the voice */
+  const TR='(?: (?:the|my|this|our|current|active|le|la|l|mon|ma|notre|ce|cet|cette))*';
+  if(new RegExp('^(?:cancel|end|stop|quit|exit|clear|annule[rz]?|arrete[rz]?|termine[rz]?)'+TR+' (?:route|navigation|navigating|trip|directions|guidance|trajet|itineraire|guidage)(?: now)?$').test(n)) return {intent:'route',cmd:'cancel'};
+  const VO=' (?:voice|voices|sound|audio|guidance|voice guidance|voice instructions|instructions|voix|son)';
+  if(new RegExp('^(?:un ?mute(?:'+TR+VO+')?|turn'+TR+VO+' (?:back )?on|turn (?:back )?on'+TR+VO+'|voice (?:back )?on|(?:reactive[rz]?|remet[sz]?|remettre|active[rz]?)'+TR+VO+')$').test(n)) return {intent:'route',cmd:'unmute'};
+  if(new RegExp('^(?:(?:mute|silence)(?:'+TR+VO+'| yourself)?|turn'+TR+VO+' off|turn off'+TR+VO+'|voice off|be quiet|(?:coupe[rz]?|desactive[rz]?)'+TR+VO+')$').test(n)) return {intent:'route',cmd:'mute'};
+  const WE='(?: (?:until|till|til|before|to|we|i|you|my|our|the|do|will|ll|re|are|is|be|get|getting|at|a))*',AR=' (?:arrival|arrive|arriving|destination|there)';
+  if(new RegExp('^how (?:long|much longer|much time|many minutes)(?: (?:is it|is left|is there|left|do we have|do i have|will it be|will it take|does it take|remaining))?(?:'+WE+AR+')$').test(n)||
+     /^how much longer$|^how (?:much time|long|many minutes) (?:is |are |do (?:we|i) have )?(?:left|remaining)$|^are we there yet$|^(?:my |our |the )?(?:eta|arrival time)$/.test(n)||
+     /^(?:what s|what is|whats|tell me|give me)(?: (?:the|my|our))* (?:eta|arrival time|estimated arrival|estimated time of arrival|time left|remaining time)$/.test(n)||
+     new RegExp('^(?:when|(?:at )?what time)(?: (?:do|will|are|am|is|would|should))?'+WE+AR+'$').test(n)||
+     /^(?:dans )?combien de temps (?:avant|jusqu a|d ici)(?: (?:l|la|le|notre|mon|d|qu on|que l on))* ?(?:arrivee|arriver|destination|arrive)$|^combien de temps (?:il )?(?:nous |me )?reste(?: t il)?$|^(?:a )?quelle heure (?:est ce qu )?(?:on|j|nous|arrive)(?: (?:arrive|arrivons|t on))?$|^(?:quand (?:est ce qu )?on arrive|on arrive (?:quand|dans combien de temps|a quelle heure)|quelle est l heure d arrivee|heure d arrivee|temps restant)$/.test(n)) return {intent:'route',cmd:'eta'};
+  /* a road alert: "report police", or only what is there ("road closed ahead", "speed camera", "there's a pothole"); one word alone is not enough */
+  const kindOf=t=>{for(const [re,k,sub] of TN.COPILOT_KINDS) if(re.test(t)) return {intent:'report',kind:k,sub:sub||k};return null;};
+  if(/^(?:report|flag|signale[rz]?)\b/.test(n)) return kindOf(n)||{intent:'report',kind:null};
+  if(!ask){const m=/^(?:(?:there s|there is|there are|theres|i see|i can see|we have|watch out|careful|heads up|attention|il y a|je vois) )*(?:(?:a|an|the|some|another|big|huge|un|une|des|de la|du|la|le|l) )*(police|cops?|police car|cop car|pot ?holes?|accident|car accident|crash|car crash|(?:road|street|highway) (?:is )?(?:closed|closure)|closed road|speed (?:camera|trap)s?|photo radar|lane (?:is )?closed|closed lane|black ice|debris|snow ?plow|stalled (?:car|vehicle|truck)|policiers?|nids? de poule|(?:route|rue) (?:est )?fermee|radar photo|verglas|voie fermee|deneigeuse)(?: (?:is|are|here|right here|ahead|up ahead|just ahead|on the road|on my left|on my right|on the left|on the right|on the shoulder|ici|devant|en avant|sur la route))*$/.exec(n);
+    if(m&&n.includes(' ')) return kindOf(n);}
+  /* a stop on the route */
+  const way=TN.Voice.ONWAY.test(raw),b=raw.replace(TN.Voice.ONWAY,'').trim();
+  let m=/^(?:add|make|put|include|insert|find|ajoute[rz]?|mets|fais|faire)\s+(?:me\s+)?(?:a|an|another|un|une|autre)?\s*(?:quick\s+|short\s+)?(?:stop|waypoint|stopover|arr[e\u00ea]t|escale)(?:\s+(?:at|to|in|by|for|\u00e0|a|au|aux|chez|pour)(?:\s+|$)|\s*$)(.*)$/i.exec(b)||
+    /^stop\s+(?:by|at|in\s+at|off\s+at|for)\s+(.+)$/i.exec(b)||/^arr[e\u00ea]te[rz]?(?:[- ](?:toi|nous|vous))?\s+(?:\u00e0|a|au|aux|chez|pour)\s+(.+)$/i.exec(b)||
+    /^add\s+(.+?)\s+to\s+(?:the|my|our)\s+(?:route|trip|way)$/i.exec(b)||
+    (way?/^(?:add|find|get|grab|locate|show|search\s+for|look\s+for|ajoute[rz]?|trouve[rz]?|cherche[rz]?)(?:\s+me|[- ]moi)?\s+(.+)$/i.exec(b):null);
+  if(!m) return null;
+  const q=m[1].replace(/^[\s,:]+|[\s.?!,]+$/g,'').trim();
+  if(TN.Voice.CHARGER.test(C.norm(q))) return {intent:'charger',along:way,stop:true};
+  return {intent:'stop',q:q,along:way};
+};
+/* only a charger, no town or name with it ("the nearest Tesla Supercharger", not "the Supercharger in Brossard") */
+TN.Voice.CHARGER=/^(?:(?:the|a|an|any|next|nearest|closest|nearby|tesla|un|une|le|la|prochaine?) )*(?:super ?charg\w*|charger|charging station|charging stop|borne(?: de recharge)?|recharge)(?: (?:le|la|plus|proche|pres|tesla|station|nearby))*$/;
+/* the voice switched on or off, and kept (the Voice button, Settings and "mute voice" all come here) */
+TN.Voice.prototype.setOn=function(on){if(!TN.settings) return;TN.settings.voice=!!on;
+  try{const st=JSON.parse(localStorage.getItem('tn2_settings')||'{}');st.voice=!!on;localStorage.setItem('tn2_settings',JSON.stringify(st));}catch(e){}
+  if(TN.nav&&TN.nav.muteDraw) TN.nav.muteDraw();};
 TN.voice=new TN.Voice();

@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v43 Dec 26: no Planif-Neige curb (real or simulated) on a highway, bridge, raised or sunken road; v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v45 Dec 26: an alert said out loud drops its pin at once, shared 5 s later unless undone; v43 Dec 26: no Planif-Neige curb (real or simulated) on a highway, bridge, raised or sunken road; v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -419,6 +419,22 @@ TN.Incidents.prototype.sendReport=async function(k,at){
       if(this.api.note) this.api.note('report sent',{kind:k});return sent.offline?'offline':'sent';}
     catch(e){this.toast('Could not send the report right now');if(this.api.note) this.api.note('report failed',{err:String(e.message||e)});return 'failed';}
 };
+/* (v45 Dec 26) an alert said out loud: its pin is on this map at once, where the car is and the way it is heading; the other drivers get it 5 s later,
+   so a misheard word can still be undone. Gives back {id,shared} (shared: a promise of sent / offline / undone / failed) or null without a GPS position */
+TN.Incidents.prototype.dropReport=function(k,label){
+  const c=this.api.getCar&&this.api.getCar();if(!c||c.x==null){this.toast('Waiting for GPS\u2026');return null;}
+  const ll=TN.fromLocal(c.x,c.z),r=this.reports.hold(k,ll[0],ll[1],c.hd||0),fr=TN.LANG==='fr';this.merge();
+  if(this.api.note) this.api.note('report dropped',{kind:k});
+  const shared=new Promise(res=>{const t=document.createElement('div');t.className='hud tn-toast tn-repundo notr';
+    t.style.cssText='left:50%;top:'+(TN.toastTop?TN.toastTop():84)+'px;transform:translateX(-50%);z-index:9;font-size:15px;padding:8px 10px 8px 16px;display:flex;gap:12px;align-items:center;max-width:calc(100vw - 32px);box-sizing:border-box';
+    t.innerHTML='<span>'+(fr?'Signal\u00e9 : ':'Reported: ')+TN.esc(label||TN.ROCCO_TITLE[k]||k)+'</span><button style="font:600 16px system-ui;min-height:44px;padding:8px 18px;border-radius:12px;border:0;background:#2f6fe4;color:#fff">'+(fr?'Annuler':'Undo')+'</button>';
+    document.body.appendChild(t);let done=false;
+    const fin=async undo=>{if(done) return;done=true;t.remove();
+      if(undo){this.reports.drop(r.id);this.merge();if(this.api.note) this.api.note('report cancelled',{kind:k});res('undone');return;}
+      let how='failed';try{how=await this.reports.share(r.id);}catch(e){}this.merge();if(this.api.note) this.api.note('report '+how,{kind:k});res(how);};
+    t.querySelector('button').onclick=ev=>{ev.stopPropagation();fin(true);};setTimeout(()=>fin(false),TN.REPORT_HOLD);});
+  return {id:r.id,shared:shared};
+};
 TN.Incidents.prototype.update=function(car,lng,lat){
   if(TN.settings&&TN.settings.incidents===false){if(this.markers.size) this.clear();return;}
   const now=Date.now();
@@ -523,10 +539,25 @@ TN.Reports.prototype.send=async function(kind,lng,lat,hd){
     this.rows.push(r);const L=this.store();L.rows=this.rows;this.save(L);this.compose();this.lastFetch=0;return {id:id};}
   catch(e){const L=this.store();r.local=true;r.pending=!!(TN.FB&&TN.FB.projectId);L.own.push(r);this.save(L);this.compose();return {id:id,offline:true};}
 };
+/* (v45) a report kept on this device first: shown at once, sent by share (or by flush, if the page was closed before) */
+TN.REPORT_HOLD=5000;
+TN.Reports.prototype.hold=function(kind,lng,lat,hd){
+  const now=Date.now(),r={id:'r'+now.toString(36)+Math.random().toString(36).slice(2,7),kind:kind,lat:lat,lng:lng,hd:Math.round(hd||0),t:now,up:0,down:0,uid:this.myId(),exp:TN.repExp(kind,now,0),local:true,pending:!!(TN.FB&&TN.FB.projectId),hold:now+TN.REPORT_HOLD+15000};
+  const L=this.store();L.own.push(r);this.save(L);this.compose();return r;};
+TN.Reports.prototype.drop=function(id){const L=this.store();L.own=L.own.filter(r=>r.id!==id);this.save(L);this.compose();};
+TN.Reports.prototype.share=async function(id){
+  const r=this.store().own.find(x=>x.id===id);if(!r) return 'failed';let how='offline';
+  try{if(!r.pending) throw new Error('no server');const a=await this.token();this.me=a.uid;r.uid=a.uid;await this.put(a,r);how='sent';}
+  catch(e){if(/^report 40[03]$/.test(e&&e.message)) how='failed';}   /* (refused by the server: asking again would not help) */
+  const L=this.store(),i=L.own.findIndex(x=>x.id===id);
+  if(i>=0){if(how==='sent'){const s=L.own.splice(i,1)[0];delete s.local;delete s.pending;delete s.hold;s.uid=r.uid;this.rows.push(s);L.rows=this.rows;this.lastFetch=0;}
+    else{delete L.own[i].hold;if(how==='failed') L.own[i].pending=false;}
+    this.save(L);}
+  this.compose();return how;};
 /* reports made offline: sent now (the first time the server answers again) */
 TN.Reports.prototype.flush=async function(a){
   const L=this.store(),left=[];let sent=false;
-  for(const r of L.own){if(!r.pending||r.exp<=Date.now()){left.push(r);continue;}
+  for(const r of L.own){if(!r.pending||r.exp<=Date.now()||r.hold>Date.now()){left.push(r);continue;}
     try{await this.put(a,r);sent=true;}catch(e){left.push(r);}}
   if(sent){const M=this.store();M.own=left;this.save(M);}
 };

@@ -108,8 +108,8 @@ TN.Nav.prototype.build=function(){
     (on?'<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>':'<path d="M16 9l5 6M21 9l-5 6" stroke="#e53935" stroke-width="2.4" stroke-linecap="round"/>')+'</svg>';
     /* (Nov 23: on the light panel the white speaker was invisible, leaving only a red X: now drawn in the text colour, with a label) */
     const tr=TN.tr||(x=>x);this.muteBtn.setAttribute('data-lbl',tr(on?'Voice':'Muted'));this.muteBtn.title=tr(on?'Voice':'Muted');};
-  muteDraw();this.muteBtn.onclick=()=>{const on=!(TN.settings&&TN.settings.voice===false);TN.settings.voice=!on;try{const st=JSON.parse(localStorage.getItem('tn2_settings')||'{}');st.voice=!on;localStorage.setItem('tn2_settings',JSON.stringify(st));}catch(e){}
-    if(on&&TN.voice) TN.voice.stop();else if(TN.voice) TN.voice.say('Voice on',true);muteDraw();};this.roadName=el('tn-roadname');
+  this.muteDraw=muteDraw;muteDraw();this.muteBtn.onclick=()=>{const on=!(TN.settings&&TN.settings.voice===false);TN.voice.setOn(!on);
+    if(on) TN.voice.stop();else TN.voice.say('Voice on',true);};this.roadName=el('tn-roadname');
   this.limit=el('tn-limit','','<small class="notr">SPEED<br>LIMIT</small><b></b>');
   const inp=this.input=this.box.querySelector('input'),x=this.box.querySelector('.x');
   let tmr=null;
@@ -341,15 +341,76 @@ TN.Nav.prototype.alongRoute=function(ll){
 /* (Dec 23) a new stop goes into the trip where it lies along the route (Origin -> Stop 1 -> Stop 2 -> Destination), not
    always last; the route, its distance, arrival time and turns are worked out again (at once while driving) */
 TN.Nav.prototype.insertStop=function(it){
-  if(!this.dest||!it||it.lng==null) return;
+  if(!this.dest||!it||it.lng==null) return;const spoken=this.spokenStop;this.spokenStop=null;   /* (said out loud: its own banner with Cancel, see voiceStop) */
   const s={name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat};if(it.charger){s.charger=it.charger;s.chg=it.chg||null;}
   let i=this.stops.length;const a=this.alongRoute([s.lng,s.lat]);
   if(a){i=0;for(const p of this.stops){const b=this.alongRoute([p.lng,p.lat]);if(!b||b.at<=a.at) i++;else break;}}
   this.stops.splice(i,0,s);this.stopPins();
   const fr=TN.LANG==='fr',n=this.stops.length;
-  this.toast((fr?'Arr\u00eat ajout\u00e9 : ':'Stop added: ')+s.name+(n>1?' ('+(fr?'arr\u00eat ':'stop ')+(i+1)+(fr?' sur ':' of ')+n+')':''));
+  if(spoken) this.stopBanner(s,spoken.heard);
+  else this.toast((fr?'Arr\u00eat ajout\u00e9 : ':'Stop added: ')+s.name+(n>1?' ('+(fr?'arr\u00eat ':'stop ')+(i+1)+(fr?' sur ':' of ')+n+')':''));
   this.note('stop added',{name:s.name,at:i+1,of:n,charger:!!s.charger,km:a?+(a.at/1000).toFixed(1):null});
-  this.plan(this.active);
+  this.plan(this.active);return s;
+};
+/* ---------- (v188 Dec 26) stops asked for out loud ---------- */
+/* what a few words for a kind of place stand for in the places file (its categories); anything else is matched by name */
+TN.STOP_CATS=[[/^(?:coffees?|coffee shops?|cafes?|some coffee|un cafe)$/,/^(?:coffee_shop|cafe)$/,'coffee'],
+  [/^(?:gas|gas stations?|fuel|petrol|essence|station service|stations service)$/,/^(?:gas_station|fueling_station)$/,'gas station'],
+  [/^(?:food|restaurants?|something to eat|lunch|dinner|resto|bouffe|manger)$/,/restaurant$|^(?:diner|sandwich_shop)$/,'restaurant'],
+  [/^(?:fast food|restauration rapide)$/,/^(?:fast_food_restaurant|burger_restaurant)$/,'fast food'],
+  [/^(?:grocer(?:y|ies)|grocery stores?|supermarkets?|epiceries?)$/,/^(?:grocery_store|supermarket)$/,'grocery store'],
+  [/^(?:pharmac(?:y|ies)|drug ?stores?|pharmacies?)$/,/^(?:pharmacy|drugstore)$/,'pharmacy'],
+  [/^(?:convenience stores?|depanneurs?)$/,/^convenience_store$/,'convenience store'],
+  [/^(?:atms?|cash|bank machine|guichet)$/,/^atm$/,'atm'],[/^(?:banks?|banques?)$/,/^bank(?:_or_credit_union)?$/,'bank'],
+  [/^(?:hotels?)$/,/^hotel$/,'hotel'],[/^(?:baker(?:y|ies)|boulangeries?)$/,/^bakery$/,'bakery'],[/^(?:car wash(?:es)?|lave auto)$/,/^car_wash$/,'car wash'],[/^pizza$/,/^pizza_restaurant$/,'pizza']];
+/* the next place like that along the route still ahead: {name,sub,lng,lat,at,off,ahead}, or null. Ahead by at least 300 m, within 1.5 km of the route
+   (3 km on a trip of 40 km and more); a metre off the route counts as four along it. The Quebec places file first, then Mapbox's search around
+   up to three points of the route ahead */
+TN.Nav.prototype.findAlong=async function(q){
+  const rt=this.curRt,C=rt&&rt.geometry&&rt.geometry.coordinates,P=TN.Copilot;if(!this.route||!C||C.length<2) return null;
+  const me=this.active?this.alongRoute(this.here()):{at:0},end=this.alongRoute(C[C.length-1]);if(!me||!end) return null;const from=me.at,L=end.L,W=L>40000?3000:1500;
+  const s=P.nearQ(q).q||String(q).trim(),nq=P.norm(s);if(!nq) return null;const cat=TN.STOP_CATS.find(c=>c[0].test(nq)),taken=this.stops.concat([this.dest]);
+  const best=list=>{let b=null;for(const r of list){const a=this.alongRoute([r.lng,r.lat]);if(!a||a.off>W||a.at<from+300) continue;
+      if(taken.some(t=>TN.distLL([t.lng,t.lat],[r.lng,r.lat])<60)) continue;
+      const cost=a.at-from+a.off*4;if(!b||cost<b.cost) b=Object.assign({},r,{at:a.at,off:a.off,ahead:a.at-from,cost:cost});}return b;};
+  /* the route ahead, a point every 500 m, and the squares of the places file around it */
+  const cum=this.alCum,pts=[];let nx=from;for(let i=0;i<C.length-1;i++){while(nx<=cum[i+1]&&nx<=L){const u=(nx-cum[i])/((cum[i+1]-cum[i])||1);if(u>=0) pts.push([C[i][0]+(C[i+1][0]-C[i][0])*u,C[i][1]+(C[i+1][1]-C[i][1])*u]);nx+=500;}}
+  if(!pts.length) pts.push(C[C.length-1]);
+  const Nm=TN.names;if(Nm&&!Nm.qcRaw&&Nm.loadQc) try{Nm.loadQc();}catch(e){}
+  for(let i=0;i<30&&Nm&&!Nm.qcRaw&&Nm.qcS==='loading';i++) await new Promise(r=>setTimeout(r,100));
+  if(Nm&&Nm.qcRaw&&TN.Names){const G=TN.Names.GRID,seen=new Set(),same=[],named=[],like=[],ws=nq.split(' '),part=/\b(?:food court|pharmac\w*|gas|gas station|essence|tire|optical|photo|auto|atm|car wash|liquor)\b/;   /* (a counter inside a store is not the store) */
+    for(const p of pts){const dy=W/111320,dx=dy/Math.cos(p[1]*Math.PI/180);
+      for(let x=Math.floor((p[0]-dx)/G);x<=Math.floor((p[0]+dx)/G);x++) for(let y=Math.floor((p[1]-dy)/G);y<=Math.floor((p[1]+dy)/G);y++){const k=x+'_'+y;if(seen.has(k)) continue;seen.add(k);
+        for(const r of Nm.qcRaw.get(k)||[]){const hit=cat?cat[1].test(r[1]||''):false;if(cat&&!hit) continue;if(r[5]==null) P.prepRow(r);
+          const o={name:r[0],sub:String(r[1]||'').replace(/_/g,' '),lng:r[3],lat:r[4]};
+          if(cat||r[6]===nq) same.push(o);else if((r[7]===nq||r[6].startsWith(nq+' '))&&(!part.test(r[6])||part.test(nq))) named.push(o);else if(ws.every(w=>(' '+r[6]+' '+r[7]+' ').includes(' '+w+' '))) like.push(o);}}}
+    const b=best(same.concat(named))||best(like);if(b) return b;}
+  const at=[0,0.33,0.66].map(f=>pts[Math.min(pts.length-1,Math.round(f*pts.length))]).filter((p,i,A)=>!i||TN.distLL(p,A[i-1])>2000);
+  const web=(await Promise.all(at.map(p=>P.mbxNear(cat?cat[2]:s,p)))).flat(),ws=nq.split(' ').filter(w=>w.length>2);
+  return best(cat?web:web.filter(r=>{const t=' '+P.norm(r.name);return ws.some(w=>t.includes(' '+w));}));   /* (named like what was said; a place that only has to do with it: the usual search) */
+};
+/* put it in the trip, said out loud: "Added stop: [name]" with Cancel for 3 s */
+TN.Nav.prototype.voiceStop=function(it,heard){this.spokenStop={heard:heard||''};return this.insertStop(it);};
+TN.STOPBAN_MS=3000;
+TN.Nav.prototype.stopBanner=function(s,heard){
+  const fr=TN.LANG==='fr',old=this.stopBan;if(old) old();
+  const st=TN.copilot;if(st&&st.autoCss) st.autoCss();if(st&&st.hidePill) st.hidePill();
+  const el=document.createElement('div');el.id='tn-stopban';el.className='tn-autogo notr';el.setAttribute('role','status');
+  el.innerHTML=(heard?'<div class="hq">'+(fr?'Entendu : ':'Heard: ')+'<b>\u201c'+TN.esc(heard)+'\u201d</b></div>':'')+
+    '<div class="rw"><div class="tx">'+(fr?'Arr\u00eat ajout\u00e9 : ':'Added stop: ')+'<b>'+TN.esc(s.name)+'</b></div><button type="button" class="cx">'+(fr?'Annuler':'Cancel')+'</button></div><div class="br"><i></i></div>';
+  el.style.top=(TN.toastTop?TN.toastTop():84)+'px';document.body.appendChild(el);
+  el.querySelector('.br i').animate([{transform:'scaleX(1)'},{transform:'scaleX(0)'}],{duration:TN.STOPBAN_MS,easing:'linear',fill:'forwards'});
+  const off=()=>{clearTimeout(tm);el.remove();if(this.stopBan===off) this.stopBan=null;},tm=setTimeout(off,TN.STOPBAN_MS);this.stopBan=off;
+  el.querySelector('.cx').onclick=ev=>{ev.stopPropagation();off();if(this.removeStop(s)){if(TN.voice) TN.voice.say(fr?'Arr\u00eat annul\u00e9.':'Stop cancelled.',true);}};
+};
+TN.Nav.prototype.removeStop=function(s){
+  const i=this.stops.indexOf(s);if(i<0) return false;
+  this.stops.splice(i,1);this.stopPins();this.note('stop removed',{name:s.name});this.plan(this.active);return true;
+};
+/* "how long until arrival": seconds, metres and the clock time left, or null without a route */
+TN.Nav.prototype.arrival=function(){
+  const R=this.route;if(!R) return null;const run=this.active&&this.remainS>0&&this.remOf===R,s=run?this.remainS:R.dur,m=run?this.leftM:R.L;
+  return {s:s,m:m,at:new Date(Date.now()+s*1000)};
 };
 /* (Dec 23) long trips (over 180 km): Rocco suggests a charging stop near the middle of the route. The best Tesla Supercharger
    (or a Circuit electrique fast charger) within 8 km of the route, between a quarter and three quarters of the way: the
@@ -713,9 +774,10 @@ TN.Nav.prototype.plan=async function(reroute){
   const car=this.api.getCar&&this.api.getCar(),from=this.planFrom&&!this.active&&!(car&&car.x!=null)?this.planFrom:this.here(),to=TN.routeTo(this.dest);
   if(!reroute){this.ov.style.display='flex';this.ov.innerHTML='<div>Calculating the route\u2026</div>';}
   /* a new route (not a reroute, no stops): ask for the other good ways too, so Rocco can compare them */
+  const my=this.planN=(this.planN||0)+1;   /* (v188: only the newest request counts: a stop cancelled, or the trip ended, while the route was on its way) */
   this.alts=null;this.wantAlts=!reroute&&!(this.stops&&this.stops.length);if(!reroute){this.altSaid=false;this.usualDone=false;}
   try{
-    const rt=await this.fetchRoute(from,to);this.wantAlts=false;
+    const rt=await this.fetchRoute(from,to);if(my!==this.planN) return;this.wantAlts=false;
     if(this.alts&&this.alts.length>1&&rt.adjusted) this.alts=null;   /* (the route's end was corrected: compare nothing) */
     this.setRoute(rt);this.curRt=rt;this.viaPlace=!!rt.viaPlace;this.viaParking=!!rt.viaParking;this.jam=null;this.jamSaid=null;this.jamEndS=null;this.fasterAt=Date.now();
     try{this.wxFetch(rt);}catch(e){}
@@ -727,7 +789,7 @@ TN.Nav.prototype.plan=async function(reroute){
     if(!reroute){this.overview();
       /* (Dec 22) Navigate on a dropped pin: turn-by-turn starts as soon as the route is in */
       if(this.goNext){this.goNext=false;this.go();}}
-  }catch(e){if(!reroute) this.goNext=false;
+  }catch(e){if(my!==this.planN) return;if(!reroute) this.goNext=false;
     this.note('route failed',{reroute:!!reroute,err:String(e&&e.message||e)},true);
     if(!reroute){this.ov.innerHTML='<div>Could not find a route</div><button class="cancel">Close</button>';this.ov.querySelector('.cancel').onclick=()=>{this.ov.style.display='none';};}
   }
@@ -1986,6 +2048,7 @@ TN.Nav.prototype.routeDist=function(x,z){
   return Math.sqrt(m);
 };
 TN.Nav.prototype.end=function(why){
+  this.planN=(this.planN||0)+1;if(this.stopBan) this.stopBan();
   if(why==='arrived') TN.arrivedAt=Date.now();
   try{if(TN.snow) TN.snow.endTrip(why);}catch(e){}   /* (the parking rules show right after arriving) */
   TN.navActive=false;TN.routeNear=null;TN.blink=0;try{if(TN.rrCard) TN.rrCard(0);}catch(e){}this.blk=null;try{this.wx=null;this.wxSaid={};this.wxChip(null);this.bar.classList.remove('slim');}catch(e){}try{this.clearAlts();}catch(e){}this.alts=null;
@@ -2544,7 +2607,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
      pb.style.background='linear-gradient(90deg,'+stops.join(',')+')';}}
   /* speed limit here: from the route, otherwise from the road the car is on */
   {const lim=TN.limitFor?TN.limitFor(c.w,c.x,c.z,R.lim&&R.lim[bi],this.api.net):((R.lim&&R.lim[bi])||(c.w&&c.w.lim)||null);this.showLimit(lim,(G&&G.v!=null?G.v:(c.v||0))*3.6);}
-  const remain=R.dur*(left/Math.max(1,R.L)),arr=new Date(Date.now()+remain*1000);this.remainS=remain;this.leftM=left;
+  const remain=R.dur*(left/Math.max(1,R.L)),arr=new Date(Date.now()+remain*1000);this.remainS=remain;this.leftM=left;this.remOf=R;
   {const e=this.bar.querySelector('.eta'),h='<b>'+arr.toTimeString().slice(0,5)+'</b>'+Math.max(1,Math.round(remain/60))+' min \u00b7 '+fmtDist(left);if(e.innerHTML!==h) e.innerHTML=h;}
   /* the destination (and stops) as a button: tap it to see and change the trip */
   {const db=this.bar.querySelector('.dst'),n=this.stops.length;
