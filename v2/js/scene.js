@@ -1,4 +1,4 @@
-/* TessyNav v2 — scene.js (v125 Dec 26: railway tracks, distance haze, clear blue shadows of a natural length on snow, woods under snow; v121 Dec 24: every car file turned nose first (TN.carYaw); v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
+/* TessyNav v2 — scene.js (v126 Dec 26: haze in more, softer rings that also reaches low houses at driving height, plain charcoal roads carry on past the detailed areas, warmer sunset; v125 Dec 26: railway tracks, distance haze, clear blue shadows of a natural length on snow, woods under snow; v121 Dec 24: every car file turned nose first (TN.carYaw); v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
    The map (OpenFreeMap) for ground, water, parks and buildings; our own 3D layer for roads, bridges and the car.
    Road areas are built once and kept (one area at a time so nothing freezes); areas far behind are deleted.
    Roads have no lighting to compute: their colors are baked in, with a gentle darkening at night. */
@@ -128,23 +128,53 @@ TN.Scene.prototype.sunShadow=function(){
   U.shMap.value=L.shadow.map?L.shadow.map.texture:null;U.shK.value=L.shadow.map?Math.min(1,str):0;
   if(cp){cp.visible=U.shK.value>0;const g=Math.min(1,this.snowG||0);cp.material.opacity=(0.35-0.13*g)*U.shK.value;cp.material.color.setRGB(0.013+0.05*g,0.022+0.13*g,0.044+0.42*g);}   /* (a clear blue on snow) */
 };
-/* (v125 Dec 26) distance haze: five see-through rings of air around the camera, tested against the depth of everything drawn (ours and the map's
+/* (v126 Dec 26) nine finer rings instead of five, thin at about 900 m from the camera and close to the horizon's own colour from about 2200 m (further out when
+   the map is zoomed out), so far buildings and highways melt into the sky by day, at sunset and at night, with no visible band.
+   (v125 Dec 26) distance haze: see-through rings of air around the camera, tested against the depth of everything drawn (ours and the map's
    own far buildings), so whatever stands behind a ring takes a little of the horizon's colour: the city softens step by step with distance and new
    areas fade in from the haze instead of popping up, while anything nearer, a tower included, stays clear. Closer in fog and rain. */
 TN.Scene.prototype.hazeTick=function(scene){
   const map=this.map,Z=this.hazeR||(this.hazeR={g:null});
   if(!Z.g){const g=new THREE.CylinderGeometry(1,1,1,40,1,true);g.translate(0,0.5,0);
-    Z.u={col:{value:new THREE.Color('#c6daec')},a:{value:0.1},h0:{value:0.6}};
+    Z.u={col:{value:new THREE.Color('#c6daec')},a:{value:0.1},h0:{value:0.6},g0:{value:0.3}};
     const m=new THREE.ShaderMaterial({uniforms:Z.u,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,
       vertexShader:'varying float vH;void main(){vH=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-      fragmentShader:'uniform vec3 col;uniform float a;uniform float h0;varying float vH;void main(){gl_FragColor=vec4(col,a*smoothstep(0.0,0.3,vH)*(1.0-smoothstep(h0,1.0,vH)));}'});
-    Z.g=new THREE.Group();Z.g.renderOrder=50;for(let i=0;i<5;i++){const o=new THREE.Mesh(g,m);o.frustumCulled=false;o.renderOrder=50+(5-i)*0.1;Z.g.add(o);}scene.add(Z.g);}
+      fragmentShader:'uniform vec3 col;uniform float a;uniform float h0;uniform float g0;varying float vH;void main(){gl_FragColor=vec4(col,a*smoothstep(0.0,g0,vH)*(1.0-smoothstep(h0,1.0,vH)));}'});
+    Z.g=new THREE.Group();Z.g.renderOrder=50;for(let i=0;i<9;i++){const mi=m.clone();mi.uniforms={col:Z.u.col,h0:Z.u.h0,g0:Z.u.g0,a:{value:0.1}};const o=new THREE.Mesh(g,mi);o.frustumCulled=false;o.renderOrder=50+(9-i)*0.1;Z.g.add(o);}scene.add(Z.g);}
   const pitch=map.getPitch(),on=pitch>35&&!TN.MBXMODE&&!this.introActive&&!(TN.settings&&TN.settings.haze===false);Z.g.visible=on;if(!on) return;
   /* the camera: h metres up, looking at a point bk metres ahead */
   const q=TN.CUTU.cutCam.value,x=q.x,z=q.z,h=Math.max(2,q.y),bk=h*Math.tan(Math.min(pitch,75)*Math.PI/180),D=h/Math.cos(Math.min(pitch,75)*Math.PI/180),W=this.weather||{},fg=Math.min(1,(W.fog||0)+(W.rain||0)*0.3+(W.snow||0)*0.25);
-  const R0=Math.max(1100,(bk+D*0.55)*1.25)*(1-0.6*fg),hh=h+260;
-  for(let i=0;i<5;i++){const r=R0*Math.pow(1.38,i);Z.g.children[i].scale.set(r,hh+r*0.05,r);}
-  Z.g.position.set(x,-2,z);Z.u.a.value=0.13+0.12*fg;Z.u.h0.value=Math.min(0.75,(h+20)/(hh+60));if(this.hazeCol) Z.u.col.value.copy(this.hazeCol);
+  const R0=Math.max(900,(bk+D*0.55)*1.2)*(1-0.6*fg),hh=h+260;
+  for(let i=0;i<9;i++){const r=R0*Math.pow(1.135,i),o=Z.g.children[i];o.scale.set(r,hh+r*0.05,r);o.material.uniforms.a.value=Math.min(0.5,(0.045+0.026*i)*(1+0.9*fg));}
+  Z.u.g0.value=Math.max(8,Math.min(0.3*hh,h*0.35))/hh;   /* (thin at its foot so no line shows on the ground; only 8 m or so at driving height, so low houses far away soften too) */
+  Z.g.position.set(x,-2,z);Z.u.h0.value=Math.min(0.75,(h+20)/(hh+60));if(this.hazeCol) Z.u.col.value.copy(this.hazeCol);
+};
+/* ---------- far roads (v126 Dec 26) ----------
+   The detailed road areas reach about 1 km. Past them, every loaded street and highway carries on as a plain charcoal ribbon at its own height, so
+   roads run on into the haze instead of ending in the snow. It is one mesh of all the loaded roads (no service roads, parking aisles or tunnels), made
+   a few milliseconds per frame once the road data has been quiet for a second; where the detailed areas are all in place it is not drawn. */
+TN.Scene.prototype.farRoads=function(cx,cy){
+  if(TN.MBXMODE||!this.three) return;const net=this.net,now=performance.now(),F=this.far||(this.far={ver:-1,h:-1,t:0,seen:'',job:null,mesh:null,box:{value:new THREE.Vector4(1,1,-1,-1)}});
+  /* the square of detailed areas, once all 25 are there (a little smaller, so the two overlap at the edge) */
+  const bk=cx+','+cy+','+(this.surfaceEpoch||0);
+  if(bk!==F.bk){F.bk=bk;const full=(x,y)=>{for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++) if(!this.cells.has((x+i)+','+(y+j))) return false;return true;},all=full(cx,cy);
+    if(all){const a=TN.toLocal((cx-2)*TN.CELL,(cy+3)*TN.CELL),b=TN.toLocal((cx+3)*TN.CELL,(cy-2)*TN.CELL);F.box.value.set(a[0]+8,a[1]+8,b[0]-8,b[1]-8);F.at=[cx,cy];}else if(!F.at||!full(F.at[0],F.at[1])){F.at=null;F.box.value.set(1,1,-1,-1);}   /* (while the next row loads, the last full square still holds) */}
+  const seen=net.ver+'|'+(net.hVer||0);if(seen!==F.seen){F.seen=seen;F.t=now;F.job=null;}
+  if(!F.job){if(F.done===seen||now-F.t<1000||net.job||!net.ways.size) return;F.job={it:net.ways.values(),p:[],i:[],n:0};}
+  const J=F.job,bud=Math.min(2,TN.workLeft?TN.workLeft():2);if(bud<0.5) return;const t0=performance.now();let r;
+  while(!(r=J.it.next()).done){const w=r.value;
+    if(w.tun||w.pa||w.dw||w.rem||w.cls==='service'||!w.pts||w.pts.length<2) continue;
+    const P=w.pts,N=TN.normals(P),hw=TN.width(w)/2;
+    for(let k=0;k<P.length;k++){const y=(w.hs?w.hs[k]:(w.br?w.H:0))-0.05;J.p.push(P[k][0]+N[k][0]*hw,y,P[k][1]+N[k][1]*hw,P[k][0]-N[k][0]*hw,y,P[k][1]-N[k][1]*hw);
+      if(k){const a=J.n+k*2;J.i.push(a-2,a-1,a,a-1,a+1,a);}}
+    J.n+=P.length*2;if(performance.now()-t0>bud) return;}
+  F.job=null;F.done=seen;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(J.p),3));g.setIndex(new THREE.BufferAttribute(new Uint32Array(J.i),1));
+  if(!this.mats.far){const c=TN.C.road.map(v=>v*0.82),m=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
+    m.onBeforeCompile=sh=>{sh.uniforms.farBox=F.box;sh.vertexShader='varying vec2 vF;\n'+sh.vertexShader.replace('#include <project_vertex>','#include <project_vertex>\n  vF=(modelMatrix*vec4(transformed,1.0)).xz;');
+      sh.fragmentShader='uniform vec4 farBox;varying vec2 vF;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n  if(vF.x>farBox.x&&vF.y>farBox.y&&vF.x<farBox.z&&vF.y<farBox.w) discard;\n  diffuseColor.rgb*=vec3('+c.map(v=>v.toFixed(5)).join(',')+');');};
+    m.customProgramCacheKey=()=>'far1';this.tintMat('far',m);this.mats.far=m;}
+  const o=new THREE.Mesh(g,this.mats.far);o.frustumCulled=false;o.renderOrder=0.6;o.name='far roads';
+  if(F.mesh){this.three.scene.remove(F.mesh);F.mesh.geometry.dispose();}F.mesh=o;this.three.scene.add(o);
 };
 /* ---------- road areas ---------- */
 TN.Scene.prototype.mat=function(k){
@@ -179,7 +209,7 @@ TN.Scene.prototype.mat=function(k){
   if(k==='mark') this.beamPatch(m);   /* lane markings light up in the headlights */
   TN.cutPatch(m,{high:true});   /* a bridge or overpass right above the car is cut away so the car stays visible */
   if(k==='road'||k==='curb') TN.texPatch(m,k);   /* slightly darker asphalt with soft patches and fine grain; sidewalks get concrete slabs; markings stay crisp */
-  if(TN.snowPatch&&(k==='road'||k==='curb')) TN.snowPatch(m,k==='road'?0.22:0.85);   /* (Dec 22: roads stay a clean charcoal under snow, so the white curbs, yellow lines and names stand out) */
+  if(TN.snowPatch&&(k==='road'||k==='curb')) TN.snowPatch(m,k==='road'?0.05:0.85);   /* (Dec 22: roads stay a clean charcoal under snow, so the white curbs, yellow lines and names stand out) */
   if(k==='road'||k==='mark') TN.wetPatch(m);   /* (rain: the road shines) */   /* (snow on the ground: sidewalks white, roads lighter) */
   this.tintMat(k,m);this.mats[k]=m;return m;
 };
@@ -344,6 +374,7 @@ TN.Scene.prototype.update=function(lng,lat){
     else for(const [k,e] of this.cells){const [x,y]=k.split(',').map(Number);
       if(ch.some(c=>{const [a,b]=c.split('_').map(Number);return x>=a*P-1&&x<=a*P+P&&y>=b*P-1&&y<=b*P+P;})) e.old=true;}
   }
+  try{this.farRoads(cx,cy);}catch(e){if(!this.farErr){this.farErr=1;console.warn('far roads',e);}}
   for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number);if(Math.abs(x-cx)>3||Math.abs(y-cy)>3) this.freeCell(k);}
   /* pools of light under the street lamps: only at night, and only in the areas next to the car (farther away they're
      tiny dots that still cost drawing time; during the day they're invisible but were still drawn) */
@@ -1596,7 +1627,7 @@ TN.Scene.prototype.sunTick=function(force){
   if(this.hemiLight) this.hemiLight.intensity+=(K.H-this.hemiLight.intensity)*k;
   if(TN.SUNU){if(!TN.SUNU.sunCol) TN.SUNU.sunCol={value:new THREE.Vector3(1,1,1)};
     /* (v120 Dec 24: by day the sunlit walls are a touch warm even at noon, against the cooler shaded side: the daylight look of the HUD combo) */
-    const w=TN.SUNU.sunCol.value,wd=Math.max(0,1-2*(this.night||0)),t=[1.0,1.0-0.035*wd-0.13*K.gk,1.0-0.09*wd-0.30*K.gk];w.x+=(t[0]-w.x)*k;w.y+=(t[1]-w.y)*k;w.z+=(t[2]-w.z)*k;}
+    const w=TN.SUNU.sunCol.value,wd=Math.max(0,1-2*(this.night||0)),t=[1.0+0.03*wd,1.0-0.03*wd-0.13*K.gk,1.0-0.12*wd-0.28*K.gk];w.x+=(t[0]-w.x)*k;w.y+=(t[1]-w.y)*k;w.z+=(t[2]-w.z)*k;}
 };
 TN.Scene.prototype.reapplyNight=function(){if(this.wxNt!=null) this.applyNight(this.wxNt);};
 TN.Scene.prototype.applyNight=function(nt){
@@ -1612,12 +1643,12 @@ TN.Scene.prototype.applyNight=function(nt){
     let hor=TN.mix(TN.mix('#b9d3ee','#c3c9cf',cl),SN?TN.mix('#33396a','#363a50',cl):TN.mix('#2a3a5c','#232a33',cl),nt);   /* (soft night: the violet glow of the city lights on the horizon) */   /* (a light blue haze, not near-white) */
     /* sunrise and sunset: warm orange at the horizon and a violet-blue sky, when the sun is low (less with clouds) */
     const sp=this.sunNow(),gold=sp?Math.max(0,1-Math.abs(sp.el-2)/8)*(1-0.8*cl):0;this.gold=gold;
-    if(gold>0.02){sky=TN.mix(sky,'#56609a',gold*0.7);hor=TN.mix(hor,'#ffb07a',gold*0.85);}
+    if(gold>0.02){sky=TN.mix(sky,'#5a679f',gold*0.75);hor=TN.mix(hor,'#ffb280',Math.min(1,gold*1.25)*0.9);}
     /* the light follows the real sun: direction, warmth at sunrise and sunset, softer under clouds */
     try{this.sunTick(true);}catch(e){}   /* (Dec 22: the sun's direction, warmth and strength, see sunTick) */
     let fogc=TN.mix(TN.mix('#c6daec','#c9cdd1',cl),SN?TN.mix('#2e3358','#30344a',cl):TN.mix('#1c2638','#20252c',cl),nt);   /* (clear day: close to the horizon blue, so the map's edge and what's under it match) */
-    if(gold>0.02) fogc=TN.mix(fogc,hor,gold*0.6);
-    {const q=TN.hex(TN.mix(fogc,hor,0.35));(this.hazeCol=this.hazeCol||new THREE.Color()).setRGB(q[0],q[1],q[2]);}   /* (the distance haze: hazeTick) */   /* (the haze warms up with the sunset too) */
+    if(gold>0.02) fogc=TN.mix(fogc,hor,Math.min(1,gold*1.25)*0.75);
+    {const q=TN.hex(TN.mix(fogc,hor,0.6));(this.hazeCol=this.hazeCol||new THREE.Color()).setRGB(q[0],q[1],q[2]);}   /* (the distance haze: hazeTick) */   /* (the haze warms up with the sunset too) */
     /* behind the map: where the map stops drawing (past its horizon, which sits higher than the 3D scene's when the
        camera looks far ahead) the page itself shows. It was one pale colour, a hard-edged white band under the blue
        sky; now it continues the sky: the horizon blue, fading to the haze near the ground */
@@ -1660,7 +1691,7 @@ TN.farPattern=function(night){
 /* (Dec 21) the plain buildings' roof lid: the detailed buildings' flat roof colour (snow-white in winter, light grey otherwise), darkened like the walls at night */
 TN.farRoofColor=function(nt){
   let w=false;try{w=!!(TN.winterNow&&TN.winterNow());}catch(e){}
-  return TN.mix(w?'#f4f6fa':'#e2e6ec',TN.NIGHTFAR||'#4e5463',(nt||0)*0.75);
+  return TN.mix(w?'#e6ecf5':'#6a717c',TN.NIGHTFAR||'#4e5463',(nt||0)*0.75);
 };
 TN.mix=function(a,b,t){
   const pa=[1,3,5].map(i=>parseInt(a.substr(i,2),16)),pb=[1,3,5].map(i=>parseInt(b.substr(i,2),16));

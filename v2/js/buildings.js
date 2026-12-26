@@ -1,4 +1,4 @@
-/* TessyNav v2 — buildings.js (v72 Dec 26: snow on every roof with the real snow cover, flat roofs in Montreal's plex districts, no more stripes on flat roofs in winter; v71 Dec 23: progressive skyline, the map's plain buildings at once, each detailed area dithering in over them, plain copies hidden the moment it is in; v38 Dec 19: textured walls and roofs, sloped roofs on more houses, rooftop penthouses; v36 Nov 25: fix, buildings were not drawn at all in v35)
+/* TessyNav v2 — buildings.js (v74 Dec 26: warm sunny sides and cool shaded sides, flat roofs follow the live snow, dark slate when dry; v72 Dec 26: snow on every roof with the real snow cover, flat roofs in Montreal's plex districts, no more stripes on flat roofs in winter; v71 Dec 23: progressive skyline, the map's plain buildings at once, each detailed area dithering in over them, plain copies hidden the moment it is in; v38 Dec 19: textured walls and roofs, sloped roofs on more houses, rooftop penthouses; v36 Nov 25: fix, buildings were not drawn at all in v35)
    Detailed buildings around the car (about 1.1 km each way; steps back to 600 m if the screen gets slow), on top of the map's
    plain buildings further away. A building cut in pieces by the map tiles is styled as the whole building:
    - houses and small buildings get a pitched (hip) roof; larger buildings a flat roof with a low parapet
@@ -154,7 +154,11 @@ TN.Buildings.prototype.material=function(){
       '  vec3 wN=normalize(mat3(modelMatrix)*normal);vShC=shMat*vec4(vCutW+wN*max(mix(1.7,0.35,smoothstep(0.15,0.75,abs(dot(wN,sunDir)))),1.7*step(0.5,normal.y)),1.0);vShG=max(step(0.5,normal.y),smoothstep(0.05,0.4,abs(dot(wN,sunDir))));',   /* (v72: 1.7 m on roofs: at a low winter sun a flat roof shaded itself in diagonal stripes; the same on a wall the sun only grazes, which showed a sawtooth pattern) */
       '  vec3 n=normalize(normal);vShade=0.80+0.20*abs(n.x)+0.10*max(n.y,0.0);',
       /* sun-lit walls: up to 22% brighter facing the sun, at most 16% darker facing away */
-      '  float ds=dot(normalize(mat3(modelMatrix)*normal),sunDir);vShade*=1.0+sunK*(ds>0.0?0.22*ds:-0.12*min(1.0,0.4-ds));vSunC=mix(vec3(1.0),sunCol,clamp(ds*1.6,0.0,1.0)*min(1.0,sunK*2.0)*(1.0-max(n.y,0.0)));',
+      '  float ds=dot(normalize(mat3(modelMatrix)*normal),sunDir);vShade*=1.0+sunK*(ds>0.0?0.24*ds:-0.20*min(1.0,0.4-ds));vSunC=mix(vec3(1.0),sunCol,clamp(ds*1.6,0.0,1.0)*min(1.0,sunK*2.0)*(1.0-max(n.y,0.0)));',
+      /* (v74 Dec 26) light from the whole sky as well: a wall away from the sun is lit by the blue sky (a little cooler and deeper), and when the sun is hidden
+         the south and west sides still take a touch more light, and a little warmth, than the north and east ones, so every block keeps its shape */
+      '  float wl=1.0-abs(n.y);vSunC*=mix(vec3(1.0),vec3(0.92,0.965,1.05),clamp(-ds*1.5,0.0,1.0)*min(1.0,sunK*2.0)*wl);',
+      '  float fk=dot(normalize(mat3(modelMatrix)*normal),vec3(-0.66,0.0,0.75))*(1.0-min(1.0,sunK*1.6))*wl;vShade*=1.0+0.09*fk;vSunC*=vec3(1.0)+vec3(0.025,0.0,-0.035)*fk;',
       '  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}'].join('\n'),
     fragmentShader:[
       (TN.CUTGLSL||'varying vec3 vCutW;float tnCutK(){return 0.0;}'),
@@ -214,11 +218,11 @@ TN.Buildings.prototype.material=function(){
       '        rc*=1.0-fd*0.30*gap-fd*0.08*fy;',
       '        rc*=0.94+0.12*hh(floor(vP.xz/4.0));',
       /* (v72) snow on a sloped roof: a soft off-white blanket, a little shingle showing near the ridge courses close up, each slope keeping its own light */
-      '        {float sl=0.80+0.20*clamp(dot(nn,normalize(vec3(-0.35,0.85,-0.40))),0.0,1.0);vec3 sw=vec3(0.86,0.875,0.90)*sl*(1.0-0.62*night);sw=mix(sw,sw*vec3(0.86,0.9,1.25)+vec3(0.03,0.03,0.07),night*softN);',
+      '        {float sl=0.80+0.20*clamp(dot(nn,normalize(vec3(-0.35,0.85,-0.40))),0.0,1.0);vec3 sw=vec3(0.86,0.875,0.90)*sl*(1.0-0.62*night);sw=mix(sw,sw*vec3(0.88,0.92,1.12)+vec3(0.025,0.028,0.045),night*softN);',
       '        float cv=0.94-0.16*lod*smoothstep(0.62,0.95,hh(vec2(sid,row)));rc=mix(rc,sw,clamp(snowR,0.0,1.0)*cv);}',
       '      }else{',
       /* flat roof: smooth and solid (Dec 21: no patches, gravel or seams, they made a checkerboard) */
-      '        rc=vCol*(1.0-0.62*night);rc=mix(rc,rc*vec3(0.86,0.9,1.25)+vec3(0.03,0.03,0.07),night*softN);',
+      '        rc=mix(vCol,vec3(0.84,0.875,0.925),clamp(snowR,0.0,1.0)*0.72)*(1.0-0.62*night);rc=mix(rc,rc*vec3(0.88,0.92,1.12)+vec3(0.025,0.028,0.045),night*softN);',
       '      }',
       '    }else{',
       /* the sides of a parapet, a rooftop penthouse or a shed: concrete with horizontal louvre slats and panel joints */
@@ -939,10 +943,10 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
       G.i.push(i0,i2,i1);
     }
   }else{
-    /* flat roof a little above the walls, with a low parapet. (Dec 22) Layered: the deck a light slate (#D6DFEC in winter, under thin snow), sitting
+    /* flat roof a little above the walls, with a low parapet. (Dec 22) Layered: the deck a light slate (#D6DFEC in winter, under thin snow; v74: dark slate, #59616D, without snow, like the roads), sitting
        0.45-0.95 m down inside a crisp parapet whose cap is a bright snow-white rim (#F5F8FC), so every flat roof reads as a framed, recessed deck */
     const wint=TN.winterNow();
-    const rc=TN.hex(M&&M.rc>=0?TN.rgbHex(M.rc):(wint?'#D6DFEC':'#CDD3DB')),rim=TN.hex(wint?'#F5F8FC':'#E6E9EE');
+    const rc=TN.hex(M&&M.rc>=0?TN.mix(TN.rgbHex(M.rc),wint?'#D6DFEC':'#59616D',0.5):(wint?'#D6DFEC':'#59616D')),rim=TN.hex(wint?'#F5F8FC':'#E6E9EE');
     let tri=[];
     try{tri=THREE.ShapeUtils.triangulateShape(out.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri=[];}
     const base=G.cnt;for(const p of out) V(p[0],top+0.05,p[1],0,1,0,0,0,-1,rc);
@@ -992,7 +996,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     if(PH){
       let u2=0;for(let i=0;i<n;i++){const a=pin[i],c=pin[(i+1)%n],len=Math.hypot(c[0]-a[0],c[1]-a[1]);if(len<0.05) continue;quadWall(a,c,y0,y1,u2,len,-1,pc);u2+=len;}
       let tri2=[];try{tri2=THREE.ShapeUtils.triangulateShape(pin.map(p=>new THREE.Vector2(p[0],p[1])),[]);}catch(e){tri2=[];}
-      const base2=G.cnt;for(const p of pin) V(p[0],y1+0.05,p[1],0,1,0,0,0,-1,rim);
+      const base2=G.cnt;for(const p of pin) V(p[0],y1+0.05,p[1],0,1,0,0,0,-1,wint?rim:TN.hex('#6A727E'));
       for(const t of tri2) G.i.push(base2+t[0],base2+t[2],base2+t[1]);
     }
     /* (Dec 22) rooftop equipment on mid- and high-rises (10 m and up, 120 m2 and more, not storefronts): louvered HVAC units (1-6, by roof size) with a

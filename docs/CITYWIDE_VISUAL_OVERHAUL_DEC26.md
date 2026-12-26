@@ -57,6 +57,24 @@ Already in place from roads v115 to v120, and kept: one pylon set per twin-deck 
 - **Outside map servers:** all questions to OpenStreetMap's public servers go through `mapdata.js`: one background question at a time, a second server when the first is down, long rests after a refusal, and bus lanes and parking lots saved for 7 days.
 - **Missing tiles:** the app no longer asks for road, building and place tiles known not to exist (open river).
 
+## Styling and materials (build 156)
+
+Left: build 155. Right: build 156. Our own app only.
+
+![Turcot](visual-overhaul-dec26/b156-turcot.jpg)
+![Pont Saint-Jacques](visual-overhaul-dec26/b156-saint-jacques.jpg)
+![Décarie](visual-overhaul-dec26/b156-decarie.jpg)
+![René-Lévesque](visual-overhaul-dec26/b156-rene-levesque.jpg)
+
+- **Bridges:** 0.38 m decks and 0.68 m bevelled parapets. Levels are 5.5 m apart (-4, 0, 5.5, 11, 16.5 m) with smooth ramps. A pier that would stand on a road below moves aside, spans it, or is left out. Pont Saint-Jacques now passes above the Turcot ramps; some ramps used to pass above it.
+- **Roads:** charcoal asphalt, smoother edges on markings. Past the detailed areas (about 1 km), plain charcoal roads carry on into the haze.
+- **Buildings:** warm sunny sides, cool shaded sides; flat roofs follow the live snow and are dark slate when dry.
+- **Haze:** from about 900 m, in nine soft rings, coloured like the horizon by day, at sunset and at night.
+- **Smoother edges (anti-aliasing):** on by default. If the app stays under 30 fps for 20 seconds while following, it is off from the next start. `?aa=0` and `?aa=1` force it.
+- **Checks:** 56 fps on the simulated Turcot drive, with and without anti-aliasing (development PC, 1280×800); 139 to 149 road areas built during each drive. No script errors. Turcot: no height steps, highest deck 16.5 m, no pier on a road.
+- **Compared by eye with the reference** at Turcot and downtown only. There was no reference view of Décarie.
+- **Left over:** four piers elsewhere may still touch a road: one on the Métropolitaine, two near Ville-Marie, one at the Jacques-Cartier Bridge.
+
 ## Known leftovers
 
 - Short tunnels that the map data draws with only two points (Rue Saint-Rémi, Chemin de Kingston, a few service roads) stay at street level, so they look like ordinary crossings.

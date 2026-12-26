@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=155;
+TN.APPBUILD=156;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -22,9 +22,12 @@ return qrcode;})();
   /* (Nov 24, test mode ?mbx=1: Mapbox's own 3D map, "Mapbox Standard", draws the city; see index.html) */
   TN.MBXMODE=!!(window.TN_MBXMODE&&window.mapboxgl);
   if(TN.MBXMODE) try{mapboxgl.accessToken=TN.MBX;}catch(e){}
+  /* (v238 Dec 26) anti-aliasing. It can only be chosen when the map is made: on, unless this device was too slow with it on an earlier drive (below 30 frames
+     a second for 20 s in a row: see frameBody) or ?aa=0; ?aa=1 turns it on again */
+  TN.AA=(()=>{try{const q=/[?&]aa=([01])/.exec(location.search);if(q){if(q[1]==='1') localStorage.removeItem('tn2_aa');else localStorage.setItem('tn2_aa','0');}return localStorage.getItem('tn2_aa')!=='0';}catch(e){return true;}})();
   const map=new maplibregl.Map({container:'map',style:TN.MBXMODE?'mapbox://styles/mapbox/standard':'https://tiles.openfreemap.org/styles/liberty',center:start,zoom:TN.PEEK?TN.PEEK.z:17,pitch:60,maxPitch:85,
     ...(TN.MBXMODE?{projection:'mercator',config:{basemap:{showPointOfInterestLabels:false,showTransitLabels:false,show3dObjects:true}}}:{}),
-    fadeDuration:0,pixelRatio:1,
+    fadeDuration:0,pixelRatio:1,antialias:TN.AA,   /* (v238) smooth edges on lane lines, decks and buildings (see TN.AA) */
     attributionControl:{customAttribution:'Roads: © OpenStreetMap contributors | Signs: Ville de Montréal'}});
   /* (Dec 23) icons the map style asks for but its sprite doesn't have (gate, atm, bollard...): a 1x1 see-through pixel, so the console isn't flooded with 'could not be loaded' warnings */
   map.on('styleimagemissing',e=>{try{if(e&&e.id&&!map.hasImage(e.id)) map.addImage(e.id,{width:1,height:1,data:new Uint8Array(4)});}catch(x){}});
@@ -1023,7 +1026,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         try{if(TN.voice&&TN.voice.say&&!(TN.settings&&TN.settings.voice===false)) TN.voice.say(fr?'Salut, moi c\u2019est Rocco. Bienvenue dans MapKoon !':'Hi, I\u2019m Rocco. Welcome to MapKoon!');}catch(e){}};}}catch(e){}
   /* snapshots are taken right after the map is drawn (the picture is only complete at that moment) */
   map.on('render',()=>{if(rec.rec){const t=performance.now();rec.shoot(map.getCanvas(),map);TN.prof('recording',performance.now()-t);}});
-  let last=performance.now(),fpsN=0,fpsT=performance.now(),worst=0,lastRec=0,prevCar=null,lastFps=0;
+  let last=performance.now(),fpsN=0,fpsT=performance.now(),worst=0,lastRec=0,prevCar=null,lastFps=0,aaSlow=0;
   let loopErr=0;
   let displayFrameId=0;
   function loop(){
@@ -1073,7 +1076,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   }
   function frameBody(){
     const pnow=performance.now(),gap=pnow-last,dt=Math.min(0.25,gap/1000);worst=Math.max(worst,gap);last=pnow;
-    fpsN++;if(pnow-fpsT>=1000){rec.second(fpsN,worst);if(TN.fb) TN.fb.second(fpsN,worst);lastFps=fpsN;fpsN=0;worst=0;fpsT=pnow;}
+    fpsN++;if(pnow-fpsT>=1000){rec.second(fpsN,worst);if(TN.fb) TN.fb.second(fpsN,worst);lastFps=fpsN;
+      if(TN.AA&&ready&&follow){aaSlow=lastFps<30&&lastFps>2&&document.visibilityState==='visible'&&pnow-fpsT<1500?aaSlow+1:0;if(aaSlow===20) try{localStorage.setItem('tn2_aa','0');}catch(e){}}   /* (anti-aliasing off from the next start) */
+      fpsN=0;worst=0;fpsT=pnow;}
     if(!ready) return;
     try{if(TN.parkSync) TN.parkSync(net);}catch(e){}   /* (Dec 21) the parking lots the road tiles hold, for the shop signs: with or without a car */
     /* one shared budget for background work each frame (about 7 ms): the road network first, then roads,
