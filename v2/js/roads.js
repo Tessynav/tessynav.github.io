@@ -1,4 +1,4 @@
-/* TessyNav v2 — roads.js (v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
+/* TessyNav v2 — roads.js (v118 Dec 26: no street lamp within 12 m of a tunnel portal, none down in a trench (since v115 they stood on the trench floor and rose out of the wall), nor on the wall of a trench or over a tunnel; v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
    One road network for everything: drawing, the car's road matching and the car's height all use the same data
    (our own road tiles, from OpenStreetMap). No map-tile roads, no patches.
    - TN.net: roads and bridges with their real width/lanes, joined at every shared point (junctions)
@@ -2157,6 +2157,22 @@ TN.Net.prototype.roadAtHeight=function(x,z,y,pad,below){
 TN.LIGHT={motorway:65,trunk:60,primary:52,secondary:55,tertiary:58,minor:70};
 /* lamp height: tall on highways and main streets, lower on residential streets */
 TN.LAMPH={motorway:9.5,trunk:9,primary:8.5,secondary:8.5,tertiary:7.5,minor:6.5};
+/* (v118 Dec 26) the points where a tunnel opens onto an open road (its portals), in a 50 m grid, made again when the network changes */
+TN.Net.prototype.portalPts=function(){
+  const sig=this.ver+':'+this.ways.size;if(this._pp&&this._pp.sig===sig) return this._pp;
+  const g=new Map();
+  for(const w of this.ways.values()){if(!w.tun||!w.pts||w.pts.length<2||!w.keys) continue;
+    for(const j of [0,w.pts.length-1]){const l=this.keys.get(w.keys[j]);if(!l||!l.some(([v])=>v!==w&&!v.tun&&!v.pa)) continue;
+      const p=w.pts[j],k=Math.floor(p[0]/50)+','+Math.floor(p[1]/50);let c=g.get(k);if(!c){c=[];g.set(k,c);}c.push(p[0],p[1]);}}
+  return this._pp={sig:sig,g:g};
+};
+TN.Net.prototype.nearPortal=function(x,z,d){const g=this.portalPts().g,gx=Math.floor(x/50),gz=Math.floor(z/50);
+  for(let a=gx-1;a<=gx+1;a++) for(let b=gz-1;b<=gz+1;b++){const c=g.get(a+','+b);if(c) for(let i=0;i<c.length;i+=2) if(Math.hypot(c[i]-x,c[i+1]-z)<d) return true;}
+  return false;};
+/* (v118) is the point down in, or on the wall of, a sunken road or tunnel other than w (more than 0.4 m below the street there)? */
+TN.Net.prototype.inTrench=function(w,x,z,pad){let hit=false;
+  this.near(x,z,pad+2,(v,k)=>{if(v===w||!(v.sunk||v.tun)||!v.hs) return;const r=TN.seg(v,k,x,z);if(r.d>=TN.width(v)/2+pad) return;
+    if(v.hs[k]+(v.hs[k+1]-v.hs[k])*r.u<-0.4){hit=true;return true;}});return hit;};
 TN.Net.prototype.drawLights=function(L,w,runs){
   if(w.tun||w.pa) return;
   /* no made-up lamps at all any more: the map has no lamp positions, so they were placed by a rule, and that rule kept
@@ -2200,6 +2216,11 @@ TN.Net.prototype.drawLights=function(L,w,runs){
         if(w.br||y0>0.5) break;
       }
       if(!ok) continue;
+      /* (v118) none within 12 m of a tunnel portal, and none standing in or on the wall of a trench or over a tunnel (the pole
+         stuck out of the trench wall beside the opening) */
+      if(this.nearPortal(x,z,12)||this.nearPortal(x0,z0,12)) continue;
+      if(w.sunk&&y0<-0.4) continue;   /* (none down in a trench: an 8 m pole on the trench floor beside the wall rose out of the wall top) */
+      if(this.inTrench(w,x,z,1.5)) continue;
       /* lamps only at ground level, and not beside or under raised roads (a ramp, an overpass): there the foot of the lamp
          ended up on the strip between two decks */
       if(y0<0.5){let up=false;this.near(x,z,14,(ww,ii)=>{if(ww===w||ww.tun) return;const h=ww.hs?Math.max(ww.hs[ii],ww.hs[ii+1]):(ww.br?ww.H:0);if(h>1.5){up=true;return true;}});if(up) continue;}

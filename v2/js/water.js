@@ -1,4 +1,4 @@
-/* TessyNav v2 — water.js
+/* TessyNav v2 — water.js (v5 Dec 26: the lighter band along the shore never reaches past the water onto the bank)
    Animated water on rivers, canals and lakes near you (drawn over the map's flat water):
    - day: fine moving ripples, lighter water along the shore, sun sparkles
    - night: dark glossy water, faint ripples, the amber street lights reflected as shimmering streaks, and a
@@ -102,6 +102,15 @@ TN.Water.prototype.build=function(polys){
     if(!R.length) continue;
     let faces=[];try{faces=THREE.ShapeUtils.triangulateShape(R[0],R.slice(1));}catch(e){continue;}
     const all=[].concat(...R),base=n;for(const v of all) add(v.x,v.y,0);
+    /* (v5 Dec 26) is a point inside this water shape? Edges sorted in 20 m rows, so a test looks only at the edges of its row; the
+       lighter band along the shore is drawn only as far into the water as there is water: at a narrow channel or a sharp corner its
+       7 m reached onto the bank, so the trees on the bank of the Lachine Canal seemed to stand in the water */
+    const rows=new Map();
+    for(const ring of R) for(let i=0;i<ring.length;i++){const p=ring[i],q=ring[(i+1)%ring.length];
+      for(let k=Math.floor(Math.min(p.y,q.y)/20);k<=Math.floor(Math.max(p.y,q.y)/20);k++){let l=rows.get(k);if(!l){l=[];rows.set(k,l);}l.push(p.x,p.y,q.x,q.y);}}
+    const inside=(x,z)=>{const l=rows.get(Math.floor(z/20));if(!l) return false;let c=false;
+      for(let i=0;i<l.length;i+=4){const ax=l[i],az=l[i+1],bx=l[i+2],bz=l[i+3];if((az>z)!==(bz>z)&&x<(bx-ax)*(z-az)/(bz-az)+ax) c=!c;}return c;};
+    const reach=(x,z,nx,nz)=>{for(const d of [7,4.5,2.5,1.2]) if(inside(x+nx*d,z+nz*d)&&inside(x+nx*d*0.5,z+nz*d*0.5)) return d;return 0;};
     for(const f of faces) idx.push(base+f[0],base+f[1],base+f[2]);
     /* a band of lighter water along real shores (not along the cut edges of map tiles) */
     for(let ri=0;ri<rings.length;ri++){
@@ -112,7 +121,9 @@ TN.Water.prototype.build=function(polys){
         const p=ring[i],q=ring[(i+1)%ring.length],o=raw[i],o2=raw[(i+1)%ring.length];
         if(Math.abs(o[0]-o2[0])<1e-9||Math.abs(o[1]-o2[1])<1e-9) continue;   /* tile cut edge */
         let dx=q.x-p.x,dz=q.y-p.y;const l=Math.hypot(dx,dz);if(l<0.5) continue;dx/=l;dz/=l;
-        const nx=left?-dz:dz,nz=left?dx:-dx,wb=7;
+        const nx=left?-dz:dz,nz=left?dx:-dx,mx=(p.x+q.x)/2,mz=(p.y+q.y)/2;
+        /* (v5: as far as the water goes, at both ends and the middle of the edge) */
+        const wb=Math.min(reach(p.x+dx*0.3,p.y+dz*0.3,nx,nz),reach(q.x-dx*0.3,q.y-dz*0.3,nx,nz),reach(mx,mz,nx,nz));if(wb<=0) continue;
         const a0=add(p.x,p.y,1),a1=add(q.x,q.y,1),b1=add(q.x+nx*wb,q.y+nz*wb,0),b0=add(p.x+nx*wb,p.y+nz*wb,0);
         pos[a0*3+1]=pos[a1*3+1]=pos[b0*3+1]=pos[b1*3+1]=0.01;
         idx.push(a0,a1,b1,a0,b1,b0);

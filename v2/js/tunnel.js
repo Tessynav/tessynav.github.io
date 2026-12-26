@@ -1,4 +1,7 @@
-/* TessyNav v2 — tunnel.js (v5 Dec 26: tunnels lie below the street at their own depth (roads.js sinkJob): drawn and driven at that
+/* TessyNav v2 — tunnel.js (v6 Dec 26: no wall across the road at a portal: the black end of the tube is gone (on a short tunnel it stood
+   across the road at the far opening), no portal where another tunnel piece carries on, none on the slope (road less than 2.6 m down),
+   the tube's ceiling never above the street, the wing walls and the faces beside the opening stand on the street, not down to the
+   trench floor through the ground; v5 Dec 26: tunnels lie below the street at their own depth (roads.js sinkJob): drawn and driven at that
    depth; TN.Portals draws each portal (a concrete headwall and the dark tube a few dozen metres in) and an invisible lid over the
    tunnels, so from above you see the park or street on top and never the tube under it; inside a tunnel the lid opens, so the car
    and the blue line stay in sight; v1)
@@ -185,7 +188,7 @@ TN.Tunnel.prototype.portalsTick=function(){
    Inside a tunnel (TN.tunnel.k > 0.3) the lid is hidden, so the camera above the car still sees the car and the blue line. */
 TN.Portals=function(scene,net){this.scene=scene;this.net=net;this.sig='';this.t=0;this.grp=null;this.lid=null;};
 TN.PORTAL_IN=40;   /* (metres of dark tube drawn behind each portal) */
-TN.portalCeil=h=>Math.max(h+3.2,Math.min(h+4.8,-0.35));   /* (the tube's ceiling over a road at height h: just under the street) */
+TN.portalCeil=h=>Math.min(-0.35,Math.max(h+3.2,Math.min(h+4.8,-0.35)));   /* (v6: never above the street) */   /* (the tube's ceiling over a road at height h: just under the street) */
 TN.Portals.prototype.update=function(inside){
   const now=performance.now();
   if(now-this.t>1500){this.t=now;const sig=(this.net.ver||0)+':'+(this.net.hVer||0);if(sig!==this.sig){this.sig=sig;this.build();}}
@@ -198,7 +201,7 @@ TN.Portals.prototype.build=function(){
   if(!tubes.length) return;
   const lidP=[],con=[],conC=[],dark=[],darkC=[],ceilAt=TN.portalCeil;
   const quad=(A,C,a,b,c,d,col)=>{A.push(...a,...b,...c,...a,...c,...d);if(C) for(let i=0;i<6;i++) C.push(col[0],col[1],col[2]);};
-  const CON=[0.72,0.72,0.70],CAP=[0.82,0.82,0.80],IN=[0.10,0.11,0.12],END=[0.02,0.02,0.03];
+  const CON=[0.72,0.72,0.70],CAP=[0.82,0.82,0.80],IN=[0.10,0.11,0.12];
   for(const w of tubes){
     const P=w.pts,n=P.length,hw=TN.width(w)/2;
     const nrm=i=>{const a=P[Math.max(0,i-1)],b=P[Math.min(n-1,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [-(b[1]-a[1])/l,(b[0]-a[0])/l];};
@@ -208,7 +211,8 @@ TN.Portals.prototype.build=function(){
     /* portals */
     for(const j of [0,n-1]){
       const l=net.keys&&net.keys.get(w.keys[j]);if(!l||!l.some(([v])=>v!==w&&!v.tun&&!v.pa&&!v.dw)) continue;
-      const h=w.hs[j];if(h>-1.2) continue;   /* (a portal at street level needs no headwall) */
+      if(l.some(([v])=>v!==w&&v.tun)) continue;   /* (v6: another tunnel piece carries on from here: not a portal, no wall across it) */
+      const h=w.hs[j];if(h>-2.6) continue;   /* (a portal on the slope or at street level needs no headwall; v6: was -1.2, its headwall floated over the street) */
       const dir=j===0?1:-1;
       /* points every 4 m from the portal into the tube, up to TN.PORTAL_IN */
       const S=[];
@@ -219,11 +223,11 @@ TN.Portals.prototype.build=function(){
         if(k>0&&(ss<=0||ss>=w.L)) break;}
       if(S.length<2) continue;
       const o=hw+0.6;
-      /* the dark tube: both walls and the ceiling, and a black end */
-      for(let k=0;k<S.length-1;k++){const a=S[k],b=S[k+1],ca=ceilAt(a.h),cb=ceilAt(b.h);
+      /* the dark tube: both walls and the ceiling (v6: no black end across the road: on a tunnel shorter than 40 m it stood in the
+         far opening; a segment where the road is less than 2.2 m under the ceiling is left out) */
+      for(let k=0;k<S.length-1;k++){const a=S[k],b=S[k+1],ca=ceilAt(a.h),cb=ceilAt(b.h);if(ca-a.h<2.2||cb-b.h<2.2) continue;
         for(const sd of [1,-1]) quad(dark,darkC,[a.x+a.nx*o*sd,a.h,a.z+a.nz*o*sd],[b.x+b.nx*o*sd,b.h,b.z+b.nz*o*sd],[b.x+b.nx*o*sd,cb,b.z+b.nz*o*sd],[a.x+a.nx*o*sd,ca,a.z+a.nz*o*sd],IN);
         quad(dark,darkC,[a.x+a.nx*o,ca,a.z+a.nz*o],[b.x+b.nx*o,cb,b.z+b.nz*o],[b.x-b.nx*o,cb,b.z-b.nz*o],[a.x-a.nx*o,ca,a.z-a.nz*o],IN);}
-      {const e=S[S.length-1],ce=ceilAt(e.h);quad(dark,darkC,[e.x+e.nx*o,e.h,e.z+e.nz*o],[e.x-e.nx*o,e.h,e.z-e.nz*o],[e.x-e.nx*o,ce,e.z-e.nz*o],[e.x+e.nx*o,ce,e.z+e.nz*o],END);}
       /* the headwall: a 1 m thick concrete face over the opening, from the ceiling to 0.9 m above the street, 1.5 m wider than
          the tube on each side, with a lighter cap; and two short wing walls back along the trench */
       const a=S[0],c0=ceilAt(a.h),top=Math.max(0.9,c0+1.2),O=o+1.5,th=1.0;
@@ -232,12 +236,15 @@ TN.Portals.prototype.build=function(){
       quad(con,conC,[f1[0],c0,f1[1]],[f2[0],c0,f2[1]],[f2[0],top,f2[1]],[f1[0],top,f1[1]],CON);
       quad(con,conC,[b1[0],top,b1[1]],[b2[0],top,b2[1]],[f2[0],top,f2[1]],[f1[0],top,f1[1]],CAP);
       quad(con,conC,[f1[0],c0,f1[1]],[f2[0],c0,f2[1]],[b2[0],c0,b2[1]],[b1[0],c0,b1[1]],IN);
-      for(const sd of [1,-1]){const p=[a.x+a.nx*o*sd,a.z+a.nz*o*sd],q=F(sd,0);
-        /* (the face beside the opening, from the road up) */
-        quad(con,conC,[p[0],a.h,p[1]],[q[0],a.h,q[1]],[q[0],top,q[1]],[p[0],top,p[1]],CON);
-        /* wing wall: 10 m back along the trench, its top sloping from the headwall down to 0.9 m above the street */
+      for(const sd of [1,-1]){const p=[a.x+a.nx*o*sd,a.z+a.nz*o*sd],q=F(sd,0),pi=[a.x+a.nx*(hw+0.1)*sd,a.z+a.nz*(hw+0.1)*sd];
+        /* (the face beside the opening: from the trench floor up only over the trench, between its wall and the tube; v6: further
+           out it stands on the street, it no longer reached down to the trench floor through the ground) */
+        quad(con,conC,[pi[0],a.h,pi[1]],[p[0],a.h,p[1]],[p[0],top,p[1]],[pi[0],top,pi[1]],CON);
+        quad(con,conC,[p[0],0,p[1]],[q[0],0,q[1]],[q[0],top,q[1]],[p[0],top,p[1]],CON);
+        /* wing wall: 10 m back along the trench, on the street beside it, its top sloping from the headwall down to 0.9 m (v6: its
+           foot was at the trench floor, 3.8 m down, and showed through the ground as a hanging triangle) */
         const r=[q[0]-a.ux*10,q[1]-a.uz*10];
-        quad(con,conC,[q[0],a.h,q[1]],[r[0],a.h,r[1]],[r[0],0.9,r[1]],[q[0],top,q[1]],CON);}
+        quad(con,conC,[q[0],0,q[1]],[r[0],0,r[1]],[r[0],0.9,r[1]],[q[0],top,q[1]],CON);}
     }
   }
   const grp=new THREE.Group();

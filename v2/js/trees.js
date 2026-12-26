@@ -1,4 +1,4 @@
-/* TessyNav v2 — trees.js
+/* TessyNav v2 — trees.js (v31 Dec 26: no tree or gift whose crown reaches out over the water: the whole crown is checked, not only the trunk)
    Trees from Montreal's open tree data (the same files the main app uses), drawn Codriver-style: faceted low-poly
    leafy trees mixed with conifers (about 1 in 4), sized from each tree's real trunk diameter, with seasonal
    colours: green in spring and summer, autumn colours from mid-September, bare branches and snowy conifers in
@@ -127,6 +127,10 @@ TN.Trees.prototype.wet=function(lo,la){
   return false;
 };
 TN.Trees.prototype.wetLocal=function(x,z){const ll=TN.fromLocal(x,z);return this.wet(ll[0],ll[1]);};
+/* (v31 Dec 26) the whole crown on dry land: the trunk and 8 points around it at the crown's radius (r metres). A tree on the bank of
+   the Lachine Canal had its trunk 1-3 m from the water and its crown out over it, so it looked as if it floated in the canal */
+TN.Trees.prototype.wetNear=function(x,z,r){if(this.wetLocal(x,z)) return true;if(!(r>0)) return false;
+  for(let a=0;a<8;a++){const t=a*Math.PI/4;if(this.wetLocal(x+Math.cos(t)*r,z+Math.sin(t)*r)) return true;}return false;};
 /* an area built before some of its water was on the map (a water tile that came late): its trees and holiday things are checked
    again, and if one now stands in the water the area is built again (one area per second at most) */
 TN.Trees.prototype.waterRecheck=function(){
@@ -134,7 +138,7 @@ TN.Trees.prototype.waterRecheck=function(){
   const W=TN.waterIdx(this.scene.map);
   for(const [k,e] of this.cells){if(!e||!e.grp||e.wver===W.ver) continue;
     const P=e.grp.userData.wpts;e.wver=W.ver;if(!P||!W.polys.length) continue;
-    for(let i=0;i<P.length;i+=2) if(this.wetLocal(P[i],P[i+1])){this.free(k);this.wetRebuilt=(this.wetRebuilt||0)+1;break;}
+    for(let i=0;i<P.length;i+=3) if(this.wetNear(P[i],P[i+1],P[i+2])){this.free(k);this.wetRebuilt=(this.wetRebuilt||0)+1;break;}
     return;}
 };
 TN.Trees.prototype.greenFor=function(ck){
@@ -236,7 +240,7 @@ TN.Trees.prototype.treesG=function*(ck){
       // Keep non-conflicting mapped vegetation in its source position.
       // Occupied pavement is omitted visually; source data is kept intact.
     }
-    if(!conflict&&!this.elevClose(x,z)&&!this.wetLocal(x,z)){keep.push(x,z,scale,seed);if(this._wp) this._wp.push(x,z);}   /* (Dec 23: none in the water) */
+    if(!conflict&&!this.elevClose(x,z)&&!this.wetNear(x,z,clearance+0.6)){keep.push(x,z,scale,seed);if(this._wp) this._wp.push(x,z,clearance+0.6);}   /* (Dec 23: none in the water) */
   }
   const n=keep.length/4;if(!n) return null;
   yield;
@@ -383,7 +387,7 @@ TN.Trees.prototype.rings=function(){
 const XGC=['#d6283a','#1f9d55','#2f6fe4','#e8b923'],XGR=['#f4c430','#f6f6f6','#f6f6f6','#e5333f'];
 /* one wrapped gift: coloured box, a cross of ribbon over it (gold or white) and a little bow */
 TN.Trees.prototype.xGift=function(B,x,y,z,w,h,d,k,ry){
-  if(this.wetLocal(x,z)) return;if(this._wp) this._wp.push(x,z);   /* (Dec 23: no gift in the water) */
+  if(this.wetNear(x,z,1.5)) return;if(this._wp) this._wp.push(x,z,1.5);   /* (Dec 23: no gift in the water) */
   const rb=Math.max(0.05,w*0.16),c=Math.cos(ry),s=Math.sin(ry);
   B.lit.add('box',x,y+h/2,z,w,h,d,XGC[k],ry);
   B.glow.add('box',x,y+h/2,z,w*1.03,h*1.03,rb,XGR[k],ry);
@@ -413,7 +417,7 @@ TN.Trees.prototype.xmasProps=function(ck){
   for(const R of this.rings()){
     if(!inCell(R.x,R.z)) continue;
     const ri=R.r-R.hw-0.4;if(ri<2.2) continue;
-    if(xHwy(R.x,R.z,R.r+4)||this.wetLocal(R.x,R.z)) continue;if(this._wp) this._wp.push(R.x,R.z);
+    if(xHwy(R.x,R.z,R.r+4)||this.wetLocal(R.x,R.z)) continue;if(this._wp) this._wp.push(R.x,R.z,0);
     let bad=false;net.near(R.x,R.z,0,(v,k)=>{if(R.ids.has(v)) return;const r=TN.seg(v,k,R.x,R.z);if(r.d<TN.width(v)/2+1.5){bad=true;return true;}});if(bad) continue;
     const B=get(R.x,R.z,'B'),rb=Math.min(3.4,ri*0.72),y0=0.12;
     B.lit.add('cyl',R.x,y0,R.z,0.38,1.2,0.38,'#5b4030');
@@ -452,7 +456,7 @@ TN.Trees.prototype.xmasProps=function(ck){
       if(sl>=6){
         const u=(s-w.cum[seg])/sl,tx=(Bp[0]-A[0])/sl,tz=(Bp[1]-A[1])/sl,nx=-tz*sd,nz=tx*sd;
         const mx=A[0]+(Bp[0]-A[0])*u+nx*hwid,mz=A[1]+(Bp[1]-A[1])*u+nz*hwid;
-        if(inCell(mx,mz)&&!xHwy(mx,mz,4)&&!net.nearOther(w,mx,mz,1.3)&&!net.nearOther(w,mx+tx*1.7,mz+tz*1.7,1.3)&&!net.nearOther(w,mx-tx*1.7,mz-tz*1.7,1.3)&&!this.xInBuilding(mx,mz,tx,tz,nx,nz)&&!this.wetLocal(mx,mz)&&!this.wetLocal(mx+tx*1.2,mz+tz*1.2)&&!this.wetLocal(mx-tx*1.2,mz-tz*1.2)){if(this._wp) this._wp.push(mx,mz,mx+tx*1.2,mz+tz*1.2,mx-tx*1.2,mz-tz*1.2);
+        if(inCell(mx,mz)&&!xHwy(mx,mz,4)&&!net.nearOther(w,mx,mz,1.3)&&!net.nearOther(w,mx+tx*1.7,mz+tz*1.7,1.3)&&!net.nearOther(w,mx-tx*1.7,mz-tz*1.7,1.3)&&!this.xInBuilding(mx,mz,tx,tz,nx,nz)&&!this.wetLocal(mx,mz)&&!this.wetLocal(mx+tx*1.2,mz+tz*1.2)&&!this.wetLocal(mx-tx*1.2,mz-tz*1.2)){if(this._wp) this._wp.push(mx,mz,0,mx+tx*1.2,mz+tz*1.2,0,mx-tx*1.2,mz-tz*1.2,0);
           xcl.push([mx,mz,tx,tz,nx,nz]);
           const B=get(mx,mz,'S'),y=0.15,at=(t,o)=>[mx+tx*t+nx*o,mz+tz*t+nz*o],face=[-nx,-nz];
           /* gifts */
@@ -520,7 +524,7 @@ TN.Trees.prototype.xmasVis=function(grp,p){
   for(const e of X){const dd=Math.hypot(Math.max(0,e.x0-p[0],p[0]-e.x1),Math.max(0,e.z0-p[1],p[1]-e.z1)),v=dd<e.lim;if(e.m.visible!==v) e.m.visible=v;}
 };
 TN.Trees.prototype.buildG=function*(ck){
-  this._wp=[];   /* (Dec 23: where everything of this area stands, to check again when more water arrives: waterRecheck) */
+  this._wp=[];   /* (Dec 23: where everything of this area stands, to check again when more water arrives: waterRecheck; v31: x, z and the radius kept dry) */
   let g=yield* this.treesG(ck);yield;
   if(TN.settings&&TN.settings.xmas&&this.net&&this.net.ways&&this.net.ways.size){
     let x=null;try{x=this.xmasProps(ck);}catch(e){x=null;if(typeof console!=='undefined') console.warn('xmas props',e);}
