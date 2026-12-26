@@ -1,4 +1,4 @@
-/* TessyNav v2 — ground.js (v2, Nov 22: snow and leaves on the car sized from the car itself)
+/* TessyNav v2 — ground.js (v10 Dec 26: the snow cover also whitens the roofs; v2, Nov 22: snow and leaves on the car sized from the car itself)
    What lies on the ground and on the car, by season:
    - autumn (mid-September to November): fallen leaves on the roads and sidewalks around the car, more under the
      trees; a few leaves on the car's roof, hood and trunk. One batch of small leaves kept around the car and moved
@@ -76,7 +76,7 @@ TN.Ground.prototype.update=function(car,dt){
   const eg=TN.env&&TN.env.ground;
   const target=eg==='snow'?1:eg==='dry'?0:on?Math.max(0,Math.min(1,rawSnow)):0;
   this.snow+=(target-this.snow)*Math.min(1,dt*0.5);
-  const nt=S.night||0;TN.SNOWU.snowAmt.value=this.snow;TN.SNOWU.snowCol.value.setRGB(0.92-0.62*nt,0.94-0.62*nt,0.96-0.58*nt);
+  const nt=S.night||0;TN.SNOWU.snowAmt.value=this.snow;if(TN.BSNOW) TN.BSNOW.value=this.snow;TN.SNOWU.snowCol.value.setRGB(0.92-0.62*nt,0.94-0.62*nt,0.96-0.58*nt);
   /* (tire tracks show through the snow on the roads) */
   {const tm=S.mats&&S.mats.trk;if(tm){tm.visible=this.snow>0.05;tm.opacity=0.85*Math.min(1,this.snow*1.2);tm.color.setRGB(0.2*(1-0.5*nt),0.21*(1-0.5*nt),0.23*(1-0.45*nt));}}
   if(Math.abs(this.snow-this.snowShown)>0.04||(this.snow===0&&this.snowShown!==0)){this.snowShown=this.snow;S.snowG=this.snow;S.lastNt=null;if(S.applyGround&&S.wxNt!=null) S.applyGround(S.wxNt);}

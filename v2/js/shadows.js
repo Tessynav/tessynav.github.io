@@ -1,4 +1,4 @@
-/* TessyNav v2 — shadows.js
+/* TessyNav v2 — shadows.js (v9 Dec 26: shadows at most 1.25 times the height, light blue on snow)
    Shadows that follow the real sun:
    - the sun's position from the time of day and your location; how strong the shadows are from the real weather
      (full when clear, faint when partly cloudy, none when overcast, raining or at night)
@@ -20,10 +20,11 @@ TN.sunPos=function(date,lat,lng){
   return {az:((az/rad)+360)%360,el:el/rad};
 };
 
+TN.SHLEN=1.25;
 TN.Shadows=function(scene){
   this.scene=scene;this.on=!(TN.settings&&TN.settings.shadows===false);
   /* shared by every building shadow: the stretch per metre of height, and the darkness */
-  this.u={sun:{value:new THREE.Vector2(0,0)},str:{value:0}};
+  this.u={sun:{value:new THREE.Vector2(0,0)},str:{value:0},tone:{value:new THREE.Vector3(0.557,0.616,0.698)}};
   this.lenK=0;this.dir=[0,1];this.strength=0;this.sunT=0;this.mat=null;this.car=null;
 };
 /* (Dec 22) the shadows on the ground are cool slate, not a dark film. A building's shadow is several shapes on top of each other (its walls
@@ -50,7 +51,7 @@ TN.Shadows.prototype.material=function(){
   this.mat=new THREE.ShaderMaterial({uniforms:this.u,transparent:true,depthWrite:false,depthTest:true,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-6,...TN.SLATE_MIN,
     vertexShader:['attribute float hgt;uniform vec2 sun;',
       'void main(){vec3 p=position;p.xz+=hgt*sun;p.y=0.22;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}'].join('\n'),
-    fragmentShader:['uniform float str;','void main(){gl_FragColor=vec4(mix(vec3(1.0),vec3(0.557,0.616,0.698),str),1.0);}'].join('\n')});
+    fragmentShader:['uniform float str;uniform vec3 tone;','void main(){gl_FragColor=vec4(mix(vec3(1.0),tone,str),1.0);}'].join('\n')});
   return this.mat;
 };
 /* a building's shadow shape: its walls stretched away from the sun, and its roof outline moved to where the sun puts it */
@@ -82,7 +83,7 @@ TN.Shadows.prototype.treeMaterial=function(){
       /* one long oval from the trunk to where the crown's shadow falls: centred halfway, stretched to cover both */
       '  float L=length(sun),r=max(0.3,length(instanceMatrix[0].xyz));if(L>0.001){vec2 sd=sun/L;d+=sd*dot(d,sd)*(0.45*L*th/r);}',
       '  w.xz=c+d+sun*th*0.5;w.y=0.23;vE=length(position.xz);gl_Position=projectionMatrix*viewMatrix*w;}'].join('\n'),
-    fragmentShader:['uniform float str;varying float vE;','void main(){float a=0.56*str*(1.0-smoothstep(0.6,1.0,vE));gl_FragColor=vec4(mix(vec3(1.0),vec3(0.557,0.616,0.698),a),1.0);}'].join('\n')});
+    fragmentShader:['uniform float str;uniform vec3 tone;varying float vE;','void main(){float a=0.56*str*(1.0-smoothstep(0.6,1.0,vE));gl_FragColor=vec4(mix(vec3(1.0),tone,a),1.0);}'].join('\n')});
   return this.tmat;
 };
 TN.Shadows.prototype.treeMesh=function(list){
@@ -114,11 +115,13 @@ TN.Shadows.prototype.buildCar=function(){
 TN.Shadows.prototype.update=function(lng,lat,car){
   const now=Date.now();this.on=!(TN.settings&&TN.settings.shadows===false);
   const sw=!(TN.settings&&TN.settings.sunWalls===false);
+  /* (v9 Dec 26) on snow the shade is a light, clear blue (snow in shade is lit by the sky), not slate */
+  {const g=Math.min(1,this.scene.snowG||0);this.u.tone.value.set(0.557+0.133*g,0.616+0.144*g,0.698+0.202*g);}
   if(now-this.sunT>30000||this.lastOn!==this.on||this.lastSW!==sw){this.sunT=now;this.lastOn=this.on;this.lastSW=sw;
     const sp=TN.sunPos(TN.clock?TN.clock():new Date(now),lat,lng),w=this.scene.weather||{},night=this.scene.night||0;
     const up=Math.max(0,Math.min(1,(sp.el-3)/9));
     this.strength=this.on?up*(1-night)*(1-0.85*(w.cloud||0))*((w.rain||0)>0.2?0.25:1)*((w.fog||0)>0.3?0.35:1):0;
-    this.lenK=Math.min(4,1/Math.tan(Math.max(6,sp.el)*Math.PI/180));
+    this.lenK=Math.min(TN.SHLEN,1/Math.tan(Math.max(6,sp.el)*Math.PI/180));   /* (v9: at most 1.25 times the height: a December noon threw 25 m shadows from 10 m houses, whole streets were in the dark) */
     const a=(sp.az+180)*Math.PI/180;this.dir=[Math.sin(a),-Math.cos(a)];   /* (local x is east, z is south) */
     this.u.sun.value.set(this.dir[0]*this.lenK,this.dir[1]*this.lenK);this.u.str.value=this.strength;
     /* (Nov 23) sun-lit walls: the same sun for the detailed buildings, and for the map's own far buildings */

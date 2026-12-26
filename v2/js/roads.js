@@ -1,4 +1,4 @@
-/* TessyNav v2 — roads.js (v120 Dec 26: a sunken ramp leaving a raised Turcot deck slopes down over at least 70 m, at most 15% (was 45 m, up to 40%, a 9 m drop inside one 25 m piece); stay cables land on the surface of the deck that forms their edge; no Planif-Neige stripe on raised roads or roads named as highways; no bus or bike lane paint on motorways, trunks or ramps; v119 Dec 26: highway and bridge lamps on the outer edge only (bridges: on the outer parapet cap), never where another carriageway lies within 4 m; one set of pylons per group of parallel cable-stayed, suspension or arch decks within 35 m, straddling them all; no Planif-Neige curb stripe on highways, ramps, bridges or trenches; v118 Dec 26: no street lamp within 12 m of a tunnel portal, none down in a trench (since v115 they stood on the trench floor and rose out of the wall), nor on the wall of a trench or over a tunnel; v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
+/* TessyNav v2 — roads.js (v121 Dec 26: every ramp and sunken road meets its deck or street at the same height (up to 14 m cliffs at Turcot and Ville-Marie), one deck level is 5 m, trenches 4 m deep; roads side by side in one trench share it, no more full-height wall between each of them; v120: a sunken ramp leaving a raised Turcot deck slopes down over at least 70 m, at most 15% (was 45 m, up to 40%, a 9 m drop inside one 25 m piece); stay cables land on the surface of the deck that forms their edge; no Planif-Neige stripe on raised roads or roads named as highways; no bus or bike lane paint on motorways, trunks or ramps; v119 Dec 26: highway and bridge lamps on the outer edge only (bridges: on the outer parapet cap), never where another carriageway lies within 4 m; one set of pylons per group of parallel cable-stayed, suspension or arch decks within 35 m, straddling them all; no Planif-Neige curb stripe on highways, ramps, bridges or trenches; v118 Dec 26: no street lamp within 12 m of a tunnel portal, none down in a trench (since v115 they stood on the trench floor and rose out of the wall), nor on the wall of a trench or over a tunnel; v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
    One road network for everything: drawing, the car's road matching and the car's height all use the same data
    (our own road tiles, from OpenStreetMap). No map-tile roads, no patches.
    - TN.net: roads and bridges with their real width/lanes, joined at every shared point (junctions)
@@ -23,7 +23,7 @@ TN.ROAD_W1={motorway:10.5,trunk:9.5,primary:8,secondary:7.5,tertiary:6.5,minor:5
    greater Montreal, from Overpass on Dec 26 2026. Our road tiles carry no layer or cutting for ordinary roads, so this list says
    which ones lie in a trench (Décarie A-15, Côte-Saint-Luc, Papineau and Saint-Laurent under the tracks, their ramps). */
 TN.SUNK=new Set([4320292,4320462,4911721,19652259,19914255,20194992,20900719,23946277,24166418,24221195,34287027,37764778,37764780,37764783,47877698,47880904,47971506,52549428,104836585,130763741,139295760,176209979,177235880,272953300,356979511,368849626,407602203,412835296,422326851,422433303,422990844,423727327,434713109,453267746,459149604,463667722,481108781,481108783,481108784,483173213,484638763,484638764,484638766,484638768,484638769,484638771,484638775,484638777,498657062,505401618,545940072,545940081,548718283,548718292,561497222,561497223,561501435,561501437,563508582,606106632,622015837,624417962,683336897,855135535,884210417,891004562,893582788,893582789,921789946,921789947,931186073,931186074,931186077,931225584,931410783,931410784,931880665,931978913,932884344,933570107,933572746,934245666,934329201,934489338,934489339,937420457,939094337,939402467,945844593,945844596,945847949,964575640,977958079,985516473,986809850,986809851,1033814830,1034152880,1050533009,1061886456,1061886457,1064206448,1069098757,1074493670,1077987380,1077987381,1077987384,1077987385,1078012977,1078016834,1078016835,1078016837,1078016838,1078016841,1078016842,1078016843,1078016844,1078016845,1078016846,1078016847,1078495941,1078495942,1078495943,1078495944,1078495945,1078495946,1078495947,1078495948,1078495949,1078495950,1078495951,1078495952,1078495953,1078495967,1078495968,1078495969,1078511542,1078511543,1078511544,1078511545,1078511546,1078783569,1078783572,1078783573,1078783574,1078864453,1078864454,1078904797,1078904799,1078904801,1078904803,1078904818,1079196373,1079196374,1079196375,1079196376,1079196377,1079196378,1079196379,1079196380,1079524181,1079753091,1079753132,1082596304,1082706792,1082706794,1082706795,1082706814,1113023893,1131995162,1131995164,1147052460,1147052461,1159472005,1159488547,1159488549,1159488551,1159488554,1159488566,1160677485,1160677486,1160677487,1160681922,1160686018,1160686019,1161360199,1161360201,1162230204,1174847148,1174847150,1174847154,1174847155,1176910302,1176910304,1199468874,1201444414,1201446588,1214085774,1214085775,1243693952,1243693961,1243693963,1243693964,1244083344,1244083355,1249911963,1249911964,1252393067,1252393073,1253283406,1253961519,1253961520,1253961538,1253961540,1253961542,1254959882,1254959884,1256136971,1256136973,1256136987,1256136992,1306259377,1306259378,1362744505,1362744516,1362744518,1362744519,1362744520,1363166160,1363166161,1411146462,1411146463,1411146464,1411146465,1411146472,1411146473,1538001020,1538001021,1538001022,1538001023]);
-TN.SINK_D=3.8;TN.SINK_RAMP=45;   /* (trench depth below the street, metres; length of the slope down into it) */
+TN.SINK_D=4;TN.SINK_RAMP=45;   /* (trench depth below the street, metres; length of the slope down into it) */
 TN.ROAD_W2={motorway:11,trunk:10,primary:13,secondary:12,tertiary:11,minor:9.5,service:5.5};
 /* Codriver-like palette: dark asphalt, light concrete edges, crisp bright markings */
 TN.COL={tunwall:'#8a8c90',tunlow:'#5f6266',tunlight:'#ffd27a',ballast:'#5c5852',sigbox:'#1d1f22',sigred:'#b3302a',sigyel:'#c9a227',siggrn:'#2f9a4e',remdeck:'#d4d7da',remside:'#bcc0c4',rail:'#55595e',lamp:'#d9dde2',girder:'#8e9297',cap:'#a3a7ab',tower:'#d3d6d9',cable:'#e6e8ea',glowc:'#ffa64a',walk:'#c9c6bf',curbtop:'#a3a6aa',stopred:'#8a0404',signw:'#e9e9e6',post:'#8f9397',park:'#5a5e64',road:'#2F343D',curb:'#9a9ea3',white:'#f4f4f2',yellow:'#E5A922',side:'#a7abb0',barrier:'#c9ccd0',pier:'#b0b4b8',galv:'#a2a7ac',ink:'#16181b',blade:'#146b3a'};
@@ -322,7 +322,7 @@ TN.Net.prototype.heightsCD=function*(){
   const underDeck=(x,z,me)=>{let hit=false;this.near(x,z,0,(v,k)=>{if(v===me||!v._br||v._grp===me._grp) return;const r=TN.seg(v,k,x,z);if(r.d<TN.width(v)/2){hit=true;return true;}});return hit;};
   for(const g of groups.values()){
     let H;
-    if(g.cross===true) H=TN.HV2?6.5*Math.max(1,Math.min(2,g.layer)):Math.max(6.5*Math.max(1,g.layer),g.L>400?15:0);
+    if(g.cross===true) H=TN.HV2?5*Math.max(1,Math.min(2,g.layer)):Math.max(5*Math.max(1,g.layer),g.L>400?15:0);
     else if(TN.HV2&&g.sunk) H=0;
     else if(g.L>=120) H=TN.HV2?5:(g.L>400?15:5);
     else H=0;
@@ -458,7 +458,20 @@ TN.Net.prototype.crossesSomething=function(b){
 /* height model: 'cd' (Codriver-style, default) or 'old' */
 /* the new model is still being tuned: it is only used with ?heights=cd in the address */
 TN.HMODE=(typeof location!=='undefined'&&/[?&]heights=cd/.test(location.search))?'cd':'old';
-TN.Net.prototype.heights=function*(){if(TN.HMODE==='cd') yield* this.heightsCD();else if(TN.HV2){yield* this.heightsV2();if(TN.V2CAP) yield* this.capHeights();}else yield* this.heightsOld();yield* this.sinkJob();};
+TN.Net.prototype.heights=function*(){if(TN.HMODE==='cd') yield* this.heightsCD();else if(TN.HV2){yield* this.heightsV2();if(TN.V2CAP) yield* this.capHeights();}else yield* this.heightsOld();yield* this.weldJob();yield* this.sinkJob();};
+/* (v121 Dec 26) one height at every point two raised or street-level pieces share: where a deck piece came out higher than the piece that
+   carries on from it (an A-40 ramp near Côte-de-Liesse, 3.7 m), the lower one is raised to meet it and slopes away at most 8% */
+TN.Net.prototype.weldJob=function*(){
+  const hOf=(w,i)=>w._hs?w._hs[i]||0:(w._br?w._H||0:0),ok=w=>!w.tun&&!w.sunk&&!w.rem;let n=0;
+  let todo=[];for(const [k,l] of this.keys){if(++n%4000===0) yield;if(l.length<2) continue;let lo=1e9,hi=-1e9;for(const [w,i] of l){if(!ok(w)) continue;const h=hOf(w,i);if(h<lo) lo=h;if(h>hi) hi=h;}if(hi-lo>0.12) todo.push(k);}
+  for(let pass=0;pass<6&&todo.length;pass++){const next=new Set();
+    for(const k of todo){const l=this.keys.get(k);let hi=0;for(const [w,i] of l) if(ok(w)) hi=Math.max(hi,hOf(w,i));
+      for(const [w,i] of l){if(!ok(w)||hOf(w,i)>hi-0.12) continue;
+        if(!w._hs) w._hs=new Array(w.pts.length).fill(w._br?w._H||0:0);w._hs[i]=hi;TN.slope(w,0.08);
+        for(const kk of w.keys){const q=this.keys.get(kk);if(q&&q.length>1) next.add(kk);}}}
+    todo=[];for(const k of next){let lo=1e9,hi=-1e9;for(const [w,i] of this.keys.get(k)){if(!ok(w)) continue;const h=hOf(w,i);if(h<lo) lo=h;if(h>hi) hi=h;}if(hi-lo>0.12) todo.push(k);}
+    yield;}
+};
 /* (v115 Dec 26) sunken roads and tunnels below the street. Every point of a sunken road (TN.SUNK) or a tunnel lies TN.SINK_D
    (3.8 m) under the street, except near where it meets a road at street level: from there it slopes down smoothly over
    TN.SINK_RAMP (45 m), measured along the connected sunken roads and tunnels (so a ramp climbing out of the Décarie trench
@@ -472,15 +485,16 @@ TN.Net.prototype.sinkJob=function*(){
   const down=v=>v.sunk||v.tun;
   /* (v120) the slope down from a joint is longer the higher the road there: at least 70 m from a raised deck (Turcot), and long
      enough that its steepest point is 15% (10 m from a 6.5 m deck to the trench floor: about 100 m); from a street, 45 m as before */
-  const RL=b=>{b=Math.max(-D,Math.min(b,6.5));return b>0.5?Math.max(70,1.5*(b+D)/0.15,R):R;};
+  const RL=b=>{b=Math.max(-D,Math.min(b,30));return b>0.5?Math.max(70,1.5*(b+D)/0.15,R):R;};
   /* shortest distance (along sunken roads) from each point to a street-level road, and that road's height there */
   const dist=new Map(),base=new Map(),heap=[];
   const push=(k,d)=>{heap.push([d,k]);let c=heap.length-1;while(c>0){const p=(c-1)>>1;if(heap[p][0]<=heap[c][0]) break;[heap[p],heap[c]]=[heap[c],heap[p]];c=p;}};
   const pop=()=>{const top=heap[0],last=heap.pop();if(heap.length){heap[0]=last;let c=0;for(;;){const l=2*c+1,r=l+1;let m=c;if(l<heap.length&&heap[l][0]<heap[m][0]) m=l;if(r<heap.length&&heap[r][0]<heap[m][0]) m=r;if(m===c) break;[heap[m],heap[c]]=[heap[c],heap[m]];c=m;}}return top;};
   let n=0;
   for(const w of S){
-    for(const j of [0,w.pts.length-1]){const k=w.keys[j],l=this.keys.get(k);if(!l||dist.has(k)) continue;
+    for(const j of (w.tun&&w.cls==='service'?w.pts.keys():[0,w.pts.length-1])){const k=w.keys[j],l=this.keys.get(k);if(!l||dist.has(k)) continue;
       let gh=null;for(const [v,i] of l){if(down(v)||v.pa||v.dw||v.rem) continue;const h=v._hs?v._hs[i]:(v._br?(v._H||0):0);if(gh===null||h>gh) gh=h;}
+      if(gh===null&&w.cls==='service'&&l.some(([v])=>!down(v)&&(v.pa||v.dw))) gh=0;
       if(gh!==null){dist.set(k,0);base.set(k,gh);push(k,0);}}
     if(++n%200===0) yield;}
   while(heap.length){const [d,k]=pop();if(d>dist.get(k)) continue;const b=base.get(k);
@@ -492,7 +506,7 @@ TN.Net.prototype.sinkJob=function*(){
     const hs=new Array(w.pts.length);
     for(let i=0;i<hs.length;i++){const k=w.keys[i],d=dist.get(k);
       if(d===undefined){hs[i]=-D;continue;}
-      const b=Math.max(-D,Math.min(base.get(k),6.5)),t=TN.smooth(d/RL(b));hs[i]=b+(-D-b)*t;}
+      const b=Math.max(-D,Math.min(base.get(k),30)),t=TN.smooth(d/RL(b));hs[i]=b+(-D-b)*t;}
     w._hs=hs;if(w.tun){w._br=false;}
     if(++n%200===0) yield;}
   /* (Dec 26) a sunken road is at full depth where it passes under a street or a low bridge, and climbs from there at most 7%:
@@ -523,7 +537,7 @@ TN.Net.prototype.sinkJob=function*(){
      height, so the trench still meets the street exactly. */
   {const Hn=new Map(),fixed=new Set();
     for(const w of S) for(let i=0;i<w.pts.length;i++){const k=w.keys[i],h=w._hs[i],o=Hn.get(k);
-      if(i===0||i===w.pts.length-1){if(!fixed.has(k)&&(this.keys.get(k)||[]).some(([v])=>!down(v)&&!v.pa&&!v.dw&&!v.rem)) fixed.add(k);}
+      if(i===0||i===w.pts.length-1||(w.tun&&w.cls==='service')){if(!fixed.has(k)&&(this.keys.get(k)||[]).some(([v])=>!down(v)&&!v.rem&&(w.cls==='service'||(!v.pa&&!v.dw)))) fixed.add(k);}
       if(o===undefined) Hn.set(k,h);else Hn.set(k,fixed.has(k)?Math.max(o,h):Math.min(o,h));}
     const q=[];for(const [k,h] of Hn) q.push([h,k]);q.sort((a,b)=>a[0]-b[0]);
     /* (a lowering-only relaxation from the lowest points: a small queue kept sorted by height) */
@@ -542,7 +556,7 @@ TN.Net.prototype.sinkJob=function*(){
       while(up.length&&jt<200000){jt++;const [nh,k]=up.shift(),h=-nh;if(h<Hn.get(k)-1e-6) continue;
         for(const [w,i] of (this.keys.get(k)||[])){if(!down(w)||!w._hs) continue;
           for(const j of [i-1,i+1]){if(j<0||j>=w.pts.length) continue;const kj=w.keys[j];
-            const c=Math.min(h-0.15*Math.abs(w.cum[j]-w.cum[i]),6.5),o=Hn.get(kj);if(o!==undefined&&c>o+0.01){Hn.set(kj,c);insU([-c,kj]);}}}
+            const c=Math.min(h-0.15*Math.abs(w.cum[j]-w.cum[i]),30),o=Hn.get(kj);if(o!==undefined&&c>o+0.01){Hn.set(kj,c);insU([-c,kj]);}}}
         if(jt%2000===0) yield;}}
     for(const w of S) for(let i=0;i<w.pts.length;i++){const h=Hn.get(w.keys[i]);if(h!==undefined) w._hs[i]=h;}}
 };
@@ -595,7 +609,7 @@ TN.Net.prototype.heightsV2=function*(){
   for(const g of groups.values()){
     for(const b of g.m){
       let T;
-      if(g.cross===true) T=6.5*Math.max(1,Math.min(2,b._lay!==undefined?b._lay:(b.layer||0)));
+      if(g.cross===true) T=5*Math.max(1,Math.min(2,b._lay!==undefined?b._lay:(b.layer||0)));
       else if(g.sunk) T=0;
       else if(g.L>=120) T=5;
       else T=0;
@@ -692,12 +706,12 @@ TN.Net.prototype.heightsV2=function*(){
     if(g.cross!==true&&g.m.every(b=>isCity(b))&&exs.length&&exs.some(x=>walk(x,60).E<30)){
       for(const b of g.m){b._T=0;b._H=0;b._br=false;b._grp=null;}g.H=0;g.flat=true;continue;}
     if(g.m.every(b=>isCity(b))&&g.L<150){
-      const need=1.25*6.5/MAXG;
+      const need=1.25*5/MAXG;
       if(exs.some(x=>x.dO<Infinity&&walk(x,need).E+x.dO<0.5*need)){
         for(const b of g.m){b._T=0;b._H=0;b._br=false;b._grp=null;}g.H=0;g.trench=true;continue;}
     }
     const ex=[];
-    const CLR=6.5;   /* height a deck needs where it passes over a road */
+    const CLR=5;   /* height a deck needs where it passes over a road */
     const fNeed=r=>{let lo=0,hi=1;for(let q=0;q<30;q++){const m=(lo+hi)/2;if(TN.ease(m)<r) lo=m;else hi=m;}return hi;};
     for(const x of exs){
       exitKeys.add(x.k);
@@ -969,7 +983,7 @@ TN.Net.prototype.heightsOld=function*(){
   const keyH=new Map();
   for(const b of brs){
     const g=groups.get(find(b));let H;
-    if(g.cross===true) H=TN.HV2?6.5*Math.max(1,Math.min(2,g.layer)):Math.max(6.5*Math.max(1,g.layer),g.L>400?15:0);
+    if(g.cross===true) H=TN.HV2?5*Math.max(1,Math.min(2,g.layer)):Math.max(5*Math.max(1,g.layer),g.L>400?15:0);
     else if(TN.HV2&&g.sunk) H=0;
     else if(g.L>=120) H=TN.HV2?5:(g.L>400?15:5);
     else H=0;
@@ -2205,6 +2219,16 @@ TN.Net.prototype.nearPortal=function(x,z,d){const g=this.portalPts().g,gx=Math.f
 TN.Net.prototype.inTrench=function(w,x,z,pad){let hit=false;
   this.near(x,z,pad+2,(v,k)=>{if(v===w||!(v.sunk||v.tun)||!v.hs) return;const r=TN.seg(v,k,x,z);if(r.d>=TN.width(v)/2+pad) return;
     if(v.hs[k]+(v.hs[k+1]-v.hs[k])*r.u<-0.4){hit=true;return true;}});return hit;};
+/* (v121) looking sideways from the edge of a sunken road (at(o): the point o metres out): is the next road alongside, up to 21 m away, down in the same
+   trench? The Décarie approach is seven ramps and carriageways side by side in one cutting; each had its own pair of full-height walls, which hid all
+   the roads. A street-level road alongside ends the trench; roads crossing overhead do not count. */
+TN.Net.prototype.sameTrench=function(w,at,hm,ux,uz){
+  for(const o of [4,6.5,9.5,13,17,21]){const q=at(o);let r=0;
+    this.near(q[0],q[1],1,(v,k)=>{if(v===w||v.pa||v.dw) return;const g=TN.seg(v,k,q[0],q[1]);if(g.d>=TN.width(v)/2+0.8||Math.abs(g.tx*ux+g.tz*uz)<0.85) return;
+      const h=v.hs?v.hs[k]+(v.hs[k+1]-v.hs[k])*g.u:(v.br?v.H:0);if(h>2) return;
+      if((v.sunk||v.tun)&&h<-0.4){if(Math.abs(h-hm)<3){r=1;return true;}}else if(!r) r=-1;});
+    if(r) return r>0;}
+  return false;};
 /* (v119) is (x,z) on the asphalt of a road other than w at about height h (within 2.5 m)? searched over every segment nearby */
 TN.Net.prototype.onRoadAt=function(w,x,z,h){let on=false;this.near(x,z,1,(v,k)=>{if(v===w||v.tun||v.pa) return;const r=TN.seg(v,k,x,z);if(r.d>=TN.width(v)/2-0.2) return;
   const hv=v.hs?v.hs[k]+(v.hs[k+1]-v.hs[k])*r.u:(v.br?v.H:0);if(Math.abs(hv-h)<2.5){on=true;return true;}});return on;};
@@ -4160,7 +4184,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
             const q1=at(um,of+sd*1.5),q2=at(um,of);
             if(net.onOther(w,q1[0],q1[1],hm,1.8)||net.onOther(w,q2[0],q2[1],hm,1.8)) continue;
             {const q3=at(um,of+sd*0.3);if(net.onMajorSurface(w,q2[0],q2[1],hm)||net.onMajorSurface(w,q3[0],q3[1],hm)) continue;}
-            const q4=at(um,of+sd*3.5),median=net.onOther(w,q4[0],q4[1],hm,1.5);
+            const q4=at(um,of+sd*3.5),median=net.onOther(w,q4[0],q4[1],hm,1.5)||net.sameTrench(w,o=>at(um,of+sd*o),hm,(P[i+1][0]-P[i][0])/len,(P[i+1][1]-P[i][1])/len);
             let top=median?hm+1.05:0.9;const ov=over(q2[0],q2[1],hm);if(ov<Infinity) top=Math.min(top,ov-0.6);
             const hA=H(i)+(H(i+1)-H(i))*u0,hB=H(i)+(H(i+1)-H(i))*u1,dt=top-hm;if(dt<0.3) continue;
             const pa=at(u0,oi+(oj-oi)*u0),pb=at(u1,oi+(oj-oi)*u1),tA=median?hA+1.05:hA+dt,tB=median?hB+1.05:hB+dt;

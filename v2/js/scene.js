@@ -1,4 +1,4 @@
-/* TessyNav v2 — scene.js (v121 Dec 24: every car file turned nose first (TN.carYaw); v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
+/* TessyNav v2 — scene.js (v125 Dec 26: railway tracks, distance haze, clear blue shadows of a natural length on snow, woods under snow; v121 Dec 24: every car file turned nose first (TN.carYaw); v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
    The map (OpenFreeMap) for ground, water, parks and buildings; our own 3D layer for roads, bridges and the car.
    Road areas are built once and kept (one area at a time so nothing freezes); areas far behind are deleted.
    Roads have no lighting to compute: their colors are baked in, with a gentle darkening at night. */
@@ -63,6 +63,7 @@ TN.Scene.prototype.layer=function(){
       T.renderer.setViewport(0,0,gl.drawingBufferWidth,gl.drawingBufferHeight);   /* (pixel ratio 1: exactly the map's drawing surface) */
       if(S.sunSh){try{S.sunShadow();}catch(e){if(!S.shErr){S.shErr=1;console.warn('sun shadow',e);}}}
       /* (for the recordings: how long the 3D drawing takes, and how many pieces and triangles it draws) */
+      try{S.hazeTick(T.scene);}catch(e){}
       {const t0=performance.now();T.renderer.render(T.scene,T.camera);
        if(TN.prof){TN.prof('draw3d',performance.now()-t0);const ri=T.renderer.info&&T.renderer.info.render;if(ri){TN.prof('calls',ri.calls);TN.prof('ktris',ri.triangles/1000);TN.prof('far',TN.lodFar||0);}}}
     }
@@ -102,13 +103,15 @@ TN.Scene.prototype.sunShadow=function(){
   const m=this.map.getCenter(),p=TN.toLocal(m.lng,m.lat),px=p[0],pz=p[1];
   /* (Tesla) the shadow camera moves only once the map centre has moved more than 25 m */
   if(!Z.c||Math.hypot(px-Z.c[0],pz-Z.c[1])>25) Z.c=[Math.round(px),Math.round(pz)];
+  /* (v125) the same shadow length as the ground shadows (shadows.js): the sun's direction kept, never lower than about 39 degrees here */
+  const fl=Math.hypot(sd.x,sd.z)||1e-6,sy=Math.max(sd.y,fl/(TN.SHLEN||4)),sn=1/Math.hypot(sd.x,sy,sd.z),S={x:sd.x*sn,y:sy*sn,z:sd.z*sn};
   const gx=Z.c[0],gz=Z.c[1],B=TN.buildings;
   let sig=0;if(B&&B.cells) for(const e of B.cells.values()) if(e&&e.mesh) sig+=e.mesh.id;
   const TR=this.trees;if(TR&&TR.cells) for(const e of TR.cells.values()) if(e&&e.grp) sig+=e.grp.id*7;
   const key=gx+','+gz+','+sd.x.toFixed(3)+','+sd.y.toFixed(3)+','+sd.z.toFixed(3)+','+sig,now=performance.now();
   if(key!==Z.key&&now-Z.t>250){
     Z.key=key;Z.t=now;
-    L.target.position.set(gx,0,gz);L.position.set(gx+sd.x*700,sd.y*700,gz+sd.z*700);L.updateMatrixWorld();L.target.updateMatrixWorld();
+    L.target.position.set(gx,0,gz);L.position.set(gx+S.x*700,S.y*700,gz+S.z*700);L.updateMatrixWorld();L.target.updateMatrixWorld();
     /* only the buildings that can throw a shadow into the square are drawn into it */
     const R=420+140;
     if(B&&B.cells) for(const e of B.cells.values()){const m=e&&e.mesh;if(!m) continue;const bs=m.geometry.boundingSphere;
@@ -123,7 +126,25 @@ TN.Scene.prototype.sunShadow=function(){
     L.shadow.needsUpdate=true;Z.rd.shadowMap.needsUpdate=true;   /* (the only time the shadow map is drawn: never at night, under clouds or standing still) */
   }
   U.shMap.value=L.shadow.map?L.shadow.map.texture:null;U.shK.value=L.shadow.map?Math.min(1,str):0;
-  if(cp){cp.visible=U.shK.value>0;cp.material.opacity=0.35*U.shK.value;}
+  if(cp){cp.visible=U.shK.value>0;const g=Math.min(1,this.snowG||0);cp.material.opacity=(0.35-0.13*g)*U.shK.value;cp.material.color.setRGB(0.013+0.05*g,0.022+0.13*g,0.044+0.42*g);}   /* (a clear blue on snow) */
+};
+/* (v125 Dec 26) distance haze: five see-through rings of air around the camera, tested against the depth of everything drawn (ours and the map's
+   own far buildings), so whatever stands behind a ring takes a little of the horizon's colour: the city softens step by step with distance and new
+   areas fade in from the haze instead of popping up, while anything nearer, a tower included, stays clear. Closer in fog and rain. */
+TN.Scene.prototype.hazeTick=function(scene){
+  const map=this.map,Z=this.hazeR||(this.hazeR={g:null});
+  if(!Z.g){const g=new THREE.CylinderGeometry(1,1,1,40,1,true);g.translate(0,0.5,0);
+    Z.u={col:{value:new THREE.Color('#c6daec')},a:{value:0.1},h0:{value:0.6}};
+    const m=new THREE.ShaderMaterial({uniforms:Z.u,transparent:true,depthWrite:false,depthTest:true,side:THREE.DoubleSide,
+      vertexShader:'varying float vH;void main(){vH=position.y;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
+      fragmentShader:'uniform vec3 col;uniform float a;uniform float h0;varying float vH;void main(){gl_FragColor=vec4(col,a*smoothstep(0.0,0.3,vH)*(1.0-smoothstep(h0,1.0,vH)));}'});
+    Z.g=new THREE.Group();Z.g.renderOrder=50;for(let i=0;i<5;i++){const o=new THREE.Mesh(g,m);o.frustumCulled=false;o.renderOrder=50+(5-i)*0.1;Z.g.add(o);}scene.add(Z.g);}
+  const pitch=map.getPitch(),on=pitch>35&&!TN.MBXMODE&&!this.introActive&&!(TN.settings&&TN.settings.haze===false);Z.g.visible=on;if(!on) return;
+  /* the camera: h metres up, looking at a point bk metres ahead */
+  const q=TN.CUTU.cutCam.value,x=q.x,z=q.z,h=Math.max(2,q.y),bk=h*Math.tan(Math.min(pitch,75)*Math.PI/180),D=h/Math.cos(Math.min(pitch,75)*Math.PI/180),W=this.weather||{},fg=Math.min(1,(W.fog||0)+(W.rain||0)*0.3+(W.snow||0)*0.25);
+  const R0=Math.max(1100,(bk+D*0.55)*1.25)*(1-0.6*fg),hh=h+260;
+  for(let i=0;i<5;i++){const r=R0*Math.pow(1.38,i);Z.g.children[i].scale.set(r,hh+r*0.05,r);}
+  Z.g.position.set(x,-2,z);Z.u.a.value=0.13+0.12*fg;Z.u.h0.value=Math.min(0.75,(h+20)/(hh+60));if(this.hazeCol) Z.u.col.value.copy(this.hazeCol);
 };
 /* ---------- road areas ---------- */
 TN.Scene.prototype.mat=function(k){
@@ -1438,9 +1459,30 @@ TN.Scene.prototype.styleMap=function(){
       return x.getImageData(0,0,32,32);};
     for(const k of [0,1,2,3,5]){map.addImage('tn-fw-d'+k,mk(k,false));map.addImage('tn-fw-n'+k,mk(k,true));}
     map.setPaintProperty('tn-buildings','fill-extrusion-pattern',TN.farPattern(false));this.farWin=true;}}catch(e){}
+  this.addRails();
   map.addSource('tn-night',{type:'geojson',data:{type:'Feature',properties:{},geometry:{type:'Polygon',coordinates:[[[-180,-85],[180,-85],[180,85],[-180,85],[-180,-85]]]}}});
   map.addLayer({id:'tn-night',type:'fill',source:'tn-night',paint:{'fill-color':'#0b1630','fill-opacity':0}},'tn-buildings');
   map.addLayer(this.layer());
+};
+/* (v125 Dec 26) railway tracks: the CN, CP and yard lines from the map's own data (OpenStreetMap), which were not drawn at all: a bed of
+   ballast, wooden ties and two rails, in real metres at every zoom. Plain flat map lines under the 3D roads, so a street crossing the tracks, a
+   viaduct over them and their traffic hide them correctly; nothing in tunnels. The REM and the metro keep their own drawing (rem.js). */
+TN.RAILC={bed:['#a39d95','#3a3b48'],tie:['#5b4f45','#26262f'],rail:['#6f7378','#5a5f70']};
+TN.Scene.prototype.addRails=function(){
+  const map=this.map;if(!map||map.getLayer('tn-rail-bed')||!map.getSource('openmaptiles')) return;
+  /* m metres wide on screen: 512 px tiles at Montreal's latitude */
+  const W=(m,min)=>['interpolate',['exponential',2],['zoom'],13,Math.max(min||0,m*0.1493),20,m*19.11,22,m*76.44];
+  const base={type:'line',source:'openmaptiles','source-layer':'transportation',minzoom:13,filter:['all',['==',['get','class'],'rail'],['!=',['get','brunnel'],'tunnel']]};
+  const before=['tn-night','tn-buildings'].find(id=>map.getLayer(id));
+  const add=(id,min,paint,lay)=>{try{map.addLayer(Object.assign({},base,{id:id,minzoom:min,layout:Object.assign({'line-cap':'butt','line-join':'round'},lay||{}),paint:paint}),before);}catch(e){}};
+  add('tn-rail-bed',13,{'line-color':TN.RAILC.bed[0],'line-width':W(3.6,0.9)});
+  add('tn-rail-tie',15,{'line-color':TN.RAILC.tie[0],'line-width':W(2.6),'line-dasharray':[0.12,0.16]});
+  add('tn-rail-far',13,{'line-color':TN.RAILC.tie[0],'line-width':W(1.9,0.5),'line-opacity':['interpolate',['linear'],['zoom'],15,0.85,16.5,0]});
+  add('tn-rail-steel',15.5,{'line-color':TN.RAILC.rail[0],'line-width':W(0.16,0.4),'line-gap-width':W(1.44)});
+};
+TN.Scene.prototype.tintRails=function(nt){
+  const m=this.map;for(const [id,k] of [['tn-rail-bed','bed'],['tn-rail-tie','tie'],['tn-rail-far','tie'],['tn-rail-steel','rail']]) if(m.getLayer(id)){
+    let d=TN.RAILC[k][0];if(k!=='rail') d=TN.mix(d,'#eef2f5',(k==='bed'?0.45:0.12)*Math.min(1,this.snowG||0));m.setPaintProperty(id,'line-color',TN.mix(d,TN.RAILC[k][1],nt));}
 };
 /* ground, grass and water: day colours blend into their night colours */
 /* night shade of a road material: applied the moment it is created, so nothing starts in daytime colours at night */
@@ -1449,7 +1491,7 @@ TN.Scene.prototype.styleMap=function(){
    weather). Changes a little every day, never all at once. Only the colours of grass, parks and woods; the textures
    and everything else stay. ?ground=summer|fall|winter to see one, ?ground=bright for the old bright greens. ---- */
 /* (Dec 21) the city ground: lush light green in summer, off-white (snow-white) in winter, instead of the grey-beige; the grass (also the medians) a crisp #7CB368 all year */
-TN.GSEASON={'#c8c7bb':['#CBE2B8','#DDE6D0','#F2F5F8'],'#6cc24a':['#7CB368','#7CB368','#EAF0F6'],'#5dbb44':['#7fa463','#949a68','#EAF0F6'],'#3f9a3a':['#4f7d43','#5d6e3e','#56603f']};
+TN.GSEASON={'#c8c7bb':['#CBE2B8','#DDE6D0','#F2F5F8'],'#6cc24a':['#7CB368','#7CB368','#EAF0F6'],'#5dbb44':['#7fa463','#949a68','#EAF0F6'],'#3f9a3a':['#4f7d43','#5d6e3e','#DCE5E6']};
 TN.groundSeason=function(dt){
   const q=typeof location!=='undefined'?location.search:'',m=q.match(/[?&]ground=(\w+)/),o=m&&m[1];
   const eg=TN.env&&TN.env.ground;if(eg==='dry') return [0,0];if(eg==='snow') return [1,1];
@@ -1476,7 +1518,7 @@ TN.Scene.prototype.applyGround=function(nt){
   if(TN.MBXMODE){const p=nt>0.75?'night':nt>0.2?'dusk':'day';if(p!==this.mbxLight){this.mbxLight=p;try{this.map.setConfigProperty('basemap','lightPreset',p);}catch(e){}}return;}
   if(!this.dayPaint||Math.abs((this.lastNt==null?-1:this.lastNt)-nt)<=0.01) return;this.lastNt=nt;
   /* snow on the ground: the land turns white (water stays water) */
-  const sg=this.snowG||0;
+  const sg=this.snowG||0;try{this.tintRails(nt);}catch(e){}
   for(const [id,prop,d0,n,raw] of this.dayPaint){const d=raw&&TN.GSEASON[raw]?TN.seasonC(raw):d0,wat=d==='#2f9fd6';   /* (the season's colour worked out again: the environment preview can switch the ground to summer or winter) */
     const dd=sg>0&&!wat?TN.mix(d,'#eef2f5',0.9*sg):d,nn=sg>0&&!wat?TN.mix(n,'#394150',0.8*sg):n;
     try{this.map.setPaintProperty(id,prop,TN.mix(dd,nn,nt));}catch(e){}}
@@ -1574,7 +1616,8 @@ TN.Scene.prototype.applyNight=function(nt){
     /* the light follows the real sun: direction, warmth at sunrise and sunset, softer under clouds */
     try{this.sunTick(true);}catch(e){}   /* (Dec 22: the sun's direction, warmth and strength, see sunTick) */
     let fogc=TN.mix(TN.mix('#c6daec','#c9cdd1',cl),SN?TN.mix('#2e3358','#30344a',cl):TN.mix('#1c2638','#20252c',cl),nt);   /* (clear day: close to the horizon blue, so the map's edge and what's under it match) */
-    if(gold>0.02) fogc=TN.mix(fogc,hor,gold*0.6);   /* (the haze warms up with the sunset too) */
+    if(gold>0.02) fogc=TN.mix(fogc,hor,gold*0.6);
+    {const q=TN.hex(TN.mix(fogc,hor,0.35));(this.hazeCol=this.hazeCol||new THREE.Color()).setRGB(q[0],q[1],q[2]);}   /* (the distance haze: hazeTick) */   /* (the haze warms up with the sunset too) */
     /* behind the map: where the map stops drawing (past its horizon, which sits higher than the 3D scene's when the
        camera looks far ahead) the page itself shows. It was one pale colour, a hard-edged white band under the blue
        sky; now it continues the sky: the horizon blue, fading to the haze near the ground */

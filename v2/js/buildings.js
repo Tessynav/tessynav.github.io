@@ -1,4 +1,4 @@
-/* TessyNav v2 — buildings.js (v71 Dec 23: progressive skyline, the map's plain buildings at once, each detailed area dithering in over them, plain copies hidden the moment it is in; v38 Dec 19: textured walls and roofs, sloped roofs on more houses, rooftop penthouses; v36 Nov 25: fix, buildings were not drawn at all in v35)
+/* TessyNav v2 — buildings.js (v72 Dec 26: snow on every roof with the real snow cover, flat roofs in Montreal's plex districts, no more stripes on flat roofs in winter; v71 Dec 23: progressive skyline, the map's plain buildings at once, each detailed area dithering in over them, plain copies hidden the moment it is in; v38 Dec 19: textured walls and roofs, sloped roofs on more houses, rooftop penthouses; v36 Nov 25: fix, buildings were not drawn at all in v35)
    Detailed buildings around the car (about 1.1 km each way; steps back to 600 m if the screen gets slow), on top of the map's
    plain buildings further away. A building cut in pieces by the map tiles is styled as the whole building:
    - houses and small buildings get a pitched (hip) roof; larger buildings a flat roof with a low parapet
@@ -135,10 +135,11 @@ TN.Buildings.prototype.material=function(){
   /* (Nov 23) sun-lit walls: the side facing the sun brighter, the far side a little darker, following the real sun
      (set by shadows.js every 30 s; softer when cloudy, off at night). Settings -> 3D world -> Sun-lit walls */
   if(!TN.SUNU) TN.SUNU={sunDir:{value:new THREE.Vector3(0,1,0)},sunK:{value:0}};
+  if(!TN.BSNOW) TN.BSNOW={value:0};   /* (v72 Dec 26) snow lying on the roofs, 0 to 1: the same real snow cover as the ground (ground.js) */
   if(!TN.SUNU.sunCol) TN.SUNU.sunCol={value:new THREE.Vector3(1,1,1)};   /* (Dec 22: the sun's warmth on sunlit walls, golden at a low sun: scene.js sunTick) */
   this.mat=new THREE.ShaderMaterial({
     uniforms:Object.assign({bFade:{value:1},night:{value:this.night},clean:{value:0},softN:{value:TN.SOFTNIGHT?1:0},xmas:{value:0},xt:{value:0},
-      ftA:{value:ftx[0]||null},ftB:{value:ftx[1]||null},ftC:{value:ftx[2]||null},ftD:{value:ftx[3]||null},ftE:{value:ftx[4]||null},ftF:{value:ftx[5]||null},ftOn:{value:ftx.length===6?1:0}},TN.CUTU||{},TN.SUNU,TN.SHU),
+      ftA:{value:ftx[0]||null},ftB:{value:ftx[1]||null},ftC:{value:ftx[2]||null},ftD:{value:ftx[3]||null},ftE:{value:ftx[4]||null},ftF:{value:ftx[5]||null},ftOn:{value:ftx.length===6?1:0}},TN.CUTU||{},TN.SUNU,TN.SHU,{snowR:TN.BSNOW}),
     vertexColors:true,side:THREE.DoubleSide,extensions:{derivatives:true},
     /* (Dec 21) the map's plain copy of a building can still stand under ours (a merged map shape is hidden only once all its pieces' areas are built), its
        top 2 to 5 cm under our flat roof: past ~150 m the depth buffer could not tell them apart and the two fought, a diagonal checkerboard of our solid
@@ -147,17 +148,17 @@ TN.Buildings.prototype.material=function(){
     vertexShader:[
       'attribute vec3 wuv;',
       'uniform vec3 sunDir;uniform float sunK;uniform mat4 shMat;uniform vec3 sunCol;varying vec3 vSunC;',
-      'varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vCutW;varying vec3 vP;varying vec3 vN;varying vec4 vShC;',
+      'varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vCutW;varying vec3 vP;varying vec3 vN;varying vec4 vShC;varying float vShG;',
       'void main(){vCol=color;vUv=wuv;vP=position;vN=normal;vCutW=(modelMatrix*vec4(position,1.0)).xyz;',
       /* (Dec 22) where this point falls in the sun's shadow map, nudged 0.35 m off its surface so a sunlit wall never shades itself */
-      '  vShC=shMat*vec4(vCutW+normalize(mat3(modelMatrix)*normal)*0.35,1.0);',
+      '  vec3 wN=normalize(mat3(modelMatrix)*normal);vShC=shMat*vec4(vCutW+wN*max(mix(1.7,0.35,smoothstep(0.15,0.75,abs(dot(wN,sunDir)))),1.7*step(0.5,normal.y)),1.0);vShG=max(step(0.5,normal.y),smoothstep(0.05,0.4,abs(dot(wN,sunDir))));',   /* (v72: 1.7 m on roofs: at a low winter sun a flat roof shaded itself in diagonal stripes; the same on a wall the sun only grazes, which showed a sawtooth pattern) */
       '  vec3 n=normalize(normal);vShade=0.80+0.20*abs(n.x)+0.10*max(n.y,0.0);',
       /* sun-lit walls: up to 22% brighter facing the sun, at most 16% darker facing away */
       '  float ds=dot(normalize(mat3(modelMatrix)*normal),sunDir);vShade*=1.0+sunK*(ds>0.0?0.22*ds:-0.12*min(1.0,0.4-ds));vSunC=mix(vec3(1.0),sunCol,clamp(ds*1.6,0.0,1.0)*min(1.0,sunK*2.0)*(1.0-max(n.y,0.0)));',
       '  gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}'].join('\n'),
     fragmentShader:[
       (TN.CUTGLSL||'varying vec3 vCutW;float tnCutK(){return 0.0;}'),
-      'uniform float bFade;uniform float night;uniform float clean;uniform float softN;uniform float xmas;uniform float xt;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;varying vec3 vSunC;',
+      'uniform float snowR;uniform float bFade;uniform float night;uniform float clean;uniform float softN;uniform float xmas;uniform float xt;varying vec3 vCol;varying vec3 vUv;varying float vShade;varying vec3 vP;varying vec3 vN;varying vec3 vSunC;',
       'float hh(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}',
       '#include <packing>',
       'uniform sampler2D ftA;uniform sampler2D ftB;uniform sampler2D ftC;uniform sampler2D ftD;uniform sampler2D ftE;uniform sampler2D ftF;uniform float ftOn;',
@@ -165,7 +166,7 @@ TN.Buildings.prototype.material=function(){
          mullion smaller than a pixel turns to its true average instead of shimmering; lines are kept about a pixel wide so floors stay readable far away */
       'float tnBox(float t,float a,float b,float w){w=clamp(w,1e-4,1.0);return clamp((min(t+0.5*w,b)-max(t-0.5*w,a))/w,0.0,1.0);}',
       'float tnLine(float t,float hw,float w){float d=abs(fract(t+0.5)-0.5);float h=max(hw,0.5*min(w,0.5));return 1.0-smoothstep(h-0.5*w,h+0.5*w,d);}',
-      'uniform sampler2D shMap;uniform float shK;uniform vec2 shTx;varying vec4 vShC;',
+      'uniform sampler2D shMap;uniform float shK;uniform vec2 shTx;varying vec4 vShC;varying float vShG;',
       '#if __VERSION__>=300',
       '#define TXG(s,u,a,b) textureGrad(s,u,a,b)',
       '#else',
@@ -180,7 +181,7 @@ TN.Buildings.prototype.material=function(){
       '  float z=c.z-0.0006;float lit=0.0;',
       '  for(int i=-1;i<=1;i++) for(int j=-1;j<=1;j++) lit+=step(z,unpackRGBAToDepth(texture2D(shMap,c.xy+vec2(float(i),float(j))*shTx*1.25)));',
       '  vec2 e=min(c.xy,1.0-c.xy);float fade=smoothstep(0.0,0.08,min(e.x,e.y));',
-      '  return (1.0-lit/9.0)*shK*fade;}',
+      '  return (1.0-lit/9.0)*shK*fade*vShG;}',   /* (v72: a wall the sun only skims has little sun to lose, so its shade fades out) */
       /* in shadow: darker and cooler (slate blue), so sunlit walls stand out warm and bright */
       'vec3 tnShade(vec3 c,float s){c*=mix(vSunC,vec3(1.0),s);return mix(c,c*vec3(0.60,0.66,0.76)+vec3(0.030,0.036,0.050)*(1.0-night),s);}',
       'void main(){',
@@ -212,6 +213,9 @@ TN.Buildings.prototype.material=function(){
       '        rc*=1.0+fd*(hh(vec2(sid,row))-0.5)*0.20;',
       '        rc*=1.0-fd*0.30*gap-fd*0.08*fy;',
       '        rc*=0.94+0.12*hh(floor(vP.xz/4.0));',
+      /* (v72) snow on a sloped roof: a soft off-white blanket, a little shingle showing near the ridge courses close up, each slope keeping its own light */
+      '        {float sl=0.80+0.20*clamp(dot(nn,normalize(vec3(-0.35,0.85,-0.40))),0.0,1.0);vec3 sw=vec3(0.86,0.875,0.90)*sl*(1.0-0.62*night);sw=mix(sw,sw*vec3(0.86,0.9,1.25)+vec3(0.03,0.03,0.07),night*softN);',
+      '        float cv=0.94-0.16*lod*smoothstep(0.62,0.95,hh(vec2(sid,row)));rc=mix(rc,sw,clamp(snowR,0.0,1.0)*cv);}',
       '      }else{',
       /* flat roof: smooth and solid (Dec 21: no patches, gravel or seams, they made a checkerboard) */
       '        rc=vCol*(1.0-0.62*night);rc=mix(rc,rc*vec3(0.86,0.9,1.25)+vec3(0.03,0.03,0.07),night*softN);',
@@ -644,6 +648,12 @@ TN.nearShop=function(out){const P=TN.shopPts||(TN.landmarkHide||[]).filter(h=>h.
     for(let i=0;i<out.length;i++){const a=out[i],c=out[(i+1)%out.length],dx=c[0]-a[0],dz=c[1]-a[1],L2=dx*dx+dz*dz;
       const u=L2?Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dz)/L2)):0;if(Math.hypot(q[0]-a[0]-u*dx,q[1]-a[1]-u*dz)<=12) return true;}}
   return false;};
+/* (v72 Dec 26) Montreal's plex districts, where rowhouses, duplexes and triplexes have flat roofs: the Plateau, Mile End, Centre-Sud, Rosemont,
+   Villeray and Hochelaga; Saint-Henri, Little Burgundy, Pointe-Saint-Charles, mainland Verdun and lower NDG. Everywhere else (Nuns' Island, upper NDG,
+   the West Island, the suburbs) low homes keep their sloped roofs. A roof shape recorded in the data always wins. */
+TN.PLEX=[[[-73.576,45.506],[-73.5905,45.515],[-73.6065,45.5225],[-73.62,45.53],[-73.644,45.533],[-73.6285,45.5475],[-73.595,45.572],[-73.565,45.572],[-73.529,45.552],[-73.548,45.529],[-73.556,45.511]],
+  [[-73.566,45.4945],[-73.5845,45.4895],[-73.603,45.4745],[-73.6085,45.474],[-73.613,45.466],[-73.599,45.464],[-73.585,45.448],[-73.576,45.448],[-73.5672,45.456],[-73.564,45.464],[-73.556,45.471],[-73.548,45.476],[-73.553,45.487]]];
+TN.plexFlat=function(ring){if(!TN.PLEXL) TN.PLEXL=TN.PLEX.map(P=>P.map(q=>TN.toLocal(q[0],q[1])));const p=ring[0];return TN.PLEXL.some(P=>TN.inRing(p[0],p[1],P));};
 /* (Dec 22) sloped-roof shingles: charcoal, slate, warm dark brown, weathered grey */
 TN.SHINGLE=['#3B4048','#4D5560','#56453A','#686E78','#3B4048','#4D5560'];
 TN.Buildings.HOME=['#A34B38','#D8CBB0','#B9C2C9','#8E4A3A','#E3D7BE','#7C8B7A','#B25A44','#D9D4C7','#B08A6A','#EDEAE2','#8A6A55','#C9B496'];
@@ -762,7 +772,8 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   const M=b.m||null;
   const col=TN.hex(M&&M.wc>=0?TN.rgbHex(M.wc):tiny?'#9a9ea3':this.palette(b.H,seed,wholeArea,M?M.cls:0));
   /* a roof shape from the data: the walls stop where the roof starts (the building's height includes its roof) */
-  const dataRoof=M&&M.roof>0&&M.roof!==5&&b.B<b.H-2;
+  const flatZ=b.H<=16&&TN.plexFlat(ring);   /* (v72) a flat-roofed plex district: a guessed house roof (9) is not used there, a mapped one is */
+  const dataRoof=M&&M.roof>0&&M.roof!==5&&b.B<b.H-2&&!(flatZ&&M.roof===9);
   const rise0=dataRoof?(M.rh>0?Math.min(M.rh,b.H*0.6):Math.min(4,0.35*Math.sqrt(area))):0;
   const top=dataRoof?Math.max(b.B+2,b.H-rise0):b.H,bot=b.B,ex=0.3;   /* slightly outside the map's own building, so it is covered */
   if(TN.shadows&&G.s&&!lite) TN.shadows.addBuilding(G.s,ring,top);   /* (its shadow on the ground, stretched later by the sun) */
@@ -868,7 +879,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     const A=(u1-u0)*(w1-w0);if(!obb||A<obb.A) obb={A:A,ex:ex,ez:ez,u0:u0,u1:u1,w0:w0,w1:w1};}
   if(obb&&(obb.u1-obb.u0)<(obb.w1-obb.w0)) obb={A:obb.A,ex:-obb.ez,ez:obb.ex,u0:obb.w0,u1:obb.w1,w0:-obb.u1,w1:-obb.u0};   /* (ex,ez along the long side) */
   const elong=obb?(obb.u1-obb.u0)/Math.max(0.1,obb.w1-obb.w0):1;
-  const pitched=dataRoof||(!tiny&&b.H<=14&&wholeArea<capA&&pieces<=2&&n<=14&&bot<1&&!storeWall&&!(M&&(M.cls===3||M.cls===4||M.cls===8))&&(!!mid||!!obb));
+  const pitched=dataRoof||(!tiny&&!flatZ&&b.H<=14&&wholeArea<capA&&pieces<=2&&n<=14&&bot<1&&!storeWall&&!(M&&(M.cls===3||M.cls===4||M.cls===8))&&(!!mid||!!obb));
   const rm=mid||[cx,cz];
   /* (Dec 22) shingles (charcoal, slate, dark brown, weathered grey); snow-dusted only on a light roof from the data, or in deep winter */
   const rcData=M&&M.rc>=0?TN.hex(TN.rgbHex(M.rc)):null,rcLight=rcData&&(rcData[0]*0.3+rcData[1]*0.55+rcData[2]*0.15)>0.7;
@@ -885,7 +896,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
     const A=out[s0],B2=out[(s0+1)%4],C=out[(s0+2)%4],D=out[(s0+3)%4];
     const m1=[(A[0]+B2[0])/2,(A[1]+B2[1])/2],m2=[(C[0]+D[0])/2,(C[1]+D[1])/2];
     const face=(p,q,r,cc,ss)=>{const ux=q[0]-p[0],uy=q[1]-p[1],uz=q[2]-p[2],vx=r[0]-p[0],vy=r[1]-p[1],vz=r[2]-p[2];
-      let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;
+      let nx=uy*vz-uz*vy,ny=uz*vx-ux*vz,nz=ux*vy-uy*vx;const l=Math.hypot(nx,ny,nz)||1;nx/=l;ny/=l;nz/=l;if(ss===-2&&ny<0){nx=-nx;ny=-ny;nz=-nz;}   /* (v72) a slope always faces up: on half the houses it faced down, dark and without snow */
       const i0=V(p[0],p[1],p[2],nx,ny,nz,0,0,ss,cc),i1=V(q[0],q[1],q[2],nx,ny,nz,0,0,ss,cc),i2=V(r[0],r[1],r[2],nx,ny,nz,0,0,ss,cc);G.i.push(i0,i1,i2,i0,i2,i1);};
     const P3=(p,y)=>[p[0],y,p[1]],R1=P3(m1,top+rise),R2=P3(m2,top+rise);
     /* the two slopes (each a long side up to the ridge) and the two gable-end triangles (wall colour) */
