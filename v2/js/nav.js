@@ -985,6 +985,49 @@ TN.Nav.prototype.ribbonGeometryChanged=function(route,threshold){
   }
   return false;
 };
+/* ---------- (v185 Dec 25) the blue line, point by point ----------
+   Real drive: the line disappeared and the picture stuttered, for the same reason. Every time a piece of map arrived the whole 1.5 km was measured again in
+   one frame (up to 70 ms on a slow computer, about twice a second), and wherever the 3D road was still being built the line was left out: after a new
+   route all of it was. Now each point keeps its place and height (R.rib): the exact road surface when it is there, else the height it had, else the road's
+   own height from the map, so there is always something to draw. ribStep renews them at most 1.5 ms per frame, nearest first, and the line is only
+   made again when a point really moved or after 100 m. */
+TN.Nav.prototype.ribKey=function(){return this.api.net.ver+':'+(this.api.net.hVer||0);};
+TN.Nav.prototype.ribMemo=function(){const c=this.api.getCar&&this.api.getCar();return TN.centerLine()&&!(c&&c.engine);};
+TN.Nav.prototype.ribPoint=function(R,i){
+  const S=this.api.scene,net=this.api.net,now=Date.now(),LIFT=0.28,A=R.rib||(R.rib=[]),was=A[i];
+  const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
+  const m=(R.sm&&R.sm[i])||[0,0,0,0],f=R.fit&&R.fit[i],w0=f&&f.w,x=p[0]+m[1],z=p[1]+m[2];let y=m[3]+LIFT,ok=false,h=null,ht=0;
+  if(w0!=null){
+    const sf=S.surfaceForWay?S.surfaceForWay(w0,x,z):null;
+    if(sf&&Number.isFinite(sf.h)){h=sf.h;ht=now;ok=true;y=h+LIFT;}
+    else if(was&&was.h!=null&&was.w===w0&&now-was.ht<60000){h=was.h;ht=was.ht;y=h+LIFT;}
+    else{let nd=1e9,nh=null;net.near(x,z,8,(w,k)=>{if(w.id!==w0) return;const g=TN.seg(w,k,x,z);if(g.d<nd){nd=g.d;nh=TN.heightAt(w,g.s);}});if(Number.isFinite(nh)&&nh!=null) y=nh+LIFT;}
+    /* on a ramp or bridge at least 0.18 m above every road piece it lies on (one more than 1 m above it is a bridge passing over) */
+    if(f.rb){let top=-1e9;net.near(x,z,4,(w,k)=>{if(w.tun) return;const g=TN.seg(w,k,x,z);if(g.d>TN.width(w)/2) return;const t=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*g.u:(w.br?w.H:0);if(t>top) top=t;});
+      if(top>-1e8&&top-y<1&&y<top+0.18) y=top+0.18;}
+    if(!ok&&TN.tunnel&&TN.tunnel.hasSurface&&TN.tunnel.hasSurface(w0)) ok=true;}
+  const P={x:x,y:y,z:z,ux:ux,uz:uz,w:w0,h:h,ht:ht,ok:ok};
+  P.moved=!was||Math.abs(was.y-y)>0.02||Math.abs(was.x-x)>0.02||Math.abs(was.z-z)>0.02;
+  A[i]=P;return P;
+};
+TN.Nav.prototype.ribStep=function(R,ms){
+  const S=this.api.scene;if(!S||!S.three||!this.mesh) return;
+  const now=performance.now(),i0=Math.max(0,this.idx-4);let J=this.rj;
+  if(J&&J.R!==R) J=this.rj=null;
+  if(!J){const key=this.ribKey(),far=(R.cum[this.idx]||0)-(R.cum[Math.max(0,this.drawn)]||0)>100;
+    const open=!far&&key===this.ribVer&&S.surfaceEpoch!==this.ribEp&&now-(this.ribT0||0)>1000;   /* (new pieces of 3D road: only the points still without one) */
+    if(!far&&key===this.ribVer&&!open) return;
+    if(!far&&!open&&now-(this.ribT0||0)<500) return;
+    let a1=i0;while(a1<R.pts.length-1&&R.cum[a1]-R.cum[i0]<1500) a1++;
+    J=this.rj={R:R,key:key,ep:S.surfaceEpoch,a:i0,b:a1,i:open?i0:Math.max(0,i0-40),fit:!open,open:open,far:far,moved:false};this.ribT0=now;}
+  const end=now+(ms||1.5),net=this.api.net;
+  do{
+    if(J.fit){const e=Math.min(J.b,J.i+11);let st=false;for(let k=J.i;k<=e&&!st;k++){const f=R.fit&&R.fit[k];st=!f||f.ver!==net.ver||f.hVer!==(net.hVer||0);}
+      if(st) this.fitRange(J.i,e);J.i=e+1;if(J.i>J.b){J.fit=false;J.i=J.a;}}
+    else if(J.i<=J.b){const P=R.rib&&R.rib[J.i];if(!(J.open&&P&&P.ok)&&this.ribPoint(R,J.i).moved) J.moved=true;J.i++;}
+    else{this.rj=null;this.ribVer=J.key;this.ribEp=J.ep;if(J.moved||J.far) this.draw(Math.max(0,this.idx-4));return;}
+  }while(performance.now()<end);
+};
 TN.Nav.prototype.draw=function(from){
   const R=this.route;if(!R) return;
   const S=this.api.scene;if(!S.three) return;
@@ -994,11 +1037,19 @@ TN.Nav.prototype.draw=function(from){
   const pos=[],idx=[],col=[],rd=[],hw=1.3,CL=[],SEC=[],SOFT=[];let n=0;const tc=new THREE.Color();
   const a0=Math.max(0,from|0);
   let a1=a0;while(a1<R.pts.length-1&&R.cum[a1]-R.cum[a0]<1500) a1++;
-  this.fitRange(Math.max(0,a0-40),a1);this.drawVer=this.api.net.ver+':'+(this.api.net.hVer||0);this.drawSurfaceEpoch=S.surfaceEpoch;
+  /* (v185 Dec 25) MEMO: every point remembers where it was drawn (R.rib, see ribPoint); after a map update the points are worked out again a few at
+     a time (ribStep) and the line on screen stays until the new one is ready. Only a point never worked out before is done here */
+  const memo=this.ribMemo();
+  if(memo){let f0=-1,f1=-1;for(let i=Math.max(0,a0-40);i<=a1;i++) if(!R.fit||!R.fit[i]){if(f0<0) f0=i;f1=i;}if(f0>=0) this.fitRange(f0,f1);if(!R.rib) this.ribVer=this.ribKey();}
+  else this.fitRange(Math.max(0,a0-40),a1);
+  this.drawVer=this.ribKey();this.drawSurfaceEpoch=S.surfaceEpoch;
   const offsets=this.api.getCar()?.engine?new Float64Array(a1-a0+1):null;
   /* (Dec 22) the line on the road's centreline (no lane offset, no shifting toward the car's lane), 0.14 m above the road */
   const drawT=Date.now(),CEN=TN.centerLine(),LIFT=0.28;   /* (Dec 22, Tesla night drive: 0.28 m, so it never dips under road, crosswalks or ramps) */
   for(let i=a0;i<=a1;i++){
+    if(memo){const P=(R.rib&&R.rib[i])||this.ribPoint(R,i);
+      CL.push([P.x,P.y,P.z,R.cum[i],false]);pos.push(P.x-P.uz*hw,P.y,P.z+P.ux*hw,P.x+P.uz*hw,P.y,P.z-P.ux*hw);
+      tc.set(TN.TRAFFIC_COL[R.cong?R.cong[i]:'unknown']||'#3b82f6');col.push(tc.r,tc.g,tc.b,tc.r,tc.g,tc.b);rd.push(R.cum[i],R.cum[i]);continue;}
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     const m=R.sm[i]||[0,0,0,0];let y=m[3]+LIFT;let lo=CEN?0:m[0];
     if(CEN){}
@@ -1077,8 +1128,6 @@ TN.Nav.prototype.draw=function(from){
     }
     tc.set(TN.TRAFFIC_COL[R.cong?R.cong[i]:'unknown']||'#3b82f6');col.push(tc.r,tc.g,tc.b,tc.r,tc.g,tc.b);
     rd.push(R.cum[i],R.cum[i]);
-    // Keep 2D guidance and instructions on unresolved spans, but draw no
-    // 3D ribbon or connector on a deck that the route cannot identify.
     SEC.push(!!R.fit[i]?.section);SOFT.push(ambiguous&&!fit?.ambiguous);
     n+=2;
   }
@@ -1093,9 +1142,10 @@ TN.Nav.prototype.draw=function(from){
         for(let k=q;k<e;k++){const t=(CL[k][3]-CL[Lq][3])/Math.max(0.01,CL[e][3]-CL[Lq][3]),yy=CL[Lq][1]+(CL[e][1]-CL[Lq][1])*t;
           CL[k][1]=yy;CL[k][4]=false;pos[k*6+1]=yy;pos[k*6+4]=yy;}}
       q=e;}else q++;}
-  for(let k=1;k<CL.length;k++){
-    if(!CL[k][4]&&!CL[k-1][4]&&(!SEC[k]||Math.abs(CL[k][1]-CL[k-1][1])<=2+.2*(CL[k][3]-CL[k-1][3])))
-      idx.push(2*k-2,2*k-1,2*k+1,2*k-2,2*k+1,2*k);}
+  /* (v185) the line is never cut: a stretch whose road is not known (yet) takes its height from the known points on both sides */
+  for(let q=0;q<CL.length;){if(!CL[q][4]){q++;continue;}let e=q;while(e<CL.length&&CL[e][4]) e++;const A=q>0?CL[q-1]:null,B=e<CL.length?CL[e]:null;
+    for(let k=q;k<e;k++){const yy=A&&B?A[1]+(B[1]-A[1])*(CL[k][3]-A[3])/Math.max(0.01,B[3]-A[3]):A?A[1]:B?B[1]:CL[k][1];CL[k][1]=yy;pos[k*6+1]=pos[k*6+4]=yy;}q=e;}
+  for(let k=1;k<CL.length;k++) idx.push(2*k-2,2*k-1,2*k+1,2*k-2,2*k+1,2*k);
   if(this.mesh){S.three.scene.remove(this.mesh);this.mesh.geometry.dispose();for(const ch of this.mesh.children) ch.geometry.dispose();}
   /* (Dec 22) the line in three layers, like the big navigation apps: a dark-blue casing (#1A56DB, the full 2.6 m), the bright
      electric-blue core (#3B82F6, or the traffic colour) 72 % as wide on top of it, and white chevrons pointing the way you drive
@@ -1104,7 +1154,8 @@ TN.Nav.prototype.draw=function(from){
      sinks under the asphalt at intersections, at any pitch or zoom. */
   const shrink=k=>{const out=new Float32Array(pos.length);for(let q=0;q<CL.length;q++){const c=CL[q];for(let sd=0;sd<2;sd++){const o=q*6+sd*3;
       out[o]=c[0]+(pos[o]-c[0])*k;out[o+1]=pos[o+1];out[o+2]=c[2]+(pos[o+2]-c[2])*k;}}return out;};
-  const mk=(P,extra)=>{const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.BufferAttribute(P,3));if(extra) extra(gg);gg.setIndex(idx);gg.computeBoundingSphere();return gg;};
+  const mid=CL[CL.length>>1]||[0,0,0],sph=new THREE.Sphere(new THREE.Vector3(mid[0],mid[1],mid[2]),2000);   /* (v185: never culled, so its exact size isn't worked out, 3 times per redraw) */
+  const mk=(P,extra)=>{const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.BufferAttribute(P,3));if(extra) extra(gg);gg.setIndex(idx);gg.boundingSphere=sph;return gg;};
   const g=mk(shrink(CEN?0.72:1),gg=>{gg.setAttribute('color',new THREE.Float32BufferAttribute(col,3));gg.setAttribute('rd',new THREE.Float32BufferAttribute(rd,1));});
   this.ribbonDrawOffsets=offsets?{route:R,start:a0,offsets}:null;
   this.CL=CL;   /* (kept for the recording: the line's height near the car, see 'line height') */
@@ -1121,7 +1172,7 @@ TN.Nav.prototype.draw=function(from){
   S.three.scene.add(this.mesh);this.drawn=a0;
   /* (for the trip recording: places where the drawn line ends up under the road surface, which hides it; checked
      every 25 m along the drawn part, so a cut line can be traced to its cause) */
-  try{const net=this.api.net,bad=[];let chk=0;
+  if(TN.rec&&TN.rec.rec) try{const net=this.api.net,bad=[];let chk=0;
     for(let q=0;q<CL.length;q+=5){const [x,y,z]=CL[q];let top=-1e9;chk++;
       net.near(x,z,4,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,x,z);if(r.d>TN.width(w)/2) return;const h=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);if(h>top) top=h;});
       if(top>-1e8&&y<top-0.1&&top-y<2.5&&bad.length<6){const ll=TN.fromLocal(x,z);bad.push([+ll[1].toFixed(5),+ll[0].toFixed(5),+y.toFixed(1),+top.toFixed(1),Math.round(CL[q][3]-(this.ps||0))]);}}
@@ -2198,6 +2249,8 @@ TN.carLift=function(x,z,y,dt){const N=TN.nav,S=TN.app&&TN.app.scene,c=S&&S.car3d
 TN.Nav.prototype.showLimit=function(lim,kmh){
   const el=this.limit;if(!el) return;
   if(lim&&typeof lim==='object') lim=lim.v;
+  /* (v185: 4 times a second, or at once when the limit changes; every frame it asked the browser to lay the page out again) */
+  {const n=performance.now();if(lim===this.slV&&n-(this.slT||0)<240) return;this.slV=lim;this.slT=n;}
   if(TN.settings&&TN.settings.limits===false) lim=null;
   {const hd=TN.LANG==='fr'?'VITESSE<br>MAXIMUM':'SPEED<br>LIMIT',sm=el.querySelector('small');if(sm&&sm.dataset.l!==hd){sm.dataset.l=hd;sm.innerHTML=hd;}}
   if(!lim){if(el.style.display!=='none') el.style.display='none';return;}
@@ -2255,7 +2308,7 @@ TN.Nav.prototype.instr=function(s){
 TN.Nav.prototype.reroute=async function(){
   this.rerouting=true;this.lastReroute=Date.now();this.offT=0;
   this.bar.querySelector('.dist').textContent='Recalculating\u2026';this.bar.querySelector('.ins').textContent='';
-  if(this.mat) this.mat.opacity=0.25;
+  /* (v185: the line keeps its full colour until the new route is there; it faded to a quarter, which looked like it disappeared) */
   this.note('reroute',{off:Math.round(this.lastOff||0)},true);
   /* (Dec 22) silent: the card says it, the voice no longer does (the new route's next turn is spoken as usual) */
   try{if(TN.rrCard) TN.rrCard(1);}catch(e){}
@@ -2312,8 +2365,15 @@ TN.Nav.prototype.hybridRibbonOffset=function(c,i,u,off){
   const limit=Math.max(0,f.hw-1.3);
   return Math.max(-limit,Math.min(limit,lat));
 };
+/* (v185 Dec 25) between two full updates (4 a second): only what moves on the screen, the arrows and the camera's bird's-eye view */
+TN.Nav.prototype.upLite=function(dt){
+  this.bird=(this.bird||0)+((this.birdWant||0)-(this.bird||0))*Math.min(1,dt*0.8);
+  const L=this.upL;if(!L||this.rerouting) return;const d=Math.max(0,L.d-L.v*(performance.now()-L.t)/1000);
+  try{this.arTurn(L.nx,d,L.s);}catch(e){}try{this.laneGlow(L.nx,d,L.s);}catch(e){}
+};
 TN.Nav.prototype.update=function(dt,renderedCar){
-  try{this.roccoWatch();}catch(e){}
+  const fdt=dt,pn=performance.now();
+  if(pn-(this.rwAt||0)>=250){this.rwAt=pn;try{this.roccoWatch();}catch(e){}}
   if(this.mesh){const rb=!!(TN.settings&&TN.settings.rainbow);
     if(rb){const m=this.rainbowMat();if(this.mesh.material!==m) this.mesh.material=m;m.uniforms.shift.value=(m.uniforms.shift.value+dt*0.35)%1;m.uniforms.op.value=this.mat?this.mat.opacity:0.85;}
     else if(this.mat&&this.mesh.material!==this.mat) this.mesh.material=this.mat;
@@ -2323,7 +2383,13 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   const R=this.route,c=this.api.getCar();
   /* (the car not on a road yet: parked in a garage or a lot, or a rough location on a computer): the bar shows the
      route's first instruction from its start, instead of staying empty, until the car is placed */
-  if(!c||c.x==null){this.idleBar();return;}
+  if(!c||c.x==null){this.upL=null;this.idleBar();return;}
+  /* (v185) the search along the route, the turn banner, the times and the voice: 4 times a second (the GPS itself comes once a second), not 60 */
+  if(!(renderedCar&&renderedCar.engine)){
+    if(this.ribMemo()) try{this.ribStep(R);}catch(e){this.rj=null;}
+    if(this.upR!==R){this.upR=R;this.upDt=0;this.upL=null;}
+    else{this.upDt=(this.upDt||0)+dt;if(pn-(this.upAt||0)<250){this.upLite(dt);return;}dt=this.upDt;this.upDt=0;}
+    this.upAt=pn;}
   /* where the car is along the route: from the real GPS position when there is one (the matched car can
      briefly sit on a wrong street), searching a little ahead of the last place */
   const G=this.api.gps?this.api.gps():null,px=G&&G.x!=null?G.x:c.x,pz=G&&G.x!=null?G.z:c.z;
@@ -2375,7 +2441,8 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   const drawProgress=hybrid&&this.ribbonDrawRoute===R?this.ribbonDrawS:R.cum[Math.max(0,this.drawn)];
   const scene=this.api.scene;
   const surfaceDue=scene.requireRibbonSurface&&scene.surfaceEpoch!==this.drawSurfaceEpoch&&nowDraw-(this.ribbonDrawAt||0)>=250;
-  if(surfaceDue||(hybrid?s:R.cum[bi])-drawProgress>100||bi<this.drawn||(net.ver+':'+(net.hVer||0))!==this.drawVer||laneDue){
+  const memo=!hybrid&&this.ribMemo();   /* (v185: map updates and progress are ribStep's; here only a car further back than the line, or new colours) */
+  if(memo?(bi<this.drawn||this.drawVer===''||!this.mesh):(surfaceDue||(hybrid?s:R.cum[bi])-drawProgress>100||bi<this.drawn||(net.ver+':'+(net.hVer||0))!==this.drawVer||laneDue)){
     this.draw(Math.max(0,bi-4));this.drawLat=lnow;this.drawRibbonWay=this.ribbonWay;this.ribbonDrawAt=nowDraw;
     if(hybrid){this.ribbonDrawRoute=R;this.ribbonDrawS=s;}
   }
@@ -2405,10 +2472,10 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   try{this.jamUpdate(s,R);}catch(e){}
   try{this.fasterCheck();}catch(e){}
   if(this.jvStep==null&&this.lastIcon!==I.a){this.bar.querySelector('.a').innerHTML=TN.ICON(I.a,42,'currentColor');this.lastIcon=I.a;}
-  this.bar.querySelector('.dist').textContent=nx.type==='arrive'&&dNext<30?'Arriving':fmtDist(dNext);
+  {const e=this.bar.querySelector('.dist'),t=nx.type==='arrive'&&dNext<30?'Arriving':fmtDist(dNext);if(e.textContent!==t) e.textContent=t;}
   /* the exit number as a green highway exit sign (where the map has one) */
   const exn=(nx.type==='off ramp'||nx.type==='fork')&&nx.exits?String(nx.exits).split(';')[0]:'';
-  this.bar.querySelector('.ins').innerHTML=(exn?'<span class="exit">EXIT '+TN.esc(exn)+'</span>':'')+TN.esc(I.t+(I.where?' \u00b7 '+I.where:''));
+  {const e=this.bar.querySelector('.ins'),h=(exn?'<span class="exit">EXIT '+TN.esc(exn)+'</span>':'')+TN.esc(I.t+(I.where?' \u00b7 '+I.where:''));if(e.innerHTML!==h) e.innerHTML=h;}
   /* Rocco peeks out next to the distance from about 1 km before the highway exit your route takes, says "Your exit!"
      for a few seconds, and leaves once you're past it (only with the Rocco theme) */
   {const dl=this.bar.querySelector('.dline');let rk=this.bar.querySelector('.rk');
@@ -2422,6 +2489,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
      if(dNext<1200&&this.rkNote!==nx.at){this.rkNote=nx.at;this.note('next turn',{type:nx.type,mod:nx.mod,exit:nx.exits||'',dest:nx.dest||'',d:Math.round(dNext),theme:th||'rocco'});}
      if(on!==!!this.rkOn){this.rkOn=on;this.note('rocco',{on:on});}
      const bub=rk.querySelector('.bub');if(bub){const off=!on||Date.now()-(this.rkT||0)>5000;if(off!==bub.classList.contains('off')) bub.classList.toggle('off',off);}}}
+  this.upL={nx:nx,d:dNext,s:s,v:G&&G.v||0,t:pn};
   try{this.arTurn(nx,dNext,s);}catch(e){}
   try{this.laneGlow(nx,dNext,s);}catch(e){}
   /* lane arrows for the next turn (where the directions include lanes), from 1 km before it */
@@ -2439,7 +2507,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   {const big=['off ramp','fork','roundabout','rotary','merge'].indexOf(nx.type)>=0||(nx.lanes&&nx.lanes.length>=3&&dNext<300);
    const near=big&&dNext<350&&dNext>-40;
    const birdOn=TN.settings&&TN.settings.birdseye===true;
-   const want=near&&birdOn?1:0;this.bird=(this.bird||0)+(want-(this.bird||0))*Math.min(1,dt*0.8);
+   const want=near&&birdOn?1:0;this.birdWant=want;this.bird=(this.bird||0)+(want-(this.bird||0))*Math.min(1,fdt*0.8);
    const k=R.steps.indexOf(nx);
    if(near&&!birdOn){if(this.jvStep!==k){this.jvStep=k;let svg='';try{svg=this.junctionSvg(nx);}catch(e){}
        if(svg){this.bar.querySelector('.a').innerHTML=svg;this.bar.classList.add('jvon');this.lastIcon=null;}}}
@@ -2477,13 +2545,13 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   /* speed limit here: from the route, otherwise from the road the car is on */
   {const lim=TN.limitFor?TN.limitFor(c.w,c.x,c.z,R.lim&&R.lim[bi],this.api.net):((R.lim&&R.lim[bi])||(c.w&&c.w.lim)||null);this.showLimit(lim,(G&&G.v!=null?G.v:(c.v||0))*3.6);}
   const remain=R.dur*(left/Math.max(1,R.L)),arr=new Date(Date.now()+remain*1000);this.remainS=remain;this.leftM=left;
-  this.bar.querySelector('.eta').innerHTML='<b>'+arr.toTimeString().slice(0,5)+'</b>'+Math.max(1,Math.round(remain/60))+' min \u00b7 '+fmtDist(left);
+  {const e=this.bar.querySelector('.eta'),h='<b>'+arr.toTimeString().slice(0,5)+'</b>'+Math.max(1,Math.round(remain/60))+' min \u00b7 '+fmtDist(left);if(e.innerHTML!==h) e.innerHTML=h;}
   /* the destination (and stops) as a button: tap it to see and change the trip */
   {const db=this.bar.querySelector('.dst'),n=this.stops.length;
    /* where you're heading next (the first line of the trip list); without stops, the destination */
    const txt=n?'Next: '+this.stops[0].name+' \u00b7 '+(n+1)+' places':(this.dest?this.dest.name:'Trip');
    if(db.dataset.t!==txt){db.dataset.t=txt;db.innerHTML='<svg width="14" height="14" viewBox="0 0 24 24" style="vertical-align:-2px;margin-right:6px"><path d="M4 20l1-5L16 4l4 4L9 19z M14 6l4 4" stroke="#fcd34d" stroke-width="2.4" fill="none" stroke-linejoin="round"/></svg>'+TN.esc(txt);}}
-  this.roadName.textContent=c.w&&c.w.name?c.w.name:'';this.roadName.style.display=c.w&&c.w.name?'block':'none';
+  {const t=c.w&&c.w.name?c.w.name:'',d=t?'block':'none',e=this.roadName;if(e.textContent!==t) e.textContent=t;if(e.style.display!==d) e.style.display=d;}
   /* arrived: at the destination, or parked near it (stopped 15 s within 250 m, in the second half of the route:
      a mall's or a building's parking lot is often away from the address point on the map) */
   /* (but not stopped at a red light on the way in: on a main road it waits much longer, 2 minutes, and right after

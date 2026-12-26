@@ -195,8 +195,9 @@ TN.ScreenDrops.prototype.step=function(dt){
   const inTun=TN.tunnel&&TN.tunnel.k>0.3;
   let rain=0,snow=0;
   if(w&&w.on&&pro&&S.screenDrops!==false&&S.weather!==false&&!inTun){rain=w.rain||0;snow=w.snow||0;}
-  const c=this.c,W=c.clientWidth,H=c.clientHeight;
+  const c=this.c;
   if(!this.d.length&&!rain&&!snow){if(this.drawn){this.x.clearRect(0,0,c.width,c.height);this.drawn=false;}return;}
+  const W=c.clientWidth,H=c.clientHeight;   /* (Dec 25: asked only when there are drops; it made the browser lay the page out 30 times a second in dry weather) */
   if(c.width!==W||c.height!==H){c.width=W;c.height=H;}
   const v=w?Math.min(30,w.carV||0):0;
   /* new drops: more in heavy rain, a few more when moving */

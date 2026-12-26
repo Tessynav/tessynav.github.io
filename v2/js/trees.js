@@ -216,12 +216,16 @@ TN.Trees.prototype.elevClose=function(x,z){
     if(h>0.5&&h<9){hit=true;return true;}});
   return hit;
 };
-TN.Trees.prototype.buildTrees=function(ck){
+/* (Dec 25, dropped frames on the car) an area of trees took up to 60 ms in one frame (over 200 on a slow computer): it is now made in small steps over many
+   frames (see update), and the old one stays until the new one is ready */
+TN.Trees.prototype.buildTrees=function(ck){const g=this.treesG(ck);let q;do q=g.next();while(!q.done);return q.value;};
+TN.Trees.prototype.treesG=function*(ck){
   this.lastParks=[];const green=this.greenFor(ck);this.lastGreen=green.length;
-  let side=[];try{if(!(TN.settings&&TN.settings.roadsideTrees===false)) side=this.sideFor(ck);}catch(e){side=[];}
+  yield;let side=[];try{if(!(TN.settings&&TN.settings.roadsideTrees===false)) side=this.sideFor(ck);}catch(e){side=[];}
   const street=this.buckets.get(ck)||[],b=street.concat(green,side);if(!b.length) return null;
   const net=this.net,keep=[];
   for(let i=0;i<b.length&&keep.length<2200*4;i+=4){
+    if(i%80===0) yield;
     const x=b[i],z=b[i+1],scale=b[i+2],seed=b[i+3];
     const mapped=i<street.length,conifer=seed%4===0;
     const clearance=(conifer?1.6:2.2)*scale+.35;
@@ -235,6 +239,7 @@ TN.Trees.prototype.buildTrees=function(ck){
     if(!conflict&&!this.elevClose(x,z)&&!this.wetLocal(x,z)){keep.push(x,z,scale,seed);if(this._wp) this._wp.push(x,z);}   /* (Dec 23: none in the water) */
   }
   const n=keep.length/4;if(!n) return null;
+  yield;
   /* about one tree in four is a conifer; in winter leafy trees are bare (trunk and a thin brown crown) */
   let nc=0;for(let i=0;i<n;i++) if(keep[i*4+3]%4===0) nc++;
   const nd=n-nc,bare=this.season==='winter';
@@ -514,9 +519,9 @@ TN.Trees.prototype.xmasVis=function(grp,p){
   const X=grp&&grp.userData.xp;if(!X) return;
   for(const e of X){const dd=Math.hypot(Math.max(0,e.x0-p[0],p[0]-e.x1),Math.max(0,e.z0-p[1],p[1]-e.z1)),v=dd<e.lim;if(e.m.visible!==v) e.m.visible=v;}
 };
-TN.Trees.prototype.build=function(ck){
+TN.Trees.prototype.buildG=function*(ck){
   this._wp=[];   /* (Dec 23: where everything of this area stands, to check again when more water arrives: waterRecheck) */
-  let g=this.buildTrees(ck);
+  let g=yield* this.treesG(ck);yield;
   if(TN.settings&&TN.settings.xmas&&this.net&&this.net.ways&&this.net.ways.size){
     let x=null;try{x=this.xmasProps(ck);}catch(e){x=null;if(typeof console!=='undefined') console.warn('xmas props',e);}
     if(x){if(!g) g=new THREE.Group();for(const c of x.children.slice()) g.add(c);
@@ -568,6 +573,16 @@ TN.Trees.prototype.update=function(lng,lat,fps){
   }
   const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL),R=this.range;
   for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number);if(Math.abs(x-cx)>R+1||Math.abs(y-cy)>R+1) this.free(k);}
+  /* the area being made: a few ms of it per frame */
+  if(this.job){const J=this.job,[x,y]=J.k.split(',').map(Number);
+    if(Math.abs(x-cx)>R+1||Math.abs(y-cy)>R+1||J.season!==this.season){this.job=null;this._wp=null;return;}
+    const t0=performance.now(),end=t0+Math.max(1,Math.min(3,TN.workLeft?TN.workLeft():3));let q;
+    try{do q=J.g.next();while(!q.done&&performance.now()<end);}catch(e){q={done:true,value:null};this._wp=null;if(typeof console!=='undefined') console.warn('trees',e);}
+    if(q.done){const grp=q.value;this.job=null;this.free(J.k);
+      if(grp){this.scene.three.scene.add(grp);if(grp.userData.xp) this.xmasVis(grp,TN.toLocal(lng,lat));}
+      /* if the map's green shapes for this area were not loaded yet, build it again a little later (up to 3 times) */
+      this.cells.set(J.k,{grp:grp,green:this.lastGreen||0,t:performance.now(),tries:J.tries,wver:TN._wIdx?TN._wIdx.ver:0});}
+    TN.prof('trees',performance.now()-t0);return;}
   const now=performance.now();if(now-this.lastBuild<300) return;
   if(TN.workLeft&&TN.workLeft()<4) return;   /* only with this frame's budget left */
   let best=null;
@@ -575,19 +590,13 @@ TN.Trees.prototype.update=function(lng,lat,fps){
     const k=(cx+dx)+','+(cy+dy),e=this.cells.get(k);
     if(e){
       if(e.green||e.tries>=3||now-e.t<4000) continue;
-      this.free(k);this.cells.set(k,{grp:null,green:0,t:now,tries:e.tries+1});this.cells.delete(k);
       const d=dx*dx+dy*dy;if(!best||d<best.d) best={k:k,d:d,tries:e.tries+1};continue;
     }
     const d=dx*dx+dy*dy;if(!best||d<best.d) best={k:k,d:d};
   }
   if(!best||!this.net.ways.size||this.net.job) return;
   this.lastBuild=now;
-  const t0=performance.now(),grp=this.build(best.k);
-  if(grp){this.scene.three.scene.add(grp);if(grp.userData.xp) this.xmasVis(grp,TN.toLocal(lng,lat));}
-  /* if the map's green shapes for this area were not loaded yet, build it again a little later (up to 3 times) */
-  const tries=best.tries||0;
-  this.cells.set(best.k,{grp:grp,green:this.lastGreen||0,t:now,tries:tries,wver:TN._wIdx?TN._wIdx.ver:0});
-  TN.prof('trees',performance.now()-t0);
+  this.job={k:best.k,tries:best.tries||0,season:this.season,g:this.buildG(best.k)};
 };
 TN.Trees.prototype.setNight=function(nt){
   if(!this.mats) return;

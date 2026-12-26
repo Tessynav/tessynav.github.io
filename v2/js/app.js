@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=146;
+TN.APPBUILD=147;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -1247,7 +1247,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         const sf=Math.pow(Math.min(1,sKmh/70),0.9),y=hybridPose?TN._ys:(car.y||0),pitch=66+3*sf;
         /* stopped: close on the car (it fills more of the screen), like Codriver at a light */
         let zoom=21.85-2.05*sf;
-        {const Hc=map.getContainer().clientHeight||600,c=1.5*Hc*Math.cos(pitch*TN.R)*40075016.7*Math.cos(ll[1]*TN.R)/512;
+        {const Hc=map.transform.height||600,c=1.5*Hc*Math.cos(pitch*TN.R)*40075016.7*Math.cos(ll[1]*TN.R)/512;
          /* camera height at a zoom is c/2^zoom: keep it at least 8 m above the car */
          /* on raised roads keep the camera 8 m above the car (clear of any deck); on the ground 4.5 m is enough */
          zMaxNow=Math.log2(c/(y>0.5?y+8:3.5));if(zoom>zMaxNow) zoom=zMaxNow;}
@@ -1256,12 +1256,12 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         let pitchT=pitch,zoomT=zoom;
         /* (Dec 23: 48 degrees and 1.2 zoom levels out, was 32 and 1.1: from straight above the green signs and the split were lost; at 48 you see all the lanes diverging and the signs over them) */
         if(nav&&nav.active){pitchT=Math.min(74,pitch+5);const b=nav.bird||0;if(b>0.01){pitchT=pitchT*(1-b)+48*b;zoomT=zoom-1.2*b;}}
-        if(pitchT!==pitch){const Hc=map.getContainer().clientHeight||600,c2=1.5*Hc*Math.cos(pitchT*TN.R)*40075016.7*Math.cos(ll[1]*TN.R)/512;
+        if(pitchT!==pitch){const Hc=map.transform.height||600,c2=1.5*Hc*Math.cos(pitchT*TN.R)*40075016.7*Math.cos(ll[1]*TN.R)/512;
           zMaxNow=Math.log2(c2/(y>0.5?y+8:3.5));if(zoomT>zMaxNow) zoomT=zMaxNow;}
         gZoom+=(zoomT-gZoom)*Math.min(1,dt*1.2);gPitch+=(pitchT-gPitch)*Math.min(1,dt*2.5);
         if(hybridPose)camY=y;
         else camY+=(y-camY)*Math.min(1,dt*4);
-        const H=map.getContainer().clientHeight||800;
+        const H=map.transform.height||800;
         /* the map can only aim at the ground. On a raised road the car is above the ground point, so it showed up
            too high on the screen (looking like it flies, or even off the top of the screen on the Champlain bridge).
            Aim at the ground point that lines up with the car instead: a little ahead, by height x tan(pitch). */

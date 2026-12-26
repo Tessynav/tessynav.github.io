@@ -50,7 +50,7 @@ test('scene installs and unloads mesh buffers and the corresponding surface toge
     dispose(){this.disposed=true;}
   }
   globalThis.THREE={
-    Vector3:class{},Color:class{},BufferGeometry:Geometry,BufferAttribute:class{constructor(array){this.array=array;}},
+    Vector3:class{},Sphere:class{},Color:class{},BufferGeometry:Geometry,BufferAttribute:class{constructor(array){this.array=array;}},
     Mesh:class{constructor(geometry){this.geometry=geometry;}},
     Group:class{children=[];add(o){this.children.push(o);}traverse(fn){this.children.forEach(fn);}}
   };

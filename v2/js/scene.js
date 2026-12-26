@@ -162,6 +162,13 @@ TN.Scene.prototype.mat=function(k){
   if(k==='road'||k==='mark') TN.wetPatch(m);   /* (rain: the road shines) */   /* (snow on the ground: sidewalks white, roads lighter) */
   this.tintMat(k,m);this.mats[k]=m;return m;
 };
+/* (Dec 25, dropped frames on the car) the road areas outside the view (more than half of them, behind the camera and to the sides) are skipped: each one
+   gets its real size here, in one quick pass over its points. They used to be sent to the graphics chip every frame, in view or not */
+TN.boundOf=function(g){
+  const P=g.attributes.position.array;let a=1e9,b=1e9,c=1e9,d=-1e9,e=-1e9,f=-1e9;
+  for(let i=0;i+2<P.length;i+=3){const x=P[i],y=P[i+1],z=P[i+2];if(x<a) a=x;if(x>d) d=x;if(y<b) b=y;if(y>e) e=y;if(z<c) c=z;if(z>f) f=z;}
+  g.boundingSphere=new THREE.Sphere(new THREE.Vector3((a+d)/2,(b+e)/2,(c+f)/2),d<a?0:Math.hypot(d-a,e-b,f-c)/2+2);
+};
 TN.Scene.prototype.cellMesh=function(tx,ty){return this.meshOf(this.net.buildCell(tx,ty));};
 TN.Scene.prototype.meshOf=function(L){
   const grp=new THREE.Group();let any=false;
@@ -171,7 +178,7 @@ TN.Scene.prototype.meshOf=function(L){
     g.setAttribute('position',new THREE.Float32BufferAttribute(G.p,3));
     g.setAttribute('color',new THREE.Float32BufferAttribute(G.c,3));
     g.setIndex(G.i);
-    const mesh=new THREE.Mesh(g,this.mat(k));mesh.frustumCulled=false;if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,foot:0.5,curb:1,road:2,trk:2,mark:3,glow:4}[k];
+    const mesh=new THREE.Mesh(g,this.mat(k));TN.boundOf(g);if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,foot:0.5,curb:1,road:2,trk:2,mark:3,glow:4}[k];
     if(k==='glow'){mesh.tnGlow=true;mesh.visible=(this.glowOp||0)>0.01;}
     grp.add(mesh);
   }
@@ -385,7 +392,7 @@ TN.Scene.prototype.update=function(lng,lat){
       const g=new THREE.BufferGeometry();
       g.setAttribute('position',new THREE.BufferAttribute(F.typed[0],3));g.setAttribute('color',new THREE.BufferAttribute(F.typed[1],3));
       g.setIndex(new THREE.BufferAttribute(F.typed[2],1));
-      const mesh=new THREE.Mesh(g,this.mat(k));mesh.frustumCulled=false;if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,foot:0.5,curb:1,road:2,trk:2,mark:3,glow:4}[k];
+      const mesh=new THREE.Mesh(g,this.mat(k));TN.boundOf(g);if(TN.MBXMODE) mesh.visible=false;mesh.renderOrder={lot:0,foot:0.5,curb:1,road:2,trk:2,mark:3,glow:4}[k];
       if(k==='road'){
         const surface=F.L.drivable.spans instanceof Float64Array?F.L.drivable:TN.packDrivable(F.L);
         F.surface={...surface,positions:F.typed[0],indices:F.typed[2]};
@@ -850,6 +857,10 @@ TN.Scene.prototype.updateXmas=function(){
   const kmh=Z.vs*3.6;
   if(kmh<1){if(Z.st==null) Z.st=t;if(!Z.land&&t-Z.st>2) Z.land=true;}else Z.st=null;
   if(kmh>=2&&Z.land) Z.land=false;
+  /* (Dec 25) the team is about 70 separate pieces, a fifth of all the 3D drawn: when the picture runs under 45 a second for 4 s while driving, it stays
+     home until the car stops; and the elves are only there on the ground */
+  {const fp=TN.buildings&&TN.buildings.lastFps;if(Z.land) {Z.home=false;Z.slow=0;}else if(fp){Z.slow=fp<45?(Z.slow||0)+dt:Math.max(0,(Z.slow||0)-dt);if(Z.slow>4) Z.home=true;}
+   if(Z.home){if(Z.g.visible){Z.g.visible=false;Z.trail.visible=false;}Z.elves.visible=false;Z.k=0;Z.L=null;return;}}
   /* the car's way (smoothed) and its right side */
   const th=this.car3d.rotation.y,fx=-Math.sin(th),fz=-Math.cos(th);
   if(Z.fx===undefined){Z.fx=fx;Z.fz=fz;}Z.fx+=(fx-Z.fx)*Math.min(1,dt*3);Z.fz+=(fz-Z.fz)*Math.min(1,dt*3);
