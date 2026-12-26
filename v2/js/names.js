@@ -231,14 +231,13 @@ TN.Names.prototype.loadOverpass=function(car){
   this.ovBusy=true;this.ovT=now;this.ov.set(key,null);
   const A='(around:600,'+ll[1].toFixed(5)+','+ll[0].toFixed(5)+')';
   const q='[out:json][timeout:8];(node["name"]["shop"]'+A+';node["name"]["amenity"~"restaurant|cafe|fast_food|pharmacy|bank|fuel|supermarket"]'+A+';way["name"]["shop"]'+A+';);out center tags 150;';
-  const ctl=typeof AbortController!=='undefined'?new AbortController():null,tm=ctl?setTimeout(()=>ctl.abort(),9000):0;
-  fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q),ctl?{signal:ctl.signal}:{}).then(r=>r.ok?r.json():Promise.reject(new Error('HTTP '+r.status))).then(j=>{
+  TN.overpass(q,9000).then(j=>{if(!j) throw new Error('no answer');
     const list=[];for(const e of (j&&j.elements||[])){const t=e.tags||{},nm=(t.name||'').replace(/\s+/g,' ').trim(),lat=e.lat!=null?e.lat:e.center&&e.center.lat,lon=e.lon!=null?e.lon:e.center&&e.center.lon;
       if(!nm||nm.length<2||nm.length>30||lat==null||lon==null||TN.Names.SKIP.test(nm)) continue;
       const am=t.amenity;let cls=am==='fuel'?'fuel':am==='supermarket'?'grocery':TN.Names.KIND[am]?am:(TN.Names.kindOf(t.shop||am,nm,t.brand)||(t.shop?'shop':null));
       if(!cls||!TN.Names.KIND[cls]) continue;list.push([nm,cls,t.brand||'',+(+lon).toFixed(5),+(+lat).toFixed(5)]);}
     this.ov.set(key,list);try{sessionStorage.setItem(key,JSON.stringify(list));}catch(e){}
-  }).catch(e=>{this.ov.delete(key);this.ovFail=performance.now();this.perr='overpass '+String(e&&e.message||e).slice(0,30);}).finally(()=>{if(tm) clearTimeout(tm);this.ovBusy=false;});
+  }).catch(e=>{this.ov.delete(key);this.ovFail=performance.now();this.perr='overpass '+String(e&&e.message||e).slice(0,30);}).finally(()=>{this.ovBusy=false;});
 };
 TN.Names.prototype.pickOverpass=function(car){
   const out=[];if(!this.ov) return out;
@@ -329,7 +328,7 @@ TN.Names.prototype.loadPlaces=function(car){
   for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++){
     const k=(cx+a)+'_'+(cy+b);if(this.pl.has(k)) continue;this.pl.set(k,this.qcRaw?this.mergeQc(k,[]):null);   /* (from the file at once when it is loaded) */
     /* (the tiles sit at the site root: /places/; if that is a 404, the same folder next to the app, ../places/ from /v2/) */
-    fetch('/places/'+k+'.json').then(r=>r.ok?r:fetch('../places/'+k+'.json')).then(r=>r.ok?r.json():[]).then(j=>{
+    TN.placeTiles().then(T=>T&&!T.has(k)?[]:fetch('/places/'+k+'.json').then(r=>r.ok?r:fetch('../places/'+k+'.json')).then(r=>r.ok?r.json():[])).then(j=>{
       const list=[];for(const r of (j||[])){const p=this.prep(r);if(p) list.push(p);}
       this.pl.set(k,this.mergeQc(k,list));this.plOk=true;}).catch(e=>{this.perr=String(e&&e.message||e).slice(0,40);this.pl.set(k,this.mergeQc(k,[]));});}
   if(this.pl.size>60){const keep=new Set();for(let a=-2;a<=2;a++) for(let b=-2;b<=2;b++) keep.add((cx+a)+'_'+(cy+b));

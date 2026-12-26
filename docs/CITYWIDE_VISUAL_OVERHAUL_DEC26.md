@@ -1,6 +1,6 @@
 # City-wide 3D map overhaul, December 26, 2026
 
-Files changed: roads v121, scene v125, shadows v9, buildings v72, ground v10, app v236 (build 154).
+Files changed: roads v121, scene v125, shadows v9, buildings v72, ground v10, app v236 (build 154). Follow-up the same day: roads v122, mapdata v1 (new), buildings v73, nav v187, names v43, incidents v44, rem v16, app v237 (build 155).
 
 A reference map was looked at on screen only, as a visual design study. All code and geometry here is our own, drawn from OpenStreetMap and Overture data. In every picture, **before is on the left and after on the right**.
 
@@ -47,11 +47,18 @@ Already in place from roads v115 to v120, and kept: one pylon set per twin-deck 
 
 - **Frame rate** (simulated drives, 1280×800, one browser at a time, on the development PC): 56 fps after, 55 before on the Turcot ramp. The longest frame there was 53 ms after, 423 ms before. This is just under 60 fps, and it was not measured in a car.
 - **Page errors:** no script errors on any drive.
-- **Console:** not empty. On localhost the live traffic services refuse the map key (403), which the live site did not do. The live site itself logged missing files (404) and one slow outside map server (504) before this change.
+- **Console, all 15 zones, build 155:** no script errors. One failed download is left: a Mapbox traffic tile over the river near the Champlain Bridge (404), which the browser logs by itself. This run used the new files under the live address, with two things replaced in the test: the anonymous sign-in was blocked, and the public OpenStreetMap query servers were faked, because they had temporarily blocked the test computer. When those servers refuse a real driver, the browser can still log it.
 - **Repo tests:** drivable 6 pass, 1 fail; track-hybrid 2 pass, 18 fail. These failures were there before this work.
+
+## Follow-up fixes (build 155)
+
+- **Turcot:** the two pairs of ramps that were 0.8 m and 0.9 m apart in height now have 3.7 m and 4.2 m between them, still at most 15% steep and with no height steps in the zones measured.
+- **Bike paths and parking lots** appear at once. They used to wait for an outside server, up to 14 seconds.
+- **Outside map servers:** all questions to OpenStreetMap's public servers go through `mapdata.js`: one background question at a time, a second server when the first is down, long rests after a refusal, and bus lanes and parking lots saved for 7 days.
+- **Missing tiles:** the app no longer asks for road, building and place tiles known not to exist (open river).
 
 ## Known leftovers
 
-- At Turcot two pairs of crossing ramps are now very close in height: 0.8 m apart at 45.46783, -73.59852 (was 2.5 m) and 0.9 m at 45.46816, -73.59996 (was 2.2 m).
+- Short tunnels that the map data draws with only two points (Rue Saint-Rémi, Chemin de Kingston, a few service roads) stay at street level, so they look like ordinary crossings.
 - Some yard roads under Turcot end in the snow, because the map data ends there.
 - A faint shadow pattern can still show on a large plain wall that the sun only skims.

@@ -595,7 +595,6 @@ TN.Incidents.prototype.radarPill=function(r){
    35 degrees wide, along camera:direction / direction (or along the nearest road when not mapped; a mapped direction within 40
    degrees of the road is turned onto the road's own bearing), lying 0.15 m over the road at every point. The 40 nearest within 900 m
    of the map's centre. Tap a pole or its badge: a card with who runs it, the way it faces and the source. */
-TN.ALPR_EP=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 TN.ALPR_STORE='tn2_alpr';TN.ALPR_DY=0.02;TN.ALPR_DX=0.03;TN.ALPR_TTL=7*86400000;
 TN.Alpr=function(api){
   this.api=api;this.cells=new Map();this.fail=new Map();this.busy=false;this.lastQ=0;this.ep=0;this.list=[];this.sig='';this.open=null;
@@ -621,15 +620,12 @@ TN.Alpr.prototype.fetchCell=async function(k){
   const [iy,ix]=k.split('_').map(Number),s=iy*TN.ALPR_DY,w=ix*TN.ALPR_DX,n=s+TN.ALPR_DY,e=w+TN.ALPR_DX;
   const q='[out:json][timeout:20];node["man_made"="surveillance"]["surveillance:type"~"^(ALPR|ANPR)$",i]('+s.toFixed(4)+','+w.toFixed(4)+','+n.toFixed(4)+','+e.toFixed(4)+');out;';
   let ok=false;
-  for(let t=0;t<TN.ALPR_EP.length&&!ok;t++){const ep=(this.ep+t)%TN.ALPR_EP.length;
-    const ctl=typeof AbortController!=='undefined'?new AbortController():null,tm=ctl?setTimeout(()=>ctl.abort(),12000):0;
-    try{const r=await fetch(TN.ALPR_EP[ep]+'?data='+encodeURIComponent(q),ctl?{signal:ctl.signal}:{});if(!r.ok) throw new Error('HTTP '+r.status);
-      const j=await r.json(),a=[];
-      for(const el of j.elements||[]){if(el.type!=='node') continue;const g=el.tags||{};
-        a.push([el.id,+el.lat.toFixed(6),+el.lon.toFixed(6),TN.alprDirs(g['camera:direction']||g.direction),g.operator||'',g.name||'',g['surveillance:zone']||'',g['camera:mount']||'']);}
-      this.cells.set(k,{t:Date.now(),a:a});this.fail.delete(k);this.ep=ep;ok=true;this.save();
-    }catch(err){this.perr='overpass '+String(err&&err.message||err).slice(0,40);}
-    if(tm) clearTimeout(tm);}
+  try{const j=await TN.overpass(q,20000);if(!j) throw new Error('no answer');
+    const a=[];
+    for(const el of j.elements||[]){if(el.type!=='node') continue;const g=el.tags||{};
+      a.push([el.id,+el.lat.toFixed(6),+el.lon.toFixed(6),TN.alprDirs(g['camera:direction']||g.direction),g.operator||'',g.name||'',g['surveillance:zone']||'',g['camera:mount']||'']);}
+    this.cells.set(k,{t:Date.now(),a:a});this.fail.delete(k);ok=true;this.save();
+  }catch(err){this.perr='overpass '+String(err&&err.message||err).slice(0,40);}
   if(!ok) this.fail.set(k,Date.now());
   this.busy=false;this.sig='';
 };

@@ -1164,11 +1164,11 @@ TN.BTILES='https://app.mapkoon.com/tessynav-buildings/';
    deletes the packs of the old date). Any storage error: simply the internet, as before */
 TN.Buildings.prototype.tilesIndex=function(){
   if(!this.tidx&&!this.tidxKept){this.tidxKept=true;
-    try{const j=JSON.parse(localStorage.getItem('tn_bidx')||'null');if(j&&j.v>=1&&j.regions&&j.date){this.tidx=j;if(TN.Store) TN.Store.use('bld',j.date);}}catch(e){}}
+    try{const j=JSON.parse(localStorage.getItem('tn_bidx')||'null');if(j&&j.v>=1&&j.regions&&j.date){this.tidx=j;TN.BLD_DATE=j.date;if(TN.Store) TN.Store.use('bld',j.date);}}catch(e){}}
   if(this.tidxLoading||Date.now()-(this.tidxT||0)<600000||(this.tidx&&this.tidxNet)) return this.tidx;
   this.tidxLoading=true;this.tidxT=Date.now();
   fetch(TN.BTILES+'index.json?d='+new Date().toISOString().slice(0,10)).then(r=>r.ok?r.json():null).then(j=>{this.tidxLoading=false;if(j&&j.v>=1&&j.regions){   /* (v2: buildings with parts, roofs, types and colours; it was refused here, so every building came from the base map, on the screen's thread) */
-    this.tidxNet=true;const fresh=!this.tidx||this.tidx.date!==j.date;this.tidx=j;if(TN.Store) TN.Store.use('bld',j.date);
+    this.tidxNet=true;const fresh=!this.tidx||this.tidx.date!==j.date;this.tidx=j;TN.BLD_DATE=j.date;if(TN.Store) TN.Store.use('bld',j.date);
     if(fresh){try{localStorage.setItem('tn_bidx',JSON.stringify(j));}catch(e){}}}}).catch(()=>{this.tidxLoading=false;});
   return this.tidx||null;
 };
@@ -1260,7 +1260,7 @@ TN.Buildings.prototype.loadPack=function(key){
   /* keep the 40 most recently used tiles */
   if(T.size>40){let old=null,ot=1e18;for(const [k,v] of T){if(v.st!=='loading'&&(v.used||0)<ot){ot=v.used||0;old=k;}}if(old) T.delete(old);}
   /* (from Tessy's storage when already saved; downloaded and saved otherwise) */
-  (TN.Store?TN.Store.json('bld',TN.BTILES+'b/'+key+'.json').then(j=>j&&j.missing?'none':j):fetch(TN.BTILES+'b/'+key+'.json').then(r=>{if(r.status===404) return 'none';return r.ok?r.json():null;})).then(j=>{
+  (TN.noTile&&TN.noTile('b',key,this.tidx&&this.tidx.date)?Promise.resolve('none'):TN.Store?TN.Store.json('bld',TN.BTILES+'b/'+key+'.json').then(j=>j&&j.missing?'none':j):fetch(TN.BTILES+'b/'+key+'.json').then(r=>{if(r.status===404) return 'none';return r.ok?r.json():null;})).then(j=>{
     if(j==='none'){T.set(key,{st:'none',used:Date.now()});return;}
     if(!j||!j.b){T.delete(key);return;}
     /* grouped by area (by each building's first corner), decoded later when the area is built */

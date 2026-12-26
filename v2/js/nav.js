@@ -462,11 +462,10 @@ TN.Nav.prototype.showAll=async function(q){
 TN.Nav.prototype.moreNearby=async function(q,h,ms){
   const items=[];
   try{
-    const ctl=typeof AbortController!=='undefined'?new AbortController():null,tm=ctl?setTimeout(()=>ctl.abort(),ms):null;
     const rx=q.replace(/[.*+?^${}()|[\]\\"]/g,'.').replace(/['\u2019]/g,'.?');
     const ql='[out:json][timeout:8];(nwr["name"~"'+rx+'",i](around:12000,'+h[1].toFixed(5)+','+h[0].toFixed(5)+');nwr["brand"~"'+rx+'",i](around:12000,'+h[1].toFixed(5)+','+h[0].toFixed(5)+'););out center 80;';
-    const r=await fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(ql),ctl?{signal:ctl.signal}:{});if(tm) clearTimeout(tm);
-    if(r.ok){const j=await r.json();const seen=new Set();
+    const j=await TN.overpass(ql,ms,{now:1});
+    if(j){const seen=new Set();
       for(const e of j.elements||[]){const lat=e.lat||(e.center&&e.center.lat),lng=e.lon||(e.center&&e.center.lon);if(lat==null) continue;
         const t=e.tags||{},key=lat.toFixed(4)+','+lng.toFixed(4);if(seen.has(key)) continue;seen.add(key);
         items.push({name:t.name||t.brand||q,sub:[[t['addr:housenumber'],t['addr:street']].filter(Boolean).join(' '),t['addr:city']].filter(Boolean).join(' \u00b7 '),lng:lng,lat:lat});}}
@@ -544,6 +543,7 @@ TN.Nav.prototype.traffic=function(show){
       let url='https://api.mapbox.com/v4/mapbox.mapbox-traffic-v1/{z}/{x}/{y}.vector.pbf?access_token='+TN.MBX;
       if(typeof maplibregl!=='undefined'&&maplibregl.addProtocol&&!TN.tnTrafficProto){
         try{maplibregl.addProtocol('tntraffic',async(params,abort)=>{
+          {const m=params.url.match(/\/(\d+)\/(\d+)\/(\d+)\.vector/);if(m&&TN.noTraffic&&await TN.noTraffic(+m[1],+m[2],+m[3])) return {data:new ArrayBuffer(0)};}   /* (Dec 26: open river, no traffic there) */
           const r=await fetch(params.url.replace('tntraffic://','https://'),{signal:abort&&abort.signal,referrerPolicy:'strict-origin-when-cross-origin'});
           if(!r.ok){const e=new Error('HTTP '+r.status);e.status=r.status;throw e;}
           return {data:await r.arrayBuffer()};});TN.tnTrafficProto=true;}catch(e){}}
@@ -604,7 +604,7 @@ TN.Nav.prototype.localStreet=async function(to){
     const r=TN.seg(w,k,q[0],q[1]);if(!best||r.d<best.d) best={d:r.d,x:r.qx,z:r.qz};});
   if(best) return TN.fromLocal(best.x,best.z);
   try{const oq='[out:json][timeout:10];way(around:250,'+to[1]+','+to[0]+')[highway~"^(primary|secondary|tertiary|residential|unclassified|living_street|service|primary_link|secondary_link|tertiary_link)$"];out geom;';
-    const r=await TN.fetchT('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(oq),3500);if(!r) return null;const j=await r.json();   /* (3.5 s at most) */
+    const j=await TN.overpass(oq,3500,{now:1});if(!j) return null;   /* (3.5 s at most) */
     let b=null;for(const e of j.elements||[]) for(const g of e.geometry||[]){const d=TN.llDist([g.lon,g.lat],to);if(!b||d<b.d) b={d:d,p:[g.lon,g.lat]};}
     return b?b.p:null;}catch(e){return null;}
 };
@@ -637,9 +637,9 @@ TN.Nav.prototype.fetchRoute=async function(from,to){
   try{const d=this.dest;
     if(rt&&d&&!d.ub&&!(this.stops&&this.stops.length)&&(d.biz||d.rlng!=null)&&TN.distLL([from[0],from[1]],[d.lng,d.lat])>400){
       const ql='[out:json][timeout:6];(nwr(around:150,'+d.lat.toFixed(6)+','+d.lng.toFixed(6)+')["amenity"="parking"]["access"!~"private|no"];);out center tags 20;';
-      const r=await TN.fetchT('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(ql),4000);   /* (4 s at most: without it, the route as it is) */
-      if(!r) this.note('parking lot check',{name:d.name,err:'no answer from the map server'});
-      if(r){const j=await r.json();let best=null,bd=1e9;
+      const j=await TN.overpass(ql,4000,{now:1});   /* (4 s at most: without it, the route as it is) */
+      if(!j) this.note('parking lot check',{name:d.name,err:'no answer from the map server'});
+      if(j){let best=null,bd=1e9;
         for(const e of j.elements||[]){const c=e.center||(e.lat!=null?{lat:e.lat,lon:e.lon}:null);if(!c) continue;
           const dd=TN.distLL([d.lng,d.lat],[c.lon,c.lat]);if(dd<bd){bd=dd;best=c;}}
         if(best&&bd<150){const rt3=await this.fetchRouteOnce(from,[best.lon,best.lat]);
@@ -1481,7 +1481,7 @@ TN.Nav.prototype.osmBiz=async function(it){
   const norm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
   const nm=norm(it.name);if(!nm) return;
   const ql='[out:json][timeout:8];(nwr(around:90,'+it.lat.toFixed(6)+','+it.lng.toFixed(6)+')["name"]["opening_hours"];nwr(around:90,'+it.lat.toFixed(6)+','+it.lng.toFixed(6)+')["name"]["phone"];nwr(around:90,'+it.lat.toFixed(6)+','+it.lng.toFixed(6)+')["name"]["contact:phone"];nwr(around:90,'+it.lat.toFixed(6)+','+it.lng.toFixed(6)+')["name"]["website"];);out tags center 30;';
-  let j;try{const r=await TN.fetchT('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(ql),8000);if(!r) return;j=await r.json();}catch(e){return;}
+  const j=await TN.overpass(ql,8000,{now:1});if(!j) return;
   const words=new Set(nm.split(' ').filter(w=>w.length>1));let best=null,bs=0;
   for(const e of j.elements||[]){const t=e.tags||{};const cands=[t.name,t.brand,t['name:en'],t['name:fr']].map(norm).filter(Boolean);
     let sc=0;for(const c of cands){const cw=c.split(' ').filter(w=>w.length>1);if(!cw.length) continue;const hit=cw.filter(w=>words.has(w)).length;sc=Math.max(sc,hit/Math.max(cw.length,1),hit/Math.max(words.size,1));}

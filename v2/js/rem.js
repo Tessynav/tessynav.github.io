@@ -70,7 +70,7 @@ TN.Rem.prototype.stationList=function(){
   if(this.stLoading||Date.now()-(this.stTried||0)<120000) return null;
   this.stLoading=true;this.stTried=Date.now();
   const q='[out:json][timeout:20];(node["railway"="station"]["network"~"REM"](45.2,-74.3,45.9,-73.2);node["public_transport"="station"]["network"~"REM"](45.2,-74.3,45.9,-73.2););out;';
-  fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q)).then(r=>r.ok?r.json():null).then(j=>{
+  TN.overpass(q,18000).then(j=>{
     this.stLoading=false;if(!j||!j.elements) return;const seen=new Set(),list=[];
     for(const e of j.elements){const name=(e.tags&&(e.tags['name:latin']||e.tags.name))||'';if(!name||e.lat==null) continue;
       const k=name+Math.round(e.lat*500)+Math.round(e.lon*500);if(seen.has(k)) continue;seen.add(k);

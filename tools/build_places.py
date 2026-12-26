@@ -45,5 +45,5 @@ os.makedirs(out,exist_ok=True)
 for k,v in tiles.items():
     v.sort(key=lambda r:-r[5])
     json.dump([r[:5] for r in v],open(os.path.join(out,'%d_%d.json'%k),'w',encoding='utf-8'),ensure_ascii=False,separators=(',',':'))
-json.dump({'built':__import__('time').strftime('%Y-%m-%d'),'places':n,'tiles':len(tiles),'grid':G,'source':'Overture Maps Foundation, places theme, CDLA Permissive 2.0'},open(os.path.join(out,'index.json'),'w'))
+json.dump({'built':__import__('time').strftime('%Y-%m-%d'),'places':n,'tiles':len(tiles),'keys':sorted('%d_%d'%k for k in tiles),'grid':G,'source':'Overture Maps Foundation, places theme, CDLA Permissive 2.0'},open(os.path.join(out,'index.json'),'w'))
 print('places',n,'skipped',skip,'tiles',len(tiles))
