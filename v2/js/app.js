@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=147;
+TN.APPBUILD=148;
 /* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
 TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
 
@@ -1116,6 +1116,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     TN.prof('track',performance.now()-t0);
     /* (Dec 22) no car position yet (no GPS fix, or browsing the map): bus stops and shelters are still drawn around the map centre */
     if(signs&&!(car&&car.x!=null)) try{signs.updateBus(Date.now());}catch(e){}
+    if(TN.tunnel&&TN.tunnel.portalsTick) TN.tunnel.portalsTick();   /* (Dec 26: tunnel portals and the lid over tunnels, tunnel.js v5) */
     if(car&&car.x!=null){
       /* navigating: the car is drawn on the route path (smooth turns like Google Maps / Waze) */
       /* navigating: the car keeps its normal tracking (the same as without a route); gluing it onto the route line

@@ -400,7 +400,7 @@ TN.Track.prototype.mergeAhead=function(h){
 /* the height of the road under a point (the matched road first, else the nearest road piece within its width);
    null when there's none */
 TN.Track.prototype.heightNear=function(x,z,h,y0){
-  if(h&&h.w&&!h.w.tun){let bj=-1,bd=1e9;const w=h.w,lo=Math.max(0,(h.i||0)-6),hi=Math.min(w.pts.length-2,(h.i||0)+6);
+  if(h&&h.w&&(!h.w.tun||h.w.hs)){let bj=-1,bd=1e9;   /* (v59: a tunnel below the street has its own heights) */const w=h.w,lo=Math.max(0,(h.i||0)-6),hi=Math.min(w.pts.length-2,(h.i||0)+6);
     for(let j=lo;j<=hi;j++){const r=TN.seg(w,j,x,z);if(r.d<bd){bd=r.d;bj=j;}}
     if(bj>=0&&bd<=TN.width(w)/2+3) return TN.heightAt(w,TN.seg(w,bj,x,z).s);}
   let best=null,bd2=1e9;if(this.net&&this.net.near) this.net.near(x,z,10,(v,k)=>{if(v.tun) return;const r=TN.seg(v,k,x,z);if(r.d>=TN.width(v)/2+2) return;const hh=TN.heightAt(v,r.s),sc=r.d+Math.abs(hh-(y0||0))*2;if(sc<bd2){bd2=sc;best=hh;}});

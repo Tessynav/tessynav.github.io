@@ -830,7 +830,7 @@ function routeDeckSection(R,net,first,last,anchor){
     const dx=b[0]-a[0],dz=b[1]-a[1],length=Math.hypot(dx,dz)||1;
     const candidates=new Map();
     net.near(p[0],p[1],15,(w,k)=>{
-      if(w.tun)return;
+      if(w.tun&&!w.hs)return;   /* (v186: a tunnel below the street, with its own heights, is a deck like any other) */
       const r=TN.seg(w,k,p[0],p[1]), hw=TN.width(w)/2;
       const alignment=(r.tx*dx+r.tz*dz)/length,dot=Math.abs(alignment);
       if(r.d>hw+7 || (w.ow && alignment*Math.sign(w.ow)<.3))return;
@@ -917,7 +917,7 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     /* inside a sparse stretch of the route (its own points over 30 m apart) the line is a chord that can be 15 m off a curved
        road: look farther (up to 20 m more than half the road's width), but only at a road that runs the same way as the route */
     const sparse=!!(R.sp&&R.sp[i]>15);
-    if(!section)net.near(p[0],p[1],sparse?32:15,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>TN.width(w)/2+(sparse?20:7)) return;
+    if(!section)net.near(p[0],p[1],sparse?32:15,(w,k)=>{if(w.tun&&!w.hs) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>TN.width(w)/2+(sparse?20:7)) return;
       if(sparse&&r.d>TN.width(w)/2+7&&Math.abs(r.tx*ux+r.tz*uz)<0.85) return;
       if(w.ow&&(r.tx*ux+r.tz*uz)*(w.ow===-1?-1:1)<0.3) return;   /* (the other carriageway of a divided road, or a one-way going the other way) */
       const h0=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);

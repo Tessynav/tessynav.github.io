@@ -591,8 +591,9 @@ TN.Incidents.prototype.radarPill=function(r){
    Asked from Overpass for each ~2 km area (0.02 x 0.03 degrees) once the map is zoomed in to 14.5 or more and Settings ->
    Speed cameras is on: man_made=surveillance with surveillance:type ALPR (or ANPR). Each area's answer is kept on the device
    for 7 days (and in memory), one question at a time, at most one every 3 s, a failed area tried again after 45 s.
-   Drawn in 3D (scene.js TN.alprParts): a dark pole with a yellow camera badge, and an orange beam on the ground, 45 m long and
-   35 degrees wide, along camera:direction / direction (or along the nearest road when not mapped). The 40 nearest within 900 m
+   Drawn in 3D (scene.js TN.alprParts): a dark pole with a yellow camera badge, and an orange beam on the road, 28 m long and
+   35 degrees wide, along camera:direction / direction (or along the nearest road when not mapped; a mapped direction within 40
+   degrees of the road is turned onto the road's own bearing), lying 0.15 m over the road at every point. The 40 nearest within 900 m
    of the map's centre. Tap a pole or its badge: a card with who runs it, the way it faces and the source. */
 TN.ALPR_EP=['https://overpass-api.de/api/interpreter','https://maps.mail.ru/osm/tools/overpass/api/interpreter'];
 TN.ALPR_STORE='tn2_alpr';TN.ALPR_DY=0.02;TN.ALPR_DX=0.03;TN.ALPR_TTL=7*86400000;
@@ -649,20 +650,27 @@ TN.Alpr.prototype.tick=function(){
   for(const [d,k] of need){const cl=this.cells.get(k);if(!cl) continue;
     for(const e of cl.a){const p=TN.toLocal(e[2],e[1]),dd=Math.hypot(p[0]-q[0],p[1]-q[1]);if(dd<900) near.push([dd,e,p]);}}
   near.sort((a,b)=>a[0]-b[0]);const pick=near.slice(0,40);
-  const sig=pick.map(n=>n[1][0]).sort().join(',');
+  /* (Dec 26: and again when the roads under the beams change, so a beam built before its road loaded is laid on it) */
+  const sig=pick.map(n=>n[1][0]).sort().join(',')+'|'+((this.api.net&&this.api.net.ver)||0)+':'+((this.api.net&&this.api.net.hVer)||0);
   if(sig!==this.sig||!this.mesh){this.sig=sig;this.build(pick.map(n=>this.cam(n[1],n[2])));}
   else if(!this.mesh.visible) this.show(true);
 };
 /* one camera: where it stands (on the road it watches, at that road's height) and the ways it looks */
 TN.Alpr.prototype.cam=function(e,p){
-  const old=this.list.find(o=>o.id===e[0]);if(old) return old;
-  const net=this.api.net;let best=null;
+  const net=this.api.net,nv=net?(net.ver||0)+':'+(net.hVer||0):'';
+  const old=this.list.find(o=>o.id===e[0]);if(old&&old.nv===nv) return old;
+  let best=null;
   if(net&&net.near) net.near(p[0],p[1],30,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d<30&&(!best||r.d<best.r.d)) best={r:r,w:w};});
   let h=0,dirs=e[3].slice(),along=false;
   if(best){try{h=TN.heightAt?TN.heightAt(best.w,best.r.s)||0:0;}catch(err){}
-    if(!dirs.length){dirs=[((Math.atan2(best.r.tx,-best.r.tz)*180/Math.PI)+360)%360];along=true;}}
+    if(!dirs.length){dirs=[((Math.atan2(best.r.tx,-best.r.tz)*180/Math.PI)+360)%360];along=true;}
+    /* (Dec 26) a mapped direction close to the road's (either way along it) is laid exactly along the road */
+    else{const rb=((Math.atan2(best.r.tx,-best.r.tz)*180/Math.PI)+360)%360;
+      dirs=dirs.map(d=>{for(const b of [rb,(rb+180)%360]){const o=Math.abs((((d-b)%360)+540)%360-180);if(o<40) return b;}return d;});}}
   if(!dirs.length) dirs=[0],along=true;
-  return {id:e[0],ll:[e[2],e[1]],x:p[0],z:p[1],h:h,dirs:dirs,along:along,op:e[4],name:e[5],zone:e[6],mount:e[7]};
+  const c={id:e[0],nv:nv,ll:[e[2],e[1]],x:p[0],z:p[1],h:h,dirs:dirs,along:along,op:e[4],name:e[5],zone:e[6],mount:e[7]};
+  if(old){Object.assign(old,c);return old;}   /* (the same object: an open card stays open) */
+  return c;
 };
 TN.Alpr.prototype.build=function(list){
   const S=this.api.scene,T=S.three,P=TN.alprParts();this.list=list;
@@ -671,7 +679,10 @@ TN.Alpr.prototype.build=function(list){
     this.cone=new THREE.Mesh(new THREE.BufferGeometry(),P.coneM);
     for(const o of [this.mesh,this.badge,this.cone]){o.frustumCulled=false;T.scene.add(o);}
     this.cone.renderOrder=5;this.mesh.renderOrder=6;this.badge.renderOrder=7;}
-  this.cone.geometry.dispose();this.cone.geometry=TN.alprConeGeo(list);
+  /* (Dec 26) the beam follows the road under it: of the roads at a point, the one nearest the camera's own level */
+  const net=this.api.net,hAt=(x,z,h0)=>{let best=null,bs=1e9;if(net&&net.near) net.near(x,z,0.5,(w,k)=>{if(w.pa||w.dw) return;const r=TN.seg(w,k,x,z);if(r.d>TN.width(w)/2+0.3) return;
+    const h=TN.heightAt(w,r.s);if(Math.abs(h-h0)>3) return;const sc=Math.abs(h-h0)+r.d*0.1;if(sc<bs){bs=sc;best=h;}});return best;};
+  this.cone.geometry.dispose();this.cone.geometry=TN.alprConeGeo(list,hAt);
   this.mesh.count=this.badge.count=list.length;this.sc=-1;this.place(S.alprScale());this.show(true);
   if(this.open&&!list.includes(this.open)) this.close();
 };

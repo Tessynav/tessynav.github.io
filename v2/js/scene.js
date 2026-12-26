@@ -1929,8 +1929,10 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
    All the cameras around are drawn in three pieces whatever their number: the dark poles with their camera housings
    (one instanced mesh), the yellow camera badges on top (one instanced mesh) and the orange beams on the ground
    (one merged mesh). The pole and its badge keep about the same size on the screen at any zoom (like the dropped pin);
-   the beam is the camera's real reach: 45 m, 35 degrees wide, along the way it faces. */
-TN.ALPR_R=45;TN.ALPR_BEAM=35;TN.ALPR_POLE=8.0;   /* (metres; degrees; the height of the badge's top at scale 1) */
+   the beam is the camera's reach: 28 m (was 45: it ran across the neighbouring buildings and the decks above), 35 degrees wide,
+   along the way it faces, lying on the road itself 0.15 m above it (its height taken under every point, so on a ramp or a deck
+   it follows the slope and never floats over or sinks under another level). */
+TN.ALPR_R=28;TN.ALPR_BEAM=35;TN.ALPR_POLE=8.0;   /* (metres; degrees; the height of the badge's top at scale 1) */
 TN.alprParts=function(){
   if(TN.alprP) return TN.alprP;
   const box=(x0,x1,y0,y1,z0,z1)=>{const g=new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0);g.translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);return g.toNonIndexed();};
@@ -1956,17 +1958,21 @@ TN.alprParts=function(){
   TN.alprP={pole:pole,badge:badge,
     poleM:new THREE.MeshLambertMaterial({color:0x2b3038,emissive:0x0d1014}),
     badgeM:new THREE.MeshBasicMaterial({map:tex}),
-    coneM:new THREE.MeshBasicMaterial({map:ctex,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})};
+    coneM:new THREE.MeshBasicMaterial({map:ctex,transparent:true,depthTest:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})};
   return TN.alprP;
 };
-/* the beams of these cameras as one mesh: each a fan on the ground (just above the road), 16 steps across */
-TN.alprConeGeo=function(list){
-  const R=TN.ALPR_R,half=TN.ALPR_BEAM/2*Math.PI/180,S=16,P=[],U=[];
-  for(const c of list) for(const b of c.dirs){const br=b*Math.PI/180,y=c.h+0.35;
+/* the beams of these cameras as one mesh: each a fan on the road, 16 steps across and 6 rings out; hAt(x,z,h0) gives the
+   height of the road under a point (the one nearest the camera's own level h0, null where there is no road at that level),
+   so the beam lies 0.15 m over that road and only on it: never over sidewalks, lawns, buildings or another level */
+TN.alprConeGeo=function(list,hAt){
+  const R=TN.ALPR_R,half=TN.ALPR_BEAM/2*Math.PI/180,S=16,RG=6,P=[],U=[];
+  for(const c of list) for(const b of c.dirs){const br=b*Math.PI/180;
+    const Y=(x,z)=>{if(!hAt) return c.h+0.15;let v=null;try{v=hAt(x,z,c.h);}catch(e){}return Number.isFinite(v)?v+0.15:NaN;};
+    const pt=(a,r)=>{const x=c.x+Math.sin(a)*r,z=c.z-Math.cos(a)*r;return [x,Y(x,z),z,0.5+Math.sin(a)*r/R/2,0.5-Math.cos(a)*r/R/2];};
     for(let i=0;i<S;i++){const a0=br-half+2*half*i/S,a1=br-half+2*half*(i+1)/S;
-      const p0=[Math.sin(a0),-Math.cos(a0)],p1=[Math.sin(a1),-Math.cos(a1)];
-      P.push(c.x,y,c.z, c.x+p0[0]*R,y,c.z+p0[1]*R, c.x+p1[0]*R,y,c.z+p1[1]*R);
-      U.push(0.5,0.5, 0.5+p0[0]/2,0.5+p0[1]/2, 0.5+p1[0]/2,0.5+p1[1]/2);}}
+      for(let g=0;g<RG;g++){const r0=R*g/RG,r1=R*(g+1)/RG,A=pt(a0,r0),B=pt(a0,r1),C=pt(a1,r1),D=pt(a1,r0);
+        const tri=(p,q,s)=>{if(!(p[1]===p[1]&&q[1]===q[1]&&s[1]===s[1])) return;P.push(p[0],p[1],p[2],q[0],q[1],q[2],s[0],s[1],s[2]);U.push(p[3],p[4],q[3],q[4],s[3],s[4]);};
+        tri(A,B,C);if(g>0) tri(A,C,D);}}}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.computeBoundingSphere();return g;
 };
 /* how much bigger the pole and badge are drawn at this zoom: about 50 px tall on the screen, never smaller than real */

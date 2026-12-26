@@ -1,4 +1,7 @@
-/* TessyNav v2 — tunnel.js (v1)
+/* TessyNav v2 — tunnel.js (v5 Dec 26: tunnels lie below the street at their own depth (roads.js sinkJob): drawn and driven at that
+   depth; TN.Portals draws each portal (a concrete headwall and the dark tube a few dozen metres in) and an invisible lid over the
+   tunnels, so from above you see the park or street on top and never the tube under it; inside a tunnel the lid opens, so the car
+   and the blue line stay in sight; v1)
    Tunnel mode. Tunnel roads run under the city (the Ville-Marie tunnel passes beneath streets and buildings), so the
    road builder never draws them. When the car is on a tunnel road, this draws THAT tunnel around it (road surface
    and lane lines, concrete walls, a row of warm lights) and dims the view, like entering a real tunnel; buildings
@@ -29,7 +32,8 @@ TN.Tunnel.prototype.dense=function(w){
     for(let k=0;k<n;k++){const t=k/n;pts.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);cum.push(c+L*t);keys.push(i===0&&k===0?w.keys[0]:'tnx:'+w.id+':'+pts.length);}
     c+=L;}
   pts.push(P[P.length-1]);cum.push(c);keys.push(w.keys[w.keys.length-1]);
-  return Object.assign({},w,{pts:pts,cum:cum,keys:keys,L:c,hs:null});
+  /* (v5: the tunnel's own heights, below the street) */
+  return Object.assign({},w,{pts:pts,cum:cum,keys:keys,L:c,hs:w.hs?cum.map(s=>TN.heightAt(w,s)):null});
 };
 TN.Tunnel.prototype.start=function(w0){
   const ways=this.collect(w0).map(w=>this.dense(w)),chunks=[];
@@ -140,11 +144,15 @@ TN.Tunnel.prototype.hasSurface=function(id){
 };
 TN.Tunnel.prototype.vehicleHeight=function(){
   const w=this.observedWay;
-  if(w&&this.hasSurface(w.id))return .03+TN.asphaltLift(w);
+  if(!w||!this.hasSurface(w.id)) return;
+  /* (v5: on the tunnel's own height at the car, not at street level) */
+  let h=0;const c=this.car;
+  if(c&&w.hs&&Number.isFinite(c.x)){let bd=1e9;this.net.near(c.x,c.z,4,(v,k)=>{if(v!==w) return;const r=TN.seg(v,k,c.x,c.z);if(r.d<bd){bd=r.d;h=TN.heightAt(v,r.s);}});}
+  return h+.03+TN.asphaltLift(w);
 };
 TN.Tunnel.prototype.update=function(dt,car,fix){
   if(!this.scene||!this.scene.three||!this.net) return;
-  this.observedWay=this.observe(car,fix,Date.now());
+  this.car=car;this.observedWay=this.observe(car,fix,Date.now());
   const w=this.observedWay||(this.getWay&&this.getWay()),inT=!!(w&&w.tun);
   const busy=id=>this.ids.has(id)||(this.job&&this.job.ids.has(id));
   if(inT){this.outT=0;if(!busy(w.id)) this.start(w);}
@@ -160,3 +168,86 @@ TN.Tunnel.prototype.update=function(dt,car,fix){
   this.dim(this.k);
 };
 TN.Tunnel.prototype.inTunnel=function(){return this.k>0.5;};
+/* (v5, every frame, with or without a car) the portals and the lid over the tunnels */
+TN.Tunnel.prototype.portalsTick=function(){
+  if(!this.scene||!this.scene.three||!this.net) return;
+  if(!this.portals&&TN.Portals) this.portals=new TN.Portals(this.scene,this.net);
+  if(this.portals) try{this.portals.update(this.k>0.3);}catch(e){if(!this.pErr){this.pErr=1;console.warn('portals',e);}}
+};
+
+/* ---------- (v5 Dec 26) tunnel portals and the lid over tunnels ----------
+   Tunnels lie below the street (roads.js sinkJob). Seen from outside:
+   - at each portal (a tunnel end that meets an open road), a concrete headwall over the opening, from the tunnel ceiling up to
+     0.9 m above the street, with short wing walls, and the dark tube behind it: walls, ceiling and a black end 40 m in, so
+     the open trench runs into a real opening, never into a cut-off road end;
+   - over every tunnel, a lid: invisible (it draws no colour, only depth) just under street level, so whatever is down in the
+     tube (the tunnel road drawn when you approach it) does not show through the park or the street above.
+   Inside a tunnel (TN.tunnel.k > 0.3) the lid is hidden, so the camera above the car still sees the car and the blue line. */
+TN.Portals=function(scene,net){this.scene=scene;this.net=net;this.sig='';this.t=0;this.grp=null;this.lid=null;};
+TN.PORTAL_IN=40;   /* (metres of dark tube drawn behind each portal) */
+TN.portalCeil=h=>Math.max(h+3.2,Math.min(h+4.8,-0.35));   /* (the tube's ceiling over a road at height h: just under the street) */
+TN.Portals.prototype.update=function(inside){
+  const now=performance.now();
+  if(now-this.t>1500){this.t=now;const sig=(this.net.ver||0)+':'+(this.net.hVer||0);if(sig!==this.sig){this.sig=sig;this.build();}}
+  if(this.lid&&this.lid.visible===inside) this.lid.visible=!inside;
+};
+TN.Portals.prototype.build=function(){
+  const net=this.net,T=this.scene&&this.scene.three;if(!T||!net.ways) return;
+  if(this.grp){T.scene.remove(this.grp);this.grp.traverse(o=>{if(o.geometry) o.geometry.dispose();});this.grp=null;this.lid=null;}
+  const tubes=[];for(const w of net.ways.values()) if(w.tun&&w.hs&&w.pts.length>1&&Math.min(...w.hs)<-1) tubes.push(w);
+  if(!tubes.length) return;
+  const lidP=[],con=[],conC=[],dark=[],darkC=[],ceilAt=TN.portalCeil;
+  const quad=(A,C,a,b,c,d,col)=>{A.push(...a,...b,...c,...a,...c,...d);if(C) for(let i=0;i<6;i++) C.push(col[0],col[1],col[2]);};
+  const CON=[0.72,0.72,0.70],CAP=[0.82,0.82,0.80],IN=[0.10,0.11,0.12],END=[0.02,0.02,0.03];
+  for(const w of tubes){
+    const P=w.pts,n=P.length,hw=TN.width(w)/2;
+    const nrm=i=>{const a=P[Math.max(0,i-1)],b=P[Math.min(n-1,i+1)],l=Math.hypot(b[0]-a[0],b[1]-a[1])||1;return [-(b[1]-a[1])/l,(b[0]-a[0])/l];};
+    /* the lid: one band along the whole tunnel, 1.2 m wider than the tube on each side, just under the street */
+    for(let i=0;i<n-1;i++){const A=nrm(i),B=nrm(i+1),o=hw+1.2,ya=Math.min(-0.25,ceilAt(w.hs[i])+0.05),yb=Math.min(-0.25,ceilAt(w.hs[i+1])+0.05);
+      quad(lidP,null,[P[i][0]+A[0]*o,ya,P[i][1]+A[1]*o],[P[i+1][0]+B[0]*o,yb,P[i+1][1]+B[1]*o],[P[i+1][0]-B[0]*o,yb,P[i+1][1]-B[1]*o],[P[i][0]-A[0]*o,ya,P[i][1]-A[1]*o]);}
+    /* portals */
+    for(const j of [0,n-1]){
+      const l=net.keys&&net.keys.get(w.keys[j]);if(!l||!l.some(([v])=>v!==w&&!v.tun&&!v.pa&&!v.dw)) continue;
+      const h=w.hs[j];if(h>-1.2) continue;   /* (a portal at street level needs no headwall) */
+      const dir=j===0?1:-1;
+      /* points every 4 m from the portal into the tube, up to TN.PORTAL_IN */
+      const S=[];
+      for(let k=0;k<=TN.PORTAL_IN/4;k++){const ss=Math.max(0,Math.min(w.L,(j===0?0:w.L)+4*dir*k));
+        let i=0;while(i<n-2&&w.cum[i+1]<ss) i++;const sg=w.cum[i+1]-w.cum[i]||1,t=Math.max(0,Math.min(1,(ss-w.cum[i])/sg));
+        const x=P[i][0]+(P[i+1][0]-P[i][0])*t,z=P[i][1]+(P[i+1][1]-P[i][1])*t;
+        S.push({x,z,nx:-(P[i+1][1]-P[i][1])/sg,nz:(P[i+1][0]-P[i][0])/sg,ux:(P[i+1][0]-P[i][0])/sg*dir,uz:(P[i+1][1]-P[i][1])/sg*dir,h:TN.heightAt(w,ss)});
+        if(k>0&&(ss<=0||ss>=w.L)) break;}
+      if(S.length<2) continue;
+      const o=hw+0.6;
+      /* the dark tube: both walls and the ceiling, and a black end */
+      for(let k=0;k<S.length-1;k++){const a=S[k],b=S[k+1],ca=ceilAt(a.h),cb=ceilAt(b.h);
+        for(const sd of [1,-1]) quad(dark,darkC,[a.x+a.nx*o*sd,a.h,a.z+a.nz*o*sd],[b.x+b.nx*o*sd,b.h,b.z+b.nz*o*sd],[b.x+b.nx*o*sd,cb,b.z+b.nz*o*sd],[a.x+a.nx*o*sd,ca,a.z+a.nz*o*sd],IN);
+        quad(dark,darkC,[a.x+a.nx*o,ca,a.z+a.nz*o],[b.x+b.nx*o,cb,b.z+b.nz*o],[b.x-b.nx*o,cb,b.z-b.nz*o],[a.x-a.nx*o,ca,a.z-a.nz*o],IN);}
+      {const e=S[S.length-1],ce=ceilAt(e.h);quad(dark,darkC,[e.x+e.nx*o,e.h,e.z+e.nz*o],[e.x-e.nx*o,e.h,e.z-e.nz*o],[e.x-e.nx*o,ce,e.z-e.nz*o],[e.x+e.nx*o,ce,e.z+e.nz*o],END);}
+      /* the headwall: a 1 m thick concrete face over the opening, from the ceiling to 0.9 m above the street, 1.5 m wider than
+         the tube on each side, with a lighter cap; and two short wing walls back along the trench */
+      const a=S[0],c0=ceilAt(a.h),top=Math.max(0.9,c0+1.2),O=o+1.5,th=1.0;
+      const F=(sd,off)=>[a.x+a.nx*O*sd-a.ux*off,a.z+a.nz*O*sd-a.uz*off];
+      const f1=F(1,0),f2=F(-1,0),b1=F(1,-th),b2=F(-1,-th);
+      quad(con,conC,[f1[0],c0,f1[1]],[f2[0],c0,f2[1]],[f2[0],top,f2[1]],[f1[0],top,f1[1]],CON);
+      quad(con,conC,[b1[0],top,b1[1]],[b2[0],top,b2[1]],[f2[0],top,f2[1]],[f1[0],top,f1[1]],CAP);
+      quad(con,conC,[f1[0],c0,f1[1]],[f2[0],c0,f2[1]],[b2[0],c0,b2[1]],[b1[0],c0,b1[1]],IN);
+      for(const sd of [1,-1]){const p=[a.x+a.nx*o*sd,a.z+a.nz*o*sd],q=F(sd,0);
+        /* (the face beside the opening, from the road up) */
+        quad(con,conC,[p[0],a.h,p[1]],[q[0],a.h,q[1]],[q[0],top,q[1]],[p[0],top,p[1]],CON);
+        /* wing wall: 10 m back along the trench, its top sloping from the headwall down to 0.9 m above the street */
+        const r=[q[0]-a.ux*10,q[1]-a.uz*10];
+        quad(con,conC,[q[0],a.h,q[1]],[r[0],a.h,r[1]],[r[0],0.9,r[1]],[q[0],top,q[1]],CON);}
+    }
+  }
+  const grp=new THREE.Group();
+  const mk=(pos,col,mat,ro)=>{if(!pos.length) return null;const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    if(col) g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.computeVertexNormals();
+    const m=new THREE.Mesh(g,mat);m.renderOrder=ro;m.frustumCulled=false;grp.add(m);return m;};
+  /* (the lid draws first and only into depth; everything below it in the tube is then hidden from above) */
+  this.lid=mk(lidP,null,new THREE.MeshBasicMaterial({colorWrite:false,depthWrite:true,side:THREE.DoubleSide}),-50);
+  mk(dark,darkC,new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide}),0);
+  mk(con,conC,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),0);
+  T.scene.add(grp);this.grp=grp;
+  if(this.lid) this.lid.visible=!(TN.tunnel&&TN.tunnel.k>0.3);
+};
