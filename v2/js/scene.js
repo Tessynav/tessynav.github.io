@@ -1929,10 +1929,10 @@ TN.Scene.prototype.updateCityLandmarks=function(lng,lat){
    All the cameras around are drawn in three pieces whatever their number: the dark poles with their camera housings
    (one instanced mesh), the yellow camera badges on top (one instanced mesh) and the orange beams on the ground
    (one merged mesh). The pole and its badge keep about the same size on the screen at any zoom (like the dropped pin);
-   the beam is the camera's reach: 28 m (was 45: it ran across the neighbouring buildings and the decks above), 35 degrees wide,
+   the beam is the camera's reach: 22 m (was 45, then 28: it ran across the neighbouring buildings and the decks above), 35 degrees wide,
    along the way it faces, lying on the road itself 0.15 m above it (its height taken under every point, so on a ramp or a deck
    it follows the slope and never floats over or sinks under another level). */
-TN.ALPR_R=28;TN.ALPR_BEAM=35;TN.ALPR_POLE=8.0;   /* (metres; degrees; the height of the badge's top at scale 1) */
+TN.ALPR_R=22;TN.ALPR_BEAM=35;TN.ALPR_POLE=8.0;   /* (metres; degrees; the height of the badge's top at scale 1) */
 TN.alprParts=function(){
   if(TN.alprP) return TN.alprP;
   const box=(x0,x1,y0,y1,z0,z1)=>{const g=new THREE.BoxGeometry(x1-x0,y1-y0,z1-z0);g.translate((x0+x1)/2,(y0+y1)/2,(z0+z1)/2);return g.toNonIndexed();};
@@ -1952,7 +1952,7 @@ TN.alprParts=function(){
   const badge=new THREE.BoxGeometry(1.9,1.9,1.9);badge.translate(0,7.05,0);
   /* the beam: bright near the camera, fading out at its reach, with a brighter rim */
   const gc=document.createElement('canvas');gc.width=gc.height=128;const y=gc.getContext('2d'),gr=y.createRadialGradient(64,64,0,64,64,64);
-  gr.addColorStop(0,'rgba(255,110,0,0.9)');gr.addColorStop(0.65,'rgba(255,115,0,0.55)');gr.addColorStop(0.9,'rgba(255,120,0,0.5)');gr.addColorStop(0.96,'rgba(255,150,20,0.95)');gr.addColorStop(1,'rgba(255,140,20,0)');
+  gr.addColorStop(0,'rgba(255,110,0,0.7)');gr.addColorStop(0.65,'rgba(255,115,0,0.34)');gr.addColorStop(0.9,'rgba(255,120,0,0.28)');gr.addColorStop(0.96,'rgba(255,150,20,0.7)');gr.addColorStop(1,'rgba(255,140,20,0)');
   y.fillStyle=gr;y.fillRect(0,0,128,128);
   const ctex=new THREE.CanvasTexture(gc);if(THREE.SRGBColorSpace) ctex.colorSpace=THREE.SRGBColorSpace;
   TN.alprP={pole:pole,badge:badge,

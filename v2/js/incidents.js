@@ -591,7 +591,7 @@ TN.Incidents.prototype.radarPill=function(r){
    Asked from Overpass for each ~2 km area (0.02 x 0.03 degrees) once the map is zoomed in to 14.5 or more and Settings ->
    Speed cameras is on: man_made=surveillance with surveillance:type ALPR (or ANPR). Each area's answer is kept on the device
    for 7 days (and in memory), one question at a time, at most one every 3 s, a failed area tried again after 45 s.
-   Drawn in 3D (scene.js TN.alprParts): a dark pole with a yellow camera badge, and an orange beam on the road, 28 m long and
+   Drawn in 3D (scene.js TN.alprParts): a dark pole with a yellow camera badge, and an orange beam on the road, 22 m long and
    35 degrees wide, along camera:direction / direction (or along the nearest road when not mapped; a mapped direction within 40
    degrees of the road is turned onto the road's own bearing), lying 0.15 m over the road at every point. The 40 nearest within 900 m
    of the map's centre. Tap a pole or its badge: a card with who runs it, the way it faces and the source. */
