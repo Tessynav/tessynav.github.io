@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v43 Dec 26: no Planif-Neige curb (real or simulated) on a highway, bridge, raised or sunken road; v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -813,7 +813,9 @@ TN.Snow.prototype.load=function(){
     const ok=this.ok=this.src==='prod'||TN.SNOW_SIM;   /* (ok: the city's own answer; without it the card never says that nothing is under way) */
     /* (rows that are not well formed are left out: the layer always starts, with or without data) */
     const good=r=>Array.isArray(r)&&r[0]!=null&&Number.isFinite(+r[1])&&Array.isArray(r[7])&&r[7].length>=4&&r[7].length%2===0&&r[7].every(Number.isFinite);
-    this.rows=ok?j.s.filter(good).map(r=>{const f=r[7];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=0;i<f.length;i+=2){x0=Math.min(x0,f[i]);x1=Math.max(x1,f[i]);y0=Math.min(y0,f[i+1]);y1=Math.max(y1,f[i+1]);}
+    /* (v43) a side named as a highway (Autoroute, D\u00e9carie, Ville-Marie, A-20...) is left out of both layers: Planif-Neige is for city streets */
+    const city=r=>!(TN.isHwyName&&TN.isHwyName(r[5]||''));
+    this.rows=ok?j.s.filter(r=>good(r)&&city(r)).map(r=>{const f=r[7];let x0=1e9,y0=1e9,x1=-1e9,y1=-1e9;for(let i=0;i<f.length;i+=2){x0=Math.min(x0,f[i]);x1=Math.max(x1,f[i]);y0=Math.min(y0,f[i+1]);y1=Math.max(y1,f[i+1]);}
       return {id:r[0],st:+r[1],a:r[2]?Date.parse(r[2]):null,b:r[3]?Date.parse(r[3]):null,side:r[4],street:r[5]||'',cmp:r[6]||'',f:f,bb:[x0,y0,x1,y1]};}):[];
     this.sig='';return this.rows;
   }).catch(()=>{this.ok=false;this.loadedAt=Date.now()-240000;return this.rows;}).finally(()=>{this.busy=null;});
@@ -966,7 +968,7 @@ TN.Snow.prototype.simFill=function(){
   if(this.simC&&Math.hypot(this.simC[0]-x,this.simC[1]-z)<200&&this.simC[2]===n&&this.simC[3]===net.ver) return;
   this.simC=[x,z,n,net.ver];
   const W=new Set(),R=600;for(let i=Math.floor((x-R)/100);i<=Math.floor((x+R)/100);i++) for(let j=Math.floor((z-R)/100);j<=Math.floor((z+R)/100);j++) for(const w of net.idx.get(i*1e6+j)||[])
-    if(w.name&&!w.br&&!w.tun&&!w.pa&&!w.dw&&!w.ramp&&w.L>25&&!/motorway|trunk|service|path|foot|cycle/.test(w.cls||'')) W.add(w);
+    if(w.name&&!w.br&&!w.tun&&!w.pa&&!w.dw&&!w.ramp&&w.L>25&&!/motorway|trunk|service|path|foot|cycle/.test(w.cls||'')&&!(TN.noSnowCurb&&TN.noSnowCurb(w))&&!(TN.isHwyName&&TN.isHwyName(w.name))) W.add(w);   /* (v43) never a highway, bridge, raised or sunken road */
   const now=Date.now(),h=3600e3,rows=[];let a0=new Date(now);a0.setHours(19,0,0,0);
   for(const w of [...W].sort((a,b)=>String(a.id)<String(b.id)?-1:1)) for(const side of [1,-1]){
     /* the line along that curb, the curb on its left, like the city's */
