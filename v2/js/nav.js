@@ -81,7 +81,19 @@ TN.Nav.prototype.build=function(){
    '#tn-end{right:100px;bottom:24px;display:none;background:rgb(var(--tn-panel-rgb) / .88);color:var(--tn-danger)}'+   '@media (max-width:560px){#tn-end{right:auto;left:16px;bottom:104px}}'+   /* (phones: above the speed box) */
 
    '#tn-mute{right:16px;top:76px;width:50px;height:50px;padding:0;border:0;display:none;align-items:center;justify-content:center;cursor:pointer;color:#e8f1fa;background:transparent}body.tn-routing #tn-mute{display:flex}'+
-   '#tn-stopbtn{right:16px;bottom:292px;display:none;border:0;border-radius:12px;padding:12px 22px;font:600 17px system-ui,sans-serif;cursor:pointer;background:rgb(var(--tn-panel-rgb) / .88);color:var(--tn-joke)}body.tn-routing #tn-stopbtn{display:none}'+
+   /* (v193) + Stop: beside the arrival time while driving (layout.js places it), and its panel */
+   '#tn-stopbtn{position:absolute;right:16px;bottom:16px;z-index:5;display:none;align-items:center;justify-content:center;gap:8px;height:60px;padding:0 24px 0 18px;border:2px solid #fff;border-radius:30px;font:700 20px system-ui,sans-serif;cursor:pointer;background:#1d6ff2;color:#fff;box-shadow:0 8px 22px rgba(15,60,150,.4);touch-action:manipulation;white-space:nowrap}#tn-stopbtn i{font:700 30px/1 system-ui,sans-serif;margin-top:-4px}'+
+   'body.tn-routing #tn-stopbtn{display:flex}#tn-stopbtn:active{transform:scale(.96)}#tn-stopbtn.on{background:#0f4fb8}body.tn-intro #tn-stopbtn,body.tn-hnight #tn-stopbtn{border-color:rgba(125,211,252,.7)}'+
+   '#tn-as{position:fixed;right:104px;top:12px;width:448px;max-width:calc(100vw - 24px);max-height:calc(100vh - 118px);z-index:60;display:flex;flex-direction:column;box-sizing:border-box;padding:14px;border-radius:24px;background:rgb(var(--tn-panel-rgb) / .97);color:var(--tn-text);box-shadow:0 14px 44px rgba(0,0,0,.35);font:16px system-ui,sans-serif;animation:tnas .2s ease-out;touch-action:manipulation}@keyframes tnas{from{opacity:0;transform:translateY(10px)}}'+
+   'body.tn-hday #tn-as{--tn-panel-rgb:255 255 255;--tn-text:#111827;--tn-sub:#4b5563;--tn-line:rgba(15,23,42,.12)}body.tn-hnight #tn-as{--tn-panel-rgb:11 18 32;--tn-text:#e6f1fb;--tn-sub:#93a9c2;--tn-line:rgba(56,189,248,.2)}'+
+   '#tn-as button{font-family:inherit;cursor:pointer;color:inherit;border:0}#tn-as .hd{display:flex;align-items:center;gap:8px;padding:0 0 10px 6px}#tn-as .hd b{flex:1;font-size:20px}#tn-as .hd .x{width:48px;height:48px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:rgba(127,140,160,.16)}'+
+   '#tn-as .in{display:flex;align-items:center;gap:8px;height:56px;flex:none;padding:0 6px 0 14px;border-radius:16px;background:rgba(127,140,160,.14);border:2px solid transparent;box-sizing:border-box}#tn-as .in:focus-within{border-color:#1d6ff2}#tn-as input{flex:1;min-width:0;height:100%;border:0;outline:0;background:none;color:inherit;font:18px system-ui,sans-serif}#tn-as input::placeholder{color:var(--tn-sub);opacity:1}#tn-as .cl{display:none;width:44px;height:44px;align-items:center;justify-content:center;background:none}'+
+   '#tn-as .ch{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:12px 0 4px;flex:none}#tn-as .ch button{height:72px;padding:4px 2px;border-radius:16px;background:rgba(127,140,160,.14);font-size:14px;font-weight:650;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;white-space:nowrap}#tn-as .ch i{font-style:normal;font-size:24px;line-height:1.1}#tn-as .ch button.on{background:#1d6ff2;color:#fff}'+
+   '#tn-as .ls{overflow-y:auto;min-height:0;overscroll-behavior:contain}#tn-as .r{display:flex;align-items:center;gap:12px;min-height:68px;padding:6px 4px;box-sizing:border-box;border-top:1px solid var(--tn-line);cursor:pointer}#tn-as .r:first-child{border-top:0}#tn-as .ic{flex:none;width:36px;display:flex;justify-content:center;color:var(--tn-sub)}#tn-as .ic .bdg{width:36px;height:36px;border-radius:50%;display:flex;align-items:center;justify-content:center}'+
+   '#tn-as .pl{flex:1;min-width:0}#tn-as .pl b,#tn-as .pl small{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tn-as .pl b{font-size:17px;font-weight:650}#tn-as .pl small{font-size:14px;color:var(--tn-sub);margin-top:2px}#tn-as .mn{flex:none;font-weight:700;font-size:15px;color:#15803d;background:rgba(34,197,94,.16);padding:6px 10px;border-radius:12px;white-space:nowrap}body.tn-hnight #tn-as .mn{color:#4ade80}'+
+   '#tn-as .ad{flex:none;width:48px;height:48px;border-radius:50%;background:#1d6ff2;color:#fff;font-size:28px;line-height:1;padding:0 0 4px}#tn-as .r.go .ad{font-size:0;padding:0;background:none;border:4px solid rgba(29,111,242,.25);border-top-color:#1d6ff2;animation:tnasp .8s linear infinite}@keyframes tnasp{to{transform:rotate(360deg)}}'+
+   '#tn-as .msg{display:flex;align-items:center;justify-content:center;gap:10px;min-height:80px;padding:8px 12px;text-align:center;color:var(--tn-sub)}#tn-as .sp{width:20px;height:20px;border-radius:50%;border:3px solid rgba(29,111,242,.25);border-top-color:#1d6ff2;animation:tnasp .8s linear infinite;box-sizing:border-box}#tn-as .gm{padding:8px 4px 2px;text-align:right;font-size:13px;color:var(--tn-sub)}'+
+   '@media (max-width:759.98px){#tn-as{right:12px;left:12px;width:auto}#tn-stopbtn{right:12px;height:44px;padding:0 13px 0 10px;gap:5px;font-size:16px}#tn-stopbtn i{font-size:24px}}@media (max-height:480px){#tn-as{max-height:calc(100vh - 24px)}#tn-as .ch button{height:50px;flex-direction:row;font-size:13px}#tn-as .ch i{font-size:17px}}'+
    '#tn-alt{right:16px;bottom:292px;display:none;border:0;border-radius:12px;padding:12px 18px;font:600 16px system-ui,sans-serif;cursor:pointer;background:rgb(var(--tn-panel-rgb) / .88);color:var(--tn-text)}body.tn-routing #tn-alt{display:block}'+
    '@media (max-width:700px){#tn-alt{right:auto;left:16px;bottom:160px}}'+
    '#tn-alt{display:none!important}'+   /* (Nov 25: the faster way is offered automatically by Rocco; no button) */
@@ -103,7 +115,7 @@ TN.Nav.prototype.build=function(){
   this.res=el('tn-res');this.ov=el('tn-ov');this.bar=el('tn-bar','','<div class="a"></div><div class="t"><div class="dline"><div class="dist"></div><div class="lanes"></div></div><div class="ins"></div><div class="then"></div></div><div class="etabox"><div class="eta"></div><button class="dst"></button></div><div class="pb"><div class="car"></div></div>');
   {const tt=this.bar.querySelector('.t');if(tt){tt.style.cursor='pointer';tt.onclick=ev=>{ev.stopPropagation();if(this.route) this.details();};}}
   this.endBtn=el('tn-end','','End route','button');
-  this.stopBtn=el('tn-stopbtn','','+ Stop','button');this.stopBtn.onclick=()=>this.addStop();
+  this.stopBtn=el('tn-stopbtn','notr','<i>+</i>'+(TN.LANG==='fr'?'Arr\u00eat':'Stop'),'button');this.stopBtn.title=TN.LANG==='fr'?'Ajouter un arr\u00eat':'Add a stop';this.stopBtn.onclick=()=>this.addStop();
   /* (Nov 21: ask for another way yourself, any time on a route, e.g. stuck in a jam) */
   this.altBtn=el('tn-alt','',TN.LANG==='fr'?'\u{1F504} Plus rapide ?':'\u{1F504} Faster way?','button');this.altBtn.onclick=ev=>{ev&&ev.stopPropagation&&ev.stopPropagation();this.altsNow();};
   this.muteBtn=el('tn-mute','','','button');
@@ -129,7 +141,8 @@ TN.Nav.prototype.build=function(){
   x.onclick=()=>{clearTimeout(tmr);this.qn++;inp.value='';x.style.display='none';this.showRecent();inp.focus();};
   this.endBtn.onclick=()=>this.end();
   this.bar.querySelector('.dst').onclick=ev=>{ev.stopPropagation();this.openTrip();};
-  document.addEventListener('pointerdown',e=>{if(!this.box.contains(e.target)&&!this.res.contains(e.target)){this.res.style.display='none';clearTimeout(tmr);this.qn++;
+  document.addEventListener('pointerdown',e=>{if(this.as&&!this.asBusy&&!this.as.contains(e.target)&&!this.stopBtn.contains(e.target)) this.cancelAddStop();
+    if(!this.box.contains(e.target)&&!this.res.contains(e.target)){this.res.style.display='none';clearTimeout(tmr);this.qn++;
     /* (tapping outside while adding a stop: back to the route, nothing added) */
     if(this.addingStop&&!(this.stopBtn&&this.stopBtn.contains(e.target))&&!(this.ov&&this.ov.contains(e.target))) this.cancelAddStop();
     if(this.setting){this.setting=null;this.input.placeholder='Search a place or address';}}},true);
@@ -139,6 +152,7 @@ TN.Nav.prototype.syncX=function(){const x=this.box&&this.box.querySelector('.x')
 TN.Nav.prototype.here=function(){const c=this.api.getCar();if(c&&c.x!=null) return TN.fromLocal(c.x,c.z);const m=this.api.map.getCenter();return [m.lng,m.lat];};
 const fmtDist=m=>TN.fmtDist(m);   /* (Dec 23: km or miles, from Settings; settings.js) */
 TN.Nav.prototype.list=function(items,msg){
+  if(this.as){this.asList(items,msg);return;}   /* (adding a stop: its own panel) */
   this.results=items;const R=this.res;R.style.display='block';
   const q=(this.input&&this.input.value||'').trim();
   const allRow=q.length>=3&&!(items[0]&&items[0].recent)?'<div class="r all" style="color:var(--tn-link)">'+TN.ICON('pin',24)+'<div>Show all nearby on map<small>Every \u201c'+TN.esc(q)+'\u201d around you</small></div></div>':'';
@@ -308,12 +322,13 @@ TN.gFetch=async function(path,mask,body,ctl){
 TN.Nav.prototype.suggest=async function(q){
   const G=TN.GPLACES,h=this.here(),my=++this.qn;if(this.gCtl){this.gCtl.newer=true;this.gCtl.abort();}
   if(!G.key||navigator.onLine===false||Date.now()<G.off) return this.search(q);
-  const C=this.gCache||(this.gCache=new Map()),k=q.toLowerCase()+'@'+h[0].toFixed(2)+','+h[1].toFixed(2)+(TN.LANG||'');let items=C.get(k);
+  const way=this.as&&this.alongPts(),bias=way?this.alongBox(way.pts):null;   /* (adding a stop: places around the route ahead, not around the car) */
+  const C=this.gCache||(this.gCache=new Map()),k=q.toLowerCase()+'@'+h[0].toFixed(2)+','+h[1].toFixed(2)+(TN.LANG||'')+(bias?JSON.stringify(bias):'');let items=C.get(k);
   if(!items){const ctl=this.gCtl=new AbortController();
     if(!this.gSess) this.gSess=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36);
     try{const at={latitude:+h[1].toFixed(5),longitude:+h[0].toFixed(5)};
       const j=await TN.gFetch(':autocomplete','suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.types,suggestions.placePrediction.distanceMeters',
-        {input:q,origin:at,locationBias:{circle:{center:at,radius:G.radius}},includedRegionCodes:['ca','us'],languageCode:TN.LANG==='fr'?'fr':'en',sessionToken:this.gSess},ctl);
+        {input:q,origin:at,locationBias:bias||{circle:{center:at,radius:G.radius}},includedRegionCodes:['ca','us'],languageCode:TN.LANG==='fr'?'fr':'en',sessionToken:this.gSess},ctl);
       items=(j.suggestions||[]).map(s=>s.placePrediction).filter(p=>p&&p.placeId&&p.structuredFormat&&p.structuredFormat.mainText).map(p=>({name:p.structuredFormat.mainText.text,sub:((p.structuredFormat.secondaryText||{}).text||'').replace(/, Canada$/,''),
         gid:p.placeId,types:p.types||[],dist:p.distanceMeters}));
     }catch(e){if(my!==this.qn) return;this.note('google search',{err:String(e&&e.message||e).slice(0,60)});return this.search(q);}
@@ -424,17 +439,124 @@ TN.Nav.prototype.pick=async function(it){
   this.dest=it;this.plan(false);
   try{this.osmBiz(it);}catch(e){}   /* (hours, phone and website from OpenStreetMap, when Mapbox has none) */
 };
-/* add a stop: the search box opens (also while driving), the next place picked becomes a stop on the way */
+/* ---------- (v193 Dec 27) "+ Stop" while driving ----------
+   The pill beside the arrival time opens this panel: four kinds of places along the way in one tap, or any place by name. It sits on the right, so the
+   next turn (top left) and the car stay in view. The nearest way back to the route comes first: "+4 min" is the real extra driving time (see detours).
+   Tapping a place, or its +, puts it in the trip where it lies along the route and works out the route again. */
+TN.ASK_KINDS=[['ev','\u26a1','EV Charger','Recharge'],['coffee','\u2615','Coffee','Caf\u00e9'],['food','\u{1F354}','Food','Manger'],['pharmacy','\u{1F3E5}','Pharmacy','Pharmacie']];
 TN.Nav.prototype.addStop=function(){
-  this.addingStop=true;document.body.classList.add('tn-addstop');
-  if(!this.active) this.ov.style.display='none';
-  this.input.value='';this.input.placeholder='Add a stop on the way';this.syncX();this.input.focus();this.showRecent();
+  if(!this.dest||!this.route) return;
+  if(this.as){this.cancelAddStop();return;}
+  const fr=TN.LANG==='fr',el=document.createElement('div');el.id='tn-as';el.className='notr';el.setAttribute('role','dialog');
+  if(!this.active) this.ov.style.display='none';else this.closeTrip();
+  el.innerHTML='<div class="hd"><b>'+(fr?'Ajouter un arr\u00eat en chemin':'Add a stop along your route')+'</b><button type="button" class="x" aria-label="'+(fr?'Fermer':'Close')+'">'+TN.ICON('x',24)+'</button></div>'+
+    '<div class="in">'+TN.ICON('search',22)+'<input type="text" autocomplete="off" spellcheck="false" placeholder="'+(fr?'Chercher un lieu ou une adresse':'Search a place or address')+'"><button type="button" class="cl" aria-label="'+(fr?'Effacer':'Clear')+'">'+TN.ICON('x',20)+'</button></div>'+
+    '<div class="ch">'+TN.ASK_KINDS.map(k=>'<button type="button" data-k="'+k[0]+'"><i>'+k[1]+'</i>'+(fr?k[3]:k[2])+'</button>').join('')+'</div><div class="ls"></div>';
+  document.body.appendChild(el);this.as=el;this.stopBtn.classList.add('on');this.note('add stop',{});
+  const inp=el.querySelector('input'),cl=el.querySelector('.cl');let tm=null;
+  for(const t of ['keyup','keypress']) inp.addEventListener(t,ev=>ev.stopPropagation());
+  inp.addEventListener('input',()=>{clearTimeout(tm);this.qn++;this.asN=(this.asN||0)+1;this.asRes=null;const q=inp.value.trim();cl.style.display=inp.value?'flex':'none';this.asChip(null);
+    if(q.length<2){this.asRecent();return;}tm=setTimeout(()=>{if(this.as===el){if(q.length>=3) this.suggest(q);else this.search(q);}},350);});
+  inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.key==='Enter'&&this.asRes&&this.asRes[0]) this.asPick(this.asRes[0]);if(ev.key==='Escape') this.cancelAddStop();});
+  cl.onclick=()=>{clearTimeout(tm);this.qn++;inp.value='';cl.style.display='none';this.asRecent();inp.focus();};
+  el.querySelector('.x').onclick=()=>this.cancelAddStop();
+  el.querySelectorAll('.ch button').forEach(b=>b.onclick=()=>{clearTimeout(tm);this.qn++;inp.value='';cl.style.display='none';inp.blur();this.asKind(b.dataset.k);});
+  this.asRecent();
 };
+TN.Nav.prototype.asClose=function(){if(!this.as) return;this.as.remove();this.as=null;this.asRes=null;this.qn++;this.asN=(this.asN||0)+1;this.stopBtn.classList.remove('on');};
 TN.Nav.prototype.cancelAddStop=function(){
-  if(!this.addingStop) return;
-  this.addingStop=false;document.body.classList.remove('tn-addstop');
-  this.input.value='';this.input.placeholder='Search a place or address';this.res.style.display='none';this.input.blur();this.syncX();
+  const was=!!this.as;this.asClose();
+  if(this.addingStop){this.addingStop=false;document.body.classList.remove('tn-addstop');this.input.value='';this.input.placeholder='Search a place or address';this.res.style.display='none';this.input.blur();this.syncX();}
+  else if(!was) return;
   if(!this.active&&this.route&&this.dest) this.overview();   /* (before Go: the route overview again) */
+};
+TN.Nav.prototype.asChip=function(k){if(this.as) this.as.querySelectorAll('.ch button').forEach(b=>b.classList.toggle('on',b.dataset.k===k));};
+TN.Nav.prototype.asRecent=function(){
+  const taken=this.stops.concat([this.dest]),L=(this.recent||[]).filter(r=>r.lng!=null&&!taken.some(t=>TN.distLL([t.lng,t.lat],[r.lng,r.lat])<60)).slice(0,4).map(r=>Object.assign({},r,{recent:true}));
+  this.asChip(null);this.asList(L,TN.LANG==='fr'?'Choisissez une cat\u00e9gorie ou cherchez un lieu':'Pick a category, or search for a place');
+};
+TN.Nav.prototype.asMsg=function(html){if(this.as) this.as.querySelector('.ls').innerHTML='<div class="msg">'+html+'</div>';};
+/* the rows of the panel, from a search (list), the recent places or a category */
+TN.Nav.prototype.asList=function(items,msg){
+  if(!this.as) return;const fr=TN.LANG==='fr',h=this.here(),R=this.as.querySelector('.ls');
+  /* (names from the other end of the continent: left out as long as there is something within reach of the trip) */
+  {const mx=Math.max(80000,(this.route?this.route.L:0)*1.5),D=it=>it.lng!=null?TN.distLL(h,[it.lng,it.lat]):it.dist,near=items.filter(it=>!(D(it)>mx));if(near.length) items=near;}
+  this.asRes=items;
+  if(!items.length){this.asMsg(TN.esc(msg||(fr?'Aucun r\u00e9sultat':'No results')));return;}
+  R.innerHTML=items.map((it,i)=>{const k=it.charger||it.ev?TN.placeKind('charging_station'):TN.placeKind(it.types||it.cat),d=it.ahead!=null?it.ahead:it.lng!=null?TN.distLL(h,[it.lng,it.lat]):it.dist;
+    const far=d!=null?TN.fmtDist(d)+(it.ahead!=null?(fr?' plus loin':' ahead'):''):'',m=it.min==null?'':it.min<1?(fr?'En chemin':'On the way'):(it.est?'~':'')+'+'+it.min+' min';
+    return '<div class="r" data-i="'+i+'"><span class="ic">'+(it.recent||it.hist?TN.ICON('recent',24):k?TN.placeBadge(k):TN.ICON('pin',26))+'</span><div class="pl"><b>'+TN.esc(it.name)+'</b><small>'+TN.esc([far,fr&&k&&it.cat&&String(it.cat).replace(/_/g,' ')===it.sub?k.fr:it.sub].filter(Boolean).join(' \u00b7 '))+'</small></div>'+
+      (m?'<span class="mn">'+m+'</span>':'')+'<button type="button" class="ad" aria-label="'+(fr?'Ajouter ':'Add ')+TN.esc(it.name)+'">+</button></div>';}).join('')+
+    (items.some(it=>it.gid&&!it.hist&&!it.recent)?'<div class="gm" translate="no">Google Maps</div>':'');   /* (Google asks for its name under its results) */
+  R.scrollTop=0;R.querySelectorAll('.r').forEach(r=>r.onclick=()=>this.asPick(items[+r.dataset.i]));
+};
+/* a kind of place along the route still ahead, the smallest detour first */
+TN.Nav.prototype.asKind=async function(k){
+  const fr=TN.LANG==='fr',my=this.asN=(this.asN||0)+1,K=TN.ASK_KINDS.find(x=>x[0]===k),live=()=>this.as&&my===this.asN;
+  this.asChip(k);this.asRes=null;this.asMsg('<span class="sp"></span>'+(fr?'Recherche en chemin\u2026':'Searching along your route\u2026'));
+  let L=[];try{L=await this.alongList(k);}catch(e){this.note('along',{err:String(e&&e.message||e).slice(0,60)});}
+  if(!live()) return;
+  if(L.length){try{L=await this.detours(L);}catch(e){}if(!live()) return;}
+  this.note('along',{kind:k,n:L.length,min:L[0]?L[0].min:null});
+  this.asList(L,fr?'Rien trouv\u00e9 en chemin pour \u00ab '+K[3]+' \u00bb':'No '+K[2].toLowerCase().replace('ev','EV')+' found along your route');
+};
+/* put it in the trip; the route didn't come (no connection): the stop is taken out again, so the list of stops always matches the line */
+TN.Nav.prototype.asPick=async function(it){
+  if(!this.as||this.asBusy) return;const fr=TN.LANG==='fr',rt0=this.curRt,a0=this.arrival(),n0=this.stops.length,dest=this.dest;this.asBusy=true;
+  this.as.querySelectorAll('.r').forEach((r,i)=>r.classList.toggle('go',this.asRes&&this.asRes[i]===it));
+  try{
+    it=Object.assign({},it);delete it.recent;this.addingStop=true;this.planP=null;
+    await this.pick(it);
+    if(this.addingStop){this.addingStop=false;this.asClose();return;}   /* (the place could not be opened: pick said so) */
+    this.asClose();const s=this.stops.find(x=>x.lng===it.lng&&x.lat===it.lat),my=this.planN;
+    if(this.stops.length===n0||!s) return;await this.planP;
+    if(this.dest!==dest||my!==this.planN) return;
+    if(this.curRt===rt0){const i=this.stops.indexOf(s);if(i>=0){this.stops.splice(i,1);this.stopPins();}this.toast(fr?'Impossible de passer par '+s.name:'Could not route through '+s.name);if(!this.active) this.overview();return;}
+    if(this.active){const a=this.arrival(),m=a&&a0?Math.round((a.s-a0.s)/60):0;if(a) this.toast((fr?'Arr\u00eat ajout\u00e9 : ':'Stop added: ')+s.name+' \u00b7 '+(fr?'arriv\u00e9e ':'arrival ')+a.at.toTimeString().slice(0,5)+(m>0?' (+'+m+' min)':''));}
+  }finally{this.asBusy=false;this.addingStop=false;}
+};
+/* the places of a kind near the route still ahead, at most 7, the closest to the line first: chargers from our own list, the others from the Quebec places file,
+   and Google Places (only the box around the route is sent, and only places open now); Mapbox when both have next to nothing */
+TN.Nav.prototype.alongList=async function(k){
+  const g=this.alongPts(k==='ev'?2:1);if(!g) return [];const {pts,from,W}=g,cat=TN.STOP_CATS.find(c=>c[0].test(k)),taken=this.stops.concat([this.dest]),out=[];
+  const add=(list,near)=>{for(const r of list){const a=this.alongRoute([r.lng,r.lat]);if(!a||a.off>W||a.at<from+300) continue;const p=[r.lng,r.lat];
+    if(taken.some(t=>TN.distLL([t.lng,t.lat],p)<60)||out.some(o=>TN.distLL([o.lng,o.lat],p)<near)) continue;
+    out.push(Object.assign({},r,{off:a.off,ahead:a.at-from}));}};
+  if(k==='ev'){const C=TN.chargers;if(C&&!C.list.length&&C.load) try{await C.load();}catch(e){}const S=TN.settings||{},min=S.chgKw==='150'?150:50;
+    add(((C&&C.list)||[]).filter(s=>s.kind==='sc'?!(s.kw&&s.kw<72):(s.kw||50)>=min).map(s=>({name:s.name,sub:[s.kind==='sc'?'Tesla Supercharger':s.net&&s.net!==s.name?s.net:'',s.kw?s.kw+' kW':'',s.stalls?s.stalls+(TN.LANG==='fr'?' borne':' stall')+(s.stalls>1?'s':''):''].filter(Boolean).join(' \u00b7 '),lng:s.ll[0],lat:s.ll[1],charger:s.id,ev:1})),60);}
+  const G=this.gAlong(k,pts).catch(e=>{this.note('google along',{err:String(e&&e.message||e).slice(0,60)});return [];});
+  if(cat){const f=await this.alongFile(pts,W,cat,'');add(await G,60);add(f.same,120);}
+  else add(await G,150);
+  if(out.length<3&&TN.Copilot){const at=[0,0.33,0.66].map(f=>pts[Math.min(pts.length-1,Math.round(f*pts.length))]).filter((p,i,A)=>!i||TN.distLL(p,A[i-1])>2000);
+    add((await Promise.all(at.map(p=>TN.Copilot.mbxNear(cat?cat[2]:'ev charging station',p)))).flat().map(r=>Object.assign({cat:cat?cat[2].replace(' ','_'):'charging_station'},r)),120);}
+  return out.sort((a,b)=>(a.off+a.ahead*0.02)-(b.off+b.ahead*0.02)).slice(0,7);
+};
+/* the box around these points of the route, for Google (about 1 km wider on each side) */
+TN.Nav.prototype.alongBox=function(pts){
+  let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const p of pts){a=Math.min(a,p[0]);b=Math.min(b,p[1]);c=Math.max(c,p[0]);d=Math.max(d,p[1]);}
+  return {rectangle:{low:{latitude:+(b-0.01).toFixed(4),longitude:+(a-0.014).toFixed(4)},high:{latitude:+(d+0.01).toFixed(4),longitude:+(c+0.014).toFixed(4)}}};
+};
+TN.Nav.prototype.gAlong=async function(k,pts){
+  const G=TN.GPLACES,ty={ev:'electric_vehicle_charging_station',coffee:'coffee_shop',food:'restaurant',pharmacy:'pharmacy'}[k];
+  if(!G.key||navigator.onLine===false||Date.now()<G.off||!ty) return [];
+  const j=await TN.gFetch(':searchText','places.id,places.displayName,places.location,places.shortFormattedAddress,places.types',Object.assign({textQuery:{ev:'fast EV charging station',coffee:'coffee',food:'restaurant',pharmacy:'pharmacy'}[k],includedType:ty,strictTypeFiltering:k==='ev'||k==='pharmacy',openNow:true,pageSize:20,
+    languageCode:TN.LANG==='fr'?'fr':'en',locationBias:this.alongBox(pts)},k==='ev'?{evOptions:{minimumChargingRateKw:(TN.settings||{}).chgKw==='150'?150:50}}:{}),new AbortController());
+  return (j.places||[]).filter(p=>p.location&&p.displayName).map(p=>({name:p.displayName.text,sub:p.shortFormattedAddress||'',lng:p.location.longitude,lat:p.location.latitude,gid:p.id,gt:Date.now(),types:p.types||[],ev:k==='ev'?1:undefined}));
+};
+/* the extra driving time for each place, in minutes: to it and on to the next point of the trip, less the time straight there, in the traffic of now
+   (Mapbox, then the free router). Neither answers: an estimate from how far off the route it is, marked "~" */
+TN.Nav.prototype.detours=async function(L){
+  const via=this.stops.slice(),W=[{ll:this.here(),at:0}].concat(via.concat([this.dest]).map(p=>({ll:TN.routeTo(p),at:(this.alongRoute([p.lng,p.lat])||{at:1e12}).at}))),n=W.length;W[n-1].at=1e12;
+  let D=null;L=L.slice(0,Math.max(0,10-n)||3);
+  if(n+L.length<=10&&navigator.onLine!==false){const P=W.map(w=>w.ll).concat(L.map(r=>[r.lng,r.lat])).map(p=>p[0].toFixed(6)+','+p[1].toFixed(6)).join(';');
+    for(const u of [TN.MBX?'https://api.mapbox.com/directions-matrix/v1/mapbox/driving-traffic/'+P+'?annotations=duration&access_token='+TN.MBX:null,'https://router.project-osrm.org/table/v1/driving/'+P]) if(u&&!D) try{
+      const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),5000),r=await fetch(u,{signal:ctl.signal});clearTimeout(tm);if(r.ok){const j=await r.json();if(j.durations) D=j.durations;}}catch(e){}}
+  const me=this.active?(this.alongRoute(this.here())||{at:0}).at:0;
+  for(let c=0;c<L.length;c++){const r=L[c],x=n+c;let s=null;let i=0;while(i<n-2&&W[i+1].at<me+r.ahead) i++;
+    if(D&&D[i]&&D[x]&&D[i][x]!=null&&D[x][i+1]!=null&&D[i][i+1]!=null) s=Math.max(0,D[i][x]+D[x][i+1]-D[i][i+1]);
+    if(s==null){s=30+r.off*1.35*2/9;r.est=true;}
+    r.sec=s;r.min=Math.round(s/60);}
+  return L.sort((a,b)=>a.min-b.min||a.ahead-b.ahead);
 };
 /* (Dec 23) where a place lies along the route: the distance along it (m) to the closest point of the route line, how far
    off the line it is (m), and the route's length (from the router's own line, in degrees scaled to metres) */
@@ -453,15 +575,18 @@ TN.Nav.prototype.alongRoute=function(ll){
    always last; the route, its distance, arrival time and turns are worked out again (at once while driving) */
 TN.Nav.prototype.insertStop=function(it){
   if(!this.dest||!it||it.lng==null) return;const spoken=this.spokenStop;this.spokenStop=null;   /* (said out loud: its own banner with Cancel, see voiceStop) */
-  const s={name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat};if(it.charger){s.charger=it.charger;s.chg=it.chg||null;}
+  const s={name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat};if(it.charger||it.ev){s.charger=it.charger||it.gid||1;s.chg=it.chg||null;}
   let i=this.stops.length;const a=this.alongRoute([s.lng,s.lat]);
   if(a){i=0;for(const p of this.stops){const b=this.alongRoute([p.lng,p.lat]);if(!b||b.at<=a.at) i++;else break;}}
+  /* (v193: well off the route, the closest point of the line says little: it goes where it adds the least distance) */
+  if((!a||a.off>1500)&&this.stops.length){const W=[this.here()].concat(this.stops.concat([this.dest]).map(p=>[p.lng,p.lat])),p=[s.lng,s.lat];let best=1e18;
+    for(let k=0;k<W.length-1;k++){const c=TN.distLL(W[k],p)+TN.distLL(p,W[k+1])-TN.distLL(W[k],W[k+1]);if(c<best){best=c;i=k;}}}
   this.stops.splice(i,0,s);this.stopPins();
   const fr=TN.LANG==='fr',n=this.stops.length;
   if(spoken) this.stopBanner(s,spoken.heard);
-  else this.toast((fr?'Arr\u00eat ajout\u00e9 : ':'Stop added: ')+s.name+(n>1?' ('+(fr?'arr\u00eat ':'stop ')+(i+1)+(fr?' sur ':' of ')+n+')':''));
+  else if(!this.asBusy) this.toast((fr?'Arr\u00eat ajout\u00e9 : ':'Stop added: ')+s.name+(n>1?' ('+(fr?'arr\u00eat ':'stop ')+(i+1)+(fr?' sur ':' of ')+n+')':''));
   this.note('stop added',{name:s.name,at:i+1,of:n,charger:!!s.charger,km:a?+(a.at/1000).toFixed(1):null});
-  this.plan(this.active);return s;
+  this.planP=this.replan();return s;
 };
 /* ---------- (v188 Dec 26) stops asked for out loud ---------- */
 /* what a few words for a kind of place stand for in the places file (its categories); anything else is matched by name */
@@ -479,26 +604,35 @@ TN.STOP_CATS=[[/^(?:coffees?|coffee shops?|cafes?|some coffee|un cafe)$/,/^(?:co
    up to three points of the route ahead */
 TN.Nav.prototype.findAlong=async function(q){
   const rt=this.curRt,C=rt&&rt.geometry&&rt.geometry.coordinates,P=TN.Copilot;if(!this.route||!C||C.length<2) return null;
-  const me=this.active?this.alongRoute(this.here()):{at:0},end=this.alongRoute(C[C.length-1]);if(!me||!end) return null;const from=me.at,L=end.L,W=L>40000?3000:1500;
+  const g=this.alongPts();if(!g) return null;const {pts,from,W}=g;
   const s=P.nearQ(q).q||String(q).trim(),nq=P.norm(s);if(!nq) return null;const cat=TN.STOP_CATS.find(c=>c[0].test(nq)),taken=this.stops.concat([this.dest]);
   const best=list=>{let b=null;for(const r of list){const a=this.alongRoute([r.lng,r.lat]);if(!a||a.off>W||a.at<from+300) continue;
       if(taken.some(t=>TN.distLL([t.lng,t.lat],[r.lng,r.lat])<60)) continue;
       const cost=a.at-from+a.off*4;if(!b||cost<b.cost) b=Object.assign({},r,{at:a.at,off:a.off,ahead:a.at-from,cost:cost});}return b;};
-  /* the route ahead, a point every 500 m, and the squares of the places file around it */
-  const cum=this.alCum,pts=[];let nx=from;for(let i=0;i<C.length-1;i++){while(nx<=cum[i+1]&&nx<=L){const u=(nx-cum[i])/((cum[i+1]-cum[i])||1);if(u>=0) pts.push([C[i][0]+(C[i+1][0]-C[i][0])*u,C[i][1]+(C[i+1][1]-C[i][1])*u]);nx+=500;}}
-  if(!pts.length) pts.push(C[C.length-1]);
-  const Nm=TN.names;if(Nm&&!Nm.qcRaw&&Nm.loadQc) try{Nm.loadQc();}catch(e){}
-  for(let i=0;i<30&&Nm&&!Nm.qcRaw&&Nm.qcS==='loading';i++) await new Promise(r=>setTimeout(r,100));
-  if(Nm&&Nm.qcRaw&&TN.Names){const G=TN.Names.GRID,seen=new Set(),same=[],named=[],like=[],ws=nq.split(' '),part=/\b(?:food court|pharmac\w*|gas|gas station|essence|tire|optical|photo|auto|atm|car wash|liquor)\b/;   /* (a counter inside a store is not the store) */
-    for(const p of pts){const dy=W/111320,dx=dy/Math.cos(p[1]*Math.PI/180);
-      for(let x=Math.floor((p[0]-dx)/G);x<=Math.floor((p[0]+dx)/G);x++) for(let y=Math.floor((p[1]-dy)/G);y<=Math.floor((p[1]+dy)/G);y++){const k=x+'_'+y;if(seen.has(k)) continue;seen.add(k);
-        for(const r of Nm.qcRaw.get(k)||[]){const hit=cat?cat[1].test(r[1]||''):false;if(cat&&!hit) continue;if(r[5]==null) P.prepRow(r);
-          const o={name:r[0],sub:String(r[1]||'').replace(/_/g,' '),lng:r[3],lat:r[4]};
-          if(cat||r[6]===nq) same.push(o);else if((r[7]===nq||r[6].startsWith(nq+' '))&&(!part.test(r[6])||part.test(nq))) named.push(o);else if(ws.every(w=>(' '+r[6]+' '+r[7]+' ').includes(' '+w+' '))) like.push(o);}}}
-    const b=best(same.concat(named))||best(like);if(b) return b;}
+  const f=await this.alongFile(pts,W,cat,nq);{const b=best(f.same.concat(f.named))||best(f.like);if(b) return b;}
   const at=[0,0.33,0.66].map(f=>pts[Math.min(pts.length-1,Math.round(f*pts.length))]).filter((p,i,A)=>!i||TN.distLL(p,A[i-1])>2000);
   const web=(await Promise.all(at.map(p=>P.mbxNear(cat?cat[2]:s,p)))).flat(),ws=nq.split(' ').filter(w=>w.length>2);
   return best(cat?web:web.filter(r=>{const t=' '+P.norm(r.name);return ws.some(w=>t.includes(' '+w));}));   /* (named like what was said; a place that only has to do with it: the usual search) */
+};
+/* the route ahead, a point every 500 m; from: where the car is along it (m); W: how far to the side counts as on the way (wide: times this) */
+TN.Nav.prototype.alongPts=function(wide){
+  const rt=this.curRt,C=rt&&rt.geometry&&rt.geometry.coordinates;if(!C||C.length<2) return null;
+  const me=this.active?this.alongRoute(this.here()):{at:0},end=this.alongRoute(C[C.length-1]);if(!me||!end) return null;const from=me.at,L=end.L,W=(L>40000?3000:1500)*(wide||1);
+  const cum=this.alCum,pts=[];let nx=from;for(let i=0;i<C.length-1;i++){while(nx<=cum[i+1]&&nx<=L){const u=(nx-cum[i])/((cum[i+1]-cum[i])||1);if(u>=0) pts.push([C[i][0]+(C[i+1][0]-C[i][0])*u,C[i][1]+(C[i+1][1]-C[i][1])*u]);nx+=500;}}
+  if(!pts.length) pts.push(C[C.length-1]);
+  return {pts:pts,from:from,W:W};
+};
+/* the Quebec places file around those points: of the kind asked for or called exactly that (same), a name starting with it (named), with all its words (like) */
+TN.Nav.prototype.alongFile=async function(pts,W,cat,nq){
+  const same=[],named=[],like=[],P=TN.Copilot,Nm=TN.names;if(Nm&&!Nm.qcRaw&&Nm.loadQc) try{Nm.loadQc();}catch(e){}
+  for(let i=0;i<30&&Nm&&!Nm.qcRaw&&Nm.qcS==='loading';i++) await new Promise(r=>setTimeout(r,100));
+  if(Nm&&Nm.qcRaw&&TN.Names){const G=TN.Names.GRID,seen=new Set(),ws=nq.split(' '),part=/\b(?:food court|pharmac\w*|gas|gas station|essence|tire|optical|photo|auto|atm|car wash|liquor)\b/;   /* (a counter inside a store is not the store) */
+    for(const p of pts){const dy=W/111320,dx=dy/Math.cos(p[1]*Math.PI/180);
+      for(let x=Math.floor((p[0]-dx)/G);x<=Math.floor((p[0]+dx)/G);x++) for(let y=Math.floor((p[1]-dy)/G);y<=Math.floor((p[1]+dy)/G);y++){const k=x+'_'+y;if(seen.has(k)) continue;seen.add(k);
+        for(const r of Nm.qcRaw.get(k)||[]){const hit=cat?cat[1].test(r[1]||''):false;if(cat&&!hit) continue;if(r[5]==null) P.prepRow(r);
+          const o={name:r[0],sub:String(r[1]||'').replace(/_/g,' '),cat:r[1]||'',lng:r[3],lat:r[4]};
+          if(cat||r[6]===nq) same.push(o);else if((r[7]===nq||r[6].startsWith(nq+' '))&&(!part.test(r[6])||part.test(nq))) named.push(o);else if(ws.every(w=>(' '+r[6]+' '+r[7]+' ').includes(' '+w+' '))) like.push(o);}}}}
+  return {same:same,named:named,like:like};
 };
 /* put it in the trip, said out loud: "Added stop: [name]" with Cancel for 3 s */
 TN.Nav.prototype.voiceStop=function(it,heard){this.spokenStop={heard:heard||''};return this.insertStop(it);};
@@ -516,8 +650,11 @@ TN.Nav.prototype.stopBanner=function(s,heard){
 };
 TN.Nav.prototype.removeStop=function(s){
   const i=this.stops.indexOf(s);if(i<0) return false;
-  this.stops.splice(i,1);this.stopPins();this.note('stop removed',{name:s.name});this.plan(this.active);return true;
+  this.stops.splice(i,1);this.stopPins();this.note('stop removed',{name:s.name});this.replan();return true;
 };
+/* the route again after a stop came or went: the arrival Rocco compares with starts over (it is your choice, not a slowdown: "Things just slowed down: +22 min") */
+TN.Nav.prototype.replan=function(){const rt=this.curRt;
+  return this.plan(this.active).then(()=>{if(this.active&&this.curRt!==rt&&this.route){this.etaGo=Date.now()+this.route.dur*1000;this.slowSaid=false;}});};
 /* "how long until arrival": seconds, metres and the clock time left, or null without a route */
 TN.Nav.prototype.arrival=function(){
   const R=this.route;if(!R) return null;const run=this.active&&this.remainS>0&&this.remOf===R,s=run?this.remainS:R.dur,m=run?this.leftM:R.L;
@@ -2161,7 +2298,7 @@ TN.Nav.prototype.routeDist=function(x,z){
   return Math.sqrt(m);
 };
 TN.Nav.prototype.end=function(why){
-  this.planN=(this.planN||0)+1;if(this.stopBan) this.stopBan();
+  this.planN=(this.planN||0)+1;if(this.stopBan) this.stopBan();this.asClose();
   if(why==='arrived') TN.arrivedAt=Date.now();else this.roccoArriveHide();   /* (End tapped: Rocco's arrival card goes with the route; the trip ending by itself leaves it its 9 s) */
   try{if(TN.snow) TN.snow.endTrip(why);}catch(e){}   /* (the parking rules show right after arriving) */
   TN.navActive=false;TN.routeNear=null;TN.blink=0;try{if(TN.rrCard) TN.rrCard(0);}catch(e){}this.blk=null;try{this.wx=null;this.wxSaid={};this.wxChip(null);this.bar.classList.remove('slim');}catch(e){}try{this.clearAlts();}catch(e){}this.alts=null;

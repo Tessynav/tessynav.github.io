@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=165;
+TN.APPBUILD=166;
 TN.stageUpdate=async function(running){
   /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
      the new version and swaps it for the old one in one go. 
