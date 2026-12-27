@@ -578,8 +578,8 @@ TN.Scene.prototype.carBuild=async function(buf,len,nose){
   const nodes=(j.scenes&&j.scenes[j.scene||0]&&j.scenes[j.scene||0].nodes)||j.nodes.map((n,i)=>i);
   const nodeM=nd=>{const M=new THREE.Matrix4();if(nd.matrix) return M.fromArray(nd.matrix);const t=nd.translation||[0,0,0],q=nd.rotation||[0,0,0,1],k=nd.scale||[1,1,1];
     return M.compose(new THREE.Vector3(t[0],t[1],t[2]),new THREE.Quaternion(q[0],q[1],q[2],q[3]),new THREE.Vector3(k[0],k[1],k[2]));};
-  /* (v121) the nose always toward -z, whatever way the file was made: its long side is found, then its front (see TN.carYaw) */
-  const yaw=TN.carYaw(j,nodes,nodeM,nose),yawM=new THREE.Matrix4().makeRotationY(yaw);
+  /* (v121) the nose always toward -z, whatever way the file was made (TN.CAR_NOSE) */
+  const yaw=TN.CAR_TURN[nose]||0,yawM=new THREE.Matrix4().makeRotationY(yaw);
   for(const ni of nodes){
     const nd=j.nodes[ni];if(!nd||nd.mesh==null) continue;
     const M=nodeM(nd).premultiply(yawM);
@@ -615,23 +615,12 @@ TN.Scene.prototype.carBuild=async function(buf,len,nose){
   const root=new THREE.Group(),hold=new THREE.Group();root.name='carRoot';root.add(norm);root.rotation.y=Math.PI;hold.add(root);
   return {norm:hold,root:root,body:body,wheels:wheelsG};
 };
-/* (v121 Dec 24) how far to turn a car file so its nose points to -z: the box's long side is the car's length (a car is longer than wide); the
-   front is the end with the front wheels, else the end away from the tail lights, else (nothing to tell) the file is taken to be the right way.
-   Every file in assets/ gives 0 today; a new one made sideways or backwards is turned here instead of driving like a crab. */
-/* (v127) where the nose is in each file, measured one by one ('-z', '+z', '-x' or '+x'): used when the parts can't tell (assets/models.glb has no wheels or
-   lights of its own). A file whose wheels say otherwise is believed over this list, so replacing one can't put the car across the road. */
+/* (v128) which way each car file's nose points, checked one by one: nothing is guessed from its size or its parts any more, so the same file always comes out
+   the same way. A new file in assets/ needs its line here. */
 TN.CAR_NOSE={'assets/model3.glb':'-z','assets/model3-highland.glb':'-z','assets/modely.glb':'-z','assets/modely-juniper.glb':'-z','assets/models.glb':'-z','assets/modelx.glb':'-z','assets/cybertruck.glb':'-z','../model3.glb':'-z'};
-TN.carYaw=function(j,nodes,nodeM,nose){
-  const all=new THREE.Box3(),f=new THREE.Vector3(),b=new THREE.Vector3(),tl=new THREE.Vector3(),c=new THREE.Vector3();let nf=0,nb=0,nt=0;
-  for(const ni of nodes){const nd=j.nodes[ni];if(!nd||nd.mesh==null) continue;const M=nodeM(nd);
-    for(const pr of j.meshes[nd.mesh].primitives){const a=j.accessors[pr.attributes.POSITION];if(!a||!a.min||!a.max) continue;
-      const bx=new THREE.Box3(new THREE.Vector3().fromArray(a.min),new THREE.Vector3().fromArray(a.max)).applyMatrix4(M);all.union(bx);bx.getCenter(c);
-      const nm=nd.name||'';if(/^WheelF/.test(nm)){f.add(c);nf++;}else if(/^WheelR/.test(nm)){b.add(c);nb++;}else if(/_tail$/.test(nm)){tl.add(c);nt++;}}}
-  if(all.isEmpty()) return 0;const s=all.getSize(new THREE.Vector3()),side=s.x>s.z*1.05;all.getCenter(c);
-  let d=null;if(nf&&nb) d=f.divideScalar(nf).sub(b.divideScalar(nb));else if(nt) d=c.clone().sub(tl.divideScalar(nt));   /* (toward the front) */
-  const v=d?(side?d.x:d.z):nose&&nose[1]===(side?'x':'z')?(nose[0]==='-'?-s[nose[1]]:s[nose[1]]):0;
-  if(side) return v<0?-Math.PI/2:Math.PI/2;   /* (front at +x: a quarter turn to the left; at -x: to the right) */
-  return v>s.z*0.1?Math.PI:0;};
+TN.CAR_TURN={'-z':0,'+z':Math.PI,'+x':Math.PI/2,'-x':-Math.PI/2};
+/* the one place a car on the map is turned, for live driving and 3D Replay alike: 0 north, 90 east, 180 south, 270 west */
+TN.orientCar=function(o,hd){o.rotation.set(0,-hd*TN.R,0);};   /* (all three angles: nothing left over from elsewhere can tip or mirror it) */
 /* the new car takes the old one's place on the map, and the old one is freed */
 TN.Scene.prototype.carSwapDone=function(root){
   const old=this.carOld;if(!old||this.car3d!==root) return;this.carOld=null;
@@ -869,9 +858,11 @@ TN.Scene.prototype.addSantaHat=function(car){
   /* the exact box of the whole car (car3d), measured with the car standing still at the origin (no heading, no lean), so the width is
      the car's own width wherever it is driving; built lazily from render() once the real model is in (not the grey stand-in box) */
   if(!this.body3d||!body.parent||!body.children.length) return null;   /* (not on the grey stand-in while the model loads) */
-  const box=new THREE.Box3(),sp=car.position.clone(),sq=car.quaternion.clone(),brx=body.rotation.x,brz=body.rotation.z;
-  car.position.set(0,0,0);car.quaternion.identity();body.rotation.x=0;body.rotation.z=0;car.updateMatrixWorld(true);box.setFromObject(car);
-  car.position.copy(sp);car.quaternion.copy(sq);body.rotation.x=brx;body.rotation.z=brz;car.updateMatrixWorld(true);
+  const box=new THREE.Box3(),sp=car.position.clone(),sr=car.rotation.clone(),brx=body.rotation.x,brz=body.rotation.z;
+  car.position.set(0,0,0);car.rotation.set(0,0,0);body.rotation.x=0;body.rotation.z=0;car.updateMatrixWorld(true);box.setFromObject(car);
+  /* (v128: the angles themselves are put back. Through the quaternion, a car facing more than 90 degrees from north came back with x and z half a turn round, and
+     every later heading was drawn mirrored, 180 - heading: sideways on diagonal streets, backward going north, until the next change of car) */
+  car.position.copy(sp);car.rotation.copy(sr);body.rotation.x=brx;body.rotation.z=brz;car.updateMatrixWorld(true);
   if(box.isEmpty()||!(box.max.y>0.3)) return null;
   const c=new THREE.Vector3(),sz=new THREE.Vector3();box.getCenter(c);box.getSize(sz);
   /* which way is the back: where the tail lights are (as for the brake glow); no tail lights found: the hat stands straight */
@@ -1356,9 +1347,9 @@ TN.Scene.prototype.blinkTick=function(now){
 TN.Scene.prototype.placeCar=function(x,z,y,hd,v,dt){
   if(!this.car3d) return;
   if(this.xmasHat){const xv=!!(TN.settings&&TN.settings.xmas);if(this.xmasHat.visible!==xv) this.xmasHat.visible=xv;}   /* (Christmas mode) */
-  this.car3d.position.set(x,y,z);this.car3d.rotation.y=-hd*TN.R;
+  this.car3d.position.set(x,y,z);TN.orientCar(this.car3d,hd);
   if(!this.car3d.parent)this.three.scene.add(this.car3d);
-  if(this.carOld){this.carOld.position.copy(this.car3d.position);this.carOld.rotation.y=this.car3d.rotation.y;}   /* (the old car drives on until the new model is in) */
+  if(this.carOld){this.carOld.position.copy(this.car3d.position);TN.orientCar(this.carOld,hd);}   /* (the old car drives on until the new model is in) */
   if(v!=null&&dt>0) try{this.carPhysics(hd,v,dt);}catch(e){}
 };
 /* (Nov 22) the car moves like a real car on its springs, from your real speed and turning:

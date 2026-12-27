@@ -129,6 +129,7 @@ TN.Track.prototype.restHd=function(x,z){
   const R=TN.navActive&&TN.nav&&TN.nav.route||null,c=this.rest,now=this.last?this.last.t:0;
   if(c&&c.R===R&&Math.hypot(c.x-x,c.z-z)<4&&(c.v===this.net.ver||now-c.t<1000)) return c.hd;
   let hd=R&&TN.nav.routeHd?TN.nav.routeHd(x,z,40):null,svc=false;
+  if(hd==null&&!this.trail?.some(p=>Math.hypot(p[1]-x,p[2]-z)>25)) hd=TN.keptHd(x,z);
   if(hd==null){let bd=1e9;this.net.near(x,z,45,(w,i)=>{if(w.tun) return;const r=TN.seg(w,i,x,z),d=r.d-TN.width(w)/2+(w.cls==='service'?6:0);if(d>=bd) return;
     bd=d;svc=w.cls==='service';const k=w.ow===1?1:w.ow===-1?-1:(r.lat<0?-1:1);hd=(Math.atan2(r.tx*k,-r.tz*k)/TN.R+360)%360;});}
   this.rest={x:x,z:z,R:R,v:this.net.ver,t:now,hd:hd,svc:svc};return hd;
@@ -764,5 +765,24 @@ TN.Track.prototype.frame=function(now,dt){
   return car;
 };
 TN.angDiff2=(a,b)=>((a-b+540)%360)-180;
+
+/* (v60 Dec 27) where the nose of the car on screen points: the direction the car really drives, from the GPS, carried on through a corner between two readings.
+   The road's or the route's own direction only takes over where it says nearly the same (steadier on a straight street, on the line in a curve): a street
+   crossing yours, or the place being corrected, can't turn the car. Standing still: it stays as it is. cur: the direction now (null: take it at once) */
+TN.noseHd=function(cur,car,T,now,dt){
+  const L=T.last,v=L?L.v||0:0,N=T._nose||(T._nose={t:0,h:null,r:0});
+  let g=L&&!L.rev&&L.hd!=null&&v>0.7?L.hd:T.hd;
+  if(L&&L.t!==N.t){const s=(L.t-N.t)/1000;N.r=N.h!=null&&g!=null&&v>1&&s>0.2&&s<2.5?Math.max(-50,Math.min(50,TN.angDiff2(g,N.h)/s)):0;N.t=L.t;N.h=g;}
+  if(g!=null&&v>1&&N.r) g=(g+N.r*Math.max(0,Math.min(1,(now-L.t)/1000))*0.7+360)%360;
+  let want=car.hd;
+  if(g!=null){const line=(car.ak||0)>0.5,a=TN.angDiff(car.hd,g),lo=line?45:25,hi=line?75:45,k=a<=lo?1:a>=hi?0:(hi-a)/(hi-lo);want=(g+TN.angDiff2(car.hd,g)*k+360)%360;}
+  if(cur==null||want==null) return want==null?cur||0:want;
+  const d=TN.angDiff2(want,cur);
+  if(v<=0.4) return Math.abs(d)>50?(g==null?want:cur):(cur+d*Math.min(1,dt*1.5)+360)%360;
+  const m=220*dt;return (cur+Math.max(-m,Math.min(m,d*Math.min(1,dt*8)))+360)%360;
+};
+/* the last direction driven is kept with its place: opened again where it was parked, the car faces the way it was left */
+TN.keepHd=function(x,z,hd,now){if(now-(TN._khT||0)<2000) return;TN._khT=now;try{const l=TN.fromLocal(x,z);localStorage.setItem('tn2_lasthd',JSON.stringify([+l[0].toFixed(6),+l[1].toFixed(6),Math.round(hd)]));}catch(e){}};
+TN.keptHd=function(x,z){try{const s=JSON.parse(localStorage.getItem('tn2_lasthd')||'null');if(!s) return null;const p=TN.toLocal(s[0],s[1]);return Math.hypot(p[0]-x,p[1]-z)<25?s[2]:null;}catch(e){return null;}};
 
 if(typeof module!=='undefined') module.exports=TN;

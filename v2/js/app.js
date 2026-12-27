@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=162;
+TN.APPBUILD=163;
 TN.stageUpdate=async function(running){
   /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
      the new version and swaps it for the old one in one go. 
@@ -253,6 +253,7 @@ return qrcode;})();
     else if(c.accuracy>=9999&&road){}
     else if(c.accuracy>60) $('status').innerHTML='Finding your car… <span class="g">GPS '+(c.accuracy>=9999?'searching':Math.round(c.accuracy)+' m')+'</span>';
     else $('status').innerHTML=(road||'Finding the road…')+' <span class="g">· GPS '+Math.round(c.accuracy)+' m'+(covered?'':' · outside the map')+'</span>';
+    if(!TN.replay&&c.accuracy<=30&&track.hd!=null&&!track.rev&&(c.speed||0)>1) TN.keepHd(track.last.x,track.last.z,track.hd,now);
     if(!TN.replay&&c.accuracy<100){
       pendingLocation=[+c.longitude.toFixed(5),+c.latitude.toFixed(5)];
       persistLiveLocation(now);
@@ -1157,41 +1158,29 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
             if(pc&&k>0.01){const dh=((pc.hd-car.hd+540)%360)-180;
               car=Object.assign({},car,{x:car.x+(pc.x-car.x)*k,z:car.z+(pc.z-car.z)*k,y:(car.y||0)+((pc.y||0)-(car.y||0))*k,hd:(car.hd+dh*k+360)%360,ax:pc.ax,az:pc.az,ak:k});}}}catch(e){}}
       else if(nav&&nav.ps!=null){nav.ps=null;nav.latS=null;nav.laneI=null;frameBody.gw=0;}
-      /* the car on screen is DRIVEN like a real car: it only moves forward along its nose and steers toward where
-         it should be (a point a little ahead on its path), within a real turning circle. Corrections happen by
-         steering, never by sliding, so it can't move sideways (corners, roundabouts, parking lots). */
+      /* (v245) the car on screen points where the car really drives (TN.noseHd, track.js), as in 3D Replay, and its place is corrected without turning it. Until
+         now it was steered toward where it should be: catching up on its place turned the nose away, up to 95 degrees across the street in parking lots and after corners */
       if(track.isHybrid&&car.engine){dX=car.x;dZ=car.z;dH=car.hd;dispHd=car.hd;TN.drawnCar={x:dX,z:dZ};}
       else {const vT=track.last?track.last.v:0;
        /* (just released from the route after leaving it: placed straight at the real position if it's more than
           8 m away, rather than driving across a median to get there) */
        const justRel=nav&&nav.relAt&&Date.now()-nav.relAt<1500;
-       if(dX==null||Math.hypot(car.x-dX,car.z-dZ)>(justRel?8:25)){dX=car.x;dZ=car.z;dH=car.hd;dV=vT;if(justRel) nav.relAt=0;}
+       const jump=dX==null||Math.hypot(car.x-dX,car.z-dZ)>(justRel?8:25);
+       if(jump){dX=car.x;dZ=car.z;dH=null;dV=vT;if(justRel) nav.relAt=0;}
+       dH=TN.noseHd(dH,car,track,Date.now(),dt);
        /* never inside a building (only off the roads: not while matched to a road or following the route; v206): GPS bouncing off shop walls drew the car inside them (DIX30 parking lot, Nov 25) */
        if(!(track.last&&track.last.dr)&&!TN.inGarage&&!car.snapped&&!(nav&&nav.active&&nav.ps!=null&&!nav.offHi)){try{const ob=TN.outOfBuilding&&TN.outOfBuilding(car.x,car.z);if(ob) car=Object.assign({},car,{x:ob[0],z:ob[1]});}catch(e){}}
        TN.drawnCar={x:dX,z:dZ};   /* (where the car is drawn, for the recording's checks) */
        const hr=dH*Math.PI/180,sx=Math.sin(hr),sz=-Math.cos(hr);
-       const ex=car.x-dX,ez=car.z-dZ,along=ex*sx+ez*sz,dist=Math.hypot(ex,ez);
-       /* stopped: ease straight into place (settling between the lines of a parking space, small corrections) */
-       /* (v243) standing still and told to face quite another way (a route starting the other way, the roads just loaded): it faces that way at once. It used to
-          swing round slowly and stood across the street meanwhile */
-       if(vT<=0.4&&Math.abs(((car.hd-dH+540)%360)-180)>50) dH=car.hd;
-       if(vT<=0.4&&dist<6){const k=Math.min(1,dt*1.5);dX+=ex*k;dZ+=ez*k;dH=(dH+(((car.hd-dH+540)%360)-180)*k+360)%360;}
-       else if(vT>0.4||dist>1.5){
-         /* steer toward a point ahead of where the car should be */
-         const L=Math.max(3,vT*0.7),ch=car.hd*Math.PI/180;
-         let tx=car.x+Math.sin(ch)*L,tz=car.z-Math.cos(ch)*L;
-         if(car.ax!=null&&car.ak>0){tx+=(car.ax-tx)*car.ak;tz+=(car.az-tz)*car.ak;}   /* (Dec 25) on a curve of the route: the point ahead is on the blue line itself (nav.js place), not straight on along the tangent */
-         let want=(Math.atan2(tx-dX,-(tz-dZ))*180/Math.PI+360)%360;
-         /* steer only within 45 degrees of the road's direction: if the point to aim at ends up behind, the car
-            slows down and lets it catch up instead of turning around */
-         {const o=((want-car.hd+540)%360)-180;if(Math.abs(o)>45) want=(car.hd+Math.sign(o)*45+360)%360;}
-         /* turning limit: a real car's turning circle (about 4.5 m), gentler at speed */
-         const maxYaw=Math.max(15,Math.min(110,(Math.max(vT,1)*180/Math.PI)/4.5))*dt;
-         dH=(dH+Math.max(-maxYaw,Math.min(maxYaw,(((want-dH+540)%360)-180)))+360)%360;
-         /* speed: the real speed, a little faster or slower to catch up along the path */
-         dV=Math.max(0,vT+Math.max(-3,Math.min(3,along*1.2)));
-         if(vT<0.4) dV=Math.min(dV,2);
-         const h2=dH*Math.PI/180;dX+=Math.sin(h2)*dV*dt;dZ-=Math.cos(h2)*dV*dt;
+       const ex=car.x-dX,ez=car.z-dZ,along=ex*sx+ez*sz,side=ez*sx-ex*sz,dist=Math.hypot(ex,ez);
+       /* stopped: eased into place (settling between the lines of a parking space, small corrections) */
+       if(vT<=0.4&&dist<6){const k=Math.min(1,dt*1.5);dX+=ex*k;dZ+=ez*k;}
+       else{
+         /* along the nose at the real speed, a little faster or slower to catch up (backward only when reversing); to the side a quarter of the speed at most,
+            quicker when it is more than 2.5 m out (just matched to another street) */
+         const m=0.3+0.25*vT+Math.max(0,Math.abs(side)-2.5)*1.5,sv=Math.max(-m,Math.min(m,side*1.5));
+         dV=Math.max(track.last&&track.last.rev?-vT-2:0,vT+Math.max(-3,Math.min(3,along*1.2)));if(track.last&&track.last.rev) dV=Math.max(-vT-2,Math.min(vT+2,along*1.5));
+         dX+=(sx*dV-sz*sv)*dt;dZ+=(sz*dV+sx*sv)*dt;
        }
        car=Object.assign({},car,{x:dX,z:dZ,hd:dH});dispHd=dH;}
       /* the car's height changes at most 5 m per second: when it moves onto a road piece at another height (a ramp
