@@ -56,7 +56,13 @@ TN.Copilot.prototype.lang=function(){return this.fr()?'fr-CA':'en-CA';};
 TN.Copilot.prototype.build=function(){
   const st=document.createElement('style');
   st.textContent='#tn-mic{right:16px;top:440px;width:60px;height:60px;padding:0;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--tn-text);cursor:pointer;position:absolute}'+
-    '#tn-mic svg{width:26px;height:26px}#tn-mic .dot{position:absolute;top:7px;right:7px;width:11px;height:11px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 2px rgb(var(--tn-panel-rgb,43 45 49)),0 0 8px rgba(34,197,94,.8);display:none}'+
+    /* (v14) the 3D Rocco of the settings button. At rest he breathes slowly in a soft cyan glow; listening: the pulsing cyan and emerald rings (.on);
+       speaking (html.tn-saying, voice.js): a light, even pulse. Only transform and opacity move. */
+    '#tn-mic .rk{position:relative;display:block;width:40px;height:40px;flex:none;animation:tnMicBr 3.2s ease-in-out infinite;will-change:transform}#tn-mic .rk .tn-rocco{position:relative;display:block!important;width:100%!important;height:100%!important}#tn-mic[data-lbl] .rk{width:36px;height:36px;margin-bottom:5px}'+   /* (smaller over the word Voice) */
+    '#tn-mic .rk .gl{position:absolute;inset:0;border-radius:50%;box-shadow:0 0 0 2px rgba(34,211,238,.6),0 0 12px 3px rgba(34,211,238,.5);opacity:.75;transition:opacity .3s}#tn-mic.on .rk .gl{opacity:1}'+
+    'html.tn-saying #tn-mic:not(.on) .rk .tn-rocco{animation:tnMicSay .62s ease-in-out infinite alternate}html.tn-saying #tn-mic:not(.on) .rk .gl{animation:tnMicGl .62s ease-in-out infinite alternate}'+
+    '@keyframes tnMicBr{0%,100%{transform:none}50%{transform:translateY(-2px)}}@keyframes tnMicSay{from{transform:scale(.97)}to{transform:scale(1.07)}}@keyframes tnMicGl{from{opacity:.6;transform:scale(1)}to{opacity:1;transform:scale(1.14)}}'+
+    '#tn-mic .dot{position:absolute;top:7px;right:7px;width:11px;height:11px;border-radius:50%;background:#22c55e;box-shadow:0 0 0 2px rgb(var(--tn-panel-rgb,43 45 49)),0 0 8px rgba(34,197,94,.8);display:none}'+
     /* (v2) awake: cyan to emerald, with sound waves spreading from the button */
     'body #tn-mic#tn-mic.on{color:#fff!important;background:linear-gradient(140deg,#06b6d4,#10b981)!important;border-color:rgba(165,243,252,.8)!important;box-shadow:0 0 0 3px rgba(34,211,238,.35),0 0 24px rgba(16,185,129,.6)!important}'+
     '#tn-mic .wv{position:absolute;inset:-2px;border-radius:50%;border:3px solid #22d3ee;opacity:0;pointer-events:none;display:none}#tn-mic .wv+.wv{border-color:#34d399}#tn-mic.on .wv{display:block;animation:tnMicWave 1.8s ease-out infinite}#tn-mic.on .wv+.wv{animation-delay:.9s}'+
@@ -116,11 +122,11 @@ TN.Copilot.prototype.build=function(){
     '#tn-ask.al .fu{background:rgba(16,185,129,.18);color:#f3f6fa;text-shadow:0 1px 2px rgba(0,0,0,.45);box-shadow:inset 0 0 0 2px rgba(52,211,153,.6)}#tn-ask.al .fu::before{animation:tnFuCd 5s linear forwards}#tn-ask.al .fu svg{animation:tnFuP 1s ease-in-out infinite}'+
     '@keyframes tnFuCd{from{transform:scaleX(1)}to{transform:scaleX(0)}}@keyframes tnFuP{50%{transform:scale(1.15)}}'+
     '@media (max-width:767.98px){#tn-wake#tn-wake#tn-wake{display:none!important}}@media (max-height:560px){#tn-wake .st{width:110px;height:110px}#tn-wake .eq{margin:6px 0 4px}}'+
-    '@media (prefers-reduced-motion:reduce){#tn-wake .hd,#tn-wake .st>i,#tn-wake .gl,#tn-mic .wv,#tn-wake.think .lb,#tn-vpill.think .lt,#tn-wake.think .eq i,#tn-ask.in{animation:none!important}}'+
+    '@media (prefers-reduced-motion:reduce){#tn-wake .hd,#tn-wake .st>i,#tn-wake .gl,#tn-mic .wv,#tn-mic .rk,#tn-mic .rk>*,#tn-wake.think .lb,#tn-vpill.think .lt,#tn-wake.think .eq i,#tn-ask.in{animation:none!important}}'+
     '@media (max-width:560px){#tn-vpill{min-width:0;width:calc(100vw - 24px);padding-right:14px}#tn-vpill .q{font-size:15px}}';
   document.head.appendChild(st);
   const b=document.createElement('button');b.id='tn-mic';b.className='hud';b.setAttribute('aria-label','Talk to Rocco');
-  b.innerHTML=TN.COPILOT_MIC+'<i class="wv"></i><i class="wv"></i><i class="dot"></i>';document.body.appendChild(b);this.btn=b;
+  b.innerHTML='<i class="wv"></i><i class="wv"></i>'+(TN.roccoSVG?'<span class="rk"><i class="gl"></i>'+TN.roccoSVG(40)+'</span>':TN.COPILOT_MIC)+'<i class="dot"></i>';document.body.appendChild(b);this.btn=b;
   b.onclick=ev=>{ev.stopPropagation();this.micTap();};
   const p=document.createElement('div');p.id='tn-vpill';p.className='notr tn-toast';   /* (tn-toast: other messages stack under it) */p.setAttribute('role','status');p.setAttribute('aria-live','polite');
   p.innerHTML='<span class="av">'+(TN.roccoSVG?TN.roccoSVG(44):'')+'<img class="mdi" alt="" draggable="false"></span><div class="tx"><span class="lb"><span class="bars"><i></i><i></i><i></i><i></i></span><span class="lt"></span></span><span class="q"></span></div><button class="x" aria-label="Stop listening">\u2715</button>';

@@ -76,10 +76,10 @@ TN.Voice.prototype.cloud=function(t,sp,done,fb){
     if(ac) return b.arrayBuffer().then(buf=>new Promise((ok,no)=>ac.decodeAudioData(buf,ok,no))).then(ab=>{if(!live()) return;
       const s=ac.createBufferSource();s.buffer=ab;this.gain.gain.value=B;s.connect(this.comp);this.src=s;let end=false;
       const fin=()=>{if(!end){end=true;clearTimeout(st);done();}},st=setTimeout(()=>{if(live()) fin();},ab.duration*1000+4000);
-      s.onended=()=>{if(tok===this.tok) fin();};s.start();});
+      s.onended=()=>{if(tok===this.tok) fin();};s.start();this.sound(true);});
     const u=URL.createObjectURL(b),a=new Audio(u);this.audio=a;let end=false;
     const fin=ok=>{if(end) return;end=true;clearTimeout(st);setTimeout(()=>URL.revokeObjectURL(u),1000);if(tok!==this.tok) return;ok?done():fb();},st=setTimeout(()=>{if(live()) fin(true);},30000);
-    a.onended=()=>fin(true);a.onerror=()=>fin(false);const pl=a.play();if(pl&&pl.catch) pl.catch(()=>fin(false));
+    a.onplaying=()=>{if(live()) this.sound(true);};a.onended=()=>fin(true);a.onerror=()=>fin(false);const pl=a.play();if(pl&&pl.catch) pl.catch(()=>fin(false));
   }).catch(e=>{if(!live()) return;this.cloudOff=Date.now()+60000;this.cloudErr=String(e&&e.message||e);fb();});
 };
 /* Settings -> Rocco Voice -> Test Voice */
@@ -98,19 +98,25 @@ TN.Voice.prototype.say=function(text,urgent,turn,cloud){
   this.q.push(turn?{t:text,chime:turn}:text);if(this.q.length>3) this.q.shift();
   if(!this.busy) this.next();
 };
+/* (v9) is a voice heard right now? The page wears the class tn-saying while it is, and Rocco on the Voice button moves with it. From the moment the
+   sound starts (not while it is being fetched) to the last sentence: the short pause between two sentences doesn't count. */
+TN.Voice.prototype.sound=function(on,now){
+  if(typeof document==='undefined'||!document.documentElement) return;const c=document.documentElement.classList;clearTimeout(this.sndT);
+  if(on) c.add('tn-saying');else if(now) c.remove('tn-saying');else this.sndT=setTimeout(()=>c.remove('tn-saying'),350);
+};
 TN.Voice.prototype.next=function(){
   let t=this.q.shift();if(!t){this.busy=false;return;}
   /* (the chime, when on, only right before the instruction at the turn itself) */
   if(typeof t==='object'){const tt=t.t;if(t.chime&&(t.chime==='alert'||TN.settings&&TN.settings.chime)){this.busy=true;this.chime(()=>{this.q.unshift(tt);this.next();});return;}t=tt;}
   this.busy=true;this.last=t;const tok=this.tok;
-  const done=()=>{if(tok!==this.tok) return;this.busy=false;setTimeout(()=>this.next(),150);};
+  const done=()=>{if(tok!==this.tok) return;this.busy=false;this.sound(false);setTimeout(()=>this.next(),150);};
   const sp=this.neural(t);if(sp){this.cloud(t,sp,done,()=>this.local(t,done));return;}
   this.local(t,done);
 };
 /* the device's voice (or Mapbox's voice service where it has none) */
 TN.Voice.prototype.local=function(t,done){
-  const v=this.englishVoice();
-  if(v){try{const u=new SpeechSynthesisUtterance(t);u.voice=v;u.lang=v.lang;u.rate=1.02;u.onend=done;u.onerror=done;this.synth.speak(u);this.mode='browser';
+  const v=this.englishVoice(),tok=this.tok,live=()=>tok===this.tok&&this.busy&&this.last===t;
+  if(v){try{const u=new SpeechSynthesisUtterance(t);u.voice=v;u.lang=v.lang;u.rate=1.02;u.onstart=()=>{if(live()) this.sound(true);};u.onend=done;u.onerror=done;this.synth.speak(u);this.mode='browser';
       setTimeout(()=>{if(this.busy&&this.last===t) done();},12000);return;}catch(e){}}
   /* no browser voice: Mapbox's voice service */
   /* (French: the Canadian French voice for the Québec accent; if the voice service has none, the France one) */
@@ -122,7 +128,7 @@ TN.Voice.prototype.local=function(t,done){
   if(ac){let alive=true;const tm=setTimeout(()=>{if(alive&&this.busy&&this.last===t){alive=false;done();}},12000);
     fetch(url).then(r=>{if(!r.ok) throw 0;return r.arrayBuffer();}).then(buf=>new Promise((ok,no)=>ac.decodeAudioData(buf,ok,no))).then(ab=>{
       if(!alive) return;const s=ac.createBufferSource();s.buffer=ab;this.gain.gain.value=B;s.connect(this.comp);this.src=s;
-      s.onended=()=>{if(alive){alive=false;clearTimeout(tm);done();}};s.start();this.mode='mapbox+';})
+      s.onended=()=>{if(alive){alive=false;clearTimeout(tm);done();}};s.start();if(live()) this.sound(true);this.mode='mapbox+';})
       .catch(()=>{if(!alive) return;alive=false;clearTimeout(tm);this.plain(url,t,done);});
     return;}
   this.plain(url,t,done);
@@ -131,12 +137,12 @@ TN.Voice.prototype.plain=function(url,t,done){
   try{
     const a=new Audio(url);
     if(/language=fr-CA/.test(url)) a.addEventListener('error',()=>{this.noCA=true;},{once:true});   /* (no Canadian voice: France voice from now on) */
-    this.audio=a;this.mode='mapbox';a.onended=done;a.onerror=done;
+    this.audio=a;this.mode='mapbox';const tok=this.tok;a.onplaying=()=>{if(tok===this.tok&&this.busy&&this.last===t) this.sound(true);};a.onended=done;a.onerror=done;
     const p=a.play();if(p&&p.catch) p.catch(done);
     setTimeout(()=>{if(this.busy&&this.last===t) done();},12000);
   }catch(e){done();}
 };
-TN.Voice.prototype.stop=function(){this.q=[];this.tok++;try{this.synth&&this.synth.cancel();}catch(e){}try{this.audio&&this.audio.pause();}catch(e){}try{this.src&&this.src.stop();}catch(e){}this.busy=false;};
+TN.Voice.prototype.stop=function(){this.q=[];this.tok++;try{this.synth&&this.synth.cancel();}catch(e){}try{this.audio&&this.audio.pause();}catch(e){}try{this.src&&this.src.stop();}catch(e){}this.busy=false;this.sound(false,true);};
 /* ---------- (v8 Dec 26) what the driver said -> what to do ----------
    Asked first, before the destination search and before Rocco's AI (copilot.js, TN.Copilot.parse). Only whole commands count, from the first word on, in
    English and French, so a question ("How do I report an accident to my insurance?") or a place name is never taken for one. Gives back
