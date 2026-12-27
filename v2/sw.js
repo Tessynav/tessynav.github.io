@@ -16,13 +16,16 @@ const SCOPE=self.registration.scope;   /* (…/v2/) */
 /* (Dec 23) the 3D model of every Tesla in Settings -> My Tesla, so switching works offline too (Tessy's ../model3.glb is the fallback) */
 const CARS=['../model3.glb','assets/model3.glb','assets/model3-highland.glb','assets/modely.glb','assets/modely-juniper.glb','assets/models.glb','assets/modelx.glb','assets/cybertruck.glb'];
 
+/* (Dec 27) the Roccos of the arrival card */
+const POSES=['grocery','coffee','ev','food','pharmacy','airport','default'].map(p=>'assets/rocco-poses/rocco-'+p+'.webp');
+
 /* the app's own file list, read from the page itself (the same list the page loads) */
 const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>new URL(m[1],SCOPE).href);
 /* (Dec 23) a new version of the page (changed=true): the files without a version number in their address (the 3D car, the map and 3D
    libraries) are asked for again (a cheap "has it changed?" request), so a new car model reaches cars that already have one */
 async function saveApp(html,changed){
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
-  const assets=CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',
+  const assets=CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',...POSES,
     'js/roadworker.js?v=14&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10',
     'js/record-snapshot-worker.js?v=1']);
@@ -37,7 +40,7 @@ async function saveApp(html,changed){
    saved again). Anything else (trees, other own files) is trimmed oldest first above APPMAX. */
 async function wantedApp(){try{const r=await (await caches.open(APP)).match(SCOPE);if(!r) return null;const html=await r.text();
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
-  return new Set(filesOf(html).concat(LIBS,CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png','js/roadworker.js?v=14&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+  return new Set(filesOf(html).concat(LIBS,CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',...POSES,'js/roadworker.js?v=14&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10','js/record-snapshot-worker.js?v=1']).map(p=>new URL(p,SCOPE).href),[SCOPE]));}catch(e){return null;}}
 async function pruneApp(keep){try{keep=keep||await wantedApp();if(!keep) return;const c=await caches.open(APP),ks=await c.keys(),js=new URL('js/',SCOPE).href,rest=[];
   for(const k of ks){if(keep.has(k.url)) continue;if(k.url.startsWith(js)) await c.delete(k);else rest.push(k);}
