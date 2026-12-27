@@ -3086,54 +3086,95 @@ TN.Nav.prototype.roccoWatch=function(){
   if(d>=5&&left>1500){this.slowSaid=true;const t=new Date(eta).toTimeString().slice(0,5),fr=TN.LANG==='fr';
     this.roccoBubble('amber',fr?'Ça ralentit : +'+d+' min. Nouvelle arrivée '+t+'.':'Things just slowed down: +'+d+' min. New arrival '+t+'.');}
 };
-/* ---------- (v194 Dec 27) which Rocco welcomes you: assets/rocco-poses/rocco-<pose>.webp ----------
-   The name first (a brand), then the place's own category (Google's types, the Quebec places file, Mapbox), then a telling word in the name.
-   A street address, Home, Work or anything unknown: the 3D Rocco with sparkles. Returns {pose, brand, hospital}. */
-TN.POSES=['grocery','coffee','ev','food','pharmacy','airport','default'];
+/* ---------- (v194, v195 Dec 27) which Rocco welcomes you: assets/rocco-poses/rocco-<pose>.webp ----------
+   In this order: your saved Home, a Tesla Supercharger, any other charger, the name (a brand), the place's own category (Google's types, the Quebec
+   places file, Mapbox), a telling word in the name. A street address or anything unknown: the 3D Rocco with sparkles. Returns {pose, brand, hospital}. */
+TN.POSES=['home','supercharger','ev','grocery','coffee','food','pharmacy','airport','hockey','ski','gym','mall','park','hotel','carwash','bank','default'];
 TN.poseSrc=p=>'assets/rocco-poses/rocco-'+(TN.POSES.includes(p)?p:'default')+'.webp';
 /* [pose, name test, the short name on the card] (names without accents, apostrophes or capitals) */
 TN.POSE_BRANDS=[
+  ['carwash',/\blave autos?\b|\bcar ?wash\b/,''],
   ['pharmacy',/\bpharmaprix\b/,'Pharmaprix'],['pharmacy',/\bshoppers drug mart\b/,'Shoppers'],['pharmacy',/\bjean coutu\b/,'Jean Coutu'],['pharmacy',/\bfamiliprix\b/,'Familiprix'],['pharmacy',/\buniprix\b/,'Uniprix'],['pharmacy',/\bbrunet\b.*\bpharm|\bpharm.*\bbrunet\b/,'Brunet'],['pharmacy',/\bproxim\b/,'Proxim'],['pharmacy',/\bpharmac(y|ie)\b/,''],
   ['grocery',/\bcostco\b/,'Costco'],['grocery',/\bwal ?mart\b/,'Walmart'],['grocery',/^maxi\b/,'Maxi'],['grocery',/\biga\b/,'IGA'],['grocery',/^metro( plus)?$|^metro (plus )?(epicerie|grocery|supermarche|supermarket)\b/,'Metro'],['grocery',/^super c\b/,'Super C'],['grocery',/^provigo\b/,'Provigo'],['grocery',/^loblaws?\b/,'Loblaws'],['grocery',/^(marche )?adonis\b/,'Adonis'],['grocery',/^avril\b.*(sante|supermarche)/,'Avril'],['grocery',/^(real canadian superstore|no frills|sobeys|freshco|food basics|whole foods|farm boy)\b/,''],
   ['coffee',/\btim hortons?\b/,'Tim Hortons'],['coffee',/\bstarbucks\b/,'Starbucks'],['coffee',/\bsecond cup\b/,'Second Cup'],['coffee',/\bvan houtte\b/,'Van Houtte'],['coffee',/\bcafe depot\b/,'Caf\u00e9 D\u00e9p\u00f4t'],
-  ['food',/^(rotisserie )?st hubert( express| rotisserie| bbq| restaurant)?$/,'St-Hubert'],['food',/\bmcdonalds?\b/,'McDonald\u2019s'],['food',/^(burger king|a ?& ?w|subway|harveys|wendys|kfc|pizza hut|dominos|popeyes|five guys|la belle province|benny|thai express|dairy queen|boston pizza)\b/,'']];
-/* category words, English and French; the place's first category that says something decides */
-TN.POSE_CATS=[['ev',/electric_vehicle_charging|ev_charging|charging_station|^recharge$/],['airport',/^(international_)?airport$|^aeroport$/],['hospital',/hospital|hopital|^doctor|clinic|clinique|medical|^health$|^sante$/],['pharmacy',/pharmac|drug_?store/],
-  ['grocery',/supermarket|supermarche|grocery|epicerie|warehouse_store|hypermarket|^market$|farmers_market/],['coffee',/coffee|^cafe$|_cafe$|bakery|boulangerie|tea_house/],['food',/restaurant|fast_food|^meal_|food_court|diner|pizza|sandwich|steak_house|^food$/],
-  ['none',/gas_station|fuel|station_service|lodging|hotel|motel|parking|transit|subway_station|train_station|bus_st|transport|school|bank$|car_|street_address|^route$|premise|locality|neighborhood|geocode/]];
-TN.arrivalPose=function(d){
-  d=d||{};const flat=v=>String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/['\u2019.]/g,''),raw=String(d.name||'').split(',')[0].trim(),n=flat(raw).replace(/-/g,' ').replace(/\s+/g,' ').trim();
-  const cats=[].concat(d.types||[],d.cat||[],(d.biz&&d.biz.cat)||[]).flatMap(c=>flat(c).split(/[,;]/)).map(c=>c.trim().replace(/[\s-]+/g,'_')).filter(Boolean);
-  let cat=null;for(const c of cats){const k=TN.POSE_CATS.find(q=>q[1].test(c));if(k&&(k[0]!=='none'||!cat)){cat=k[0];if(cat!=='none') break;}}
+  ['food',/^(rotisserie )?st hubert( express| rotisserie| bbq| restaurant)?$/,'St-Hubert'],['food',/\bmcdonalds?\b/,'McDonald\u2019s'],['food',/^(burger king|a ?& ?w|subway|harveys|wendys|kfc|pizza hut|dominos|popeyes|five guys|la belle province|benny|thai express|dairy queen|boston pizza)\b/,''],
+  ['gym',/\beconofitness\b/,'\u00c9conofitness'],['gym',/\bbuzz ?fit\b/,'Buzzfit'],['gym',/\bymca\b/,'YMCA'],['gym',/\bywca\b/,'YWCA'],['gym',/^(nautilus plus|world gym|energie cardio|orangetheory|anytime fitness|goodlife)\b/,''],
+  ['hockey',/^centre bell\b|^bell centre\b/,'Centre Bell'],['hockey',/^place bell\b/,'Place Bell'],
+  ['ski',/^(station )?(mont |ski )?tremblant( resort| ski resort)?$/,'Mont-Tremblant'],['ski',/^(les )?(sommets?|mont|ski|station) (de )?(saint|st) sauveur\b|^sommet saint sauveur\b|^(saint|st) sauveur$/,'Saint-Sauveur'],['ski',/^(ski )?bromont( ski| montagne dexperiences)?$/,'Bromont'],
+  ['mall',/\bcarrefour laval\b/,'Carrefour Laval'],['mall',/\bdix ?30\b/,'DIX30'],['mall',/\broyalmount\b/,'Royalmount'],['mall',/\bcentre eaton\b|\beaton centre\b/,'Centre Eaton'],['mall',/^(place versailles|place rosemere|galeries danjou|fairview pointe claire|centre rockland|promenades (saint|st) bruno|mail champlain|place vertu|premium outlets montreal)\b/,''],
+  ['bank',/\bdesjardins\b/,'Desjardins'],['bank',/^rbc\b|\bbanque royale\b|\broyal bank\b/,'RBC'],['bank',/^td$|^td (bank|banque|canada trust)\b|^banque td\b/,'TD'],['bank',/^bmo$|^bmo (bank|banque)\b|^bank of montreal\b|^banque de montreal\b/,'BMO'],['bank',/^cibc\b/,'CIBC'],['bank',/^scotiabank\b|^banque scotia\b/,'Scotiabank'],['bank',/^banque nationale\b|^national bank\b/,'']];
+/* category words, English and French, the most telling first: Google lists a place's types in no fixed order (a hotel also has "restaurant", a
+   pharmacy also has "health"), so this order decides, not theirs */
+TN.POSE_CATS=[['ev',/electric_vehicle_charging|ev_charging|charging_station|^recharge$/],['airport',/^(international_)?airport$|^aeroport$/],['ski',/^ski_resort$|^station_de_ski$/],['hotel',/lodging|hotel|motel|hostel|bed_and_breakfast|^auberge$/],['hospital',/hospital|hopital|^doctor|clinic|clinique|medical/],
+  ['grocery',/supermarket|supermarche|hypermarket|warehouse_store/],['pharmacy',/pharmac|drug_?store/],['hockey',/^arena$|ice_skating|ice_rink|hockey|^patinoire$/],['gym',/^gym$|fitness|^salle_de_sport$/],['mall',/shopping_mall|shopping_cent|department_store|centre_commercial|centre_dachat/],['bank',/^bank$|^banque$|credit_union/],
+  ['grocery',/grocery|epicerie|^market$|farmers_market/],['coffee',/coffee|^cafe$|_cafe$|bakery|boulangerie|tea_house/],['food',/restaurant|fast_food|^meal_|food_court|diner|pizza|sandwich|steak_house|^food$/],
+  ['carwash',/^car_wash$|^lave_auto$/],['park',/^((city|national|state|provincial|dog)_)?park$|^parc$|campground|^camping$|^botanical_garden$|^picnic_ground$/],['bank',/^atm$/],['hospital',/^health$|^sante$/],
+  ['none',/fuel|station_service|parking|transit|subway_station|train_station|bus_st|transport|school|car_|street_address|^route$|premise|locality|neighborhood|geocode/]];
+/* the saved Home itself: the same place (or a point within 35 m of it that isn't a business) */
+TN.isHome=function(d,home){
+  if(/^(home|maison|chez moi|domicile)$/i.test(String(d.name||'').trim())) return true;
+  if(!home) return false;if(d.gid&&d.gid===home.gid) return true;
+  const at=d.lng!=null&&home.lng!=null?TN.distLL([d.lng,d.lat],[home.lng,home.lat]):1e9;
+  if(d.name===home.name&&at<200) return true;
+  return at<35&&!d.charger&&!d.ev&&!(d.types||[]).some(t=>/establishment|store|restaurant|point_of_interest/.test(t));
+};
+TN.arrivalPose=function(d,home){
+  d=d||{};if(home===undefined) home=TN.nav&&TN.nav.places&&TN.nav.places.home;
+  const flat=v=>String(v||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/['\u2019.]/g,''),raw=String(d.name||'').split(',')[0].trim(),n=flat(raw).replace(/[-\u2013\u2014]/g,' ').replace(/\s+/g,' ').trim();
   const R=(pose,brand,hospital)=>({pose:pose,brand:brand||'',hospital:!!hospital});
-  if(d.charger||d.ev||/supercharg|circuit electrique|borne(s)? de recharge|charging station|\bev charg|^flo\b|^chargepoint\b|^electrify canada\b/.test(n)||cat==='ev') return R('ev',/^(tesla )?supercharge(r|ur)( tesla)?$/.test(n)?(TN.LANG==='fr'?'Superchargeur':'the Supercharger'):/circuit electrique/.test(n)?'Circuit \u00e9lectrique':/^flo\b/.test(n)?'FLO':'');
+  if(TN.isHome(d,home)) return R('home');
+  const cats=[].concat(d.types||[],d.cat||[],(d.biz&&d.biz.cat)||[]).flatMap(c=>flat(c).split(/[,;]/)).map(c=>c.trim().replace(/[\s-]+/g,'_')).filter(Boolean);
+  /* (a gas station with a shop, a cash machine or a car wash is a gas station; a cash machine inside a shop says nothing) */
+  const gas=cats.some(c=>/gas_station/.test(c)),shop=cats.some(c=>/store|supermarket|mall/.test(c));
+  let cat=gas?'none':null;if(!cat) for(const q of TN.POSE_CATS) if(cats.some(c=>q[1].test(c)&&!(c==='atm'&&shop))){cat=q[0];break;}
+  const ev=d.charger||d.ev||cats.some(c=>TN.POSE_CATS[0][1].test(c));
+  if(/supercharg/.test(n)||/tesla supercharg/.test(flat(d.sub))||(/\btesla\b/.test(n)&&(ev||/charg|recharge|borne/.test(n)))) return R('supercharger');
+  if(ev||/circuit electrique|bornes? de recharge|charging station|\bev charg|^flo\b|^chargepoint\b|^electrify canada\b/.test(n)) return R('ev');
   /* "19 Rue des M\u00e9sanges", "Rue Saint-Hubert", "Airport Road": a street, whatever words are in it (unless the place has a category that says more) */
   const street=/^\d+[a-z]?([ -]\d+)? /.test(n)||/^(rue|boulevard|boul|bd|avenue|av|chemin|ch|route|autoroute|aut|montee|rang|cote|quai|allee|impasse|croissant|ruelle|terrasse|promenade)\b/.test(n)||/ (street|st|avenue|ave|road|rd|boulevard|blvd|drive|dr|lane|crescent|cres|court|highway|hwy|way)( (n|s|e|w|o|north|south|east|west|nord|sud|est|ouest))?$/.test(n);
   const known=cat&&cat!=='none';
   if(cat==='airport') return R('airport',/\byul\b|trudeau/.test(n)?'YUL':'');
+  if(cat==='hotel'&&!/^hotel (de ville|dieu)\b/.test(n)) return R('hotel');
   if(!street||known){
-    if(/\b(gas|essence|gaz)\b/.test(n)) return R('default');
-    for(const b of TN.POSE_BRANDS) if(b[1].test(n)&&!(cat==='none'&&/^(metro|st hubert|rotisserie)/.test(n))&&!(b[2]==='Metro'&&/m\u00e9tro/i.test(raw)&&cat!=='grocery')) return R(b[0],b[2]);}
-  if(known) return cat==='hospital'?R('pharmacy','',true):R(cat);
+    for(const b of TN.POSE_BRANDS) if(b[1].test(n)&&!(cat==='none'&&/^(metro|st hubert|rotisserie)/.test(n))&&!(b[2]==='Metro'&&/m\u00e9tro/i.test(raw)&&cat!=='grocery')&&!(b[0]==='grocery'&&/\b(gas|essence|gaz)\b/.test(n))) return R(b[0],b[2]);
+    if(/\b(gas|essence|gaz)\b/.test(n)) return R('default');}
+  if(known) return cat==='hospital'?R('pharmacy','',true):cat==='hotel'?R('default'):R(cat);
   if(street||cat==='none') return R('default');
-  if(/\b(hopital|hospital|clsc)\b/.test(n)) return R('pharmacy','',true);
+  if(/\b(hopital|hospital|clsc)\b|^hotel dieu\b/.test(n)) return R('pharmacy','',true);
   if(/^yul\b|\bmontreal trudeau\b|\b(airport|aeroport)\b/.test(n)&&!/hotel|\binn\b|parking|stationnement|station\b/.test(n)) return R('airport',/\byul\b|trudeau/.test(n)?'YUL':'');
+  if(/\b(hotel|motel|auberge)\b/.test(n)&&!/^hotel de ville\b/.test(n)) return R('hotel');
   if(/\b(supermarche|supermarket|epicerie|grocery)\b/.test(n)) return R('grocery');
   if(/\b(cafe|coffee|boulangerie|bakery)\b/.test(n)) return R('coffee');
   if(/\b(restaurant|resto|pizzeria|rotisserie|bistro|brasserie|sushi|poutine)\b/.test(n)) return R('food');
+  if(/\b(arena|hockey|patinoire)\b/.test(n)) return R('hockey');
+  if(/\bski\b|\bresort\b/.test(n)&&!/\b(shop|boutique|magasin)\b/.test(n)) return R('ski');
+  if(/\b(gym|fitness)\b/.test(n)) return R('gym');
+  if(/\b(centre commercial|centre dachats?|shopping (mall|centre|center)|mall)\b/.test(n)) return R('mall');
+  if(/^(banque|caisse populaire)\b|\bbank$/.test(n)) return R('bank');
+  if((/^parc\b/.test(n)&&!/^parc (industriel|daffaires|extension|dautobus)\b/.test(n))||/^mont royal$|\bcamping\b|\bcampground\b/.test(n)||(/\bpark$/.test(n)&&!/\b(car|industrial|business|office) park$/.test(n))) return R('park');
   return R('default');
 };
 /* his line for the pose; w = the short brand, or the place's own name */
 TN.arrivalLine=function(m,w){
-  const fr=TN.LANG==='fr',pick=a=>a[Math.floor(Math.random()*a.length)];
+  const fr=TN.LANG==='fr';
   if(m.hospital) return fr?'Vous \u00eates \u00e0 '+w+'. Rocco pense \u00e0 vous.':'You\u2019re at '+w+'. Rocco is thinking of you.';
-  const L={grocery:['Cart ready at '+w+'! Rocco is proud.','Panier pr\u00eat chez '+w+'! Rocco est fier.'],
+  const L={home:['Home sweet home! Rocco is relaxing.','Enfin \u00e0 la maison! Rocco relaxe.'],
+    supercharger:['Supercharger ready! Plug in & relax.','Superchargeur pr\u00eat! Branchez et relaxez.'],
+    ev:['Time to power up! Rocco is proud.','C\u2019est l\u2019heure de recharger! Rocco est fier.'],
+    grocery:['Cart ready at '+w+'! Rocco is proud.','Panier pr\u00eat chez '+w+'! Rocco est fier.'],
     coffee:['Coffee time at '+w+'! Rocco got his cup.','Pause caf\u00e9 chez '+w+'! Rocco a sa tasse.'],
-    ev:['Time to charge at '+w+'! Rocco has the plug.','On recharge : '+w+'! Rocco a la prise.'],
     food:['Time to eat at '+w+'! Rocco brought his fork.','\u00c0 table chez '+w+'! Rocco a sa fourchette.'],
     pharmacy:['You made it to '+w+'! Rocco has the first-aid kit.','Vous voil\u00e0 chez '+w+'! Rocco a la trousse.'],
-    airport:['Bags ready at '+w+'! Rocco wishes you a good flight.','Valises pr\u00eates \u00e0 '+w+'! Rocco vous souhaite bon vol.']}[m.pose];
-  return L?L[fr?1:0]:pick(fr?['Vous \u00eates arriv\u00e9 \u00e0 '+w+'! \u{1F389}',w+'! Bien jou\u00e9.','Nous y voil\u00e0 : '+w+'. Rocco est fier.']:['You made it to '+w+'! \u{1F389}',w+'! Nicely done.','Here we are: '+w+'. Rocco is proud.']);
+    airport:['Bags ready at '+w+'! Rocco wishes you a good flight.','Valises pr\u00eates \u00e0 '+w+'! Rocco vous souhaite bon vol.'],
+    hockey:['Game time at '+w+'! Rocco has his stick.',w+' : place au hockey! Rocco a son b\u00e2ton.'],
+    ski:['Slope time at '+w+'! Rocco has his skis.',w+' : \u00e0 vos skis! Rocco a les siens.'],
+    gym:['Workout time at '+w+'! Rocco is warmed up.',w+' : on bouge! Rocco est r\u00e9chauff\u00e9.'],
+    mall:['Shopping time at '+w+'! Rocco has the bags.',w+' : place au magasinage! Rocco a les sacs.'],
+    park:['Fresh air at '+w+'! Rocco found a spot.',w+' : on respire! Rocco a trouv\u00e9 un coin.'],
+    hotel:['Check-in time at '+w+'! Rocco has the key.',w+' : bon s\u00e9jour! Rocco a la cl\u00e9.'],
+    carwash:['Bubble time at '+w+'! Rocco has the sponge.',w+' : \u00e7a va briller! Rocco a l\u2019\u00e9ponge.'],
+    bank:['You made it to '+w+'! Rocco brought his piggy bank.','Vous voil\u00e0 : '+w+'. Rocco a sa tirelire.']}[m.pose];
+  return L?L[fr?1:0]:fr?'Nous y voil\u00e0 : '+w+'. Rocco est fier.':'Here we are: '+w+'. Rocco is proud.';
 };
 TN.Nav.prototype.roccoArrive=function(){
   /* arrival: Rocco pops in on a spring, dressed for the place, says his line, then fades away (about 9 s); at a charger a battery fills up in his
@@ -3141,9 +3182,9 @@ TN.Nav.prototype.roccoArrive=function(){
   if(TN.roccoFull&&!TN.roccoFull()) return;
   const f=this.roccoFacts();if(!f) return;
   const m=TN.arrivalPose(this.dest);
-  this.roccoArriveShow(TN.arrivalLine(m,m.brand||f.short),m.pose);
+  this.roccoArriveShow(TN.arrivalLine(m,m.brand||f.short),m.pose,TN.arrivalLine({pose:'default'},f.short));
 };
-TN.Nav.prototype.roccoArriveShow=function(text,pose){
+TN.Nav.prototype.roccoArriveShow=function(text,pose,plain){
   /* (v191) on a spring (0.45 s), then a slow float; a soft cyan and gold glow, five sparkles that drift up and fade (2.5 s). Only transform and opacity
      move, so the graphics card does it all and the map is not redrawn for it.
      (v194) a round glass medallion, 148 px, with the Rocco for this place in it (see TN.arrivalPose) and the dark speech card right above. */
@@ -3169,9 +3210,10 @@ TN.Nav.prototype.roccoArriveShow=function(text,pose){
   /* (size, left %, top %, sideways drift, delay, colour) */
   const spk=[[30,-24,52,-26,.25,'#ffc93c'],[22,-6,20,-40,.55,'#22d3ee'],[20,-34,78,-14,.7,'#ffdf80'],[24,96,18,40,.4,'#ffc93c'],[28,112,56,24,.3,'#22d3ee']].map(c=>'<i class="sk" style="width:'+c[0]+'px;height:'+c[0]+'px;left:'+c[1]+'%;top:'+c[2]+'%;--x:'+c[3]+'px;animation-delay:'+c[4]+'s;background:'+c[5]+'"></i>').join('');
   const im=document.createElement('img');im.alt='';im.draggable=false;im.width=im.height=140;
-  /* (a picture that isn't there, e.g. offline: the default one, then the usual Rocco) */
-  let tries=0;im.onerror=()=>{tries++;if(tries===1&&pose!=='default') im.src=TN.poseSrc('default');else if(tries<3){tries=3;im.src=TN.roccoPic().src;}};
-  el.innerHTML='<div class="bub">'+(pose==='ev'?'<span class="bt"><i></i></span>':'')+'<span>'+TN.esc(text)+'</span></div>'+
+  /* (a picture that can't be loaded: the default one with the plain line; then the usual Rocco; then the drawn one, which is part of the app: never a broken icon) */
+  const next=[TN.poseSrc('default'),TN.roccoPic().src,TN.roccoURL()].filter(u=>u!==TN.poseSrc(pose));
+  im.onerror=()=>{const u=next.shift();if(!u){im.remove();return;}if(plain){const t=el.querySelector('.bub .tx'),b=el.querySelector('.bt');if(t) t.textContent=plain;if(b) b.remove();}im.src=u;};
+  el.innerHTML='<div class="bub">'+(pose==='ev'||pose==='supercharger'?'<span class="bt"><i></i></span>':'')+'<span class="tx">'+TN.esc(text)+'</span></div>'+
     '<div class="rc"><i class="gl"></i><div class="av"><div class="md"></div></div>'+spk+'</div>';
   im.src=TN.poseSrc(pose);el.querySelector('.md').appendChild(im);
   el.onclick=()=>this.roccoArriveHide();

@@ -17,7 +17,7 @@ const SCOPE=self.registration.scope;   /* (…/v2/) */
 const CARS=['../model3.glb','assets/model3.glb','assets/model3-highland.glb','assets/modely.glb','assets/modely-juniper.glb','assets/models.glb','assets/modelx.glb','assets/cybertruck.glb'];
 
 /* (Dec 27) the Roccos of the arrival card */
-const POSES=['grocery','coffee','ev','food','pharmacy','airport','default'].map(p=>'assets/rocco-poses/rocco-'+p+'.webp');
+const POSES=['home','supercharger','ev','grocery','coffee','food','pharmacy','airport','hockey','ski','gym','mall','park','hotel','carwash','bank','default'].map(p=>'assets/rocco-poses/rocco-'+p+'.webp');
 
 /* the app's own file list, read from the page itself (the same list the page loads) */
 const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>new URL(m[1],SCOPE).href);
