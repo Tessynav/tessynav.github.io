@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=161;
+TN.APPBUILD=162;
 TN.stageUpdate=async function(running){
   /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
      the new version and swaps it for the old one in one go. 
@@ -110,7 +110,7 @@ return qrcode;})();
   const signs=TN.Signs?new TN.Signs({net:net,scene:scene,track:track,nav:nav}):null;TN.signs=signs;const fsigns=TN.FloatSigns?new TN.FloatSigns({net:net,scene:scene,track:track}):null;TN.fsigns=fsigns;const names=TN.Names?new TN.Names({scene:scene,track:track}):null;TN.names=names;
   const chargers=TN.Chargers?new TN.Chargers({map:map,nav:nav,getCar:()=>track.car,following:()=>follow}):null;TN.chargers=chargers;
   TN.incidentsObj=incidents;
-  TN.fb=TN.Feedback?new TN.Feedback({map:map,nav:nav,getCar:()=>track.car,gps:()=>track.last}):null;   /* (Send feedback, on the main screen) */
+  TN.fb=TN.Feedback?new TN.Feedback({map:map,nav:nav,getCar:()=>track.car,gps:()=>track.last,rec:()=>rec}):null;   /* (Send feedback, on the main screen) */
   if(TN.tesla&&TN.tesla.connected()) setTimeout(()=>{TN.tesla.config();},8000);   /* (the car's model and colour) */
   TN.tunnel=TN.Tunnel?new TN.Tunnel(scene,net,()=>track.cur&&track.cur.w):null;   /* (Transports Québec events, also used by the bridges card) */
   TN.bridges=TN.Bridges?new TN.Bridges({getCar:()=>track.car,gps:()=>track.last,map:map,nav:nav}):null;

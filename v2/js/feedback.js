@@ -24,14 +24,14 @@ TN.Feedback=function(api){
     me.gps.push([Date.now(),+ll[1].toFixed(5),+ll[0].toFixed(5)]);if(me.gps.length>1200) me.gps.shift();}},3000);
   setInterval(()=>me.flush(),60000);setTimeout(()=>me.flush(),15000);
   /* the clip: one small picture per second while driving, the last 15 kept (sent with a report) */
-  this.clip=[];setInterval(()=>me.clipTick(),1000);
+  this.clip=[];setInterval(()=>{me.clipTick();me.vidTick();},1000);
   document.addEventListener('visibilitychange',()=>{me.visT=Date.now();});   /* (coming back from the background is not a freeze) */
   window.addEventListener('error',e=>me.err(String(e.message||e.error||'error'),(e.filename||'').split('/').pop()+':'+(e.lineno||'')),true);
   window.addEventListener('unhandledrejection',e=>me.err('promise: '+String((e.reason&&e.reason.message)||e.reason||'')));
   this.button();
 };
 /* the last 2 minutes: route and app events, a line per second, errors */
-TN.Feedback.prototype.save=function(){try{localStorage.setItem('tn2_fbpend',JSON.stringify(this.pend.slice(-10)));localStorage.setItem('tn2_fbqueue',JSON.stringify(this.queue.slice(-5)));}catch(e){}};
+TN.Feedback.prototype.save=function(){try{localStorage.setItem('tn2_fbpend',JSON.stringify(this.pend.slice(-10)));localStorage.setItem('tn2_fbqueue',JSON.stringify(this.queue.slice(-5).map(q=>Object.assign({},q,{body:Object.assign({},q.body,{clip:(q.body.clip||[]).filter(c=>!/^data:video/.test(c))})}))));}catch(e){}};   /* (the browser's storage is small: a report kept for after a restart has the pictures, not the video) */
 TN.Feedback.prototype.note=function(k,d){this.log.push([Date.now(),k,d]);while(this.log.length&&(this.log.length>3000||Date.now()-this.log[0][0]>3600000)) this.log.shift();};
 TN.Feedback.prototype.second=function(fps,worst){
   this.fps=fps;
@@ -204,7 +204,40 @@ TN.Feedback.prototype.clipTick=function(){
       const t=Date.now();o.toBlob(bl=>{if(!bl) return;this.clip.push({t:t,b:bl});while(this.clip.length>15) this.clip.shift();},'image/jpeg',0.6);}catch(e){}});
     if(map.triggerRepaint) map.triggerRepaint();}catch(e){}
 };
-TN.Feedback.prototype.clipData=function(){
+/* (v12) the same moments as a real video (Admin Mode, while driving): the map's canvas at 10 pictures a second, recorded in pieces of 12 s at most, each a
+   complete file (a WebM can't be cut at its start). VP8 first: it plays in Chrome on a computer and on Android; MP4 where there is no WebM. The last
+   finished piece is kept. Not during Record (it has its own video), nor when the screen is busy, nor hidden. */
+TN.FB_VID={ms:12000,min:6000,bps:350000,fps:10,cap:1250000,max:1600000,mimes:['video/webm;codecs=vp8','video/webm','video/mp4;codecs=avc1.42E01E','video/mp4']};
+TN.Feedback.prototype.vidMime=function(){
+  if(this._vm===undefined){this._vm='';try{if(globalThis.MediaRecorder&&HTMLCanvasElement.prototype.captureStream) this._vm=TN.FB_VID.mimes.find(m=>MediaRecorder.isTypeSupported(m))||'';}catch(e){}}return this._vm;};
+TN.Feedback.prototype.vidTick=function(){
+  const V=TN.FB_VID,R=this.vid,now=Date.now(),map=this.api.map,rec=this.api.rec&&this.api.rec();
+  const ok=fbAdmin()&&map&&map.getCanvas&&this.driving()&&document.visibilityState!=='hidden'&&!(rec&&rec.rec);
+  if(!fbAdmin()) this.vidLast=null;
+  if(R){if(!ok||now-R.t0>=V.ms-1100||R.n>=V.cap) this.vidStop();return;}   /* (checked once a second: never over 12 s; a big screen's piece ends sooner, at 1.25 MB, so the report always fits) */
+  if(!ok||(this.fps||60)<40||!this.vidMime()) return;
+  try{const cv=map.getCanvas(),st=cv.captureStream(cv.width*cv.height>1500000?6:V.fps),v={t0:now,st:st,parts:[],n:0};
+    try{v.mr=new MediaRecorder(st,{mimeType:this.vidMime(),videoBitsPerSecond:V.bps});}catch(e){st.getTracks().forEach(t=>t.stop());throw e;}
+    v.done=new Promise(ok2=>{v.mr.ondataavailable=e=>{if(e.data&&e.data.size) {v.parts.push(e.data);v.n+=e.data.size;}};v.mr.onerror=()=>{v.parts=[];this.vidStop();};
+      v.mr.onstop=()=>{st.getTracks().forEach(t=>t.stop());const b=new Blob(v.parts,{type:this.vidMime().split(';')[0]}),o={b:b,t0:v.t0,t1:v.t1||Date.now()};
+        if(fbAdmin()&&b.size>2000&&b.size<=V.max&&o.t1-o.t0>=1500) this.vidLast=o;else if(this.vid===v) this.vid=null;ok2();};});
+    v.mr.start(1000);this.vid=v;
+  }catch(e){this._vm='';this.note('clip video off',String(e&&e.message||e).slice(0,80));}   /* (not on this browser: the pictures alone, as before) */
+};
+TN.Feedback.prototype.vidStop=function(){const v=this.vid;if(!v) return Promise.resolve();this.vid=null;v.t1=Date.now();
+  try{if(v.mr.state!=='inactive') v.mr.stop();}catch(e){}return Promise.race([v.done,new Promise(r=>setTimeout(r,1500))]);};
+/* the piece to send: the one being recorded if it has 6 s or more, else the one before it */
+TN.Feedback.prototype.vidData=async function(){
+  if(!fbAdmin()) return null;const V=TN.FB_VID;
+  try{if(this.vid&&(Date.now()-this.vid.t0>=V.min||!this.vidLast)) await this.vidStop();
+    const o=this.vidLast;if(!o||Date.now()-o.t1>20000) return null;
+    return await new Promise(res=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>res(null);fr.readAsDataURL(o.b);});}catch(e){return null;}
+};
+/* what a report carries: the video first, then the pictures (for a browser that can't play it) */
+TN.Feedback.prototype.clipData=async function(){
+  const [p,v]=await Promise.all([this.clipPics(),this.vidData()]);return v?{img:[v].concat(p.img),t:p.t}:p;
+};
+TN.Feedback.prototype.clipPics=function(){
   if(!fbAdmin()) return Promise.resolve({img:[],t:[]});
   const now=Date.now(),list=this.clip.filter(c=>now-c.t<20000);
   return Promise.all(list.map(c=>new Promise(res=>{try{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>res(null);fr.readAsDataURL(c.b);}catch(e){res(null);}})))
