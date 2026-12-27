@@ -52,7 +52,7 @@ TN.adminPin=function(ok){if(document.getElementById('mk-apin')) return;
   document.addEventListener('keydown',kd,true);draw();};
 /* ?admin=1 (index.html set TN_ADMIN_ASK): the keypad once the page is up; on the right PIN, Admin Mode and a reload so every tool starts */
 if(globalThis.TN_ADMIN_ASK) addEventListener('load',()=>setTimeout(()=>TN.adminPin(()=>{TN.setAdmin(true);TN.adminToast('Admin mode enabled');
-  setTimeout(()=>{const u=new URL(location.href);u.searchParams.delete('admin');location.replace(u.href);},700);}),600));
+  setTimeout(()=>location.replace(TN_HERE()),700);}),600));
 TN.loadSettings=function(){let s={};try{s=JSON.parse(localStorage.getItem('tn2_settings')||'{}')||{};}catch(e){}
   let ch=false;for(const k of Object.keys(TN.SETFIXED).concat(['glueRoute','glueAll'])) if(k in s){delete s[k];ch=true;}
   if(ch){try{localStorage.setItem('tn2_settings',JSON.stringify(s));}catch(e){}}
@@ -90,11 +90,11 @@ TN.Settings.prototype.save=function(){const o=Object.assign({},this.s);for(const
 TN.Settings.prototype.set=function(k,v){this.s[k]=v;TN.settings=this.s;this.save();this.apply(k);
   /* the language: only when you change it, the app restarts in the new language (never at startup: if the
      translator file were missing or wrong, that used to restart the app again and again) */
-  if(k==='uiSize2') setTimeout(()=>location.replace(location.pathname+'?r='+Date.now()),350);   /* (the text size: on restart) */
+  if(k==='uiSize2') setTimeout(()=>location.replace(TN_HERE()),350);   /* (the text size: on restart) */
   if(k==='dev'&&typeof document!=='undefined') document.body.classList.toggle('tn-dev',!!v);
-  if(k==='layout') setTimeout(()=>location.replace(location.pathname+'?r='+Date.now()),350);   /* (the screen layout: on restart) */
-  if(k==='lang'&&typeof TN.LANG==='string'&&(v==='en'?'en':'fr')!==TN.LANG){setTimeout(()=>location.replace(location.pathname+'?r='+Date.now()),350);}
-  if(k==='lang'&&TN.LANG==='fr'&&(v==='fr'||v==='frfr')&&(v==='fr')!==!!TN.QC){setTimeout(()=>location.replace(location.pathname+'?r='+Date.now()),350);}   /* (Québec ↔ France: on restart) */
+  if(k==='layout') setTimeout(()=>location.replace(TN_HERE()),350);   /* (the screen layout: on restart) */
+  if(k==='lang'&&typeof TN.LANG==='string'&&(v==='en'?'en':'fr')!==TN.LANG){setTimeout(()=>location.replace(TN_HERE()),350);}
+  if(k==='lang'&&TN.LANG==='fr'&&(v==='fr'||v==='frfr')&&(v==='fr')!==!!TN.QC){setTimeout(()=>location.replace(TN_HERE()),350);}   /* (Québec ↔ France: on restart) */
   /* while recording, every setting change is noted with its time (to compare before and after) */
   try{if(TN.recorder&&TN.recorder.rec) TN.recorder.note('setting',{k:k,v:v});}catch(e){}};
 /* make one setting take effect right away */

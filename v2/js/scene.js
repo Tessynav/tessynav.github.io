@@ -520,7 +520,7 @@ TN.Scene.prototype.loadCar=async function(){
     try{
       const buf=await TN.carFetch(u);if(stale()) return;
       this.tails=[];TN.paintMats=[];TN.paintMat=null;this.wheels=[];this.glows=null;
-      const len=TN.CAR_LEN[u===url?mk:'model3'],c=await this.carBuild(buf,len);
+      const len=TN.CAR_LEN[u===url?mk:'model3'],c=await this.carBuild(buf,len,TN.CAR_NOSE[u]);
       if(stale()){TN.disposeObj(c.norm);return;}
       root.remove(tmp);tmp.geometry.dispose();tmp.material.dispose();root.add(c.norm);
       this.body3d=c.body;this.wheels3d=c.wheels;this.carOwn=u===url;this.carFile=u;ok=true;break;
@@ -534,7 +534,7 @@ TN.Scene.prototype.loadCar=async function(){
 };
 /* the car's length in metres, per model: every file is scaled to it, whatever unit it was made in */
 TN.CAR_LEN={model3:4.72,model3h:4.72,modely:4.75,modelyj:4.79,models:4.97,modelx:5.06,cybertruck:5.68};
-TN.CAR_LIFT=0.05;   /* the tyres rest this far above the road surface, clear of the road paint and kerbs */
+TN.CAR_LIFT=0.22;   /* (v127: was 0.05) the tyres rest this far above the road surface, clear of the blue line, the road paint and kerbs, for every model */
 /* a car file's bytes, checked to be a glTF binary; gives up after 20 s */
 TN.carFetch=async function(u){
   const ac=window.AbortController?new AbortController():null,to=setTimeout(()=>{try{ac&&ac.abort();}catch(e){}},20000);
@@ -551,7 +551,7 @@ TN.carImage=function(blob){
 };
 /* builds the car from a glTF binary: { norm: the whole car, scaled to len metres long, centred, tyres TN.CAR_LIFT above y = 0;
    body; wheels } (the brake glow is added here, measured while the car stands at the origin) */
-TN.Scene.prototype.carBuild=async function(buf,len){
+TN.Scene.prototype.carBuild=async function(buf,len,nose){
   const dv=new DataView(buf);
   let off=12,j=null,bin=null;
   while(off+8<=buf.byteLength){
@@ -579,7 +579,7 @@ TN.Scene.prototype.carBuild=async function(buf,len){
   const nodeM=nd=>{const M=new THREE.Matrix4();if(nd.matrix) return M.fromArray(nd.matrix);const t=nd.translation||[0,0,0],q=nd.rotation||[0,0,0,1],k=nd.scale||[1,1,1];
     return M.compose(new THREE.Vector3(t[0],t[1],t[2]),new THREE.Quaternion(q[0],q[1],q[2],q[3]),new THREE.Vector3(k[0],k[1],k[2]));};
   /* (v121) the nose always toward -z, whatever way the file was made: its long side is found, then its front (see TN.carYaw) */
-  const yaw=TN.carYaw(j,nodes,nodeM),yawM=new THREE.Matrix4().makeRotationY(yaw);
+  const yaw=TN.carYaw(j,nodes,nodeM,nose),yawM=new THREE.Matrix4().makeRotationY(yaw);
   for(const ni of nodes){
     const nd=j.nodes[ni];if(!nd||nd.mesh==null) continue;
     const M=nodeM(nd).premultiply(yawM);
@@ -609,13 +609,19 @@ TN.Scene.prototype.carBuild=async function(buf,len){
   if(bx.isEmpty()||!(sz.z>0)||!isFinite(sz.z)) throw new Error('no shape in the model file');
   norm.traverse(o=>{if(o.isMesh) o.renderOrder=o.material&&o.material.transparent?51:50;});   /* (Dec 22, Tesla) the car draws after the blue line (34-36), cleanly on top of it */
   this.addBrakeGlow(body);   /* (measured here, the car at the origin, before it is scaled) */
-  const s=(len||4.72)/sz.z;norm.scale.setScalar(s);norm.position.set(-ct.x*s,TN.CAR_LIFT-bx.min.y*s,-ct.z*s);
-  return {norm:norm,body:body,wheels:wheelsG};
+  const s=(len||4.72)/sz.z;norm.scale.setScalar(s);norm.position.set(ct.x*s,TN.CAR_LIFT-bx.min.y*s,ct.z*s);norm.rotation.y=Math.PI;
+  /* (v127) every car, at the start and after a change in Settings, comes in the same carRoot: nose along its +z, centred, tyres at TN.CAR_LIFT. The map, the
+     brake glow, the turn signals and the camera count the nose along -z, so carRoot sits half a turn round in its holder, the one half turn there is */
+  const root=new THREE.Group(),hold=new THREE.Group();root.name='carRoot';root.add(norm);root.rotation.y=Math.PI;hold.add(root);
+  return {norm:hold,root:root,body:body,wheels:wheelsG};
 };
 /* (v121 Dec 24) how far to turn a car file so its nose points to -z: the box's long side is the car's length (a car is longer than wide); the
    front is the end with the front wheels, else the end away from the tail lights, else (nothing to tell) the file is taken to be the right way.
    Every file in assets/ gives 0 today; a new one made sideways or backwards is turned here instead of driving like a crab. */
-TN.carYaw=function(j,nodes,nodeM){
+/* (v127) where the nose is in each file, measured one by one ('-z', '+z', '-x' or '+x'): used when the parts can't tell (assets/models.glb has no wheels or
+   lights of its own). A file whose wheels say otherwise is believed over this list, so replacing one can't put the car across the road. */
+TN.CAR_NOSE={'assets/model3.glb':'-z','assets/model3-highland.glb':'-z','assets/modely.glb':'-z','assets/modely-juniper.glb':'-z','assets/models.glb':'-z','assets/modelx.glb':'-z','assets/cybertruck.glb':'-z','../model3.glb':'-z'};
+TN.carYaw=function(j,nodes,nodeM,nose){
   const all=new THREE.Box3(),f=new THREE.Vector3(),b=new THREE.Vector3(),tl=new THREE.Vector3(),c=new THREE.Vector3();let nf=0,nb=0,nt=0;
   for(const ni of nodes){const nd=j.nodes[ni];if(!nd||nd.mesh==null) continue;const M=nodeM(nd);
     for(const pr of j.meshes[nd.mesh].primitives){const a=j.accessors[pr.attributes.POSITION];if(!a||!a.min||!a.max) continue;
@@ -623,7 +629,7 @@ TN.carYaw=function(j,nodes,nodeM){
       const nm=nd.name||'';if(/^WheelF/.test(nm)){f.add(c);nf++;}else if(/^WheelR/.test(nm)){b.add(c);nb++;}else if(/_tail$/.test(nm)){tl.add(c);nt++;}}}
   if(all.isEmpty()) return 0;const s=all.getSize(new THREE.Vector3()),side=s.x>s.z*1.05;all.getCenter(c);
   let d=null;if(nf&&nb) d=f.divideScalar(nf).sub(b.divideScalar(nb));else if(nt) d=c.clone().sub(tl.divideScalar(nt));   /* (toward the front) */
-  const v=d?(side?d.x:d.z):0;
+  const v=d?(side?d.x:d.z):nose&&nose[1]===(side?'x':'z')?(nose[0]==='-'?-s[nose[1]]:s[nose[1]]):0;
   if(side) return v<0?-Math.PI/2:Math.PI/2;   /* (front at +x: a quarter turn to the left; at -x: to the right) */
   return v>s.z*0.1?Math.PI:0;};
 /* the new car takes the old one's place on the map, and the old one is freed */
@@ -723,7 +729,7 @@ TN.carThumbModel=async function(k){
   let out=null;
   try{const buf=await TN.carFetch(TN.CAR_GLB[k]||TN.CAR_GLB.model3);
     const ctx=Object.create(TN.Scene.prototype);ctx.wheels=[];ctx.tails=[];ctx.addBrakeGlow=function(){};
-    const c=await TN.Scene.prototype.carBuild.call(ctx,buf,TN.CAR_LEN[k]||4.72);
+    const c=await TN.Scene.prototype.carBuild.call(ctx,buf,TN.CAR_LEN[k]||4.72,TN.CAR_NOSE[TN.CAR_GLB[k]]);
     /* (its paint is its own: taken back out of the map car's list) */
     const paints=new Set();c.norm.traverse(o=>{if(o.isMesh) for(const m of [].concat(o.material)) if(m.userData&&m.userData.paint) paints.add(m);});
     if(TN.paintMats) TN.paintMats=TN.paintMats.filter(m=>!paints.has(m));if(TN.paintMat&&paints.has(TN.paintMat)) TN.paintMat=(TN.paintMats&&TN.paintMats[0])||null;

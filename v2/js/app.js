@@ -2,9 +2,21 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=160;
-/* reloading after an update keeps the address's other settings (like ?heights=v2), only the cache-buster changes */
-TN.keepQuery=function(add){const q=(location.search||'').replace(/^\?/,'').split('&').filter(x=>x&&!/^r=/.test(x));q.push(add);return '?'+q.join('&');};
+TN.APPBUILD=161;
+TN.stageUpdate=async function(running){
+  /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
+     the new version and swaps it for the old one in one go. 
+     Answers 'ok' (reload now), 'wait' (not every new file is there yet: don't reload, or old and new would run together) or 'plain' (no worker, or 45 s without
+     an answer: a reload that asks for fresh files itself) */
+  const T=(p,ms)=>Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]);
+  try{const reg=navigator.serviceWorker&&await navigator.serviceWorker.getRegistration();if(!reg) return 'plain';
+    await T(reg.update().catch(()=>{}),8000);const w=reg.installing||reg.waiting;
+    if(w) await T(new Promise(r=>{const f=()=>{if(w.state==='activated'||w.state==='redundant') r();};w.addEventListener('statechange',f);f();}),25000);
+    const a=reg.active;if(!a) return 'plain';
+    const ch=new MessageChannel(),ans=new Promise(r=>{ch.port1.onmessage=e=>r(e.data);});a.postMessage({t:'tn-update',running:(running||[]).filter(f=>/^js\//.test(f))},[ch.port2]);
+    const d=await T(ans,45000);if(d&&d.ok){try{sessionStorage.setItem('tn2_staged','1');if(sessionStorage.getItem('tn2_target')) sessionStorage.setItem('tn2_target',JSON.stringify(d.files));}catch(e){}return 'ok';}
+    if(d) return 'wait';
+  }catch(e){}return 'plain';};
 
 /* (v169) QR code maker (qrcode-generator 2.0.4, MIT, Kazuhiko Arase), kept inside the app: the trip link holds the access token and the
    password, so it is drawn here and never sent to an outside QR website */
@@ -872,7 +884,14 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       document.body.appendChild(d);requestAnimationFrame(()=>{d.style.opacity='1';});
     }
     /* a snapshot of the map just before reloading, shown faded behind the progress bar on the new page */
-    let gone=false;const go=()=>{if(gone) return;gone=true;location.replace(location.pathname+TN.keepQuery('r='+Date.now()));};
+    let gone=false;const go=()=>{if(gone) return;gone=true;location.replace(TN_HERE());};
+    /* (v243) first the new version, whole, in place of the old one (sw.js); only then the reload */
+    const get=n=>TN.stageUpdate(mine).then(r=>{if(r!=='wait') return true;
+      const s=document.querySelector('#tn-upd .s');if(s) s.textContent='Waiting for the last new files…';
+      if(n<8) return new Promise(ok=>setTimeout(ok,5000)).then(()=>get(n+1));
+      try{sessionStorage.removeItem('tn2_target');}catch(e){}const u=document.getElementById('tn-upd');if(u) u.remove();
+      panel('The new version isn’t all there yet, or the connection dropped. You’re still on the version you had; try again in a few minutes.',[['Close',hide]]);return false;});
+    get(1).then(go1=>{if(!go1) return;
     try{
       map.once('render',()=>{
         try{const c=map.getCanvas(),t=document.createElement('canvas'),k=Math.min(1,1000/Math.max(1,c.width));
@@ -881,7 +900,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         setTimeout(go,300);});
       map.triggerRepaint();
     }catch(e){}
-    setTimeout(go,1200);
+    setTimeout(go,1200);});
   }
   $('ver').onclick=async()=>{
     panel('Checking development updates…',[]);
@@ -942,7 +961,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     try{sessionStorage.setItem('tn2_tries',String(tries+1));}catch(e){}
     let left=20;
     const tick=()=>{panel('Finishing the update… Cloudflare is still delivering the new files.<br><small>Trying again in '+left+' s (try '+(tries+1)+' of 8)</small>',[['Cancel',()=>{try{sessionStorage.removeItem('tn2_target');}catch(e){}hide();clearInterval(iv2);}]]);
-      if(left--<=0){clearInterval(iv2);location.replace(location.pathname+TN.keepQuery('r='+Date.now()));}};
+      if(left--<=0){clearInterval(iv2);TN.stageUpdate(null).then(()=>location.replace(TN_HERE()));}};
     const iv2=setInterval(tick,1000);setTimeout(tick,500);
   })();
   /* every 2 minutes, a quiet check: the Version button turns into "Update ready" (it never reloads by itself) */
@@ -993,7 +1012,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   /* (Nov 24) the update marker (?r=, ?bust=) is taken out of the address once the app has started, so the next time the app
      is opened it is a normal start again (with the opening animation and the welcome flight); it stayed in the address
      bar and made every later start count as an update reload */
-  setTimeout(()=>{try{if(/[?&](r|bust)=\d/.test(location.search)){const u=new URLSearchParams(location.search);u.delete('r');u.delete('bust');const q=u.toString();history.replaceState(null,'',location.pathname+(q?'?'+q:'')+location.hash);}}catch(e){}},6000);
+  setTimeout(()=>{try{if(/[?&](r|bust)=\d/.test(location.search)){const q=location.search.replace(/^\?/,'').split('&').filter(x=>x&&!/^(r|b|bust)=\d*$/.test(x)).join('&');history.replaceState(null,'',location.pathname+(q?'?'+q:'')+location.hash);}}catch(e){}},6000);
   map.on('load',()=>{scene.styleMap();ready=true;setTimeout(()=>{try{applyView();setLite(follow);}catch(e){}},500);if(settings){try{settings.applyAll();}catch(e){}}night();
     try{window.TN_PROGRESS&&window.TN_PROGRESS(90,'Building the streets…');}catch(e){}
     try{map.once('idle',()=>{try{window.TN_PROGRESS&&window.TN_PROGRESS(100,'Ready');}catch(e){}});}catch(e){try{window.TN_PROGRESS&&window.TN_PROGRESS(100,'Ready');}catch(e2){}}
@@ -1153,6 +1172,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        const hr=dH*Math.PI/180,sx=Math.sin(hr),sz=-Math.cos(hr);
        const ex=car.x-dX,ez=car.z-dZ,along=ex*sx+ez*sz,dist=Math.hypot(ex,ez);
        /* stopped: ease straight into place (settling between the lines of a parking space, small corrections) */
+       /* (v243) standing still and told to face quite another way (a route starting the other way, the roads just loaded): it faces that way at once. It used to
+          swing round slowly and stood across the street meanwhile */
+       if(vT<=0.4&&Math.abs(((car.hd-dH+540)%360)-180)>50) dH=car.hd;
        if(vT<=0.4&&dist<6){const k=Math.min(1,dt*1.5);dX+=ex*k;dZ+=ez*k;dH=(dH+(((car.hd-dH+540)%360)-180)*k+360)%360;}
        else if(vT>0.4||dist>1.5){
          /* steer toward a point ahead of where the car should be */

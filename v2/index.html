@@ -184,7 +184,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/track.js?v=59"></script>
 <script src="js/lanes-v3.js?v=10"></script>
 <script src="js/track-hybrid.js?v=37"></script>
-<script src="js/scene.js?v=126"></script>
+<script src="js/scene.js?v=127"></script>
 <script src="js/shadows.js?v=9"></script>
 <script src="js/trees.js?v=31"></script>
 <script src="js/buildings.js?v=74"></script>
@@ -202,7 +202,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/ground.js?v=11"></script>
 <script src="js/water.js?v=5"></script>
 <script src="js/weather.js?v=12"></script>
-<script src="js/settings.js?v=88"></script>
+<script src="js/settings.js?v=89"></script>
 <script src="js/voice.js?v=9"></script>
 <script src="js/nav.js?v=191"></script>
 <script src="js/incidents.js?v=45"></script>
@@ -217,12 +217,15 @@ window.TN_PROGRESS=function(){};
 <script src="js/video-queue.js?v=1"></script>
 <script src="js/rec.js?v=13"></script>
 <script src="js/trip3d.js?v=3"></script>
-<script src="js/app.js?v=242"></script>
+<script src="js/app.js?v=243"></script>
 <script src="js/layout.js?v=41"></script>
 <script src="js/copilot.js?v=14"></script>
 <script src="js/music.js?v=15"></script>
 </template>
 <script>
+/* this very address again, for a reload: the path, every setting in it (?admin=1, ...) and the #part kept as they are; only our own one-off "fresh copy"
+   marks change (app.js takes them out again once the app has started) */
+window.TN_HERE=function(k){const q=location.search.replace(/^\?/,'').split('&').filter(x=>x&&!/^(r|b|bust)=\d*$/.test(x));q.push((k||'r')+'='+Date.now());return location.pathname+'?'+q.join('&')+location.hash;};
 /* Development builds load their pinned same-origin modules. */
 window.TN_CHANNEL='v2-first-dev';
 /* safeguard: if one of the app's files comes back as a web page instead of code (a broken saved copy, or a file
@@ -232,13 +235,14 @@ window.addEventListener('error',function(e){
     if(!/Unexpected token '<'|expected expression, got '<'|Unexpected token <|Syntax error/i.test(m)) return;
     if(/^https?:/.test(f)&&!/\/js\/[a-z0-9-]+\.js/.test(f)) return;   /* (another site's file: not ours to fix) */
     if(sessionStorage.getItem('tn2_bust')) return;sessionStorage.setItem('tn2_bust','1');
-    location.replace(location.pathname+'?local=1&bust='+Date.now());}catch(x){}
+    location.replace(TN_HERE('bust'));}catch(x){}
 },true);
 (function(){
   const parse=h=>[...h.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>m[1]);
   /* fresh copies, skipping the browser's saved files: after a safeguard reload (bust=), and whenever the page is
      opened with ?r= (after an update, or by hand to refresh), so an old file saved under a new version name can't stay */
-  const bust=/[?&](bust|r)=\d/.test(location.search)?String(Date.now()):'';
+  let staged='';try{staged=sessionStorage.getItem('tn2_staged');sessionStorage.removeItem('tn2_staged');}catch(e){}   /* (just updated: sw.js has the whole new version already) */
+  const bust=/[?&](bust|r)=\d/.test(location.search)&&!staged?String(Date.now()):'';
   const localList=parse(document.getElementById('tn-files').innerHTML);
   const load=(base,list)=>{
     window.TN_FILES=list;window.TN_BASE=base;let i=0;
@@ -248,7 +252,7 @@ window.addEventListener('error',function(e){
     for(const f of list){const s=document.createElement('script');s.src=base+f+(bust?(f.indexOf('?')>=0?'&':'?')+'b='+bust:'');s.async=false;
       s.onload=()=>{n++;try{window.TN_PROGRESS(10+60*n/list.length,'Loading…');}catch(e){}
         if(n>=list.length) setTimeout(()=>{try{sessionStorage.removeItem('tn2_bust');}catch(e){}},8000);};
-      s.onerror=()=>{if(base&&!failed){failed=true;location.replace(location.pathname+'?local=1&r='+Date.now());}else n++;};
+      s.onerror=()=>{if(base&&!failed){failed=true;location.replace(TN_HERE());}else n++;};
       document.body.appendChild(s);}
   };
   load('',localList);

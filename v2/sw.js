@@ -1,4 +1,4 @@
-/* TessyNav v2 — sw.js (offline mode, v2: network-first page and version.json)
+/* TessyNav v2 — sw.js (offline mode, v3 Dec 26: an update is downloaded whole, then replaces the old files in one go; v2: network-first page and version.json)
    Keeps a copy of TessyNav on the car so it opens and drives without internet (no Premium Connectivity, a tunnel,
    a dead zone):
    - the app itself (the page, its files, the 3D car, the map and 3D libraries): saved on the first visit, and
@@ -9,7 +9,8 @@
    - the lists of road and building packs: the newest one is kept, so the packs already saved on the car (by
      store.js) can be found offline
    Not kept (they need internet anyway): searching places, routes, traffic, roadwork, weather, Spotify, uploads. */
-const V='tn-v2-first-dev-3',APP=V+'-app',MAP=V+'-map',IDX=V+'-idx',MAPMAX=1500,APPMAX=250;
+/* (the map's own copies keep their name: a new version of the app doesn't throw away the areas saved on the car) */
+const V='tn-v2-first-dev-4',KEEP='tn-v2-first-dev-3',APP=V+'-app',MAP=KEEP+'-map',IDX=KEEP+'-idx',MAPMAX=1500,APPMAX=250;
 const LIBS=['maplibre-gl.js','maplibre-gl.css','three.min.js'].map(f=>new URL('../vendor/'+f,self.registration.scope).href);
 const SCOPE=self.registration.scope;   /* (…/v2/) */
 /* (Dec 23) the 3D model of every Tesla in Settings -> My Tesla, so switching works offline too (Tessy's ../model3.glb is the fallback) */
@@ -22,13 +23,13 @@ const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>
 async function saveApp(html,changed){
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
   const assets=CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',
-    'js/roadworker.js?v=11&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+    'js/roadworker.js?v=14&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10',
     'js/record-snapshot-worker.js?v=1']);
   const c=await caches.open(APP),want=filesOf(html).concat(LIBS,assets.map(path=>new URL(path,SCOPE).href));
   const plain=new Set(LIBS.concat(CARS.map(p=>new URL(p,SCOPE).href)));
   for(const u of want){try{const again=changed&&plain.has(u);if(!again&&await c.match(u)) continue;
-    const r=await fetch(u,{mode:/^https:\/\/cdn\./.test(u)?'no-cors':'cors',cache:again?'no-cache':'default'});if(r.ok||r.type==='opaque') await c.put(u,r);}catch(e){}}
+    const r=await fetch(u,{mode:/^https:\/\/cdn\./.test(u)?'no-cors':'cors',cache:plain.has(u)?'no-cache':'default'});if(r.ok||r.type==='opaque') await c.put(u,r);}catch(e){}}
   await pruneApp(new Set(want.concat([SCOPE])));
 }
 /* (Dec 23) the app's saved copy: only what the current page no longer uses goes (old versions of our files); the page, its files, the
@@ -36,7 +37,7 @@ async function saveApp(html,changed){
    saved again). Anything else (trees, other own files) is trimmed oldest first above APPMAX. */
 async function wantedApp(){try{const r=await (await caches.open(APP)).match(SCOPE);if(!r) return null;const html=await r.text();
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
-  return new Set(filesOf(html).concat(LIBS,CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png','js/roadworker.js?v=11&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+  return new Set(filesOf(html).concat(LIBS,CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png','js/roadworker.js?v=14&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10','js/record-snapshot-worker.js?v=1']).map(p=>new URL(p,SCOPE).href),[SCOPE]));}catch(e){return null;}}
 async function pruneApp(keep){try{keep=keep||await wantedApp();if(!keep) return;const c=await caches.open(APP),ks=await c.keys(),js=new URL('js/',SCOPE).href,rest=[];
   for(const k of ks){if(keep.has(k.url)) continue;if(k.url.startsWith(js)) await c.delete(k);else rest.push(k);}
@@ -46,19 +47,39 @@ self.addEventListener('install',e=>{self.skipWaiting();   /* (Dec 20) the new wo
   /* the road and building pack lists too, so the packs already on the car can be found offline */
   try{const c=await caches.open(IDX);for(const u of ['https://tessynav.github.io/tessynav-roads/index.json','https://tessynav.github.io/tessynav-buildings/index.json']){
     try{const r=await fetch(u,{cache:'no-store'});if(r.ok) await c.put(u,r);}catch(x){}}}catch(x){}
-  try{const r=await fetch(SCOPE,{cache:'no-store'});if(r.ok){const h=await r.clone().text();await (await caches.open(APP)).put(SCOPE,r);await saveApp(h,true);}}catch(x){}
+  /* (v3) only the page and its files here, so the new worker is ready in seconds; the 3D cars and libraries are saved at the next opening */
+  await stage(null,true).catch(()=>{});
   await self.skipWaiting();})());});
 /* (Dec 20) on activation: caches of older versions are deleted (only ours, "tn-..."), and the open pages are taken over at once */
 self.addEventListener('activate',e=>{e.waitUntil((async()=>{
   /* (Dec 22) not the road and building packs saved by store.js (tn-roads-<version>, tn-bld-<version>): store.js manages those itself, and every
      new version of this file used to delete all the packs saved on the car, so the next drive downloaded everything again */
-  try{for(const k of await caches.keys()) if(k.startsWith('tn-')&&k!==APP&&k!==MAP&&k!==IDX&&!/^tn-(roads|bld)-/.test(k)) await caches.delete(k);}catch(x){}
+  try{await sweep();}catch(x){}
   await self.clients.claim();})());});
 
 /* a cache key without the one-off "fresh copy" marks (b= and bust=), so a reload after an update doesn't pile up copies */
 const keyOf=u=>{const x=new URL(u);x.searchParams.delete('b');x.searchParams.delete('bust');return x.href;};
 async function trim(name,max){try{const c=await caches.open(name),ks=await c.keys();if(ks.length>max) for(const k of ks.slice(0,ks.length-max+50)) await c.delete(k);}catch(e){}}
 let puts=0;
+/* ---------- (v3 Dec 26) an update, all or nothing ----------
+   The new page and every one of its files are downloaded first. Only when all of them are here (and are code, not an error page) is the old copy of the app
+   deleted and the new one written in its place: an old file can't run next to a new one, and with the connection lost halfway the old version still opens
+   offline. The page asks for it just before reloading ({t:'tn-update', running}) and is answered {ok, files}; without ok it stays on the version it has. The road and building packs and the map stay. */
+async function stage(running,installing){
+  const r=await fetch(SCOPE+'?check='+Date.now(),{cache:'no-store'});if(!r.ok) return false;
+  const html=await r.text(),list=filesOf(html);if(!list.length||!/window\.TN_CHANNEL=/.test(html)) return false;
+  const names=list.map(u=>u.slice(SCOPE.length));if(running&&names.join('|')===running.join('|')) return false;   /* (still the page that is running: the new one isn't delivered here yet) */
+  const got=await Promise.all(list.map(async u=>{const q=await fetch(u+(u.includes('?')?'&':'?')+'b='+Date.now(),{cache:'no-store'});
+    if(!q.ok||/text\/html/.test(q.headers.get('content-type')||'')) throw new Error(u);return [u,await q.blob()];}));
+  await caches.delete(APP);if(!installing) await sweep();const c=await caches.open(APP);
+  await Promise.all(got.map(([u,b])=>c.put(u,new Response(b,{headers:{'Content-Type':'text/javascript; charset=utf-8'}}))));
+  await c.put(SCOPE,new Response(html,{headers:{'Content-Type':'text/html; charset=utf-8'}}));
+  const rev=html.match(/<meta name="mapkoon-revision" content="([a-f0-9]{40})">/);return names.concat(rev?['revision:'+rev[1]]:[]);
+}
+/* our caches of older versions, except the map, the pack lists and the road and building packs (store.js looks after those) */
+async function sweep(){for(const k of await caches.keys()) if(k.startsWith('tn-')&&k!==APP&&k!==MAP&&k!==IDX&&!/^tn-(roads|bld)-/.test(k)) await caches.delete(k);}
+self.addEventListener('message',e=>{const d=e.data||{},p=e.ports&&e.ports[0];if(d.t!=='tn-update') return;
+  e.waitUntil(stage(d.running||[]).catch(()=>false).then(got=>{if(p) p.postMessage({ok:!!got,files:got||null});}));});
 const timeout=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),ms))]);
 
 self.addEventListener('fetch',e=>{
@@ -101,7 +122,7 @@ self.addEventListener('fetch',e=>{
   if(own||lib){
     e.respondWith((async()=>{const c=await caches.open(APP),k=keyOf(req.url);
       const hit=await c.match(k);if(hit&&!u.searchParams.has('b')&&!u.searchParams.has('bust')) return hit;
-      try{const r=await fetch(req,{cache:u.searchParams.has('b')||u.searchParams.has('bust')?'no-store':'default'});if(r.ok||r.type==='opaque'){e.waitUntil(c.put(k,r.clone()).then(()=>{if(++puts%25===0) return pruneApp();}));}return r;}
+      try{const r=await fetch(req,{cache:u.searchParams.has('b')||u.searchParams.has('bust')?'no-store':/\.glb$/.test(u.pathname)?'no-cache':'default'});if(r.ok||r.type==='opaque'){e.waitUntil(c.put(k,r.clone()).then(()=>{if(++puts%25===0) return pruneApp();}));}return r;}
       catch(x){return (await c.match(k,{ignoreSearch:true}))||Response.error();}})());
     return;}
   /* the base map (style, tiles, fonts, icons): the saved copy at once, refreshed in the background */
