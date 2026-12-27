@@ -2162,7 +2162,7 @@ TN.Nav.prototype.routeDist=function(x,z){
 };
 TN.Nav.prototype.end=function(why){
   this.planN=(this.planN||0)+1;if(this.stopBan) this.stopBan();
-  if(why==='arrived') TN.arrivedAt=Date.now();
+  if(why==='arrived') TN.arrivedAt=Date.now();else this.roccoArriveHide();   /* (End tapped: Rocco's arrival card goes with the route; the trip ending by itself leaves it its 9 s) */
   try{if(TN.snow) TN.snow.endTrip(why);}catch(e){}   /* (the parking rules show right after arriving) */
   TN.navActive=false;TN.routeNear=null;TN.blink=0;try{if(TN.rrCard) TN.rrCard(0);}catch(e){}this.blk=null;try{this.wx=null;this.wxSaid={};this.wxChip(null);this.bar.classList.remove('slim');}catch(e){}try{this.clearAlts();}catch(e){}this.alts=null;
   /* moments flagged on the way: Rocco offers to add details, after his arrival animation */
@@ -2935,9 +2935,9 @@ TN.Nav.prototype.roccoWatch=function(){
     this.roccoBubble('amber',fr?'Ça ralentit : +'+d+' min. Nouvelle arrivée '+t+'.':'Things just slowed down: +'+d+' min. New arrival '+t+'.');}
 };
 TN.Nav.prototype.roccoArrive=function(){
-  /* arrival: Rocco rises from the bottom edge with a little bounce, says his line, then sinks back (about 6 s).
-     At a charger he wears a plug badge (and a battery fills up in his bubble); elsewhere there is a
-     burst of confetti. Fun mode off: nothing here (the bar already says "You have arrived"). (Premium) */
+  /* arrival: Rocco slides up on a spring, says his line, then fades away (about 9 s).
+     At a charger he wears a plug badge (and a battery fills up in his bubble); elsewhere
+     a few sparkles rise around him. Fun mode off: nothing here (the bar already says "You have arrived"). (Premium) */
   if(TN.roccoFull&&!TN.roccoFull()) return;
   const f=this.roccoFacts();if(!f) return;
   const d=this.dest||{},fr=TN.LANG==='fr',pick=a=>a[Math.floor(Math.random()*a.length)];
@@ -2948,31 +2948,37 @@ TN.Nav.prototype.roccoArrive=function(){
 };
 TN.Nav.prototype.roccoArriveShow=function(text,charging){
   /* (v190) the same 3D Rocco as the settings and Voice buttons (TN.roccoSVG, so with his Santa hat during the holidays), in a round cyan and gold rim.
-     Only transform and opacity move, so the graphics card does it all and the map never misses a frame. */
+     (v191) he slides up on a spring (0.45 s), then floats slowly; a soft cyan and gold glow behind him, and five sparkles that drift up and fade (2.5 s).
+     Only transform and opacity move, so the graphics card does it all and the map is not redrawn for it. */
   if(!document.getElementById('tn-rarr-css')){const st=document.createElement('style');st.id='tn-rarr-css';
     st.textContent='#tn-rarr{position:absolute;left:0;right:0;margin:0 auto;bottom:22px;width:min(92vw,600px);z-index:31;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:18px}#tn-rarr>*{pointer-events:auto}'+
-      '#tn-rarr .rc{width:clamp(120px,min(26vw,27vh),200px);aspect-ratio:1;animation:tnRise 9s ease-in-out forwards}'+
-      '@keyframes tnRise{0%{transform:translateY(150%)}9%{transform:translateY(-7%)}12%{transform:translateY(3%)}14%,86%{transform:none}96%,100%{transform:translateY(150%)}}'+
-      '#tn-rarr .av{position:relative;width:100%;height:100%;box-sizing:border-box;padding:5px;border-radius:50%;background:conic-gradient(from 200deg,#22d3ee,#a5f3fc,#f5c451,#ffe3a1,#f0a93a,#22d3ee);animation:tnCheer 1.1s cubic-bezier(.35,0,.35,1) 1.3s 6}'+
-      '@keyframes tnCheer{0%,100%{transform:none}40%{transform:translateY(-10px) rotate(-2deg)}75%{transform:translateY(1px) rotate(1deg)}}'+
+      '#tn-rarr .rc{position:relative;width:clamp(120px,min(26vw,27vh),200px);aspect-ratio:1;animation:tnSpring .45s cubic-bezier(.22,1.25,.36,1) both}'+
+      '@keyframes tnSpring{from{transform:translateY(90px) scale(.7);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}'+
+      '#tn-rarr .av{position:relative;width:100%;height:100%;box-sizing:border-box;padding:5px;border-radius:50%;background:conic-gradient(from 200deg,#22d3ee,#a5f3fc,#f5c451,#ffe3a1,#f0a93a,#22d3ee);animation:tnFloat 3s ease-in-out .45s infinite}'+
+      '@keyframes tnFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}'+
       '#tn-rarr .av .tn-rocco{position:relative;display:block!important;width:100%!important;height:100%!important}'+
-      '#tn-rarr .gl{position:absolute;inset:0;border-radius:50%;box-shadow:0 0 26px 5px rgba(34,211,238,.6),0 0 60px 14px rgba(245,184,61,.5);animation:tnRim 2.2s ease-in-out infinite alternate}@keyframes tnRim{from{opacity:.55}to{opacity:1}}'+
+      '#tn-rarr .gl{position:absolute;inset:-42%;border-radius:50%;background:radial-gradient(closest-side,rgba(34,211,238,.85) 48%,rgba(103,232,249,.5) 60%,rgba(245,196,81,.42) 72%,rgba(245,184,61,.16) 86%,rgba(245,184,61,0));animation:tnHalo 3s ease-in-out .45s infinite alternate}@keyframes tnHalo{from{opacity:.7;transform:scale(.96)}to{opacity:1;transform:scale(1.05)}}'+
+      '#tn-rarr .sk{position:absolute;opacity:0;clip-path:polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%);animation:tnSpk 2.5s ease-out both}@keyframes tnSpk{0%{opacity:0;transform:translate(0,14px) scale(.3)}18%{opacity:1;transform:translate(calc(var(--x)*.2),-8px) scale(1)}65%{opacity:.95}100%{opacity:0;transform:translate(var(--x),-120px) scale(.6) rotate(50deg)}}'+
       '#tn-rarr .pg{position:absolute;right:2%;bottom:2%;width:27%;height:27%;border-radius:50%;background:#f0a93a;color:#1b1c1f;border:3px solid #fff;box-sizing:border-box;display:flex;align-items:center;justify-content:center}#tn-rarr .pg svg{width:66%;height:66%}'+
-      '#tn-rarr .bub{position:relative;opacity:0;background:rgb(var(--tn-panel-rgb,30 32 36)/.97);color:var(--tn-text,#f3f1ec);padding:14px 22px;border-radius:18px;font:700 22px system-ui,sans-serif;max-width:100%;box-sizing:border-box;text-align:center;display:flex;align-items:center;gap:12px;box-shadow:0 6px 24px rgba(0,0,0,.4);animation:tnBub 9s ease forwards}'+
+      '#tn-rarr .bub{position:relative;z-index:1;background:rgb(var(--tn-panel-rgb,30 32 36)/.97);color:var(--tn-text,#f3f1ec);padding:14px 22px;border-radius:18px;font:700 22px system-ui,sans-serif;max-width:100%;box-sizing:border-box;text-align:center;display:flex;align-items:center;gap:12px;box-shadow:0 6px 24px rgba(0,0,0,.4);animation:tnBub .35s cubic-bezier(.22,1.25,.36,1) .15s both}'+
       '#tn-rarr .bub:after{content:"";position:absolute;left:50%;bottom:-7px;margin-left:-7px;border:7px solid transparent;border-top-color:rgb(var(--tn-panel-rgb,30 32 36)/.97);border-bottom:0}'+
-      '@keyframes tnBub{0%,12%{opacity:0;transform:scale(.6)}16%{opacity:1;transform:scale(1.05)}18%,85%{opacity:1;transform:none}90%,100%{opacity:0;transform:scale(.8)}}'+
+      '@keyframes tnBub{from{opacity:0;transform:translateY(12px) scale(.85)}to{opacity:1;transform:none}}#tn-rarr.out{pointer-events:none;opacity:0;transform:translateY(26px);transition:opacity .28s ease-in,transform .28s ease-in}#tn-rarr.out>*{pointer-events:none}'+
       '#tn-rarr .bt{position:relative;width:42px;height:20px;border:2px solid currentColor;border-radius:4px;flex-shrink:0}#tn-rarr .bt:after{content:"";position:absolute;right:-6px;top:4px;width:3px;height:6px;border-radius:0 2px 2px 0;background:currentColor}'+
       '#tn-rarr .bt i{position:absolute;left:2px;top:2px;bottom:2px;width:4px;border-radius:1px;background:#5dcaa5;animation:tnFill 3.4s ease-in-out 1.4s forwards}@keyframes tnFill{to{width:26px}}'+
-      '#tn-rarr .cf{position:absolute;left:50%;bottom:90px;pointer-events:none}#tn-rarr .cf i{position:absolute;width:9px;height:9px;border-radius:2px;opacity:0;animation:tnConf 1.6s ease-out 1.1s forwards}'+
-      '@keyframes tnConf{0%{opacity:1;transform:translate(0,0) rotate(0)}100%{opacity:0;transform:translate(var(--x),var(--y)) rotate(260deg)}}'+
-      '@media (prefers-reduced-motion:reduce){#tn-rarr :is(.rc,.av,.gl,.bub,.cf i){animation:none}#tn-rarr .bub{opacity:1}}';
+      '@media (prefers-reduced-motion:reduce){#tn-rarr :is(.rc,.av,.gl,.bub,.bt i){animation:none}#tn-rarr .sk{display:none}#tn-rarr.out{transition:none}}';
     document.head.appendChild(st);}
   const old=document.getElementById('tn-rarr');if(old) old.remove();
   const el=document.createElement('div');el.id='tn-rarr';el.className='notr';
-  const conf=charging?'':'<div class="cf">'+[['#E8913A',-170,-90],['#5dcaa5',160,-110],['#f0c24a',-120,-170],['#e24b4a',130,-60],['#85b7eb',-190,-20],['#22d3ee',190,-150]].map(c=>'<i style="background:'+c[0]+';--x:'+c[1]+'px;--y:'+c[2]+'px"></i>').join('')+'</div>';
-  el.innerHTML=conf+'<div class="bub">'+(charging?'<span class="bt"><i></i></span>':'')+'<span>'+TN.esc(text)+'</span></div>'+
-    '<div class="rc"><div class="av"><i class="gl"></i>'+TN.roccoSVG(200)+(charging?'<span class="pg">'+(TN.CHG_SVG||'')+'</span>':'')+'</div></div>';
-  el.onclick=()=>el.remove();
+  /* (size, left %, top %, sideways drift, delay, colour) */
+  const spk=[[30,-24,52,-26,.25,'#ffc93c'],[22,-6,20,-40,.55,'#22d3ee'],[20,-34,78,-14,.7,'#ffdf80'],[24,96,18,40,.4,'#ffc93c'],[28,112,56,24,.3,'#22d3ee']].map(c=>'<i class="sk" style="width:'+c[0]+'px;height:'+c[0]+'px;left:'+c[1]+'%;top:'+c[2]+'%;--x:'+c[3]+'px;animation-delay:'+c[4]+'s;background:'+c[5]+'"></i>').join('');
+  el.innerHTML='<div class="bub">'+(charging?'<span class="bt"><i></i></span>':'')+'<span>'+TN.esc(text)+'</span></div>'+
+    '<div class="rc"><i class="gl"></i><div class="av">'+TN.roccoSVG(200)+(charging?'<span class="pg">'+(TN.CHG_SVG||'')+'</span>':'')+'</div>'+spk+'</div>';
+  el.onclick=()=>this.roccoArriveHide();
   document.body.appendChild(el);
-  clearTimeout(this.rarrT);this.rarrT=setTimeout(()=>{try{el.remove();}catch(e){}},9400);
+  clearTimeout(this.rarrT);this.rarrT=setTimeout(()=>this.roccoArriveHide(),8800);
+};
+/* the card leaves (after 9 s, a tap on it, or End): a short fade, then it is gone */
+TN.Nav.prototype.roccoArriveHide=function(){
+  clearTimeout(this.rarrT);const el=document.getElementById('tn-rarr');if(!el||el.classList.contains('out')) return;
+  el.classList.add('out');setTimeout(()=>el.remove(),300);
 };
