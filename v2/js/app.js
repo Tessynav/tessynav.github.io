@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=163;
+TN.APPBUILD=164;
 TN.stageUpdate=async function(running){
   /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
      the new version and swaps it for the old one in one go. 
@@ -1249,10 +1249,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
            turns around it (the camera is locked to the car's smooth on-screen direction, with only a very light
            smoothing against tiny jitters) */
         if(camHd===null) camHd=car.hd;
-        /* (Nov 23) Settings -> Map and view -> Smooth map turning: the map follows the car's turn gently (about a
-           second behind) instead of turning with it */
-        const rate=TN.settings&&TN.settings.smoothTurn?2.2:12;
-        camHd=(camHd+TN.angDiff2(car.hd,camHd)*Math.min(1,dt*rate)+360)%360;
+        /* (v246 Dec 27) smooth turning, always on: the map glides just behind the car's nose (TN.TURN_CAM, track.js), the same at any
+           frame rate. Only Admin Mode has the switch (off: the map turns almost with the car, 12) */
+        camHd=(camHd+TN.angDiff2(car.hd,camHd)*TN.ease(TN.settings&&TN.settings.smoothTurn2===false?12:TN.TURN_CAM,dt)+360)%360;
         /* Codriver-style view: higher and further back (camera about 40 m up), so the car is always well above
            any bridge deck and the road ahead is visible. A little more zoomed out at speed. */
         /* Codriver-style zoom: close to the car when stopped, zooming out smoothly as speed builds up (fully out

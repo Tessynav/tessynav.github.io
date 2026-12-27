@@ -777,10 +777,22 @@ TN.noseHd=function(cur,car,T,now,dt){
   let want=car.hd;
   if(g!=null){const line=(car.ak||0)>0.5,a=TN.angDiff(car.hd,g),lo=line?45:25,hi=line?75:45,k=a<=lo?1:a>=hi?0:(hi-a)/(hi-lo);want=(g+TN.angDiff2(car.hd,g)*k+360)%360;}
   if(cur==null||want==null) return want==null?cur||0:want;
+  /* (v61 Dec 27) on the route: 70% the line's direction just ahead (nav.lookHd), 30% the real driving direction, so the car leads into corners and roundabouts.
+     Less and less when you drive 45 to 75 degrees away from the line (a missed turn): then only the real direction counts */
+  {const NV=TN.nav,t=NV&&NV.active&&v>0.4&&!(L&&L.rev)&&NV.lookHd?NV.lookHd(now,v):null;
+   if(t){const r0=L&&L.hd!=null&&v>0.7?L.hd:g,h=r0!=null?TN.angDiff2(t.ahead,r0):0,x=r0!=null?TN.angDiff2(g,r0):0,   /* (the reading, carried on in time but never past the line's direction ahead) */
+       gr=r0!=null?r0+(x*h>0?Math.sign(x)*Math.min(Math.abs(x),Math.abs(h)):0):null,e=gr!=null?TN.angDiff2(gr,car.hd):0,live=(car.hd+Math.sign(e)*Math.max(0,Math.abs(e)-4)+360)%360,   /* (GPS wobble under 4 degrees doesn't shake the nose) */
+       a=TN.angDiff(t.at,g!=null?g:car.hd),k=a<=45?1:a>=75?0:(75-a)/30,
+       most=6*TN.LOOK_AHEAD/(2*Math.max(9,v*v))*180/Math.PI,   /* (no further ahead than a car can turn at this speed, 6 m/s2 to the side: at 40 km/h you are going straight on) */
+       lead=Math.max(-most,Math.min(most,TN.angDiff2(t.ahead,live)));
+     if(k>0) want=(want+TN.angDiff2((live+lead*0.7+360)%360,want)*k+360)%360;}}
   const d=TN.angDiff2(want,cur);
   if(v<=0.4) return Math.abs(d)>50?(g==null?want:cur):(cur+d*Math.min(1,dt*1.5)+360)%360;
-  const m=220*dt;return (cur+Math.max(-m,Math.min(m,d*Math.min(1,dt*8)))+360)%360;
+  const m=220*dt;return (cur+Math.max(-m,Math.min(m,d*TN.ease(TN.TURN_CAR,dt)))+360)%360;
 };
+/* (v61 Dec 27) turning is eased by real time, not per picture: the same at 20, 30 or 60 pictures a second. The car first (9), the map just behind it (5.2) */
+TN.TURN_CAR=9.0;TN.TURN_CAM=5.2;
+TN.ease=function(lambda,dt){return 1-Math.exp(-lambda*Math.min(dt,0.05));};
 /* the last direction driven is kept with its place: opened again where it was parked, the car faces the way it was left */
 TN.keepHd=function(x,z,hd,now){if(now-(TN._khT||0)<2000) return;TN._khT=now;try{const l=TN.fromLocal(x,z);localStorage.setItem('tn2_lasthd',JSON.stringify([+l[0].toFixed(6),+l[1].toFixed(6),Math.round(hd)]));}catch(e){}};
 TN.keptHd=function(x,z){try{const s=JSON.parse(localStorage.getItem('tn2_lasthd')||'null');if(!s) return null;const p=TN.toLocal(s[0],s[1]);return Math.hypot(p[0]-x,p[1]-z)<25?s[2]:null;}catch(e){return null;}};

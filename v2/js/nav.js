@@ -2393,6 +2393,20 @@ TN.Nav.prototype.place=function(base,L,now,dt){
    oh=this.hdS;}
   return Object.assign({},base,{x:ox,z:oz,hd:oh,y:y,onRoute:true,ax:ax,az:az});
 };
+/* (v192 Dec 27) the route's direction for the car's nose (TN.noseHd, track.js). at: the line's direction where the car is; ahead: from the car to the point
+   10 m further along the line, so the nose starts turning as the curve starts instead of after the next GPS reading. (Not the line's direction at that
+   far point itself: tried, it turned the car about 1.2 s too early, up to 51 degrees across the street before the corner.)
+   Slower than 16 km/h it looks less far (3 m at a crawl), so a car stopped at the line before a corner stands straight. null: not on the route */
+TN.LOOK_AHEAD=10;
+TN.Nav.prototype.lookHd=function(now,v){const R=this.route;
+  if(!R||!R.pts||R.pts.length<2||this.ps==null||now-(this.tzT||0)>500) return null;
+  let j=this.lkJ|0;if(j>R.pts.length-2||R.cum[j]>this.ps) j=0;while(j<R.pts.length-2&&R.cum[j+1]<this.ps) j++;this.lkJ=j;
+  const at=s=>{s=Math.max(0,Math.min(R.L,s));let k=j;while(k>0&&R.cum[k]>s) k--;while(k<R.pts.length-2&&R.cum[k+1]<s) k++;
+    const a=R.pts[k],b=R.pts[k+1],u=(s-R.cum[k])/((R.cum[k+1]-R.cum[k])||1);return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u];};
+  const dir=(a,b)=>{const p=at(a),q=at(b);return (Math.atan2(q[0]-p[0],-(q[1]-p[1]))*180/Math.PI+360)%360;};
+  if(this.ps>R.L-3) return null;
+  return {at:dir(this.ps-3,this.ps+3),ahead:dir(this.ps-1,this.ps+Math.max(3,Math.min(TN.LOOK_AHEAD,v*2.2)))};
+};
 /* (Dec 24, Tesla drive log: in a 90-degree left turn the car lost its road for about 5 s, "glue skipped (lat 11.6 m)" then no road)
    The turn zone: a turn (not straight on, not the start or the end) within 65 m ahead, or one passed less than 5 s ago. In it the route keeps
    the car up to 18 m to the side (instead of 11.5), and the road matching (track.js) prefers the route's own road pieces, looks 18 m wide and

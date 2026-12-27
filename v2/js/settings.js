@@ -8,7 +8,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.ACCOUNT_URL=new URL('../account.html',location.href).href;   /* (the MapKoon website's Account page; mapkoon.com once the domain is set up) */
-TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',roccoVoice:'orion',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn:false,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,snow:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
+TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',roccoVoice:'orion',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn2:true,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,snow:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
   carModel:'auto',carColor:'',units:'km',alertStyle:'voice'};
 /* (Dec 23) switches that left the menu: always at these values (an old saved choice is dropped, so nobody stays stuck on it) */
 TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'always',nightLook:'soft'};
@@ -16,7 +16,8 @@ TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:
 TN.isAdmin=function(){try{return localStorage.getItem('mk_admin')==='1';}catch(e){return false;}};
 TN.setAdmin=function(on){try{if(on) localStorage.setItem('mk_admin','1');else localStorage.removeItem('mk_admin');}catch(e){}
   document.documentElement.classList.toggle('mk-admin',!!on);
-  if(!on){try{if(TN.recorder&&TN.recorder.rec){const b=document.getElementById('rec');if(b&&b.onclick) b.onclick(null,true);}}catch(e){}   /* (a recording in progress is stopped) */
+  if(!on){if(TN.settings) TN.settings.smoothTurn2=true;   /* (Dec 27: smooth turning is always on, its switch is for Admin Mode) */
+    try{if(TN.recorder&&TN.recorder.rec){const b=document.getElementById('rec');if(b&&b.onclick) b.onclick(null,true);}}catch(e){}   /* (a recording in progress is stopped) */
     try{if(TN.fb){TN.fb.clip.length=0;TN.fb.auto=[];TN.fb.gps=[];}}catch(e){}}};
 /* (Dec 25) the admin PIN: turning Admin Mode on (5 taps or ?admin=1) needs it; turning it off doesn't. Only its SHA-256 is here.
    5 wrong PINs in a row: 30 s wait. (A curtain for the public beta, like the app lock: the page itself is public.) */
@@ -54,10 +55,10 @@ TN.adminPin=function(ok){if(document.getElementById('mk-apin')) return;
 if(globalThis.TN_ADMIN_ASK) addEventListener('load',()=>setTimeout(()=>TN.adminPin(()=>{TN.setAdmin(true);TN.adminToast('Admin mode enabled');
   setTimeout(()=>location.replace(TN_HERE()),700);}),600));
 TN.loadSettings=function(){let s={};try{s=JSON.parse(localStorage.getItem('tn2_settings')||'{}')||{};}catch(e){}
-  let ch=false;for(const k of Object.keys(TN.SETFIXED).concat(['glueRoute','glueAll'])) if(k in s){delete s[k];ch=true;}
+  let ch=false;for(const k of Object.keys(TN.SETFIXED).concat(['glueRoute','glueAll','smoothTurn'])) if(k in s){delete s[k];ch=true;}
   if(ch){try{localStorage.setItem('tn2_settings',JSON.stringify(s));}catch(e){}}
   if(s.holiday==null&&s.xmas===true) s.holiday='on';   /* (Dec 23: Christmas mode switched on before = Holiday vibe On) */
-  const r=Object.assign({},TN.SETDEF,s,TN.SETFIXED);r.xmas=TN.holidayOn(r);r.dev=TN.isAdmin();return r;};   /* (Developer mode is Admin Mode now) */
+  const r=Object.assign({},TN.SETDEF,s,TN.SETFIXED);r.xmas=TN.holidayOn(r);r.dev=TN.isAdmin();if(!r.dev) r.smoothTurn2=true;return r;};   /* (Developer mode is Admin Mode now) */
 /* (Dec 23) the Holiday vibe: Auto (Dec 15 to Jan 3), On or Off. It drives Christmas mode (ornaments, house lights, the Santa hat on the car)
    and Rocco's Santa hat; settings.xmas is worked out from it, never saved */
 TN.holidayOn=function(s){s=s||TN.settings||{};const h=s.holiday||'auto';if(h==='on') return true;if(h==='off') return false;
@@ -222,7 +223,7 @@ TN.Settings.prototype.build=function(){
        '<div class="h">MAP</div>'+tog('traffic','Live traffic','Traffic colours when browsing the map')+tog('chargers','Superchargers','Tap one for its stalls and to go there')+
        tog('fastdc','Other fast chargers','FLO, Circuit électrique, Electrify Canada… (adapter needed)')+
        seg('chgKw','EV charger filter','On the map and for the charging stop on long trips',[['all','All fast'],['150','150 kW+ only']])+
-       tog('smoothTurn','Smooth map turning','In turns the map turns gently after the car (off: it turns with the car, like Tesla)')+tog('zoombtns','Zoom buttons','Pinching the map works too')},
+       tog('zoombtns','Zoom buttons','Pinching the map works too')},
     {id:'look',t:'3D World & Seasons',
      html:()=>'<div class="h">THE CITY</div>'+tog('buildings','Detailed buildings')+tog('trees','Trees')+tog('rem','REM trains & labels')+tog('fuel','Gas stations','Simple 3D canopies, as landmarks')+
        tog('chg3d','3D charging posts','Charging posts and a sign beside the charger pins')+tog('buses','Bus stops & next buses','STM stops near you, with the next buses in minutes (STM data, unofficial)')+tog('water','Animated water')+
@@ -238,7 +239,8 @@ TN.Settings.prototype.build=function(){
          '<div id="tn-pin" style="flex:1 1 100%;display:flex;gap:8px;align-items:center"><input type="password" inputmode="numeric" maxlength="4" placeholder="New PIN" autocomplete="off" style="flex:1;min-width:0;padding:9px 12px;border-radius:10px;border:1px solid var(--tn-line);background:rgba(255,255,255,.06);color:inherit;font:600 16px system-ui,sans-serif;letter-spacing:6px"><button class="mg sv" style="flex:none;border:1px solid var(--tn-off);background:transparent;color:var(--tn-text);border-radius:10px;padding:9px 14px;font:600 14px system-ui,sans-serif;cursor:pointer">Save PIN</button><button class="lk" style="flex:none;border:0;border-radius:10px;padding:9px 14px;font:600 14px system-ui,sans-serif;background:var(--tn-accent);color:var(--tn-on-accent);cursor:pointer">Lock App</button></div><div class="sub ms" style="flex:1 1 100%;min-height:16px"></div></div>'+
        '<div class="h">APP</div>'+tog('intro','Opening animation')+'<div class="r"><div>Check for updates<div class="sub">Version and what\u2019s new</div></div><div class="lnk" id="tn-setver">Check \u203a</div></div>'+legal+
        '<div id="tn-build" class="notr" style="margin:10px 0 4px;font-size:12px;opacity:.5;user-select:none;-webkit-user-select:none;cursor:default">MapKoon v2 \u00b7 build '+TN.APPBUILD+(S.dev?' \u00b7 admin':'')+'</div>'+
-       (S.dev?'<div class="h">DEVELOPER & TESTING</div>'+tog('record','Record and Trips buttons','For test drives (hidden while navigating)')+TN.envHtml():'')}];   /* (Dec 25: the developer tools and the Environment preview only in Admin Mode) */
+       (S.dev?'<div class="h">DEVELOPER & TESTING</div>'+tog('record','Record and Trips buttons','For test drives (hidden while navigating)')+
+         tog('smoothTurn2','Smooth map turning','In turns the map turns gently after the car (off: it turns with the car, like Tesla)')+TN.envHtml():'')}];   /* (Dec 25: the developer tools and the Environment preview only in Admin Mode) */
   /* (Nov 22, option B: two panes like the car's own settings: the sections on the left, their switches on the right;
      opens on the last section used. Your account card, the update notice and the links sit in Account) */
   const acctHtml=()=>{let t=null,sp=false;try{t=JSON.parse(localStorage.getItem('tn2_tesla')||'null');sp=!!localStorage.getItem('tn_sp_tok');}catch(e){}
