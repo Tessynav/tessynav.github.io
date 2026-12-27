@@ -37,6 +37,9 @@ TN.Nav.prototype.build=function(){
    '#tn-res{right:82px;top:76px;width:min(40vw,520px);padding:6px;display:none;max-height:56vh;overflow:auto;z-index:9}#tn-search{z-index:9}'+   /* (above the Record / Trips buttons) */
    '#tn-res .r{display:flex;align-items:center;gap:12px;padding:14px 12px;border-radius:12px;cursor:pointer;font-size:17px}'+
    '#tn-res .r:active,#tn-res .r:hover{background:var(--tn-line)}#tn-res .r small{display:block;color:var(--tn-sub);font-size:13px;margin-top:2px}'+
+   '#tn-res .r .pl{min-width:0;flex:1}#tn-res .r .pl b{display:block;font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#tn-res .r .pl small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'+
+   '#tn-res .tg{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:5px;font-size:12.5px;line-height:1}#tn-res .tg i{font-style:normal;font-weight:600;padding:4px 9px;border-radius:999px;color:#fff}#tn-res .tg .op{color:#22a55b;font-weight:700}#tn-res .tg .cl{color:#e5534b;font-weight:700}'+
+   '#tn-res .bdg{width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;color:#fff}#tn-res .gm{padding:8px 12px 6px;text-align:right;font:500 13px Roboto,system-ui,sans-serif;color:var(--tn-sub)}'+
    '#tn-res .d{margin-left:auto;color:var(--tn-sub);font-size:14px;white-space:nowrap}#tn-res .msg{padding:12px;color:var(--tn-sub)}'+
    '#tn-res .hd{font-size:12px;letter-spacing:.06em;color:#7d8da3;padding:10px 12px 2px}#tn-res .del{display:flex;padding:8px;margin:-8px -4px -8px 4px;border-radius:8px}#tn-res .del:active{background:rgba(255,255,255,.1)}'+
    '#tn-ov .save{background:var(--tn-btn);color:var(--tn-joke);display:inline-flex;align-items:center;gap:6px}'+
@@ -119,18 +122,19 @@ TN.Nav.prototype.build=function(){
   inp.addEventListener('focus',()=>{
     if(Date.now()-this.t0<6000&&Date.now()-(this.boxTap||0)>1500&&!this.setting){try{inp.blur();}catch(e){}return;}
     if(!inp.value) this.showRecent();});
-  inp.addEventListener('input',()=>{x.style.display=inp.value?'flex':'none';clearTimeout(tmr);
-    if(inp.value.trim().length<2){this.showRecent();return;}tmr=setTimeout(()=>this.search(inp.value.trim()),300);});
+  /* (v189: three letters and more ask Google, 350 ms after the last key; two letters the usual search. qn: an answer to older text is dropped) */
+  inp.addEventListener('input',()=>{x.style.display=inp.value?'flex':'none';clearTimeout(tmr);this.qn++;this.results=null;
+    const q=inp.value.trim();if(q.length<2){this.showRecent();return;}tmr=setTimeout(()=>q.length>=3?this.suggest(q):this.search(q),350);});
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&this.results&&this.results[0]) this.pick(this.results[0]);if(e.key==='Escape'){if(this.addingStop) this.cancelAddStop();else this.closeSearch();}});
-  x.onclick=()=>{inp.value='';x.style.display='none';this.showRecent();inp.focus();};
+  x.onclick=()=>{clearTimeout(tmr);this.qn++;inp.value='';x.style.display='none';this.showRecent();inp.focus();};
   this.endBtn.onclick=()=>this.end();
   this.bar.querySelector('.dst').onclick=ev=>{ev.stopPropagation();this.openTrip();};
-  document.addEventListener('pointerdown',e=>{if(!this.box.contains(e.target)&&!this.res.contains(e.target)){this.res.style.display='none';
+  document.addEventListener('pointerdown',e=>{if(!this.box.contains(e.target)&&!this.res.contains(e.target)){this.res.style.display='none';clearTimeout(tmr);this.qn++;
     /* (tapping outside while adding a stop: back to the route, nothing added) */
     if(this.addingStop&&!(this.stopBtn&&this.stopBtn.contains(e.target))&&!(this.ov&&this.ov.contains(e.target))) this.cancelAddStop();
     if(this.setting){this.setting=null;this.input.placeholder='Search a place or address';}}},true);
 };
-TN.Nav.prototype.closeSearch=function(){this.res.style.display='none';this.input.blur();this.syncX();if(!this.addingStop) this.input.placeholder='Search a place or address';};
+TN.Nav.prototype.closeSearch=function(){this.qn++;this.res.style.display='none';this.input.blur();this.syncX();if(!this.addingStop) this.input.placeholder='Search a place or address';};
 TN.Nav.prototype.syncX=function(){const x=this.box&&this.box.querySelector('.x');if(x) x.style.display=this.input.value?'flex':'none';};
 TN.Nav.prototype.here=function(){const c=this.api.getCar();if(c&&c.x!=null) return TN.fromLocal(c.x,c.z);const m=this.api.map.getCenter();return [m.lng,m.lat];};
 const fmtDist=m=>TN.fmtDist(m);   /* (Dec 23: km or miles, from Settings; settings.js) */
@@ -145,8 +149,10 @@ TN.Nav.prototype.list=function(items,msg){
   const h=this.here(),asStop=!!(this.route&&this.dest&&!this.addingStop&&!this.setting);   /* (Dec 23: a route is on: "+ Stop" on each result) */
   if(asStop) this.chgCss();
   R.innerHTML=items.map((it,i)=>{const d=it.lng!=null?TN.distLL(h,[it.lng,it.lat]):(it.dist||0);
-    return '<div class="r" data-i="'+i+'"><span>'+(it.recent?TN.ICON('recent',22,'#9fb3c8'):TN.ICON('pin',24))+'</span><div>'+TN.esc(it.name)+'<small>'+TN.esc(it.sub||'')+'</small></div><span class="d">'+fmtDist(d)+'</span>'+(asStop?'<button class="as" data-s="'+i+'">'+(TN.LANG==='fr'?'+ Arr\u00eat':'+ Stop')+'</button>':'')+'</div>';}).join('');
+    const k=TN.placeKind(it.types||it.cat),st=this.openChip(it);
+    return '<div class="r" data-i="'+i+'"><span>'+(it.recent||it.hist?TN.ICON('recent',22,'#9fb3c8'):k?TN.placeBadge(k):TN.ICON('pin',24))+'</span><div class="pl"><b>'+TN.esc(it.name)+'</b><small>'+TN.esc(it.sub||'')+'</small>'+(k||st?'<div class="tg notr">'+(k?'<i style="background:'+k.c+'">'+(TN.LANG==='fr'?k.fr:k.en)+'</i>':'')+st+'</div>':'')+'</div><span class="d">'+(it.lng!=null||it.dist!=null?fmtDist(d):'')+'</span>'+(asStop?'<button class="as" data-s="'+i+'">'+(TN.LANG==='fr'?'+ Arr\u00eat':'+ Stop')+'</button>':'')+'</div>';}).join('');
   if(allRow) R.innerHTML=allRow+R.innerHTML;
+  if(items.some(it=>it.gid&&!it.hist)) R.insertAdjacentHTML('beforeend','<div class="gm notr" translate="no">Google Maps</div>');   /* (Google asks for its name under its results) */
   if(this.addingStop){R.innerHTML='<div class="r cancelstop" style="color:var(--tn-danger)">'+TN.ICON('x',22,'#ff8a80')+'<div>Cancel adding a stop<small>Back to your route</small></div></div>'+R.innerHTML;
     R.querySelector('.cancelstop').onclick=ev=>{ev.stopPropagation();this.cancelAddStop();};}
   R.querySelectorAll('.r[data-i]').forEach(r=>r.onclick=()=>this.pick(items[+r.dataset.i]));
@@ -178,7 +184,7 @@ TN.esc=t=>String(t==null?'':t).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':
 TN.distLL=(a,b)=>{const R=6371000,p=Math.PI/180,dLa=(b[1]-a[1])*p,dLo=(b[0]-a[0])*p,s=Math.sin(dLa/2)**2+Math.cos(a[1]*p)*Math.cos(b[1]*p)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(s));};
 TN.Nav.prototype.showRecent=function(){this.showStart();};
 TN.Nav.prototype.savePlaces=function(){try{localStorage.setItem('tn2_places',JSON.stringify(this.places));}catch(e){}};
-TN.Nav.prototype.slim=it=>({name:it.name,sub:it.sub||'',lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,ub:it.ub});
+TN.Nav.prototype.slim=it=>({name:it.name,sub:it.sub||'',lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,ub:it.ub,gid:it.gid,gt:it.gt});
 /* the list before typing: Home and Work (with the time to get there now), Favorites, Recent */
 TN.Nav.prototype.showStart=function(){
   const R=this.res,P=this.places,h=this.here(),items=[];let html='';
@@ -255,20 +261,21 @@ TN.Nav.prototype.localMatches=function(q){
   return out.slice(0,3);
 };
 TN.Nav.prototype.search=async function(q){
-  const h=this.here(),my=++this.qn;this.qn=my;
-  if(TN.MBX){try{
+  const h=this.here(),my=++this.qn,off=navigator.onLine===false;
+  if(TN.MBX&&!off){try{
     if(!this.sess) this.sess=Math.random().toString(36).slice(2)+Date.now().toString(36);
     const u='https://api.mapbox.com/search/searchbox/v1/suggest?q='+encodeURIComponent(q)+'&language='+(TN.LANG||'en')+'&country=ca,us&limit=8&proximity='+h[0].toFixed(5)+','+h[1].toFixed(5)+
       '&origin='+h[0].toFixed(5)+','+h[1].toFixed(5)+'&session_token='+this.sess+'&access_token='+TN.MBX;
     const r=await fetch(u);if(!r.ok) throw 0;const j=await r.json();if(my!==this.qn) return;
-    const items=(j.suggestions||[]).filter(sg=>sg.feature_type!=='category'&&sg.mapbox_id).map(sg=>({name:sg.name,sub:sg.full_address||sg.place_formatted||'',mbid:sg.mapbox_id,dist:sg.distance}));
+    const items=(j.suggestions||[]).filter(sg=>sg.feature_type!=='category'&&sg.mapbox_id).map(sg=>({name:sg.name,sub:sg.full_address||sg.place_formatted||'',mbid:sg.mapbox_id,dist:sg.distance,cat:sg.feature_type==='poi'?(sg.poi_category_ids||[]).join(' '):''}));
     /* (Mapbox's own order is kept: it's already the best matches first, weighted by how near they are. Re-sorting by
        distance alone pushed the place you were typing below closer, half-matching ones, so the full address had to be
        typed. Your recent places that match what you typed come first, like in the Tesla and Google.) */
     const mine=this.localMatches(q).filter(m=>!items.some(it=>it.name===m.name));
     if(items.length||mine.length){this.list(mine.concat(items).slice(0,9));return;}
   }catch(e){}}
-  try{
+  if(my!==this.qn) return;
+  try{if(off) throw 0;
     const u='https://photon.komoot.io/api/?q='+encodeURIComponent(q)+'&lat='+h[1].toFixed(4)+'&lon='+h[0].toFixed(4)+'&limit=7&lang=en';
     const r=await fetch(u);if(!r.ok) throw 0;const j=await r.json();if(my!==this.qn) return;
     const items=(j.features||[]).map(f=>{const p=f.properties||{},c=f.geometry.coordinates;
@@ -277,12 +284,116 @@ TN.Nav.prototype.search=async function(q){
       return {name:name,sub:sub,lng:c[0],lat:c[1]};});
     items.sort((a,b)=>TN.distLL(h,[a.lng,a.lat])-TN.distLL(h,[b.lng,b.lat]));
     this.list(items);
-  }catch(e){if(my===this.qn) this.list([],'Search is not available right now');}
+  }catch(e){if(my!==this.qn) return;
+    /* (v189) no connection: the Quebec places file already on the device (Overture), the nearest first, and your own places */
+    let L=[];try{const C=TN.Copilot;if(C&&C.qcNear) L=C.qcNear(q,h,C.NEAR_M).sort((a,b)=>a.d-b.d).slice(0,8).map(r=>({name:r.name,sub:'',cat:r.sub.replace(/ /g,'_'),lng:r.lng,lat:r.lat}));}catch(e2){}
+    L=this.localMatches(q).concat(L).slice(0,9);if(L.length) this.list(L);else this.list([],'Search is not available right now');}
 };
 TN.Nav.prototype.qn=0;
+/* ---------- (v189 Dec 26) Google Places while you type ----------
+   Three letters or more in the search box, 350 ms after the last key: Google's suggestions around the car (25 km), only names, addresses, kinds and
+   distances. Where a place is and its opening hours are asked for when it is tapped, and only then; the two share a session, so they count as one search.
+   Anything wrong (offline, slow, refused, the day's quota used up): the usual search (Mapbox, Photon, then the places on the device) answers instead, and
+   Google rests: an hour after a refusal or the quota, half a minute after a network failure. Spoken places keep the usual search.
+   The key only works from the app's own address (it is refused on localhost). Google's hours are kept only until the app is closed. */
+TN.GPLACES={key:'AIzaSyAO3QjLaAaxVRJjWXwMPpN6NHOwRGABUqY',url:'https://places.googleapis.com/v1/places',ms:3500,radius:25000,off:0};
+TN.gFetch=async function(path,mask,body,ctl){
+  const G=TN.GPLACES,tm=setTimeout(()=>ctl.abort(),G.ms);
+  try{const r=await fetch(G.url+path,{method:body?'POST':'GET',signal:ctl.signal,headers:Object.assign({'X-Goog-Api-Key':G.key,'X-Goog-FieldMask':mask},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});
+    if(!r.ok){if(r.status===429||r.status===403||r.status===401) G.off=Date.now()+3600000;throw new Error('google '+r.status);}
+    return await r.json();}
+  catch(e){if(!ctl.newer&&!/^google 4/.test(e&&e.message)) G.off=Math.max(G.off,Date.now()+30000);throw e;}
+  finally{clearTimeout(tm);}
+};
+TN.Nav.prototype.suggest=async function(q){
+  const G=TN.GPLACES,h=this.here(),my=++this.qn;if(this.gCtl){this.gCtl.newer=true;this.gCtl.abort();}
+  if(!G.key||navigator.onLine===false||Date.now()<G.off) return this.search(q);
+  const C=this.gCache||(this.gCache=new Map()),k=q.toLowerCase()+'@'+h[0].toFixed(2)+','+h[1].toFixed(2)+(TN.LANG||'');let items=C.get(k);
+  if(!items){const ctl=this.gCtl=new AbortController();
+    if(!this.gSess) this.gSess=typeof crypto!=='undefined'&&crypto.randomUUID?crypto.randomUUID():Math.random().toString(36).slice(2)+Date.now().toString(36);
+    try{const at={latitude:+h[1].toFixed(5),longitude:+h[0].toFixed(5)};
+      const j=await TN.gFetch(':autocomplete','suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.types,suggestions.placePrediction.distanceMeters',
+        {input:q,origin:at,locationBias:{circle:{center:at,radius:G.radius}},includedRegionCodes:['ca','us'],languageCode:TN.LANG==='fr'?'fr':'en',sessionToken:this.gSess},ctl);
+      items=(j.suggestions||[]).map(s=>s.placePrediction).filter(p=>p&&p.placeId&&p.structuredFormat&&p.structuredFormat.mainText).map(p=>({name:p.structuredFormat.mainText.text,sub:((p.structuredFormat.secondaryText||{}).text||'').replace(/, Canada$/,''),
+        gid:p.placeId,types:p.types||[],dist:p.distanceMeters}));
+    }catch(e){if(my!==this.qn) return;this.note('google search',{err:String(e&&e.message||e).slice(0,60)});return this.search(q);}
+    if(my!==this.qn) return;
+    if(!items.length) return this.search(q);
+    /* (Google's order is kept, but of several places with one name, a chain's branches, the nearest comes first) */
+    {const g=new Map(),ql=q.toLowerCase();items.forEach((it,i)=>{const l=it.name.toLowerCase(),n=l.startsWith(ql)?ql:l;if(it.dist!=null) g.set(n,(g.get(n)||[]).concat(i));});
+      for(const I of g.values()){const s=I.map(i=>items[i]).sort((a,b)=>a.dist-b.dist);I.forEach((i,k2)=>{items[i]=s[k2];});}}
+    if(C.size>40) C.clear();C.set(k,items);}
+  const mine=this.localMatches(q).filter(m=>!items.some(it=>it.gid===m.gid||it.name===m.name));
+  /* (Google leaves out branches close by, for better known ones further away: up to two from the places file on the device, within 8 km and clearly nearer) */
+  let near=[];try{const P=TN.Copilot,g0=items.filter(it=>it.dist!=null&&it.name.toLowerCase().startsWith(q.toLowerCase())).reduce((m,it)=>Math.min(m,it.dist),1e9);
+    if(P&&P.qcNear&&g0<1e9&&g0>800) near=P.qcNear(q,h,Math.min(8000,g0-500),true).sort((a,b)=>a.d-b.d).filter((r,i,A)=>!A.slice(0,i).some(o=>TN.distLL([o.lng,o.lat],[r.lng,r.lat])<150)&&!mine.some(m=>TN.distLL([m.lng,m.lat],[r.lng,r.lat])<150))
+      .slice(0,2).map(r=>({name:r.name,sub:'',cat:r.sub.replace(/ /g,'_'),lng:r.lng,lat:r.lat}));}catch(e){}
+  this.list(mine.concat(near,items.map(it=>Object.assign({},it))).slice(0,9));
+};
+/* the place tapped: where it is and its hours. Google not answering: the same name and address in the usual search, only if it is as far as Google said */
+TN.Nav.prototype.gDetails=async function(it){
+  const s=this.gSess;this.gSess=null;
+  if(Date.now()>=TN.GPLACES.off||it.lng==null) try{
+    const j=await TN.gFetch('/'+encodeURIComponent(it.gid)+'?languageCode='+(TN.LANG==='fr'?'fr':'en')+(s?'&sessionToken='+encodeURIComponent(s):''),'displayName,formattedAddress,location,currentOpeningHours',null,new AbortController());
+    if(j.location&&j.location.latitude!=null){it.lng=j.location.longitude;it.lat=j.location.latitude;it.gt=Date.now();
+      if(j.displayName&&j.displayName.text&&!it.hist) it.name=j.displayName.text;if(j.formattedAddress) it.sub=j.formattedAddress.replace(/, Canada$/,'');
+      const hr=TN.gHours(j.currentOpeningHours);if(hr) (this.gOpen=this.gOpen||new Map()).set(it.gid,hr);return true;}
+  }catch(e){this.note('google place',{err:String(e&&e.message||e).slice(0,60)});}
+  if(it.lng!=null) return true;   /* (a recent place: as it was) */
+  const h=this.here(),q=it.name+(it.sub?', '+it.sub:''),ok=c=>c&&(it.dist==null||Math.abs(TN.distLL(h,c)-it.dist)<Math.max(1500,it.dist*0.1)),far=c=>TN.distLL(h,c);
+  for(const u of [TN.MBX?'https://api.mapbox.com/search/searchbox/v1/forward?q='+encodeURIComponent(q)+'&limit=5&country=ca,us&proximity='+h[0].toFixed(5)+','+h[1].toFixed(5)+'&access_token='+TN.MBX:null,
+    'https://photon.komoot.io/api/?q='+encodeURIComponent(q)+'&lat='+h[1].toFixed(4)+'&lon='+h[0].toFixed(4)+'&limit=5']) if(u) try{
+      const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),5000),r=await fetch(u,{signal:ctl.signal});clearTimeout(tm);if(!r.ok) continue;
+      const L=((await r.json()).features||[]).map(f=>f.geometry&&f.geometry.coordinates).filter(ok).sort((a,b)=>Math.abs(far(a)-(it.dist||0))-Math.abs(far(b)-(it.dist||0)));
+      if(L[0]){it.lng=L[0][0];it.lat=L[0][1];return true;}}catch(e){}
+  return false;
+};
+/* Google's opening hours for the days ahead, as TN.bizOpenAt reads them ([day, "HHMM", day, "HHMM"], 0 = Monday) */
+TN.gHours=function(o){
+  const P=o&&o.periods;if(!P||!P.length) return null;const t=x=>String(x.hour||0).padStart(2,'0')+String(x.minute||0).padStart(2,'0'),d=x=>((x.day||0)+6)%7;
+  if(P.length===1&&(!P[0].close||(P[0].open.truncated&&P[0].close.truncated))) return [[0,'0000',0,'0000']];   /* (day and night, all week) */
+  const L=P.filter(p=>p.open&&p.close).map(p=>[d(p.open),t(p.open),d(p.close),t(p.close)]);return L.length?L:null;
+};
+/* "Open" / "Closed" in the list, for the places whose hours are known already (Google's suggestions come without them) */
+TN.Nav.prototype.openChip=function(it){
+  const h=(it.gid&&this.gOpen&&this.gOpen.get(it.gid))||(it.biz&&it.biz.hours),s=h?TN.bizOpenAt(h,Date.now()):null;if(!s) return '';const fr=TN.LANG==='fr';
+  return s.open?'<span class="op">'+(fr?'Ouvert':'Open')+'</span>':'<span class="cl">'+(fr?'Ferm\u00e9':'Closed')+'</span>';
+};
+/* the kind of a business, from Google's, Mapbox's or Overture's words for it: [words, English, French, colour, drawing]; the first that fits */
+TN.PLACE_KINDS=[
+  [/electric_vehicle_charging|ev_charging|charging_station/,'EV charging','Recharge','#16a34a','<path d="M13 3L6 13h5l-1 8 8-11h-5z" fill="#fff"/>'],
+  [/airport|airfield/,'Airport','A\u00e9roport','#2563eb','<path d="M12 3l2 7 7 4v2l-7-2-1 5 2 2v1l-3-1-3 1v-1l2-2-1-5-7 2v-2l7-4z" fill="#fff"/>'],
+  [/hospital|doctor|clinic|medical|dentist|dental/,'Health','Sant\u00e9','#dc2626','<path d="M12 5v14M5 12h14" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>'],
+  [/lodging|hotel|motel/,'Hotel','H\u00f4tel','#7c3aed','<path d="M4 6v13M4 15h16v4M20 15v-2a3 3 0 0 0-3-3h-6v5" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/>'],
+  [/gas_station|fueling_station|fuel/,'Gas station','Station-service','#ea580c','<path d="M5 20V5h8v15M4 20h10M7 9h4M13 11h3v6a1.5 1.5 0 0 0 3 0V9l-3-3" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'],
+  [/shopping_mall|department_store|warehouse_store|discount_store/,'Shopping','Magasinage','#db2777','<path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0" stroke="#fff" stroke-width="2" fill="none" stroke-linejoin="round"/>'],
+  [/supermarket|grocery/,'Grocery','\u00c9picerie','#16a34a','<path d="M3 5h3l2 10h9l2-7H7" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/><circle cx="9" cy="19" r="1.6" fill="#fff"/><circle cx="16" cy="19" r="1.6" fill="#fff"/>'],
+  [/coffee|\bcafe\b/,'Coffee','Caf\u00e9','#92602c','<path d="M5 9h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5zM16 10h2a2 2 0 0 1 0 5h-2M8 3v3M12 3v3" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/>'],
+  [/restaurant|meal_|\bfood_court|diner|sandwich|pizza/,'Restaurant','Restaurant','#d97706','<path d="M7 3v7M5 3v4a2 2 0 0 0 4 0V3M7 10v11M16 21V3c-2.5 1-3 5-3 9h3" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'],
+  [/pharmacy|drugstore/,'Pharmacy','Pharmacie','#0891b2','<path d="M12 5v14M5 12h14" stroke="#fff" stroke-width="3.4" stroke-linecap="round"/>'],
+  [/bakery/,'Bakery','Boulangerie','#b45309','<path d="M4 14a4 4 0 0 1 4-5h8a4 4 0 0 1 4 5v4H4zM9 9v4M14 9v4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'],
+  [/(?:^|_)(?:bar|pub)$|night_club/,'Bar','Bar','#9333ea','<path d="M5 4h14l-7 8zM12 12v8M8 20h8" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'],
+  [/\bbank|\batm\b/,'Bank','Banque','#475569','<path d="M3 9l9-5 9 5zM6 11v6M12 11v6M18 11v6M4 20h16" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'],
+  [/parking/,'Parking','Stationnement','#2563eb','<path d="M9 20V5h4a4.5 4.5 0 0 1 0 9H9" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'],
+  [/school|university|college/,'School','\u00c9cole','#0369a1','<path d="M2 9l10-5 10 5-10 5zM6 11v5c3 3 9 3 12 0v-5" stroke="#fff" stroke-width="2" fill="none" stroke-linejoin="round"/>'],
+  [/car_repair|car_wash|car_dealer|automotive|auto_/,'Auto','Auto','#475569','<path d="M4 16v-4l2-5h12l2 5v4zM7 16v2M17 16v2M5 12h14" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'],
+  [/transit|train_station|subway_station|bus_st/,'Transit','Transport','#0f766e','<path d="M6 4h12v12H6zM6 11h12M8 20l2-4M16 20l-2-4" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'],
+  [/(?:^|_)(?:park|garden)$|campground/,'Park','Parc','#15803d','<path d="M12 3l5 7h-3l4 6H6l4-6H7zM12 16v5" stroke="#fff" stroke-width="2" fill="none" stroke-linejoin="round"/>'],
+  [/gym|fitness|stadium|sport/,'Sports','Sport','#0891b2','<path d="M4 9v6M7 7v10M17 7v10M20 9v6M7 12h10" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>'],
+  [/convenience_store/,'Convenience store','D\u00e9panneur','#ca8a04','<path d="M4 9l2-5h12l2 5M5 9v11h14V9M10 20v-6h4v6" stroke="#fff" stroke-width="2" fill="none" stroke-linejoin="round"/>'],
+  [/store|\bshop|\bretail/,'Store','Magasin','#db2777','<path d="M5 8h14l-1 12H6zM9 8a3 3 0 0 1 6 0" stroke="#fff" stroke-width="2" fill="none" stroke-linejoin="round"/>'],
+  [/establishment|point_of_interest/,'Business','Commerce','#64748b','<path d="M5 21V4h9v17M14 10h5v11M8 8h3M8 12h3M8 16h3M3 21h18" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/>']];
+TN.placeKind=function(types){const t=(Array.isArray(types)?types:String(types||'').split(' ')).filter(Boolean).join(' ');if(!t) return null;
+  for(const k of TN.PLACE_KINDS) if(t.split(' ').some(w=>k[0].test(w))) return {en:k[1],fr:k[2],c:k[3],svg:k[4]};return null;};
+TN.placeBadge=k=>'<span class="bdg" style="background:'+k.c+'"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">'+k.svg+'</svg></span>';
 TN.Nav.prototype.pick=async function(it){
   if(TN.dropPin&&!this.setting) TN.dropPin.clear();   /* (Dec 22: a route to somewhere: the dropped pin and its card go) */
   this.closeSearch();this.input.value=it.name;
+  if(it.gid&&(it.lng==null||Date.now()-(it.gt||0)>30*86400000)){   /* (a Google place kept for more than 30 days is asked for again) */
+    const my=this.pickN=(this.pickN||0)+1,ok=await this.gDetails(it);if(my!==this.pickN) return;   /* (another place tapped meanwhile) */
+    if(!ok){this.ov.style.display='flex';this.ov.innerHTML='<div>Could not open that place</div><button class="cancel">Close</button>';this.ov.querySelector('.cancel').onclick=()=>{this.ov.style.display='none';};return;}
+    this.input.value=it.name;}
+  if(it.gid){const hr=this.gOpen&&this.gOpen.get(it.gid),k=TN.placeKind(it.types);if(hr) it.biz=Object.assign({},it.biz,{hours:hr,cat:(it.biz&&it.biz.cat)||(k&&k[TN.LANG==='fr'?'fr':'en'])||null,g:1});}
   if(it.lng==null&&it.mbid){
     try{const r=await fetch('https://api.mapbox.com/search/searchbox/v1/retrieve/'+encodeURIComponent(it.mbid)+'?session_token='+this.sess+'&access_token='+TN.MBX);
       const j=await r.json(),f=j.features&&j.features[0];if(f){it.lng=f.geometry.coordinates[0];it.lat=f.geometry.coordinates[1];
@@ -296,7 +407,7 @@ TN.Nav.prototype.pick=async function(it){
     if(it.lng==null){this.ov.style.display='flex';this.ov.innerHTML='<div>Could not open that place</div><button class="cancel">Close</button>';this.ov.querySelector('.cancel').onclick=()=>{this.ov.style.display='none';};return;}
   }
   {const old=this.recent.find(r=>r.name===it.name&&Math.abs(r.lat-it.lat)<1e-4);if(old&&old.ub&&it.ub==null) it.ub=true;}   /* (your choice for this place, remembered) */
-  this.recent=[{name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,ub:it.ub,biz:it.biz||undefined}].concat(this.recent.filter(r=>r.name!==it.name||Math.abs(r.lat-it.lat)>1e-4)).slice(0,6);
+  this.recent=[{name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,ub:it.ub,gid:it.gid,gt:it.gt,types:it.types,biz:this.keepBiz(it.biz)}].concat(this.recent.filter(r=>r.name!==it.name||Math.abs(r.lat-it.lat)>1e-4)).slice(0,6);
   try{localStorage.setItem('tn2_recent',JSON.stringify(this.recent));}catch(e){}
   if(TN.snow&&!this.setting) TN.snow.noticeAt(it.lng,it.lat,'search');   /* (Dec 23) Montreal snow loading on that street: Rocco's notice */
   if(this.setting){const k=this.setting;this.setting=null;this.places[k]=this.slim(it);this.savePlaces();
@@ -1538,6 +1649,8 @@ TN.osmHours=function(oh){
 };
 /* the place in OpenStreetMap (same name, within about 80 m): its hours, phone and website fill what Mapbox lacks; the
    card appears (or fills in) when the answer comes back */
+/* what is kept of a place between drives: not Google's hours (they are for this week only, and Google doesn't allow it) */
+TN.Nav.prototype.keepBiz=function(b){if(!b) return undefined;if(!b.g) return b;const o=Object.assign({},b);delete o.hours;delete o.g;return o.phone||o.web?o:undefined;};
 TN.Nav.prototype.osmBiz=async function(it){
   if(!it||it.lat==null) return;const b0=it.biz||{};if(b0.hours&&b0.phone&&b0.web) return;
   const norm=x=>String(x||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9 ]+/g,' ').replace(/\s+/g,' ').trim();
@@ -1554,7 +1667,7 @@ TN.Nav.prototype.osmBiz=async function(it){
   const nb=Object.assign({},b0);if(!nb.hours&&hours) nb.hours=hours;if(!nb.phone&&phone) nb.phone=String(phone).split(';')[0].trim();if(!nb.web&&web) nb.web=String(web).split(';')[0].trim();
   if(!nb.cat&&(best.amenity||best.shop)) nb.cat=String(best.amenity||best.shop).replace(/_/g,' ');nb.osm=true;
   it.biz=nb;
-  try{const rc=this.recent.find(r=>r.name===it.name&&Math.abs(r.lat-it.lat)<1e-4);if(rc){rc.biz=nb;localStorage.setItem('tn2_recent',JSON.stringify(this.recent));}}catch(e){}
+  try{const rc=this.recent.find(r=>r.name===it.name&&Math.abs(r.lat-it.lat)<1e-4);if(rc){rc.biz=this.keepBiz(nb);localStorage.setItem('tn2_recent',JSON.stringify(this.recent));}}catch(e){}
   try{this.note('place info',{name:it.name,osm:Object.keys({h:!!hours,p:!!phone,w:!!web}).filter(k=>({h:!!hours,p:!!phone,w:!!web})[k])});}catch(e){}
   /* the overview for this place is still open: show the card now */
   if(this.dest===it&&!this.active&&this.route&&this.ov&&this.ov.style.display!=='none'){const old=this.ov.querySelector('.tn-biz');if(old) old.remove();try{this.bizCard(this.route);}catch(e){}}
@@ -1574,7 +1687,7 @@ TN.bizOpenAt=function(hours,t){
   const tm=(day,hm)=>day*1440+Math.floor(+hm/100)*60+(+hm%100);
   let nextOpen=null;
   for(const [od,ot,cd,ct] of hours){let a=tm(od,ot),b=tm(cd,ct);if(b<=a) b+=W;
-    for(const off of [0,-W,W]){if(mins>=a+off&&mins<b+off) return {open:true,until:b+off-mins,at:ct};}
+    for(const off of [0,-W,W]){if(mins>=a+off&&mins<b+off) return {open:true,until:b-a>=W?W:b+off-mins,at:ct,all:b-a>=W};}
     let n=a-mins;if(n<0) n+=W;if(nextOpen==null||n<nextOpen.mins) nextOpen={mins:n,at:ot,day:od};}
   return {open:false,next:nextOpen};
 };
@@ -1584,7 +1697,7 @@ TN.Nav.prototype.bizCard=function(R){
   const days=TN.LANG==='fr'?['lun.','mar.','mer.','jeu.','ven.','sam.','dim.']:['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
   const now=TN.bizOpenAt(b.hours,Date.now()),arr=TN.bizOpenAt(b.hours,Date.now()+R.dur*1000);
   let hrs='';
-  if(now){hrs=now.open?'<span style="color:#22a55b;font-weight:600">Open now</span> \u00b7 closes '+hm(now.at):'<span style="color:#e5534b;font-weight:600">Closed</span>'+(now.next?' \u00b7 opens '+(now.next.mins>1440?days[now.next.day]+' ':'')+hm(now.next.at):'');}
+  if(now){hrs=now.open?'<span style="color:#22a55b;font-weight:600">Open now</span>'+(now.all?' \u00b7 24 hours':' \u00b7 closes '+hm(now.at)):'<span style="color:#e5534b;font-weight:600">Closed</span>'+(now.next?' \u00b7 opens '+(now.next.mins>1440?days[now.next.day]+' ':'')+hm(now.next.at):'');}
   /* Rocco, when the hours matter for this trip */
   let tip='';
   if(arr&&now){if(!arr.open) tip=now.open?'They\u2019ll be closed by the time you get there.':'They\u2019re closed when you arrive'+(arr.next?' \u2014 opens '+(arr.next.mins>1440?days[arr.next.day]+' ':'')+hm(arr.next.at)+'.':'.');
@@ -1601,7 +1714,7 @@ TN.Nav.prototype.bizCard=function(R){
     '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">'+
       (b.phone?chip('\u260e',b.phone):'')+(b.web?chip('\ud83c\udf10',(b.web.replace(/^https?:\/\/(www\.)?/,'').split('/')[0]),'bizweb'):'')+(b.hours?chip('\ud83d\udd52','Hours','bizhrs'):'')+'</div>'+week+
     (tip?'<div class="tn-rline notr amber" style="margin-top:8px">'+(TN.roccoSVG?TN.roccoSVG(28):'')+'<span>'+TN.esc(tip)+'</span></div>':'')+
-    (b.osm?'<div style="font-size:11px;color:var(--tn-sub);margin-top:6px">Hours and contact: OpenStreetMap contributors</div>':'')+
+    (b.osm||b.g?'<div style="font-size:11px;color:var(--tn-sub);margin-top:6px">'+(b.g?'Hours: Google Maps'+(b.osm?' \u00b7 Contact: OpenStreetMap contributors':''):'Hours and contact: OpenStreetMap contributors')+'</div>':'')+
   '</div>';
   this.roccoCss();this.ov.insertAdjacentHTML('afterbegin',html);
   const wk=this.ov.querySelector('.bizhrs');if(wk) wk.onclick=ev=>{ev.stopPropagation();const w=this.ov.querySelector('.bizweek');if(w) w.style.display=w.style.display==='none'?'block':'none';};
