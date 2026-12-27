@@ -58,22 +58,15 @@ TN.Nav.prototype.build=function(){
    '#tn-bar .a{width:44px;display:flex;justify-content:center}#tn-bar.jvon .a{width:116px;height:116px;flex-shrink:0;border-radius:10px;overflow:hidden;border:2px solid #378ADD}'+
    '#tn-bar .t{flex:1;min-width:0}#tn-bar .dist{font:600 26px system-ui,sans-serif}'+
    '#tn-bar .ins{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
-   /* Rocco next to the distance when your exit is coming up (Rocco theme), with a short "Your exit!" bubble */
-   '#tn-bar .rk{display:none;align-items:center;gap:6px;margin-left:10px;flex:none}#tn-bar .rk.on{display:inline-flex}'+
-   '#tn-bar .rk .bub{background:#fff;color:#1d2b3a;border:1px solid #d6dbe1;border-radius:12px;padding:2px 10px;font:600 13px system-ui,sans-serif;white-space:nowrap;transition:opacity .6s}'+
-   '#tn-bar .rk .bub.off{opacity:0}#tn-bar .rk svg{display:block}'+
-   '#tn-bar{padding-bottom:22px!important}#tn-bar .then{font-size:13px;color:var(--tn-sub);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tn-bar .then:empty{display:none}#tn-bar .then.soon{font-size:16px;font-weight:700;color:var(--tn-accent);margin-top:5px}'+
-   /* far from the next turn: a slim one-line pill (more road on screen); full again ~2 km before the turn */
-   '#tn-bar.slim{padding:6px 16px!important;gap:10px;border-radius:999px;right:auto;max-width:min(620px,calc(100vw - 120px))}#tn-bar.slim .a{width:26px}#tn-bar.slim .a svg{width:24px;height:24px}'+
-   '#tn-bar.slim .t{display:flex;align-items:center;gap:10px}#tn-bar.slim .dist{font-size:17px}#tn-bar.slim .ins{font-size:14px}#tn-bar.slim .then,#tn-bar.slim .lanes,#tn-bar.slim .rk,#tn-bar.slim .dst,#tn-bar.slim .pb{display:none!important}'+
-   /* (the arrival time on the same line, small: it kept the pill as tall as the full banner) */
-   '#tn-bar.slim .etabox{flex-direction:row;align-items:center;gap:8px;max-width:none}#tn-bar.slim .eta{white-space:nowrap;font-size:13px;opacity:.85}#tn-bar.slim .eta b{display:inline;font-size:14px;margin-right:6px}#tn-bar.slim .ins{max-width:46vw}'+
+   /* (v196) one card at every distance: the distance never breaks over two lines, the lanes take a second line when they don't fit beside it, and
+      "Then ..." stands clear of the traffic strip along the bottom */
+   '#tn-bar{padding-bottom:28px!important}#tn-bar .dist{white-space:nowrap;flex:none}#tn-bar .then{font-size:13px;line-height:1.3;color:var(--tn-sub);margin-top:4px;padding-bottom:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tn-bar .then:empty{display:none}#tn-bar .then.soon{font-size:16px;font-weight:700;color:var(--tn-accent);margin-top:5px}'+
    /* weather ahead: a one-line chip just under the banner, and Rocco's card at the bottom left */
    '#tn-bar .wchip{position:absolute;left:0;top:calc(100% + 6px);max-width:100%;box-sizing:border-box;background:rgba(238,241,244,.95);color:#223;border-radius:10px;padding:5px 12px;font:13px system-ui,sans-serif;border-left:4px solid #e08a1a;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer;display:none}#tn-bar .wchip.on{display:block}'+
    '#tn-wcard{position:absolute;left:16px;bottom:120px;z-index:6;max-width:min(420px,calc(100vw - 32px));background:rgb(var(--tn-panel-rgb,24 26 30) / .94);color:var(--tn-text,#fff);border-radius:16px;padding:10px 14px;font:14px/1.4 system-ui,sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.3);border-left:5px solid #e08a1a;display:none;align-items:center;gap:10px}'+
    '.tn-wxstrip{display:flex;border-radius:8px;overflow:hidden;height:26px;font-size:11px;text-align:center;line-height:26px;margin-top:6px}.tn-wxstrip div{color:#223;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:2px solid rgba(255,255,255,.7)}'+
-   '#tn-bar .dline{display:flex;align-items:center;gap:14px}#tn-bar .lanes{display:flex;gap:3px}#tn-bar .lanes:empty{display:none}#tn-bar .lanes span{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:5px;background:var(--tn-line)}#tn-bar .lanes span.on{background:rgba(56,189,248,.32);color:#e6f6ff;box-shadow:0 0 0 1px rgba(56,189,248,.65),0 0 10px rgba(56,189,248,.45)}#tn-bar .lanes .lt{align-self:center;margin-left:6px;font-size:13px;font-weight:700;color:#7dd3fc;white-space:nowrap;letter-spacing:.2px}@media (max-width:560px){#tn-bar .dline{flex-wrap:wrap;row-gap:4px}#tn-bar .lanes{flex-basis:100%;order:3}#tn-bar .lanes span{width:22px;height:22px}#tn-bar .lanes span svg{width:16px;height:16px}#tn-bar .lanes .lt{display:none}}'+
-   '#tn-bar .pb{position:absolute;left:18px;right:18px;bottom:9px;height:6px;border-radius:3px;background:#2a3444}'+
+   '#tn-bar .dline{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}#tn-bar .lanes{display:flex;flex-wrap:wrap;gap:3px;min-width:0}#tn-bar .lanes:empty{display:none}#tn-bar .lanes span{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:5px;background:var(--tn-line)}#tn-bar .lanes span.on{background:rgba(56,189,248,.32);color:#e6f6ff;box-shadow:0 0 0 1px rgba(56,189,248,.65),0 0 10px rgba(56,189,248,.45)}#tn-bar .lanes .lt{align-self:center;margin-left:6px;font-size:13px;font-weight:700;color:#7dd3fc;white-space:nowrap;letter-spacing:.2px}@media (max-width:560px){#tn-bar .dline{flex-wrap:wrap;row-gap:4px}#tn-bar .lanes{flex-basis:100%;order:3}#tn-bar .lanes span{width:22px;height:22px}#tn-bar .lanes span svg{width:16px;height:16px}#tn-bar .lanes .lt{display:none}}'+
+   '#tn-bar .pb{position:absolute;left:18px;right:18px;bottom:11px;height:6px;border-radius:3px;background:#2a3444}'+
    '#tn-bar .pb .car{position:absolute;top:50%;left:0;width:13px;height:13px;border-radius:50%;background:#fff;border:3px solid #3b82f6;transform:translate(-50%,-50%);box-sizing:border-box}'+
    '#tn-bar .etabox{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;max-width:40%}'+
    '#tn-bar .dst{border:1px solid rgba(252,211,77,.55);background:rgba(252,211,77,.12);color:var(--tn-joke);border-radius:999px;padding:5px 12px;font:600 14px system-ui,sans-serif;cursor:pointer;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
@@ -1490,7 +1483,7 @@ TN.Nav.prototype.draw=function(from){
   this.drawArrows(CL);
 };
 /* (Nov 22) the floating turn arrows, like Tesla's new screen: a row of glowing cyan chevrons standing in the air on
-   the far side of your next turn, facing you and pointing the way to go, gently flowing that way. From about 450 m
+   the far side of your next turn, facing you and pointing the way to go, gently flowing that way. From about 350 m
    before the turn, seen through buildings (so a turn hidden behind a block shows early), larger when far so they stay
    visible, fading away in the last 20-40 m where the arrows on the road take over.
    Settings → Navigation → Floating turn arrows; ?ar=0 turns them off */
@@ -1531,7 +1524,7 @@ TN.Nav.prototype.arTurn=function(nx,dNext,sNow){
   try{if(TN.rec&&TN.rec.rec&&real){const now=Date.now();
     if(dNext<25&&this.shotTurn!==nx.at){this.shotTurn=nx.at;TN.rec.wantShot('turn '+(nx.mod||''));this.shotSeq=[now+2600,now+5200];}}
     if(TN.rec&&this.shotSeq&&this.shotSeq.length&&Date.now()>this.shotSeq[0]){this.shotSeq.shift();TN.rec.wantShot('in turn');}}catch(e){}
-  if(off||!real||dNext>450||dNext<18||!R||!R.pts||!R.cum){if(this.ar) this.ar.visible=false;return;}
+  if(off||!real||dNext>TN.LANE_GLOW_M||dNext<18||!R||!R.pts||!R.cum){if(this.ar) this.ar.visible=false;return;}
   if(!this.ar){
     const mat=new THREE.MeshBasicMaterial({map:this.arTex(),transparent:true,blending:THREE.AdditiveBlending,depthTest:false,depthWrite:false,side:THREE.DoubleSide});
     this.ar=new THREE.Mesh(new THREE.PlaneGeometry(14,3.5),mat);this.ar.renderOrder=20;this.ar.frustumCulled=false;S.three.scene.add(this.ar);}
@@ -1562,7 +1555,7 @@ TN.Nav.prototype.arTurn=function(nx,dNext,sNow){
   /* flowing toward the turn */
   const now=performance.now(),dt=Math.min(0.1,((now-(this.arLast||now))/1000));this.arLast=now;
   if(this.arUp) this.ar.material.map.offset.y-=dt*0.35;else this.ar.material.map.offset.x+=dt*0.35;
-  const fadeIn=Math.min(1,((this.arUp?250:450)-dNext)/60),fadeOut=Math.min(1,(dNext-18)/22);
+  const fadeIn=Math.min(1,((this.arUp?250:TN.LANE_GLOW_M)-dNext)/40),fadeOut=Math.min(1,(dNext-18)/22);
   this.ar.material.opacity=Math.max(0,Math.min(fadeIn,fadeOut));this.ar.visible=this.ar.material.opacity>0.02;
   if(this.arNoted!==nx.at&&dNext<300){this.arNoted=nx.at;try{this.note('ar sign',{mod:nx.mod,type:nx.type,d:Math.round(dNext)});}catch(e){}}
 };
@@ -1591,28 +1584,30 @@ TN.laneAdvice=function(nx){
     v={n,val,k1,k2,cnt,side,say,short,pick:L.map(l=>TN.lanePick(l,nx.mod))};}
   nx._la={L,v};return v;
 };
-/* (Dec 23) 3D lane arrows on the asphalt before highway exits, forks and junctions where only some lanes go your way (from 450 m
+/* (Dec 23) 3D lane arrows on the asphalt before highway exits, forks and junctions where only some lanes go your way (from 350 m
    before it): in each lane, rows of arrows every 75 m up to the turn. The lanes to be in get bright cyan-blue arrows with a soft
    glow around them, pulsing forward toward the turn; the other lanes a faint translucent grey arrow (their own direction), so
    you see at once which lanes are yours. The same lanes as the banner's lane icons (TN.laneAdvice). Drawn 0.30 m above the road
    (above the route line, 0.28 m), never culled, after the road and its paint (renderOrder 36). Our road must fit that number of
    lanes (1.6 to 5.2 m each), else only the banner shows them. Settings -> Driving -> Floating turn arrows also turns these off. */
+/* (v196 Dec 27, real drive: the highlight ran across two or three earlier exits) only from 350 m before the turn itself */
+TN.LANE_GLOW_M=350;TN.LANE_GLOW_W=2.8;
 TN.Nav.prototype.laneGlow=function(nx,dNext,spd){
   const R=this.route,S=this.api.scene,off=()=>{if(this.lg) this.lg.visible=false;if(this.lgH) this.lgH.visible=false;};
   if(!R||!R.fit||!nx||(TN.settings&&TN.settings.arTurn===false)) return off();
   const A=TN.laneAdvice(nx);if(!A) return off();
-  if(dNext>450||dNext<4) return off();
+  if(dNext>TN.LANE_GLOW_M||dNext<4) return off();
   const n=A.n,val=A.val;
   if(this.lgAt!==nx.at||this.lgR!==R){this.lgAt=nx.at;this.lgR=R;this.lgSaid=false;
     for(const m of [this.lg,this.lgH]) if(m){S.three.scene.remove(m);m.geometry.dispose();}
     this.lg=this.lgH=null;
-    const sA=Math.max(0,nx.at-460);let i0=0;while(i0<R.pts.length-1&&R.cum[i0]<sA) i0++;
+    const sA=Math.max(0,nx.at-TN.LANE_GLOW_M-10);let i0=0;while(i0<R.pts.length-1&&R.cum[i0]<sA) i0++;
     try{this.fitRange(Math.max(0,i0-1),Math.min(R.pts.length-1,i0+400));}catch(e){}
     const ANG={'straight':0,'slight right':0.5,'right':1.0,'sharp right':1.25,'slight left':-0.5,'left':-1.0,'sharp left':-1.25,'uturn':-1.4};
     const P=[],C=[],T=[],I=[],HP=[],HU=[],HT=[],HI=[];
     /* a flat arrow in the lane, at (x,z) facing (ux,uz) (r = its right), bent by ang at 55% of its length */
     const arrow=(x,y,z,ux,uz,ang,lw,on,row)=>{
-      const len=Math.min(14,Math.max(10,lw*3.4)),sw=on?1.05:0.8,hw=Math.min(lw*0.86,on?3.1:2.6),hl=on?3.8:3.2;
+      const len=Math.min(14,Math.max(10,lw*3.4)),sw=on?1.05:0.8,hw=Math.min(lw*0.86,on?2.8:2.6),hl=on?3.8:3.2;
       const rx=-uz,rz=ux,ca=Math.cos(ang),sa=Math.sin(ang);
       const bx=ux*ca+rx*sa,bz=uz*ca+rz*sa;            /* the bent direction */
       const bend=Math.abs(ang)>0.05,l1=bend?len*0.5:len-hl,l2=bend?Math.max(1.2,len-hl-l1):0;
@@ -1627,20 +1622,20 @@ TN.Nav.prototype.laneGlow=function(nx,dNext,spd){
         const c=b+6;push(p2[0]+dz*hw/2,p2[1]-dx*hw/2);push(p2[0]-dz*hw/2,p2[1]+dx*hw/2);push(p2[0]+dx*hl,p2[1]+dz*hl);I.push(c,c+1,c+2);}
       else{push(p1[0]-rx*h,p1[1]-rz*h);push(p1[0]+rx*h,p1[1]+rz*h);I.push(b,b+1,b+3,b,b+3,b+2);
         const c=b+4;push(p1[0]-rx*hw/2,p1[1]-rz*hw/2);push(p1[0]+rx*hw/2,p1[1]+rz*hw/2);push(p1[0]+ux*hl,p1[1]+uz*hl);I.push(c,c+1,c+2);}
-      /* the glow around the lanes to be in: a soft oval a little wider than the arrow */
-      if(on){const gw=Math.min(lw*0.5,2.0),gl=len/2+2.2,hb=HP.length/3,cx=x+(bend?(bx-ux)*len*0.12:0),cz=z+(bend?(bz-uz)*len*0.12:0);
+      /* (v196) the glow: one lane wide (2.8 m), and only in one lane, the one on the side you leave by */
+      if(on===2){const gw=Math.min(lw*0.5,TN.LANE_GLOW_W/2),gl=len/2+2.2,hb=HP.length/3,cx=x+(bend?(bx-ux)*len*0.12:0),cz=z+(bend?(bz-uz)*len*0.12:0);
         for(const [s,t] of [[-1,-1],[1,-1],[1,1],[-1,1]]){HP.push(cx+rx*gw*s+ux*gl*t,y-0.01,cz+rz*gw*s+uz*gl*t);HU.push((s+1)/2,(t+1)/2);HT.push(row);}
         HI.push(hb,hb+1,hb+2,hb,hb+2,hb+3);}
     };
-    let rows=0;
-    for(let d=40,row=0;d<=430;d+=75,row++){const s=nx.at-d;if(s<0) break;
+    let rows=0;const kg=A.side==='left'?A.k1:A.side==='middle'?(A.k1+A.k2)>>1:A.k2;
+    for(let d=40,row=0;d<=TN.LANE_GLOW_M-10;d+=75,row++){const s=nx.at-d;if(s<0) break;
       let i=i0;while(i<R.pts.length-2&&R.cum[i+1]<s) i++;
       const f=R.fit[i];if(!f||f.miss) continue;
       const lw=(f.ow?2*f.hw:f.hw)/n;if(lw<1.6||lw>5.2) continue;   /* (our road doesn't fit that many lanes; down to 1.6 m: turn bays and lanes our road data doesn't widen for, the arrows narrower) */
       const p=R.pts[i],q=R.pts[i+1],ux0=q[0]-p[0],uz0=q[1]-p[1],ul=Math.hypot(ux0,uz0)||1,ux=ux0/ul,uz=uz0/ul,rx=-uz,rz=ux;
       const t=Math.max(0,Math.min(1,(s-R.cum[i])/((R.cum[i+1]-R.cum[i])||1))),cx=p[0]+ux0*t+f.dx,cz=p[1]+uz0*t+f.dz,y=f.h+0.30;
       for(let k=0;k<n;k++){const o=f.ow?-f.hw+(k+0.5)*lw:(k+0.5)*lw;
-        arrow(cx+rx*o,y,cz+rz*o,ux,uz,ANG[A.pick[k]]||0,lw,val[k],row);}
+        arrow(cx+rx*o,y,cz+rz*o,ux,uz,ANG[A.pick[k]]||0,lw,val[k]?(k===kg?2:1):0,row);}
       rows++;}
     if(rows){
       if(!this.lgMat){
@@ -1661,7 +1656,7 @@ TN.Nav.prototype.laneGlow=function(nx,dNext,spd){
         h.setAttribute('aT',new THREE.Float32BufferAttribute(HT,1));h.setIndex(HI);
         this.lgH=new THREE.Mesh(h,this.lgHMat);this.lgH.frustumCulled=false;this.lgH.renderOrder=35;S.three.scene.add(this.lgH);}}
     try{this.note('lane arrows',{n:n,valid:val.map(v=>v?1:0).join(''),rows:rows,pick:A.pick.join('|')});}catch(e){}}
-  const op=Math.min(1,(450-dNext)/70)*Math.min(1,(dNext-4)/16),tm=performance.now()/1000,nt=(S&&S.night)||0;
+  const op=Math.min(1,(TN.LANE_GLOW_M-dNext)/40)*Math.min(1,(dNext-4)/16),tm=performance.now()/1000,nt=(S&&S.night)||0;
   for(const [m,M] of [[this.lg,this.lgMat],[this.lgH,this.lgHMat]]) if(m){m.visible=op>0.01;m.position.y=this.lineDy||0;M.uniforms.tm.value=tm;M.uniforms.night.value=nt;M.uniforms.op.value=op;}
   /* spoken once, about 350 m before (sooner at highway speed), unless the instructions already speak of lanes */
   if(!this.lgSaid&&dNext<(spd&&spd>20?400:330)){this.lgSaid=true;
@@ -2301,7 +2296,7 @@ TN.Nav.prototype.end=function(why){
   this.planN=(this.planN||0)+1;if(this.stopBan) this.stopBan();this.asClose();
   if(why==='arrived') TN.arrivedAt=Date.now();else this.roccoArriveHide();   /* (End tapped: Rocco's arrival card goes with the route; the trip ending by itself leaves it its 9 s) */
   try{if(TN.snow) TN.snow.endTrip(why);}catch(e){}   /* (the parking rules show right after arriving) */
-  TN.navActive=false;TN.routeNear=null;TN.blink=0;try{if(TN.rrCard) TN.rrCard(0);}catch(e){}this.blk=null;try{this.wx=null;this.wxSaid={};this.wxChip(null);this.bar.classList.remove('slim');}catch(e){}try{this.clearAlts();}catch(e){}this.alts=null;
+  TN.navActive=false;TN.routeNear=null;TN.blink=0;try{if(TN.rrCard) TN.rrCard(0);}catch(e){}this.blk=null;try{this.wx=null;this.wxSaid={};this.wxChip(null);}catch(e){}try{this.clearAlts();}catch(e){}this.alts=null;
   /* moments flagged on the way: Rocco offers to add details, after his arrival animation */
   if(TN.fb) setTimeout(()=>{try{TN.fb.afterTrip();}catch(e){}},why==='arrived'?10500:2500);
   this.note('end',{why:typeof why==='string'?why:'button',at:this.route?Math.round(this.route.cum[this.idx]||0):null,left:this.route?Math.round(this.route.L-(this.route.cum[this.idx]||0)):null},true);
@@ -2325,7 +2320,7 @@ TN.Nav.prototype.noteRoute=function(rt){
   try{const d=this.dest;if(d) this.note('route to',{name:d.name,place:[+d.lng.toFixed(5),+d.lat.toFixed(5)],km:+(rt.distance/1000).toFixed(2),reroute:false,mid:true});}catch(e){}
 };
 TN.Nav.prototype.place=function(base,L,now,dt){
-  this.ribY=null;this.tz=false;
+  this.tz=false;
   /* (Nov 20, trip 22:08: in the last metres, turning into the driveway, the car was let go, caught again, let go again:
      a wobble just before arriving. In the last 25 m of the route the car is let go once, for good, and follows you) */
   if(this.noGlue) return null;
@@ -2484,10 +2479,6 @@ TN.Nav.prototype.place=function(base,L,now,dt){
       if(!this.glueSkip||now-(this.gsT||0)>3000){this.gsT=now;this.note('glue skipped',{lat:+latG.toFixed(1),dy:+dyG.toFixed(1),v:+(L.v||0).toFixed(1)});}
       this.glueSkip=true;this.latD=null;this.turnW=0;return null;}
     this.glueSkip=false;}
-  /* (Dec 24) where the blue line is at the car, and how high (the line's own height + the slope shift): TN.carLift puts the tyres on it */
-  {const C=this.CL;if(C&&C.length>1){let k=this.clK|0;if(k>C.length-2||C[k][3]>this.ps) k=0;while(k<C.length-2&&C[k+1][3]<this.ps) k++;this.clK=k;
-    const A=C[k],B=C[k+1],tt=Math.max(0,Math.min(1,(this.ps-A[3])/((B[3]-A[3])||1)));
-    if(this.ps>=A[3]-5&&this.ps<=B[3]+5&&!A[4]&&!B[4]){this.ribY=A[1]+(B[1]-A[1])*tt+(this.lineDy||0);this.ribX=ox;this.ribZ=oz;this.ribUx=ux;this.ribUz=uz;this.ribT=now;}}}
   /* city turns: the route's corners sit in the middle of the intersection, while a driver starts turning earlier;
      near a turn at city speed, when the real direction clearly differs from the route line's, the car follows the
      real path (the GPS) through the turn, blended in smoothly, and goes back onto the route line after */
@@ -2556,20 +2547,34 @@ TN.Nav.prototype.turnZone=function(now){const R=this.route;if(!R||!R.steps||this
     if(d>-80&&this.tzAt!==st.at){this.tzAt=st.at;this.tzPassT=now;}}
   return this.tzPassT!=null&&now-this.tzPassT<TN.TURN_AFTER_MS;};
 TN.navTurnZone=function(){const N=TN.nav;return !!(N&&N.active&&N.tz&&Date.now()-(N.tzT||0)<1500);};
-/* (Dec 24, Tesla drive log: the blue line lies 0.28 m over the road ("line height": gap 0.32, car 0), so from the camera it covered the
-   bottom of the tyres and the car looked sunk. The car's own model already rests on the asphalt (its tyres 0.05 m above its origin, the asphalt
-   0.04-0.06 m), so off the line nothing changes; over the line the car rises so its tyres sit 0.04 m above the line, and eases back down
-   (about 0.2 s) when it leaves it or is let go. Nothing new is drawn: one number per frame.) */
-TN.RIBBON_CLEAR=0.04;
+/* (v196 Dec 27, real drive: the car sank into ramps, bridges and the blue line) the car's height, worked out on every frame from what is really drawn under it:
+   the highest of the road's surface and the blue line, at the car's middle and (0.16 m less) 2.2 m ahead and behind, where a slope would come up
+   through the nose or the tail; the tyres stand TN.CAR_CLEAR above that, the shadow 5 cm under the tyres. Off the line it is the road alone.
+   The height eases over a change (0.1 s up, 0.2 s down) but the tyres are never less than 6 cm above either. */
+TN.CAR_CLEAR=0.26;
 TN.carTyreBase=function(c){const u=c.userData,n=c.children.length;
   if(u.tnTyre==null||u.tnTyreN!==n){try{c.updateMatrixWorld(true);const b=new THREE.Box3().setFromObject(c);u.tnTyre=b.isEmpty()?null:Math.max(-0.3,Math.min(0.3,b.min.y-c.position.y));}catch(e){u.tnTyre=null;}u.tnTyreN=n;}
   return u.tnTyre;};
-TN.carLift=function(x,z,y,dt){const N=TN.nav,S=TN.app&&TN.app.scene,c=S&&S.car3d;let want=0;
-  if(N&&N.active&&N.ribY!=null&&Date.now()-(N.ribT||0)<400&&c&&y!=null&&x!=null){
-    const lat=Math.abs((x-N.ribX)*(-N.ribUz)+(z-N.ribZ)*N.ribUx),f=lat<0.6?1:Math.max(0,1-(lat-0.6));
-    const tb=f>0?TN.carTyreBase(c):null;
-    if(tb!=null) want=f*Math.max(0,Math.min(0.5,N.ribY+TN.RIBBON_CLEAR-(y+tb)));}
-  const k=Math.min(1,(dt||0.016)*8),l=TN._lift||0;TN._lift=l+(want-l)*k;if(want===0&&TN._lift<0.002) TN._lift=0;return TN._lift;};
+/* the blue line's height at a point, or null when it isn't under it (a car's half width plus the line's) */
+TN.Nav.prototype.ribbonY=function(x,z){const C=this.CL;if(!this.active||!this.mesh||!C||C.length<2||this.ps==null) return null;
+  let k=this.clK|0;if(k>C.length-2||C[k][3]>this.ps) k=0;while(k<C.length-2&&C[k+1][3]<this.ps) k++;this.clK=k;
+  let bd=5.3,y=null;   /* (2.3 m, squared) */
+  for(let i=Math.max(0,k-3);i<=Math.min(C.length-2,k+3);i++){const a=C[i],b=C[i+1];if(a[4]||b[4]) continue;
+    const ex=b[0]-a[0],ez=b[2]-a[2],l2=ex*ex+ez*ez||1,t=Math.max(0,Math.min(1,((x-a[0])*ex+(z-a[2])*ez)/l2)),dx=a[0]+ex*t-x,dz=a[2]+ez*t-z,d=dx*dx+dz*dz;
+    if(d<bd){bd=d;y=a[1]+(b[1]-a[1])*t+(this.lineDy||0);}}
+  return y;};
+/* the highest road surface at a point within 1.5 m of the height y0 (another deck is not this road), or y0 */
+{const Q={x:0,z:0,y:0,top:0},fn=(w,k)=>{if(w.tun||w.pa) return;const r=TN.seg(w,k,Q.x,Q.z);if(r.d>TN.width(w)/2) return;
+  const h=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);if(h>Q.top&&h-Q.y<1.5) Q.top=h;};
+TN.roadTop=function(net,x,z,y0){Q.x=x;Q.z=z;Q.y=Q.top=y0;if(net&&net.near) net.near(x,z,0,fn);return Q.top;};}
+TN.carPose={y:0,shadow:0,base:0};
+TN.carHeight=function(net,car,ys,hd,dt){const P=TN.carPose,N=TN.nav,S=TN.app&&TN.app.scene,c=S&&S.car3d,on=!TN.inGarage&&!(TN.tunnel&&TN.tunnel.k>0.3);let H=ys;
+  if(on){const a=(hd||0)*Math.PI/180,sx=Math.sin(a)*2.2,sz=-Math.cos(a)*2.2;
+    for(let i=-1;i<=1;i++){const x=car.x+sx*i,z=car.z+sz*i,cut=i?0.16:0;H=Math.max(H,TN.roadTop(net,x,z,ys)-cut);
+      const r=N&&N.ribbonY?N.ribbonY(x,z):null;if(r!=null&&Math.abs(r-ys)<1.5) H=Math.max(H,r-cut);}}
+  const want=H-ys,l=TN._lift||0;TN._lift=l+(want-l)*Math.min(1,(dt||0.016)*(want>l?14:6));
+  const tyre=Math.max(ys+TN._lift+TN.CAR_CLEAR,H+0.06),tb=c?TN.carTyreBase(c):null;
+  P.base=H;P.y=tyre-(tb==null?TN.CAR_LIFT||0.22:tb);P.shadow=tyre-0.05;return P;};
 /* the speed limit sign next to your speed (null hides it): a white North American sign, "SPEED LIMIT" (in French "VITESSE
    MAXIMUM"), in mph when Units is mi. (Dec 23) Red and pulsing at 10 km/h (6 mph) over or more, with one chime by Alert style
    (once each time you go over, at most every 30 s); back to white under the limit + 5 */
@@ -2792,9 +2797,6 @@ TN.Nav.prototype.update=function(dt,renderedCar){
    /* (written in the recording when it comes on: how far before the turn, and how fast, so the timing can be checked) */
    if(nb&&!TN.blink){try{this.note('blink',{side:nb<0?'left':'right',type:t,mod:m,d:Math.round(dNext),kmh:Math.round(v*3.6)});}catch(e){}}
    TN.blink=nb;}
-  {const slim=dNext>2000&&nx.type!=='arrive'&&this.jvStep==null&&!(this.barFullT>Date.now());
-   if(slim!==this.bar.classList.contains('slim')){this.bar.classList.toggle('slim',slim);this.note('banner',{slim:slim,d:Math.round(dNext)});}
-   if(!this.slimTap){this.slimTap=true;this.bar.addEventListener('click',ev=>{if(this.bar.classList.contains('slim')&&!ev.target.closest('.wchip,.dst')){ev.stopPropagation();this.barFullT=Date.now()+20000;this.bar.classList.remove('slim');}},true);}}
   try{this.wxUpdate(s,R);}catch(e){}
   try{this.jamUpdate(s,R);}catch(e){}
   try{this.fasterCheck();}catch(e){}
@@ -2803,19 +2805,8 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   /* the exit number as a green highway exit sign (where the map has one) */
   const exn=(nx.type==='off ramp'||nx.type==='fork')&&nx.exits?String(nx.exits).split(';')[0]:'';
   {const e=this.bar.querySelector('.ins'),h=(exn?'<span class="exit">EXIT '+TN.esc(exn)+'</span>':'')+TN.esc(I.t+(I.where?' \u00b7 '+I.where:''));if(e.innerHTML!==h) e.innerHTML=h;}
-  /* Rocco peeks out next to the distance from about 1 km before the highway exit your route takes, says "Your exit!"
-     for a few seconds, and leaves once you're past it (only with the Rocco theme) */
-  {const dl=this.bar.querySelector('.dline');let rk=this.bar.querySelector('.rk');
-   if(dl&&!rk&&TN.roccoSVG){rk=document.createElement('span');rk.className='rk';rk.innerHTML='<span class="bub">Your exit!</span>'+TN.roccoSVG(34);dl.appendChild(rk);}
-   if(!rk&&!this.rkMiss){this.rkMiss=1;this.note('rocco',{missing:!dl?'bar':'drawing'});}
-   if(rk){const th=TN.settings&&TN.settings.theme,rocco=true;   /* (every theme: Rocco is MapKoon's) */
-     const hwExit=!!((nx.type==='off ramp'||(nx.type==='fork'&&(nx.exits||nx.dest)))&&dNext<1000);   /* (a true/false: an empty exit name made it '' and the note below was written every frame) */
-     const on=!!(rocco&&hwExit);if(on!==rk.classList.contains('on')) rk.classList.toggle('on',on);
-     if(on&&this.rkStep!==nx.at){this.rkStep=nx.at;this.rkT=Date.now();}
-     /* (for the trip recording: the next turn's kind as it comes up, and when Rocco shows or hides) */
-     if(dNext<1200&&this.rkNote!==nx.at){this.rkNote=nx.at;this.note('next turn',{type:nx.type,mod:nx.mod,exit:nx.exits||'',dest:nx.dest||'',d:Math.round(dNext),theme:th||'rocco'});}
-     if(on!==!!this.rkOn){this.rkOn=on;this.note('rocco',{on:on});}
-     const bub=rk.querySelector('.bub');if(bub){const off=!on||Date.now()-(this.rkT||0)>5000;if(off!==bub.classList.contains('off')) bub.classList.toggle('off',off);}}}
+  /* (for the trip recording: the next turn's kind as it comes up) */
+  if(dNext<1200&&this.rkNote!==nx.at){this.rkNote=nx.at;this.note('next turn',{type:nx.type,mod:nx.mod,exit:nx.exits||'',dest:nx.dest||'',d:Math.round(dNext)});}
   this.upL={nx:nx,d:dNext,s:s,v:G&&G.v||0,t:pn};
   try{this.arTurn(nx,dNext,s);}catch(e){}
   try{this.laneGlow(nx,dNext,s);}catch(e){}
@@ -2933,7 +2924,6 @@ TN.Nav.prototype.arrivedCard=function(){
   const dt=TN.LANG==='fr'?'Vous \u00eates arriv\u00e9':'You have arrived',nm=this.dest&&this.dest.name?this.dest.name:'';
   const d=b.querySelector('.dist'),i=b.querySelector('.ins');if(d.textContent!==dt) d.textContent=dt;if(i.textContent!==nm) i.textContent=nm;
   for(const q of ['.lanes','.then']){const e=b.querySelector(q);if(e&&e.textContent) e.textContent='';}
-  b.classList.remove('slim');
 };
 TN.Nav.prototype.idleBar=function(){
   const R=this.route;if(!R||!this.bar) return;
@@ -3057,7 +3047,7 @@ TN.Nav.prototype.roccoBubble=function(tone,text){
   if(!b){b=document.createElement('div');b.id='tn-rbub';b.className='notr';document.body.appendChild(b);b.onclick=()=>{b.style.display='none';};}
   const bar=this.bar&&this.bar.getBoundingClientRect?this.bar.getBoundingClientRect():null;
   b.style.top=((bar&&bar.bottom>0?bar.bottom:90)+10)+'px';
-  b.className='notr '+(tone||'');b.innerHTML=(TN.roccoSVG?TN.roccoSVG(36):'')+'<div class="b">'+TN.esc(text)+'</div>';
+  b.className='notr '+(tone||'');b.innerHTML='<div class="b">'+TN.esc(text)+'</div>';
   b.style.display='flex';b.style.opacity='1';
   clearTimeout(this.rbT);clearTimeout(this.rbT2);
   this.rbT=setTimeout(()=>{b.style.opacity='0';this.rbT2=setTimeout(()=>{b.style.display='none';},450);},6000);

@@ -140,6 +140,18 @@ TN.roccoKey=function(g,w,h,gate){
     if(x2<x1) return null;
     g.putImageData(d,0,0);return [x1,y1,x2,y2];
 };
+/* (v46 Dec 27, real drive: Rocco pictures hung in the sky over the highway) a plain sign for each kind of alert, on the map pins and the alert banner;
+   Rocco himself stays on the Voice button, the arrival card and the Alert button's own list */
+TN.incGlyph=function(kind,s){const D='#1d2b3a',R='#dc2626',O='#ea7a0c',B='#2563eb',st=(c,w)=>'fill="none" stroke="'+c+'" stroke-width="'+(w||2)+'" stroke-linecap="round" stroke-linejoin="round"';
+  const car=c=>'<path d="M4 17v-4l2-5h12l2 5v4z" fill="'+c+'"/><path d="M7.4 9.6h9.2l1 2.9H6.4z" fill="#fff"/><circle cx="7.6" cy="17.4" r="1.9" fill="'+D+'"/><circle cx="16.4" cy="17.4" r="1.9" fill="'+D+'"/>';
+  const cam=c=>'<rect x="2.5" y="7" width="13" height="9.5" rx="2" fill="'+c+'"/><path d="M15.5 11l5.5-3v7.5l-5.5-3z" fill="'+c+'"/><circle cx="9" cy="11.7" r="2.4" fill="#fff"/>',tri=(c,x)=>'<path d="M12 3.2 22 20.5H2z" fill="'+c+'" stroke="'+c+'" stroke-width="1.5" stroke-linejoin="round"/>'+(x||'<path d="M12 9v5.5M12 17.6v.1" '+st('#fff',2.2)+'/>');
+  const G={school:'<circle cx="8" cy="6" r="2.3" fill="'+D+'"/><circle cx="16" cy="7.5" r="2" fill="'+D+'"/><path d="M8 9v6m0 0-2.5 5M8 15l2.5 5M4.5 12h7M16 10.5v5m0 0-2 4.5m2-4.5 2 4.5M13.2 13h5.6" '+st(D,2.1)+'/>',
+    rail:'<path d="M4 5l16 14M20 5 4 19" '+st(R,3.4)+'/>',camera:cam('#1f3a66'),speedred:cam('#1f3a66')+'<circle cx="19" cy="5" r="2.6" fill="'+R+'"/>',redlight:'<rect x="8" y="2.5" width="8" height="19" rx="3" fill="'+D+'"/><circle cx="12" cy="6.6" r="2.2" fill="#ef4444"/><circle cx="12" cy="12" r="2.2" fill="#64748b"/><circle cx="12" cy="17.4" r="2.2" fill="#64748b"/>',
+    mobile:cam('#1f3a66'),jam:car(O),stand:car(R),accident:car(D)+'<path d="M18.5 2l-1 3 3-.6-2 2.6" '+st(R,1.8)+'/>',breakdown:car('#64748b')+'<path d="M8 6c0-2 2-1.500 2-3.500M13 6c0-2 2-1.500 2-3.500" '+st('#64748b',1.6)+'/>',police:'<path d="M12 2.500 20 5.500v6c0 5-3.500 8.500-8 10-4.500-1.500-8-5-8-10v-6z" fill="'+B+'"/><path d="M12 7l1.500 3.200 3.500.4-2.600 2.400.7 3.500-3.100-1.700-3.100 1.700.7-3.500L7 10.600l3.500-.4z" fill="#fff"/>',
+    closed:'<circle cx="12" cy="12" r="9.500" fill="'+R+'"/><rect x="6" y="10.200" width="12" height="3.600" rx="1" fill="#fff"/>',lane:'<path d="M12 3l5 16H7z" fill="'+O+'"/><path d="M9.600 11h4.800M8.500 15h7" '+st('#fff',2)+'/><path d="M4.500 20.500h15" '+st(D,2.2)+'/>',works:tri(O),pothole:'<ellipse cx="12" cy="14" rx="9" ry="4.500" fill="'+D+'"/><ellipse cx="12" cy="15.200" rx="6" ry="2.600" fill="#64748b"/><path d="M12 3v5m0 0-2-2m2 2 2-2" '+st(O,2)+'/>',hazard:tri(R),
+    ice:'<path d="M12 3v18M4.200 7.500l15.600 9M19.800 7.500l-15.600 9M9.500 4.500 12 7l2.500-2.500M9.500 19.500 12 17l2.500 2.500" '+st(B,1.9)+'/>',fog:'<path d="M4 8h12M7 12h13M4 16h10M17 16h3" '+st('#64748b',2.4)+'/>',flood:'<path d="M3 11q2.300-3 4.500 0t4.500 0 4.500 0 4.500 0M3 17q2.300-3 4.500 0t4.500 0 4.500 0 4.500 0" '+st(B,2.4)+'/>',
+    rain:'<path d="M7 13a4 4 0 0 1 .5-8 5 5 0 0 1 9.300 1.500A3.300 3.300 0 0 1 17 13z" fill="#64748b"/><path d="M8 16l-1 4M12.500 16l-1 4M17 16l-1 4" '+st(B,2)+'/>',wind:'<path d="M3 9h11a2.700 2.700 0 1 0-2.700-2.700M3 13h15a2.700 2.700 0 1 1-2.700 2.700M3 17h8" '+st(B,2.1)+'/>'};
+  return '<svg width="'+s+'" height="'+s+'" viewBox="0 0 24 24" aria-hidden="true">'+(G[kind]||tri(O))+'</svg>';};
 /* a picture of Rocco for an incident kind ('stand' for a standstill): the 3D one when it is there, else the drawing */
 TN.reportPic=function(kind){return (TN.roccoPics&&TN.roccoPics[kind])||null;};
 TN.roccoIcon=function(kind,size,night,cls){const u=TN.reportPic(kind);
@@ -170,13 +182,13 @@ TN.Incidents.prototype.build=function(){
     '.tn-rpic{display:block;object-fit:contain;pointer-events:none;user-select:none;-webkit-user-drag:none}'+
     '#tn-repgrid button .tn-rpic{width:64px;height:64px}#tn-repgrid button span{text-align:center;line-height:1.15;font-size:13px}#tn-repgrid button:active{background:rgba(255,255,255,.14)}'+
     '.tn-inc.pic{width:44px;height:44px;background:#fff}.tn-inc.pic .tn-rpic{width:40px;height:40px;margin-top:2px}'+
-    '#tn-alert .tn-rpic{width:60px;height:60px;flex:none;filter:drop-shadow(0 2px 3px rgba(0,0,0,.35))}'+
+    '#tn-alert .tn-ig{width:50px;height:50px;flex:none;border-radius:50%;background:#fff;display:flex;align-items:center;justify-content:center;box-shadow:0 1px 4px rgba(0,0,0,.3)}'+
     '#tn-alert .vq{display:flex;align-items:center;gap:6px;margin-top:6px;flex-wrap:wrap}#tn-alert .vq span{font:600 14px system-ui,sans-serif;color:var(--tn-text);margin-right:2px}#tn-alert .vq .v{margin-left:0;min-width:64px;padding:9px 14px}'+
     '#tn-alert.rep{border:2px solid #f59e0b;box-shadow:0 0 18px rgba(245,158,11,.3),0 4px 14px rgba(0,0,0,.35)}'+
     '@media (max-width:520px){#tn-alert{max-width:calc(100vw - 24px)!important;box-sizing:border-box}#tn-alert b{font-size:17px}#tn-repgrid{gap:6px;padding:10px}#tn-repgrid button .tn-rpic{width:56px;height:56px}#tn-repgrid button span{font-size:12px}}';
   document.head.appendChild(st);
   this.card=document.createElement('div');this.card.id='tn-alert';this.card.className='hud';document.body.appendChild(this.card);
-  this.btn=document.createElement('button');this.btn.id='tn-report';this.btn.className='hud';this.btn.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 L22.5 20.5 H1.5 Z" fill="#f59e0b" stroke="#7a4a06" stroke-width="1.2" stroke-linejoin="round"/><rect x="11" y="9" width="2" height="6" rx="1" fill="#2b1a08"/><circle cx="12" cy="17.4" r="1.2" fill="#2b1a08"/></svg>'+TN.ROCCO('hazard',26)+'<span>Alert</span>';   /* ("Alert": warn other drivers; "Report" is for the TessyNav team) */document.body.appendChild(this.btn);
+  this.btn=document.createElement('button');this.btn.id='tn-report';this.btn.className='hud';this.btn.innerHTML='<svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 L22.5 20.5 H1.5 Z" fill="#f59e0b" stroke="#7a4a06" stroke-width="1.2" stroke-linejoin="round"/><rect x="11" y="9" width="2" height="6" rx="1" fill="#2b1a08"/><circle cx="12" cy="17.4" r="1.2" fill="#2b1a08"/></svg><span>Alert</span>';   /* ("Alert": warn other drivers; "Report" is for the TessyNav team) */document.body.appendChild(this.btn);
   this.btn.onclick=()=>this.openReport();
   this.grid=document.createElement('div');this.grid.id='tn-repgrid';this.grid.className='hud';document.body.appendChild(this.grid);
   /* the 3D Rocco pictures: cut from their sheet once; then the badges, the grid and the banner use them */
@@ -288,8 +300,8 @@ TN.Incidents.prototype.drawMarkers=function(){
   for(const [id,m] of this.markers) if(!keep.has(id)){try{m.remove();}catch(e){}this.markers.delete(id);}
   const night=(this.api.scene&&this.api.scene.night||0)>0.45;
   for(const it of shown){if(this.markers.has(it.id)) continue;
-    const el=document.createElement('div');const rk=it.sev===3?'stand':it.kind,pic=TN.reportPic(rk);
-    el.className='tn-inc '+it.kind+(it.user?' user':'')+(it.sev===3?' stand':'')+(pic?' pic':'');el.innerHTML=TN.roccoIcon(rk,40,night);
+    const el=document.createElement('div');const rk=it.sev===3?'stand':it.kind;
+    el.className='tn-inc '+it.kind+(it.user?' user':'')+(it.sev===3?' stand':'');el.innerHTML=TN.incGlyph(rk,24);
     el.title=it.title||TN.ROCCO_TITLE[it.kind];el.onclick=e=>{e.stopPropagation();this.show(it,null,true);};
     this.markers.set(it.id,new maplibregl.Marker({element:el}).setLngLat(it.ll).addTo(this.api.map));}
 };
@@ -327,6 +339,7 @@ TN.Incidents.prototype.wayAhead=function(car,maxL){
     w=best.v;dir=best.d;s=w.cum[best.i];}
   return pts.length>1?{pts,cum}:null;
 };
+TN.ptsBox=function(P){const b=[1e12,-1e12,1e12,-1e12];for(const p of P){if(p[0]<b[0]) b[0]=p[0];if(p[0]>b[1]) b[1]=p[0];if(p[1]<b[2]) b[2]=p[1];if(p[1]>b[3]) b[3]=p[1];}return b;};
 /* the closest incident on your way: within 12 m of the way ahead, and (for those that follow a road: traffic,
    closures, works) going in your direction; first alert at about 1.5 km at highway speed, 600 m in the city */
 TN.Incidents.prototype.ahead=function(car,moderate,only){
@@ -336,10 +349,14 @@ TN.Incidents.prototype.ahead=function(car,moderate,only){
   if(!this.wayC||now-this.wayC.t>500||Math.hypot(car.x-this.wayC.x,car.z-this.wayC.z)>15){this.wayC={t:now,x:car.x,z:car.z,way:this.wayAhead(car,maxD)};}
   const W=this.wayC.way;if(!W) return null;
   const P=W.pts,C=W.cum;let best=null;
+  /* (v46) the box around the way ahead: anything outside it is skipped at once (every point of every incident was measured against every piece of the road) */
+  const wb=W.bb||(W.bb=TN.ptsBox(P));
   for(const it of this.list){
     if(it.mine) continue;   /* (your own reports: on the map, but no alert) */
     if(only&&!only(it)) continue;
     if(it.cam&&it.dir>=0&&Math.abs((((car.hd||0)-it.dir)+540)%360-180)>75) continue;   /* (camera facing the other way) */
+    if(it.bbP!==it.pts){it.bbP=it.pts;it.bb=TN.ptsBox(it.pts);}
+    {const b=it.bb;if(b[0]>wb[1]+65||b[1]<wb[0]-65||b[2]>wb[3]+65||b[3]<wb[2]-65) continue;}
     if((it.kind==='jam'&&it.sev<2)!==!!moderate) continue;   /* (moderate traffic is checked on its own: said, not shown) */
     if(it.kind==='jam'&&it.pts.some(p=>Math.hypot(p[0]-car.x,p[1]-car.z)<40)) continue;   /* (already in that jam) */
     /* (quick skip: nothing of it near the way ahead) */
@@ -375,15 +392,14 @@ TN.Incidents.prototype.show=function(it,d,tapped){
   const name=it.title||TN.ROCCO_TITLE[it.kind]||'Incident';
   const head=(it.user?name+(d!=null?' reported ahead':' reported'):name)+(d==null?'':' \u00b7 '+TN.cntDist(d));
   const canVote=!!(it.user&&!it.mine&&!this.reports.voted.has(it.id)&&(d==null||d<=TN.REPORT_NEAR));
-  const rk=it.sev===3?'stand':it.kind,pic=TN.reportPic(rk);
-  const base=it.id+':'+this.fun()+':'+canVote+':'+(d==null)+':'+night+':'+!!pic;
+  const rk=it.sev===3?'stand':it.kind;
+  const base=it.id+':'+this.fun()+':'+canVote+':'+(d==null)+':'+night;
   if(this.cardBase===base&&this.card.style.display==='flex'){const b=this.card.querySelector('b');if(b&&b.textContent!==head) b.textContent=head;return;}
   this.cardBase=base;
   const jamInfo=it.kind==='jam'?[(it.delay>=60?'+'+Math.round(it.delay/60)+' min':''),(it.len?TN.fmtDist(it.len)+' long':'')].filter(Boolean).join(' \u00b7 '):'';
   const detail=[jamInfo,it.kind==='jam'?'':it.desc,it.road,it.from&&it.to?it.from+' \u2192 '+it.to:it.from].filter(Boolean).join(' \u00b7 ');
   const who=it.user?'Reported by a driver \u00b7 '+Math.max(1,Math.round((Date.now()-it.t)/60000))+' min ago'+(it.up?' \u00b7 '+it.up+' confirmed':''):'';
-  /* (the 3D picture says what it is, so it stays when Fun mode is off; the drawn mascot only in Fun mode, as before) */
-  const icon=pic?TN.roccoIcon(rk,60):(this.fun()?(TN.roccoSVG?TN.roccoSVG(50):TN.ROCCO(rk,50,night)):'');
+  const icon='<span class="tn-ig">'+TN.incGlyph(rk,34)+'</span>';
   this.card.innerHTML=icon+'<div style="min-width:0;flex:1"><b>'+TN.esc(head)+'</b>'+
     (detail?'<small>'+TN.esc(detail)+'</small>':'')+(who?'<small>'+TN.esc(who)+'</small>':'')+(this.fun()&&!canVote&&(!TN.isPro||TN.isPro())?'<small class="joke">'+TN.esc(this.joke)+'</small>':'')+
     (canVote?'<div class="vq"><span>Still there?</span><button class="v up">Yes</button><button class="v down">No</button></div>':'')+'</div>';

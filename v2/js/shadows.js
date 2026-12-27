@@ -108,7 +108,7 @@ TN.Shadows.prototype.blobTex=function(){
 TN.Shadows.prototype.buildCar=function(){
   const S=this.scene;if(!S.three||this.car) return;
   const mk=(op)=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(1,1),new THREE.MeshBasicMaterial({map:this.blobTex(),transparent:true,opacity:op,depthWrite:false,color:0x000000}));
-    m.rotation.x=-Math.PI/2;m.renderOrder=2;m.frustumCulled=false;S.three.scene.add(m);return m;};
+    m.rotation.x=-Math.PI/2;m.renderOrder=38;   /* (v10: after the route line, 34-37, which was painted over the car's shadow) */m.frustumCulled=false;S.three.scene.add(m);return m;};
   this.car={contact:mk(0.45),sun:mk(0)};
 };
 /* every frame: the car's shadows follow it; every 30 s: the sun and weather are checked again */

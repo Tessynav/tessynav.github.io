@@ -1224,14 +1224,16 @@ TN.Buildings.prototype.packRings=function(k){
     rg.bb=[x0,x1,z0,z1];rg.c=[sx/rg.length,sz/rg.length];rg.a=Math.abs(A)/2;return rg;});
   return raw.rings;
 };
-TN.Buildings.prototype.startSupplement=function(k,lng,lat){
-  const now=performance.now();this.lastStart=now;
-  const pr0=this.packRings(k);if(pr0===null){return;}
+/* (v75 Dec 27) the choice of what to add took up to 17 ms at once: now in small steps over a few frames (update runs them) */
+TN.Buildings.prototype.startSupplement=function(k){this.lastStart=performance.now();this.job={k:k,pre:this.supplementG(k)};};
+TN.Buildings.prototype.supplementG=function*(k){
+  const now=performance.now();
+  const pr0=this.packRings(k);if(pr0===null){return null;}yield;
   /* (Dec 22) with the neighbouring areas' footprints too: ours are filed by their first corner, so one covering a map building near the edge can be filed next door */
-  const pr=pr0.slice();{const [x,y]=k.split(',').map(Number);for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){if(!dx&&!dy) continue;const q=this.packRings((x+dx)+','+(y+dy));if(q) for(const r of q) pr.push(r);}}
+  const pr=pr0.slice();{const [x,y]=k.split(',').map(Number);for(let dx=-1;dx<=1;dx++) for(let dy=-1;dy<=1;dy++){if(!dx&&!dy) continue;const q=this.packRings((x+dx)+','+(y+dy));if(q) for(const r of q) pr.push(r);yield;}}
   let vl=[];try{vl=this.collect(k);}catch(e){vl=[];}
-  const keep=[];
-  for(const b of vl){const rg=b.ring;if(!rg||rg.length<3) continue;
+  yield;const keep=[];let nb=0;
+  for(const b of vl){const rg=b.ring;if(!rg||rg.length<3) continue;if((++nb&3)===0) yield;
     let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9,sx=0,sz=0;for(const p of rg){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];sx+=p[0];sz+=p[1];}
     /* (Dec 22, Bell Campus: the big block east of the skybridge vanished once its area was done) a map building counts as one of ours only
        when one of our footprints holds its middle AND is about its size (the map's at most 1.6 x ours), or when our footprints whose middles
@@ -1249,10 +1251,10 @@ TN.Buildings.prototype.startSupplement=function(k,lng,lat){
         for(const q of near){const bb=q.bb;if(px>=bb[0]&&px<=bb[1]&&pz>=bb[2]&&pz<=bb[3]&&TN.inRing(px,pz,q)){ins++;break;}}}
       if(tot&&ins>=tot*0.5) hit=true;}
     if(!hit) keep.push(b);}
-  if(!keep.length){this.vsup.set(k,{mesh:null,n:0,t:now});this.vdone.add(k);return;}
+  if(!keep.length){this.vsup.set(k,{mesh:null,n:0,t:now});this.vdone.add(k);return null;}yield;
   let sg=null;if(this.net){const [x,y]=k.split(',').map(Number),a=TN.toLocal(x*TN.CELL,(y+1)*TN.CELL),b=TN.toLocal((x+1)*TN.CELL,y*TN.CELL);
     sg=this.net.segGrid([Math.min(a[0],b[0])-20,Math.max(a[0],b[0])+20,Math.min(a[1],b[1])-20,Math.max(a[1],b[1])+20]);}
-  this.job={k:k,list:keep,i:0,tries:0,sup:true,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0},dw:[]},ids:[],sg:sg};
+  return {k:k,list:keep,i:0,tries:0,sup:true,G:{p:[],n:[],c:[],w:[],i:[],cnt:0,s:{p:[],h:[],i:[],cnt:0},dw:[]},ids:[],sg:sg};
 };
 TN.Buildings.prototype.packWaiting=function(ck){
   const [cx,cy]=ck.split(',').map(Number),key=Math.floor(cx/4)+'_'+Math.floor(cy/4),P=(this.tp||(this.tp=new Map())).get(key);
@@ -1303,10 +1305,8 @@ TN.lodTick=function(fps){
 };
 /* show or hide whole areas by their distance (nearest edge of the area) from the point (lng, lat) */
 TN.lodApply=function(cells,lng,lat,far0,getObj,lng2,lat2,farOf){
-  const q=TN.toLocal(lng,lat),C=TN.CELL,q2=lng2!=null?TN.toLocal(lng2,lat2):null;let shown=0,hidden=0;
-  for(const [k,e] of cells){const o=getObj(e);if(!o) continue;const [cx,cy]=k.split(',').map(Number),far=farOf?farOf(k,e,far0):far0;
-    const a=TN.toLocal(cx*C,cy*C),b=TN.toLocal(cx*C+C,cy*C+C);
-    const x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),z0=Math.min(a[1],b[1]),z1=Math.max(a[1],b[1]);
+  const q=TN.toLocal(lng,lat),q2=lng2!=null?TN.toLocal(lng2,lat2):null;let shown=0,hidden=0;
+  for(const [k,e] of cells){const o=getObj(e);if(!o) continue;const far=farOf?farOf(k,e,far0):far0,B=TN.cellBox(k),x0=B[0],x1=B[1],z0=B[2],z1=B[3];
     const dx=q[0]<x0?x0-q[0]:q[0]>x1?q[0]-x1:0,dz=q[1]<z0?z0-q[1]:q[1]>z1?q[1]-z1:0;
     let vis=Math.hypot(dx,dz)<far;
     if(!vis&&q2){const ex=q2[0]<x0?x0-q2[0]:q2[0]>x1?q2[0]-x1:0,ez=q2[1]<z0?z0-q2[1]:q2[1]>z1?q2[1]-z1:0;vis=Math.hypot(ex,ez)<(far>far0?far:Math.min(far,700));}   /* (Dec 20: also what lies around the camera's centre) */
@@ -1363,8 +1363,7 @@ TN.Buildings.prototype.ownsPlain=function(cs){
   return true;};
 /* (Dec 22) the distance in metres from an area (its nearest edge) to the car or the camera's centre, whichever is closer */
 TN.Buildings.prototype.cellDist=function(k,lng,lat,cam){
-  const [cx,cy]=k.split(',').map(Number),C=TN.CELL,a=TN.toLocal(cx*C,cy*C),b=TN.toLocal(cx*C+C,cy*C+C);
-  const x0=Math.min(a[0],b[0]),x1=Math.max(a[0],b[0]),z0=Math.min(a[1],b[1]),z1=Math.max(a[1],b[1]);
+  const B=TN.cellBox(k),x0=B[0],x1=B[1],z0=B[2],z1=B[3];
   const dd=q=>Math.hypot(q[0]<x0?x0-q[0]:q[0]>x1?q[0]-x1:0,q[1]<z0?z0-q[1]:q[1]>z1?q[1]-z1:0);
   let d=dd(TN.toLocal(lng,lat));if(cam) d=Math.min(d,dd(TN.toLocal(cam[0],cam[1])));return d;};
 /* (Dec 22) a light area rebuilt in full: the light mesh stays on screen until the full one is ready, then is swapped out (its map ids are kept) */
@@ -1448,7 +1447,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
     const J=this.job;
     /* (Dec 21) made with hide areas that have changed since (a canopy that arrived meanwhile): thrown away, the area is simply built again */
     if(J.res&&J.hs!==TN.hideSig()){this.job=null;return;}
-    if(J.res){const t0=performance.now();this.job=null;try{this.footFromPack(J.k);}catch(e){}const mesh=this.finishTyped(J.res);this.fadeIn(mesh);const keepIds=this.swapOld(J.k,mesh);if(mesh) this.scene.three.scene.add(mesh);
+    if(J.res){if(!TN.cellGo('bld')) return;const t0=performance.now();this.job=null;try{this.footFromPack(J.k);}catch(e){}const mesh=this.finishTyped(J.res);this.fadeIn(mesh);const keepIds=this.swapOld(J.k,mesh);if(mesh) this.scene.three.scene.add(mesh);
       this.cells.set(J.k,{mesh:mesh,n:J.res.n,t:now,tries:J.tries,ids:keepIds,lite:!!J.lite,rd:J.rd});TN.prof('buildings',performance.now()-t0);}
     /* no answer yet: the background builder can be busy for a while (working out heights when a lot of map arrives,
        right after opening the app); the area is simply asked again later. Only after three real failures in a row
@@ -1460,14 +1459,18 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   }
   /* keep building the current area: a few hundred buildings per frame */
   if(this.job){
+    if(!TN.cellGo('bld')) return;
     const t0=performance.now(),J=this.job;
+    if(J.pre){const end=t0+(TN.carMov?TN.CELL_MS-0.4:5);let q;try{do q=J.pre.next();while(!q.done&&performance.now()<end);}catch(e){q={done:true,value:null};}
+      if(q.done) this.job=q.value||null;TN.prof('buildings',performance.now()-t0);return;}
     this.net&&(this.net._sg=J.sg);
     /* (Dec 22) up to 8 ms of each frame, counted from the frame's start (what the map and the other layers used comes off it); 5 ms when the
        screen is already slow (under 40 fps, the Tesla in a dense area). Was 3 ms from this call: dense downtown areas took 3-4 times longer */
-    const fs0=TN.frameT0&&t0-TN.frameT0<16?TN.frameT0:t0,cap=fps&&fps<40?5:8;if(t0-fs0>cap-0.5) return;
+    const fs0=!TN.carMov&&TN.frameT0&&t0-TN.frameT0<16?TN.frameT0:t0,cap=TN.carMov?TN.CELL_MS:fps&&fps<40?5:8;   /* (v124: 3 ms while driving) */
+    if(t0-fs0>cap-0.5) return;
     while(J.i<J.list.length&&performance.now()-fs0<cap){this.addBuilding(J.G,J.list[J.i++],J);}
     this.net&&(this.net._sg=null);
-    if(J.i>=J.list.length){
+    if(J.i>=J.list.length&&!(TN.carMov&&performance.now()-t0>1&&J.list.length)){   /* (v75: driving, turning the area into one shape gets a frame of its own) */
       const mesh=this.finish(J.G);this.fadeIn(mesh);if(mesh) this.scene.three.scene.add(mesh);
       if(J.sup){this.vsup.set(J.k,{mesh:mesh,n:J.list.length,t:now});this.vdone.add(J.k);if(!mesh) this.plainDirty=true;}else{const keepIds=this.swapOld(J.k,mesh);this.cells.set(J.k,{mesh:mesh,n:J.list.length,t:now,tries:J.tries,ids:J.ids.concat(keepIds),lite:!!J.lite,rd:J.rd});}this.job=null;
     }
@@ -1484,10 +1487,10 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   if(!kick&&now-(this.lastStart||0)<(camUnbuilt?80:fps&&fps<40?400:150)) return;
   /* starting a new area is the heavy part: only with budget left. (Dec 22) Handing an area to the background builder costs well under
      a millisecond here, so that goes ahead with 1 ms left; building on this thread (map-only buildings, no builder) still needs 4 */
-  const RWb=TN.RW,bgOk=!!(RWb&&RWb.ready&&!RWb.failed&&!this.bgOff),lowBudget=!!(TN.workLeft&&TN.workLeft()<4);
+  const RWb=TN.RW,bgOk=!!(RWb&&RWb.ready&&!RWb.failed&&!this.bgOff),lowBudget=!!(TN.carMov?!TN.cellFree():TN.workLeft&&TN.workLeft()<4);
   /* (Dec 22) never starved: downtown at start-up the streets took the whole frame budget for over a second and no area was even handed to the
      background builder. After 300 ms without a turn, one hand-off goes ahead anyway (it costs under a millisecond here) */
-  if(TN.workLeft&&TN.workLeft()<(bgOk?1:4)&&!(bgOk&&now-(this.goT||0)>300)) return;
+  if((TN.carMov?!TN.cellFree():TN.workLeft&&TN.workLeft()<(bgOk?1:4))&&!(bgOk&&now-(this.goT||0)>300)) return;
   this.goT=now;
   let best=null;const tileHere=this.covered(lng,lat);const E=moving?R+3:R;
   if(camFar){

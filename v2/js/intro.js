@@ -61,7 +61,7 @@ TN.Intro.prototype.frame=function(){
   requestAnimationFrame(this.frame);
 };
 TN.Intro.prototype.draw=function(t,a){
-  const cv=this.cv,g=this.g,dpr=Math.min(2,window.devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;
+  const cv=this.cv,g=this.g,dpr=Math.min(1.5,window.devicePixelRatio||1),W=cv.clientWidth,H=cv.clientHeight;
   if(cv.width!==Math.round(W*dpr)){cv.width=Math.round(W*dpr);cv.height=Math.round(H*dpr);}
   g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);if(a<=0) return;
   const E=x=>x<0?0:x>1?1:x*x*(3-2*x);

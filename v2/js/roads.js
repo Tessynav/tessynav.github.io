@@ -16,6 +16,23 @@ TN.OMS=1/(2*Math.PI*6371008.8*Math.cos(TN.ORIGIN[1]*Math.PI/180));
 TN.toLocal=(lng,lat)=>[(TN.mercX(lng)-TN.OMX)/TN.OMS,(TN.mercY(lat)-TN.OMY)/TN.OMS];
 TN.fromLocal=(x,z)=>{const mx=TN.OMX+x*TN.OMS,my=TN.OMY+z*TN.OMS;return [mx*360-180,360/Math.PI*Math.atan(Math.exp((180-my*360)*Math.PI/180))-90];};
 TN.CELL=0.005;
+/* (v124 Dec 27, stutter at 80-120 km/h) while the car moves, building the map (roads, buildings, trees) gets at most 3 ms of a frame, and only one of them
+   works in any frame: they take turns, the one that has waited longest first. Standing still or looking around, the larger shared budget below, so
+   the map fills in fast. TN.cellBud(who, still): the milliseconds this builder may use now (0: not its turn; still: what it gets when not moving) */
+TN.CELL_MS=3;TN.carMov=false;TN.carV=0;TN.frameNo=0;TN._cg={f:-1,got:null,want:{},last:{}};
+TN.cellTake=who=>{const S=TN._cg;if(S.f!==TN.frameNo){S.f=TN.frameNo;S.got=null;}S.got=who;S.last[who]=TN.frameNo;};
+TN.cellFree=()=>{const S=TN._cg;return !TN.carMov||S.f!==TN.frameNo||!S.got;};
+TN.cellGo=who=>{if(!TN.carMov) return true;const S=TN._cg,f=TN.frameNo;if(S.f!==f){S.f=f;S.got=null;}
+  S.want[who]=f;if(S.got) return S.got===who;const mine=S.last[who]||0;
+  for(const o in S.want) if(o!==who&&S.want[o]>=f-1&&(S.last[o]||0)<mine) return false;
+  S.got=who;S.last[who]=f;return true;};
+TN.cellBud=(who,still)=>TN.carMov?(TN.cellGo(who)?TN.CELL_MS:0):Math.min(still,TN.workLeft());
+/* the four sides of an area in metres [x0,x1,z0,z1], worked out once per area (it was done for every area on every frame) */
+TN._cb=new Map();TN.cellBox=k=>{let b=TN._cb.get(k);if(b) return b;if(TN._cb.size>3000) TN._cb.clear();
+  const i=k.indexOf(','),x=+k.slice(0,i)*TN.CELL,y=+k.slice(i+1)*TN.CELL,p=TN.toLocal(x,y),q=TN.toLocal(x+TN.CELL,y+TN.CELL);
+  b=[Math.min(p[0],q[0]),Math.max(p[0],q[0]),Math.min(p[1],q[1]),Math.max(p[1],q[1])];TN._cb.set(k,b);return b;};
+/* a group that never moves: three.js needn't work out the place of each of its pieces again on every frame */
+TN.still=g=>{g.traverse(o=>{if(!o.matrixAutoUpdate) return;o.updateMatrix();o.matrixAutoUpdate=false;o.matrixWorldNeedsUpdate=true;});return g;};
 /* background work left in this frame's shared budget (milliseconds) */
 TN.frameT0=0;TN.WORK_MS=7;TN.workLeft=()=>TN.frameT0?Math.max(0,TN.WORK_MS-(performance.now()-TN.frameT0)):5;
 TN.ROAD_W1={motorway:10.5,trunk:9.5,primary:8,secondary:7.5,tertiary:6.5,minor:5.5,service:4};
@@ -242,8 +259,8 @@ TN.Net.prototype.rebuildIndex=function(){const j=this.rebuildJob();while(!j.next
 TN.Net.prototype.startRebuild=function(){this.job=this.rebuildJob();};
 TN.Net.prototype.step=function(ms){
   if(!this.job) return false;
-  const t0=Date.now();
-  while(Date.now()-t0<ms){if(this.job.next().done){this.job=null;return true;}}
+  const t0=performance.now();
+  while(performance.now()-t0<ms){if(this.job.next().done){this.job=null;return true;}}
   return false;
 };
 /* road pieces near a point: fn(way, segment index) */

@@ -11,6 +11,9 @@ TN.Scene=function(map,net){
   this.three=null;this.car3d=null;this.wheels=[];this.mats={};
   this.night=0;
 };
+/* (v131 Dec 27) three.js draws a see-through, two-sided shape twice (back, then front) and prepares its material again for each, on every frame: about 24
+   times a frame for the pines alone, with the clean-up pauses that go with it. All of ours are flat or solid enough for one pass. */
+if(typeof THREE!=='undefined'&&THREE.Material) Object.defineProperty(THREE.Material.prototype,'forceSinglePass',{configurable:true,get(){return true;},set(){}});
 TN.Scene.prototype.layer=function(){
   const S=this;
   return {
@@ -161,7 +164,7 @@ TN.Scene.prototype.farRoads=function(cx,cy){
     if(all){const a=TN.toLocal((cx-2)*TN.CELL,(cy+3)*TN.CELL),b=TN.toLocal((cx+3)*TN.CELL,(cy-2)*TN.CELL);F.box.value.set(a[0]+8,a[1]+8,b[0]-8,b[1]-8);F.at=[cx,cy];}else if(!F.at||!full(F.at[0],F.at[1])){F.at=null;F.box.value.set(1,1,-1,-1);}   /* (while the next row loads, the last full square still holds) */}
   const seen=net.ver+'|'+(net.hVer||0);if(seen!==F.seen){F.seen=seen;F.t=now;F.job=null;}
   if(!F.job){if(F.done===seen||now-F.t<1000||net.job||!net.ways.size) return;F.job={it:net.ways.values(),p:[],i:[],n:0};}
-  const J=F.job,bud=Math.min(2,TN.workLeft?TN.workLeft():2);if(bud<0.5) return;const t0=performance.now();let r;
+  const J=F.job,bud=TN.cellBud('far',2);if(bud<0.5) return;const t0=performance.now();let r;
   while(!(r=J.it.next()).done){const w=r.value;
     if(w.tun||w.pa||w.dw||w.rem||w.cls==='service'||!w.pts||w.pts.length<2) continue;
     const P=w.pts,N=TN.normals(P),hw=TN.width(w)/2;
@@ -409,7 +412,7 @@ TN.Scene.prototype.update=function(lng,lat){
       if(current) current.old=true;
       this.job=null;return;
     }
-    const bud=Math.min(5,TN.workLeft?TN.workLeft():5);if(bud<0.5) return;   /* this frame's budget is used up */
+    const bud=TN.cellBud('roads',5);if(bud<0.5) return;   /* this frame's budget is used up */
     let r;net._sg=this.job.sg||null;
     do{r=this.job.g.next();}while(!r.done&&performance.now()-t0<bud);
     net._sg=null;
@@ -422,7 +425,7 @@ TN.Scene.prototype.update=function(lng,lat){
     return;
   }
   if(this.fin){
-    const bud=Math.min(5,TN.workLeft?TN.workLeft():5);if(bud<0.5) return;
+    const bud=TN.cellBud('roads',5);if(bud<0.5) return;
     const F=this.fin,SL=40000;
     const [fx,fy]=F.k.split(',').map(Number);
     if(Math.abs(fx-cx)>3||Math.abs(fy-cy)>3||F.L.drivable?.revision!==F.ver||
@@ -437,7 +440,7 @@ TN.Scene.prototype.update=function(lng,lat){
       const src=F.st===0?G.p:F.st===1?G.c:G.i;
       if(F.st<3){
         if(!F.arr) F.arr=F.st===2?(G.p.length/3>65535?new Uint32Array(src.length):new Uint16Array(src.length)):new Float32Array(src.length);
-        const end=Math.min(src.length,F.off+SL);for(let q=F.off;q<end;q++) F.arr[q]=src[q];F.off=end;
+        const end=Math.min(src.length,F.off+(TN.carMov?12000:SL));for(let q=F.off;q<end;q++) F.arr[q]=src[q];F.off=end;
         if(F.off>=src.length){(F.typed=F.typed||{})[F.st]=F.arr;F.arr=null;F.off=0;F.st++;}
         continue;
       }
@@ -455,7 +458,7 @@ TN.Scene.prototype.update=function(lng,lat){
     if(F.li>=F.layers.length){
       this.fin=null;const grp=F.grp.children.length?F.grp:null;this.freeCell(F.k);
       if(this.pavementCells)this.freePavementCell(F.k);
-      if(grp) this.three.scene.add(grp);
+      if(grp) this.three.scene.add(TN.still(grp));
       /* (built from an older map than the one now loaded: shown, and rebuilt again soon) */
       this.cells.set(F.k,{grp:grp,surface:F.surface||null,roadRevision:F.ver,heightRevision:F.hVer,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.surfaceEpoch=(this.surfaceEpoch||0)+1;TN.rec?.event('surface-installed',[F.k,F.ver,F.hVer]);this.glowKey=null;   /* (refresh which light pools are shown) */
     }

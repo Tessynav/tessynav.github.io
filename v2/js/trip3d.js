@@ -10,7 +10,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 (function(){
 const T=(en,fr)=>TN.LANG==='fr'?fr:en;
-const ICO={play:'<path d="M8 5v14l11-7z" fill="currentColor"/>',pause:'<path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/>',
+const ICO={video:'<path d="M3 6.500h12a1.500 1.500 0 0 1 1.500 1.500v8a1.500 1.500 0 0 1-1.500 1.500H3A1.500 1.500 0 0 1 1.500 16V8A1.500 1.500 0 0 1 3 6.500zM16.500 11l5.500-3.500v9L16.500 13" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linejoin="round"/>',qr:'<path d="M3.500 3.500h6v6h-6zM14.500 3.500h6v6h-6zM3.500 14.500h6v6h-6zM14.500 14.500h2v2h-2zM18.500 18.500h2v2h-2zM18.500 14.500h2M14.500 20.500h2" fill="none" stroke="currentColor" stroke-width="1.900" stroke-linejoin="round"/>',play:'<path d="M8 5v14l11-7z" fill="currentColor"/>',pause:'<path d="M7 5h4v14H7zM13 5h4v14h-4z" fill="currentColor"/>',
   again:'<path d="M5 12a7 7 0 1 0 2.2-5.1M5 4v4h4" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
   share:'<path d="M12 15V4M8 7.5L12 3.5l4 4M6 12v6.5a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V12" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
   down:'<path d="M12 4v11M7.5 11L12 15.5 16.5 11M5 20h14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',

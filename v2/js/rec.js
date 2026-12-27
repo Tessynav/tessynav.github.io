@@ -41,8 +41,9 @@ TN.Rec.prototype.displayFrame=function(frame,gap,track,raw,draw,map,policy,net,f
     surface:policy??null});
 };
 TN.Rec.prototype.start=function(){
-  this.videoUnavailable=!!this.video||!TN.videoQueue?.enabled()||!TN.up.get('pass');
-  if(!this.videoUnavailable)this.videoSession=TN.videoQueue.session(TN.up.get('pass')).catch(error=>{
+  this.videoPrivate=!!TN.videoQueue?.enabled()&&!!TN.up.get('pass');
+  this.videoUnavailable=!!this.video||!(this.videoPrivate||TN.recs?.ok);this.videoSession=null;
+  if(this.videoPrivate)this.videoSession=TN.videoQueue.session(TN.up.get('pass')).catch(error=>{
     TN.videoQueue.status('Private video unavailable · '+error.message);return null;
   });
   this.t0=Date.now();this.monotonicStart=performance.now();this.displayKey=null;this.displayAt=-Infinity;
@@ -61,6 +62,7 @@ TN.Rec.prototype.start=function(){
     });
     this.longTasks.observe({type:'longtask'});
   }catch{}
+  if(TN.recs?.ok)TN.recs.begin(this.rec).catch(e=>console.warn('trip row',e));   /* (v14: its row in the Trips list, from the first second) */
   this.timer=setInterval(()=>this.save(),20000);
 };
 TN.Rec.prototype.t=function(){return Math.round(Date.now()-this.t0);};
@@ -140,9 +142,11 @@ TN.Rec.prototype.shoot=function(canvas,map){
     try{save(canvas);}catch{}
   }
 };
-/* Capture in small MediaRecorder chunks. The queue stores only ciphertext. */
+/* (v14 Dec 27) the video, in pieces of 4 s: kept in this browser for the Trips list (trips.js, up to an hour), and, when private video is set up, also queued
+   encrypted for upload as before (its first 10 minutes). One recorder for both; either can stop on its own. */
+const LOCAL_MS=3600000,PRIVATE_MS=600000;
 TN.Rec.prototype.videoFrame=function(canvas){
-  if(!this.rec||this.videoUnavailable)return;
+  const R=this.rec;if(!R||this.videoUnavailable)return;
   try{
     if(!this.video){
       if(!globalThis.MediaRecorder||!HTMLCanvasElement.prototype.captureStream)throw Error('Video unsupported');
@@ -154,41 +158,44 @@ TN.Rec.prototype.videoFrame=function(canvas){
       let mr;
       try{mr=new MediaRecorder(stream,{mimeType:mime,videoBitsPerSecond:350000});}
       catch(error){stream.getTracks().forEach(t=>t.stop());throw error;}
-      const v=this.video={stream,mr,pending:0,chain:Promise.resolve(),offset:this.t(),next:0,failed:false};
-      const info=this.rec.info.video={v:1,offsetMs:v.offset,fps:10,width:canvas.width,mime,chunks:0,complete:false};
-      const session=this.videoSession;
-      const tripStart=this.t0;
+      const v=this.video={stream,mr,pending:0,chain:Promise.resolve(),offset:this.t(),next:0,part:0,priv:this.videoPrivate,local:!!TN.recs?.ok};
+      const info=v.priv?R.info.video={v:1,offsetMs:v.offset,fps:10,width:canvas.width,mime,chunks:0,complete:false}:null;
+      const session=this.videoSession,tripStart=this.t0;let failed=false;
       this.videoDone=new Promise(resolve=>{
         mr.onstop=()=>{
           stream.getTracks().forEach(t=>t.stop());
-          v.chain.finally(()=>{info.complete=!v.failed&&info.chunks>0;if(this.video===v)this.video=null;resolve();});
+          v.chain.finally(()=>{if(info)info.complete=!failed&&info.chunks>0;if(this.video===v)this.video=null;resolve();});
         };
       });
-      let chunkStart=v.offset;
+      const done=()=>{if(!v.priv&&!v.local){this.videoUnavailable=true;if(mr.state!=='inactive')mr.stop();}};
       const fail=error=>{
-        v.failed=true;this.videoUnavailable=true;info.error=String(error.message||error).slice(0,160);
-        TN.videoQueue.status('Private video stopped · '+info.error);
-        if(mr.state!=='inactive')mr.stop();
+        if(failed||!info)return;failed=true;v.priv=false;info.error=String(error.message||error).slice(0,160);
+        TN.videoQueue.status('Private video stopped · '+info.error);done();
       };
+      let chunkStart=v.offset;
       mr.ondataavailable=e=>{
-        if(!e.data.size||v.failed)return;
+        if(!e.data.size)return;
+        const startMs=chunkStart,endMs=chunkStart=Math.max(chunkStart,Date.now()-tripStart);
+        if(v.local){const n=v.part++;TN.recs.chunk(R,n,e.data,mime,endMs).catch(err=>{if(!v.local)return;v.local=false;console.warn('trip video',err);done();});}
+        if(!v.priv)return;
         if(v.pending>=3){fail(new Error('Encryption queue could not keep up'));return;}
-        const index=v.next++,startMs=chunkStart,endMs=chunkStart=Math.max(chunkStart,Date.now()-tripStart);
+        const index=v.next++;
         v.pending++;
         v.chain=v.chain.then(async()=>{
-          if(v.failed)return;
+          if(failed)return;
           const key=await session;
           if(!key)throw Error('Private video setup unavailable');
           info.id=key.id;
           await TN.videoQueue.queue(key,e.data,index,startMs,endMs);
           info.chunks++;
         }).catch(fail).finally(()=>{v.pending--;});
+        if(endMs-v.offset>=PRIVATE_MS){v.priv=false;done();}
       };
-      mr.onerror=()=>fail(new Error('Capture failed'));
+      mr.onerror=()=>{fail(new Error('Capture failed'));v.priv=v.local=false;done();};
       mr.start(4000);
     }
     const v=this.video;
-    if(v.mr.state==='recording'&&this.t()-v.offset>=600000){this.videoUnavailable=true;v.mr.stop();}
+    if(v.mr.state==='recording'&&this.t()-v.offset>=LOCAL_MS){this.videoUnavailable=true;v.mr.stop();}
   }catch(e){this.videoUnavailable=true;this.note('video unavailable',e.message);
     if(this.video?.mr.state!=='inactive')this.video?.stream.getTracks().forEach(t=>t.stop());
   }
@@ -279,7 +286,7 @@ TN.up={
     const ct=new Uint8Array(await crypto.subtle.encrypt({name:'AES-GCM',iv:iv},key,data));
     return JSON.stringify({v:1,alg:'AES-256-GCM',kdf:'PBKDF2-SHA256',iter:200000,gz:gz,salt:TN.up.b64(salt),iv:TN.up.b64(iv),data:TN.up.b64(ct)});
   },
-  name(trip){const d=new Date(trip.start),p=n=>String(n).padStart(2,'0');
+  name(trip){if(trip.nm) return trip.nm;const d=new Date(trip.start),p=n=>String(n).padStart(2,'0');
     return 'trip-'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+'-v2';},
   async upload(trip){
     const token=TN.up.get('token'),pass=TN.up.get('pass'),repo=TN.up.get('repo')||'Tessynav/tessynav-trips';

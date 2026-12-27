@@ -13,6 +13,10 @@ TN.Layout=function(){
   if(!this.on||typeof document==='undefined') return;
   document.body.classList.add('tn-l1');
   const st=document.createElement('style');st.id='tn-l1css';
+  const CR='body .maplibregl-ctrl-attrib.maplibregl-ctrl-attrib',CRED=CR+'{display:flex!important;align-items:center;gap:7px;box-sizing:border-box;min-height:24px;padding:0 9px 0 3px!important;border-radius:12px!important;background:rgba(15,20,29,.72)!important;border:1px solid rgba(255,255,255,.14)!important;box-shadow:0 1px 6px rgba(0,0,0,.22)!important;color:#cbd5e1!important;font:500 11px/1.25 system-ui,sans-serif!important;text-shadow:none!important}'+
+    CR+' a{color:inherit!important;text-decoration:none!important;font-weight:500!important}'+CR+' .maplibregl-ctrl-attrib-button{display:none!important}'+
+    CR+' .tn-ci{flex:none;width:18px;height:18px;padding:0;border:1.5px solid #cbd5e1;border-radius:50%;background:none;color:#cbd5e1;font:italic 700 12px/1 Georgia,serif;cursor:pointer;position:relative}'+CR+' .tn-ci::after{content:"";position:absolute;inset:-14px}'+
+    CR+'.tn-crx{padding:0 3px!important;gap:0;cursor:pointer}'+CR+'.tn-crx .maplibregl-ctrl-attrib-inner{display:none!important}';
   const W='@media (min-width:760px){',P='rgb(var(--tn-panel-rgb) / .96)';
   st.textContent=W+
   /* the bottom bar */
@@ -38,7 +42,8 @@ TN.Layout=function(){
   '#tn-wxa{position:absolute;left:50%;top:150px;transform:translate(-50%,-8px);z-index:40;display:flex;align-items:center;gap:12px;max-width:min(560px,calc(100vw - 140px));padding:12px 18px 12px 12px;border-radius:18px;background:'+P+';color:var(--tn-text);box-shadow:0 8px 28px rgba(0,0,0,.28);font:15px system-ui,sans-serif;line-height:1.3;opacity:0;transition:opacity .35s,transform .35s;pointer-events:none}'+
   '#tn-wxa.on{opacity:1;transform:translate(-50%,0);pointer-events:auto}#tn-wxa b{display:block;font-size:16px}#tn-wxa svg{flex:none}'+
   '#tn-wxc .ar{display:flex;align-items:center;gap:14px;padding:6px 4px}#tn-wxc .ar .t{font-size:40px;font-weight:700}#tn-wxc .ar b{display:block;font-size:17px}#tn-wxc .ar small{color:var(--tn-joke)}#tn-wxc .ar3{display:flex;gap:6px;margin-top:10px}#tn-wxc .ar3 div{flex:1;text-align:center;padding:8px 0;border-radius:12px;background:rgba(127,140,160,.1)}#tn-wxc .ar3 i{display:flex;justify-content:center;margin:4px 0}#tn-wxc .ar3 small{display:block;font-size:12px;color:#3b82f6;min-height:15px}'+
-  '.maplibregl-ctrl-bottom-right{z-index:4}.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib{background:rgb(var(--tn-panel-rgb) / .6)!important;border-radius:8px 0 0 0;font-size:11px;color:var(--tn-text)}.maplibregl-ctrl-attrib a{color:inherit}'+
+  /* (v43 Dec 27) the map's credits: a small dark round "i", the same in every theme and before any tap; a tap opens the full line as a slim dark pill for 8 s */
+  '.maplibregl-ctrl-bottom-right{z-index:4}'+CRED+
   /* (Nov 25) for drivers: no Record / Trips buttons and no GPS accuracy (Developer mode shows them: 7 taps on the version in Settings) */
   'body:not(.tn-dev) #status .g{display:none}'+
   /* a lighter button column: quieter labels */
@@ -51,6 +56,8 @@ TN.Layout=function(){
   '#tn-wxc .hr{display:flex;gap:4px;overflow-x:auto;padding-bottom:4px}#tn-wxc .hr div{flex:none;width:58px;text-align:center;padding:8px 0;border-radius:12px}#tn-wxc .hr div.nw{background:rgba(96,165,250,.16)}#tn-wxc .hr i{display:flex;justify-content:center;margin:6px 0}#tn-wxc .hr b{font-size:16px}#tn-wxc .hr small,#tn-wxc .dy small{display:block;font-size:12px;color:#3b82f6;min-height:15px}'+
   '#tn-wxc .dy div{display:flex;align-items:center;gap:10px;height:44px;border-top:1px solid var(--tn-line)}#tn-wxc .dy div:first-child{border-top:0}#tn-wxc .dy .n{width:70px;font-weight:600}#tn-wxc .dy i{width:32px;display:flex;justify-content:center}#tn-wxc .dy small{width:40px}#tn-wxc .dy .lo{width:34px;text-align:right;color:var(--tn-joke)}#tn-wxc .dy .hi{width:34px;font-weight:700}'+
   '#tn-wxc .bar{flex:1;height:6px;border-radius:3px;background:rgba(127,140,160,.18);position:relative}#tn-wxc .bar span{position:absolute;top:0;bottom:0;border-radius:3px;background:#38bdf8}'+
+  /* (v43) on a drive Rocco is on the Voice button (and its panels) and the arrival card only, not on the cards that float over the road */
+  'body.tn-routing .tn-rocco:not(:is(#tn-mic,#tn-vpill,#tn-ask,#tn-wake,#tn-set,#tn-rarr) *){display:none!important}'+
   '#tn-beta::before{content:"";position:absolute;left:-14px;top:4px;bottom:4px;width:1px;background:var(--tn-line)}'+
   'body.tn-l1 #tn-alt{bottom:20px!important;top:auto!important;left:auto!important;padding:0 14px!important;height:48px;font-size:15px!important;background:var(--tn-btn)!important;box-shadow:none!important;border-radius:12px!important}'+
   'body.tn-l1 #tn-end{right:16px!important;bottom:20px!important;height:48px;padding:0 18px!important;font-size:15px!important;font-weight:700!important;background:rgba(198,40,40,.22)!important;box-shadow:none!important;border-radius:12px!important}'+
@@ -268,6 +275,12 @@ TN.Layout.prototype.tick=function(){
     const keep=[...ci.querySelectorAll('.tn-mly,.tn-stm')];
     ci.innerHTML='<span class="tn-cr">\u00a9 <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> \u00b7 <a href="https://openfreemap.org" target="_blank" rel="noopener">OpenFreeMap</a> \u00b7 <a href="https://www.openmaptiles.org" target="_blank" rel="noopener">OpenMapTiles</a> \u00b7 <a href="https://donnees.montreal.ca" target="_blank" rel="noopener">Ville de Montr\u00e9al</a></span>';
     keep.forEach(k=>ci.appendChild(k));}}catch(e){}
+  /* (v43) the round "i": on a drive the credits are folded into it, off a drive the line is open */
+  try{const ct=document.querySelector('.maplibregl-ctrl-attrib');if(ct){let b=ct.querySelector('.tn-ci');
+    if(!b){b=document.createElement('button');b.className='tn-ci';b.type='button';b.textContent='i';b.setAttribute('aria-label','Map credits');ct.insertBefore(b,ct.firstChild);
+      ct.addEventListener('click',ev=>{ev.stopPropagation();if(ev.target.closest('a')) return;const x=ct.classList.contains('tn-crx');this.crT=x?Date.now()+8000:0;ct.classList.toggle('tn-crx',!x);b.setAttribute('aria-expanded',x);});}
+    if(!ct.hasAttribute('open')) ct.setAttribute('open','');
+    const x=document.body.classList.contains('tn-routing')&&Date.now()>(this.crT||0);if(x!==ct.classList.contains('tn-crx')&&(x||Date.now()>(this.crT||0))) {ct.classList.toggle('tn-crx',x);b.setAttribute('aria-expanded',!x);}}}catch(e){}
   if(document.body.classList.contains('tn-routing')) try{this.wxDrive();}catch(e){}
   if(wide&&document.body.classList.contains('tn-routing')) try{this.wxRoute();}catch(e){}else if(this.wxr) this.wxr.classList.remove('ok');
   {const sb=document.getElementById('tn-stopbtn');if(sb){const k=window.TN_UIK||1,bq=this.beta.getBoundingClientRect(),on=wide&&bq.width;   /* (v42: + Stop just left of the arrival time, level with it) */
