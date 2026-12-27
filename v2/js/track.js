@@ -782,11 +782,13 @@ TN.noseHd=function(cur,car,T,now,dt){
   {const NV=TN.nav,t=NV&&NV.active&&v>0.4&&!(L&&L.rev)&&NV.lookHd?NV.lookHd(now,v):null;
    if(t){const r0=L&&L.hd!=null&&v>0.7?L.hd:g,h=r0!=null?TN.angDiff2(t.ahead,r0):0,x=r0!=null?TN.angDiff2(g,r0):0,   /* (the reading, carried on in time but never past the line's direction ahead) */
        gr=r0!=null?r0+(x*h>0?Math.sign(x)*Math.min(Math.abs(x),Math.abs(h)):0):null,e=gr!=null?TN.angDiff2(gr,car.hd):0,live=(car.hd+Math.sign(e)*Math.max(0,Math.abs(e)-4)+360)%360,   /* (GPS wobble under 4 degrees doesn't shake the nose) */
-       a=TN.angDiff(t.at,g!=null?g:car.hd),k=a<=45?1:a>=75?0:(75-a)/30,
+       a=TN.angDiff(t.at,g!=null?g:car.hd),k=(a<=45?1:a>=75?0:(75-a)/30)*Math.max(0,Math.min(1,(v-0.5)/2)),   /* (v62: fades out below 9 km/h, so the nose doesn't drift toward the corner while you stand at the line) */
        most=6*TN.LOOK_AHEAD/(2*Math.max(9,v*v))*180/Math.PI,   /* (no further ahead than a car can turn at this speed, 6 m/s2 to the side: at 40 km/h you are going straight on) */
        lead=Math.max(-most,Math.min(most,TN.angDiff2(t.ahead,live)));
      if(k>0) want=(want+TN.angDiff2((live+lead*0.7+360)%360,want)*k+360)%360;}}
   const d=TN.angDiff2(want,cur);
+  /* (v62) standing on the route: toward the last direction really driven, not the line's, which looks ahead into the next corner */
+  if(v<=0.4&&g!=null&&(car.ak||0)>0.01){const q=TN.angDiff2(g,cur);return Math.abs(q)>50?cur:(cur+q*Math.min(1,dt*1.5)+360)%360;}
   if(v<=0.4) return Math.abs(d)>50?(g==null?want:cur):(cur+d*Math.min(1,dt*1.5)+360)%360;
   const m=220*dt;return (cur+Math.max(-m,Math.min(m,d*TN.ease(TN.TURN_CAR,dt)))+360)%360;
 };
