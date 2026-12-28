@@ -68,7 +68,7 @@ TN.Nav.prototype.build=function(){
    '.tn-wxstrip{display:flex;border-radius:8px;overflow:hidden;height:26px;font-size:11px;text-align:center;line-height:26px;margin-top:6px}.tn-wxstrip div{color:#223;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-left:2px solid rgba(255,255,255,.7)}'+
    '#tn-bar .dline{display:flex;align-items:center;flex-wrap:wrap;gap:4px 12px}#tn-bar .lanes{display:flex;flex-wrap:wrap;gap:3px;min-width:0}#tn-bar .lanes:empty{display:none}#tn-bar .lanes span{display:flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:5px;background:var(--tn-line)}#tn-bar .lanes span.on{background:rgba(56,189,248,.32);color:#e6f6ff;box-shadow:0 0 0 1px rgba(56,189,248,.65),0 0 10px rgba(56,189,248,.45)}#tn-bar .lanes .lt{align-self:center;margin-left:6px;font-size:13px;font-weight:700;color:#7dd3fc;white-space:nowrap;letter-spacing:.2px}@media (max-width:560px){#tn-bar .dline{flex-wrap:wrap;row-gap:4px}#tn-bar .lanes{flex-basis:100%;order:3}#tn-bar .lanes span{width:22px;height:22px}#tn-bar .lanes span svg{width:16px;height:16px}#tn-bar .lanes .lt{display:none}}'+
    '#tn-bar .pb{position:absolute;left:18px;right:18px;bottom:11px;height:6px;border-radius:3px;background:#2a3444}'+
-   '#tn-bar .pb .car{position:absolute;top:50%;left:0;width:13px;height:13px;border-radius:50%;background:#fff;border:3px solid #3b82f6;transform:translate(-50%,-50%);box-sizing:border-box}'+
+   '#tn-bar .pb .car{position:absolute;top:50%;left:0;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #3b82f6;transform:translate(-50%,-50%);box-sizing:border-box;box-shadow:0 0 0 2px rgba(255,255,255,.35),0 0 10px 2px rgba(59,130,246,.85);transition:left .3s linear}'+
    '#tn-bar .etabox{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;max-width:40%}'+
    '#tn-bar .dst{border:1px solid rgba(252,211,77,.55);background:rgba(252,211,77,.12);color:var(--tn-joke);border-radius:999px;padding:5px 12px;font:600 14px system-ui,sans-serif;cursor:pointer;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
    '#tn-bar .exit{display:inline-block;background:#0b6b3a;color:#fff;border:2px solid #fff;border-radius:6px;padding:1px 8px;margin-right:10px;font:700 15px system-ui,sans-serif;letter-spacing:.04em;vertical-align:1px}#tn-bar .eta{text-align:right;color:var(--tn-text);font-size:14px}#tn-bar .eta b{font-size:20px;display:block;color:var(--tn-text)}'+
@@ -2461,6 +2461,7 @@ TN.Nav.prototype.go=function(resumed){   /* (resumed: after a reload, without th
   if(TN.voice&&this.route&&!resumed){TN.voice.say('Starting route to '+(this.dest?this.dest.name:'your destination'),true);}
   if(this.route&&!resumed) this.note('go',{dest:this.dest&&this.dest.name,km:+(this.route.L/1000).toFixed(2),pts:this.route.pts.length},true);
   this.bar.style.display='flex';this.endBtn.style.display='block';this.roadName.style.display='block';
+  this.pbRoute=null;try{this.barFill();}catch(e){}   /* (v203: the card filled at once, not after the first update) */
   this.api.setFollow(true);
   if(!resumed){try{this.roccoGo();}catch(e){}this.tripT0=Date.now();this.tripPre=0;this.trace=[];}   /* (v201: the trip's start, the distance of routes replaced on the way, the trace for Share) */
   this.saveSession(true);
@@ -2969,7 +2970,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
     this.draw(Math.max(0,bi-4));this.drawLat=lnow;this.drawRibbonWay=this.ribbonWay;this.ribbonDrawAt=nowDraw;
     if(hybrid){this.ribbonDrawRoute=R;this.ribbonDrawS=s;}
   }
-  if(this.rerouting) return;
+  if(this.rerouting){try{this.pbPaint(R,s,bi);}catch(e){}return;}
   /* a stop reached (passed its arrival point): dropped from the list, so a recalculation won't send you back */
   {const st=R.steps.find(q=>q.stop===1);if(st&&s>st.at+30&&this.stops.length){this.stops.shift();this.stopPins();for(const q of R.steps) if(q.stop) q.stop--;}}
   /* next step ahead */
@@ -2991,7 +2992,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   try{this.wxUpdate(s,R);}catch(e){}
   try{this.jamUpdate(s,R);}catch(e){}
   try{this.fasterCheck();}catch(e){}
-  if(this.jvStep==null&&this.lastIcon!==I.a){this.bar.querySelector('.a').innerHTML=TN.ICON(I.a,42,'currentColor');this.lastIcon=I.a;}
+  {const a=this.bar.querySelector('.a');if(!this.bar.classList.contains('jvon')&&(this.lastIcon!==I.a||!a.firstChild)){a.innerHTML=TN.ICON(I.a,42,'currentColor');this.lastIcon=I.a;}}
   {const e=this.bar.querySelector('.dist'),t=nx.type==='arrive'&&dNext<30?'Arriving':fmtDist(dNext);if(e.textContent!==t) e.textContent=t;}
   /* the exit number as a green highway exit sign (where the map has one) */
   const exn=(nx.type==='off ramp'||nx.type==='fork')&&nx.exits?String(nx.exits).split(';')[0]:'';
@@ -3039,18 +3040,8 @@ TN.Nav.prototype.update=function(dt,renderedCar){
    const tn=this.thenStep(nx),soon=!!tn;if(tn) th=(TN.LANG==='fr'?'Juste après : ':'Right after: ')+tn.t;
    const te=this.bar.querySelector('.then');if(te.textContent!==th) te.textContent=th;if(soon!==te.classList.contains('soon')) te.classList.toggle('soon',soon);}
   /* progress: done part grey, the part ahead coloured by traffic (refreshed every few seconds), the car as a dot */
-  {const f=Math.max(0,Math.min(1,s/Math.max(1,R.L))),pb=this.bar.querySelector('.pb');
-   pb.querySelector('.car').style.left=(f*100).toFixed(2)+'%';
-   this.pbT=(this.pbT||0)+dt;
-   if(this.pbT>4||this.pbRoute!==R){this.pbT=0;this.pbRoute=R;
-     const col=c=>c==='moderate'?'#f59e0b':c==='heavy'?'#ef4444':c==='severe'?'#991b1b':'#22c55e';
-     const stops=['#7f8ea3 0%','#7f8ea3 '+(f*100).toFixed(1)+'%'];
-     if(R.cong){let cur=null,st=f;const N=R.pts.length;
-       for(let i=bi;i<N;i+=Math.max(1,Math.floor(N/300))){const c=col(R.cong[i]),p=R.cum[i]/R.L;
-         if(c!==cur){if(cur) stops.push(cur+' '+(st*100).toFixed(1)+'%',cur+' '+(p*100).toFixed(1)+'%');cur=c;st=Math.max(p,f);}}
-       if(cur) stops.push(cur+' '+(st*100).toFixed(1)+'%',cur+' 100%');}
-     else stops.push('#3b82f6 '+(f*100).toFixed(1)+'%','#3b82f6 100%');
-     pb.style.background='linear-gradient(90deg,'+stops.join(',')+')';}}
+  this.pbT=(this.pbT||0)+dt;this.pbPaint(R,s,bi);
+
   /* speed limit here: from the route, otherwise from the road the car is on */
   {const lim=TN.limitFor?TN.limitFor(c.w,c.x,c.z,R.lim&&R.lim[bi],this.api.net):((R.lim&&R.lim[bi])||(c.w&&c.w.lim)||null);this.showLimit(lim,(G&&G.v!=null?G.v:(c.v||0))*3.6);}
   const remain=R.dur*(left/Math.max(1,R.L)),arr=new Date(Date.now()+remain*1000);this.remainS=remain;this.leftM=left;this.remOf=R;
@@ -3119,15 +3110,42 @@ TN.Nav.prototype.arrivedCard=function(){
   for(const q of ['.lanes','.then']){const e=b.querySelector(q);if(e&&e.textContent) e.textContent='';}
 };
 TN.Nav.prototype.idleBar=function(){
-  const R=this.route;if(!R||!this.bar) return;
   const now=Date.now();if(now-(this.idleT||0)<1000) return;this.idleT=now;
-  let nx=null;for(const st of R.steps){if(st.type!=='depart'&&st.at>8&&!this.endTurn(st,R)){nx=st;break;}}
-  if(!nx) nx=R.steps[R.steps.length-1];if(!nx) return;
-  const I=this.instr(nx);
-  if(this.lastIcon!==I.a){this.bar.querySelector('.a').innerHTML=TN.ICON(I.a,42,'currentColor');this.lastIcon=I.a;}
-  const dEl=this.bar.querySelector('.dist'),iEl=this.bar.querySelector('.ins'),t=fmtDist(nx.at),txt=I.t+(I.where?' \u00b7 '+I.where:'');
+  try{this.barFill();}catch(e){}
+};
+/* (v203) the turn card from the car's last place on the route (this.idx: the start on Go, the saved place on a resume):
+   the arrow, the distance, the street and the coloured trip bar, at once on Go and on a resume, and while the car is
+   not placed yet, so the card is never an empty blue box over a bare grey track */
+TN.Nav.prototype.barFill=function(){
+  const R=this.route,b=this.bar;if(!R||!b||!R.steps||!R.steps.length) return;
+  const i=Math.max(0,Math.min(R.pts.length-1,this.idx||0)),s=R.cum[i]||0;
+  let nx=null;for(const st of R.steps){if(st.type!=='depart'&&st.at>s+8&&!this.endTurn(st,R)){nx=st;break;}}
+  if(!nx) nx=R.steps[R.steps.length-1];
+  const I=this.instr(nx),a=b.querySelector('.a');
+  if(!b.classList.contains('jvon')&&(this.lastIcon!==I.a||!a.firstChild)){a.innerHTML=TN.ICON(I.a,42,'currentColor');this.lastIcon=I.a;}
+  const dEl=b.querySelector('.dist'),iEl=b.querySelector('.ins'),t=fmtDist(Math.max(0,nx.at-s)),txt=I.t+(I.where?' \u00b7 '+I.where:'');
   if(dEl.textContent!==t) dEl.textContent=t;
   if(iEl.textContent!==txt) iEl.textContent=txt;
+  this.pbPaint(R,s,i,true);
+};
+/* the trip bar: the part driven grey, the part ahead in the traffic's colours (emerald clear, amber moderate, crimson
+   heavy, dark red severe; emerald where the route has no traffic data), the car as a glowing dot. The colours are
+   worked out again every 4 s or for a new route; the dot moves at every update */
+TN.Nav.prototype.pbPaint=function(R,s,bi,force){
+  const pb=this.bar&&this.bar.querySelector('.pb');if(!pb||!R) return;
+  const f=Math.max(0,Math.min(1,s/Math.max(1,R.L))),car=pb.querySelector('.car'),l=(f*100).toFixed(2)+'%';
+  if(car.style.left!==l) car.style.left=l;
+  if(!(force||this.pbT>4||this.pbRoute!==R||!pb.style.background)) return;
+  this.pbT=0;this.pbRoute=R;
+  const col=c=>c==='moderate'?'#f59e0b':c==='heavy'?'#dc2626':c==='severe'?'#7f1d1d':'#10b981';
+  const stops=['#7f8ea3 0%','#7f8ea3 '+(f*100).toFixed(1)+'%'];
+  let cur=null,st=f;
+  if(R.cong){const N=R.pts.length;
+    for(let i=Math.max(0,bi);i<N;i+=Math.max(1,Math.floor(N/300))){const c=col(R.cong[i]),p=R.cum[i]/R.L;
+      if(c!==cur){if(cur) stops.push(cur+' '+(st*100).toFixed(1)+'%',cur+' '+(p*100).toFixed(1)+'%');cur=c;st=Math.max(p,f);}}}
+  if(!cur) cur=col('');
+  stops.push(cur+' '+(st*100).toFixed(1)+'%',cur+' 100%');
+  pb.style.background='linear-gradient(90deg,'+stops.join(',')+')';
 };
 /* ---------- Rocco on trips: one line about this trip (overview and details), and short bubbles while driving: a greeting
    on Go, once if traffic gets much worse, and on arrival. Text only (the voice stays for turns and alerts); hidden when
