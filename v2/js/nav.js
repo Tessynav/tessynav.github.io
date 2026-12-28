@@ -130,7 +130,7 @@ TN.Nav.prototype.build=function(){
     if(!inp.value) this.showRecent();});
   /* (v189: three letters and more ask Google, 350 ms after the last key; two letters the usual search. qn: an answer to older text is dropped) */
   inp.addEventListener('input',()=>{x.style.display=inp.value?'flex':'none';clearTimeout(tmr);this.qn++;this.results=null;
-    const q=inp.value.trim();if(q.length<2){this.showRecent();return;}tmr=setTimeout(()=>q.length>=3?this.suggest(q):this.search(q),350);});
+    const q=inp.value.trim();if(q.length<2){this.showRecent();return;}tmr=setTimeout(()=>q.length>=3?this.suggest(q):this.search(q),500);});
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&this.results&&this.results[0]) this.pick(this.results[0]);if(e.key==='Escape'){if(this.addingStop) this.cancelAddStop();else{this.setMode(null);this.closeSearch();}}});
   x.onclick=()=>{clearTimeout(tmr);this.qn++;inp.value='';x.style.display='none';this.showRecent();inp.focus();};
   this.endBtn.onclick=()=>this.end();
@@ -552,7 +552,7 @@ TN.Nav.prototype.addStop=function(){
   const inp=el.querySelector('input'),cl=el.querySelector('.cl');let tm=null;
   for(const t of ['keyup','keypress']) inp.addEventListener(t,ev=>ev.stopPropagation());
   inp.addEventListener('input',()=>{clearTimeout(tm);this.qn++;this.asN=(this.asN||0)+1;this.asRes=null;const q=inp.value.trim();cl.style.display=inp.value?'flex':'none';this.asChip(null);
-    if(q.length<2){this.asRecent();return;}tm=setTimeout(()=>{if(this.as===el){if(q.length>=3) this.suggest(q);else this.search(q);}},350);});
+    if(q.length<2){this.asRecent();return;}tm=setTimeout(()=>{if(this.as===el){if(q.length>=3) this.suggest(q);else this.search(q);}},500);});
   inp.addEventListener('keydown',ev=>{ev.stopPropagation();if(ev.key==='Enter'&&this.asRes&&this.asRes[0]) this.asPick(this.asRes[0]);if(ev.key==='Escape') this.cancelAddStop();});
   cl.onclick=()=>{clearTimeout(tm);this.qn++;inp.value='';cl.style.display='none';this.asRecent();inp.focus();};
   el.querySelector('.x').onclick=()=>this.cancelAddStop();
