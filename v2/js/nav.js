@@ -116,7 +116,7 @@ TN.Nav.prototype.build=function(){
   const muteDraw=()=>{const on=!(TN.settings&&TN.settings.voice===false);this.muteBtn.innerHTML='<svg width="26" height="26" viewBox="0 0 24 24"><path d="M4 9h4l5-4v14l-5-4H4z" fill="currentColor"/>'+
     (on?'<path d="M16 8.5a5 5 0 0 1 0 7M18.5 6a8.5 8.5 0 0 1 0 12" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="round"/>':'<path d="M16 9l5 6M21 9l-5 6" stroke="#e53935" stroke-width="2.4" stroke-linecap="round"/>')+'</svg>';
     /* (Nov 23: on the light panel the white speaker was invisible, leaving only a red X: now drawn in the text colour, with a label) */
-    const tr=TN.tr||(x=>x);this.muteBtn.setAttribute('data-lbl',tr(on?'Voice':'Muted'));this.muteBtn.title=tr(on?'Voice':'Muted');};
+    const tr=TN.tr||(x=>x);this.muteBtn.setAttribute('data-lbl',tr(on?'Sound':'Muted'));this.muteBtn.title=tr(on?'Sound':'Muted');   /* (v202: "Sound", so Rocco's talk button is the only Voice) */};
   this.muteDraw=muteDraw;muteDraw();this.muteBtn.onclick=()=>{const on=!(TN.settings&&TN.settings.voice===false);TN.voice.setOn(!on);
     if(on) TN.voice.stop();else TN.voice.say('Voice on',true);};this.roadName=el('tn-roadname');
   this.limit=el('tn-limit','','<small class="notr">SPEED<br>LIMIT</small><b></b>');
@@ -3375,6 +3375,29 @@ TN.Nav.prototype.arriveInfo=function(f){
   const s=this.tripT0?(Date.now()-this.tripT0)/1000:(R&&R.dur)||0,min=Math.max(1,Math.round(s/60)),time=min<60?min+' min':Math.floor(min/60)+' h '+String(min%60).padStart(2,'0');
   let share=null;try{if(TN.driveCard&&TN.trips&&this.trace&&this.trace.length>=10){share=TN.trips.compact({start:this.tripT0,g:this.trace.slice()},'arrival-'+this.tripT0);if(share) share.title=(fr?'Vers ':'To ')+f.short;}}catch(e){share=null;}
   return {addr:addr,stats:(fr?'Trajet termin\u00e9':'Trip complete')+' \u00b7 '+dist+' \u00b7 '+time,share:share};
+};
+/* (v202) Admin Mode: a made-up arrival to look at the banner on any screen (Settings > Developer & testing > Test arrival pose), without a
+   route or a GPS override. Nothing is saved or sent; the drive for Share is a small loop around the map's centre */
+TN.ARRIVE_TESTS={
+  costco:{name:'Costco',sub:'1015 Rue du March\u00e9 Central, Montr\u00e9al, QC H4N 3J8',types:['warehouse_store'],km:14.2,min:22},
+  home:{name:'Home',sub:'',home:true,km:8.6,min:17},
+  supercharger:{name:'Tesla Supercharger',sub:'Boulevard Ren\u00e9-L\u00e9vesque, Verdun',charger:true,km:3.4,min:9},
+  coffee:{name:'Tim Hortons',sub:'1600 Rue Notre-Dame Ouest, Montr\u00e9al',types:['cafe'],km:2.7,min:8},
+  default:{name:'Place du Commerce',sub:'\u00cele-des-S\u0153urs, Verdun',km:6.1,min:14}};
+TN.Nav.prototype.previewArrive=function(k){
+  const t=TN.ARRIVE_TESTS[k]||TN.ARRIVE_TESTS.default,fr=TN.LANG==='fr',mi=TN.isMi&&TN.isMi();
+  let c=[-73.5415,45.4685];try{const m=TN.app&&TN.app.map&&TN.app.map.getCenter();if(m) c=[m.lng,m.lat];}catch(e){}
+  const home=this.places&&this.places.home,d={name:t.name,sub:t.sub,types:t.types,charger:t.charger,lng:c[0],lat:c[1]};
+  if(t.home){if(home){d.name=home.name;d.sub=home.sub;d.lng=home.lng;d.lat=home.lat;}}
+  const m=TN.arrivalPose(d,t.home?(home||{name:d.name,lng:d.lng,lat:d.lat}):home||null);
+  const short=String(d.name||'').split(',')[0].trim().slice(0,30);
+  let addr=String(d.sub||'').split(',')[0].trim();if(addr.toLowerCase()===short.toLowerCase()) addr='';
+  const v=mi?t.km/1.609344:t.km,dist=v.toFixed(1).replace('.',fr?',':'.')+' '+(mi?'mi':'km');
+  let share=null;try{if(TN.driveCard&&TN.trips){const T0=Date.now()-t.min*60000,g=[];
+    for(let i=0;i<60;i++){const a=i/59*Math.PI*2;g.push([i*t.min*1000,+(c[1]+Math.sin(a)*0.006).toFixed(6),+(c[0]+(1-Math.cos(a))*0.009).toFixed(6),0,9+Math.sin(i/5)*5]);}
+    share=TN.trips.compact({start:T0,g:g},'arrival-test');if(share) share.title=(fr?'Vers ':'To ')+short;}}catch(e){share=null;}
+  this.roccoArriveShow(TN.arrivalLine(m,m.brand||short),m.pose,TN.arrivalLine({pose:'default'},short),
+    {addr:addr,stats:(fr?'Trajet termin\u00e9':'Trip complete')+' \u00b7 '+dist+' \u00b7 '+t.min+' min',share:share});
 };
 /* Rocco's line in two: the headline ("Cart ready at Costco!") and the rest ("Rocco is proud.") */
 TN.arriveSplit=function(t){t=String(t||'');const m=/^(.*[!.?])\s+(\S[^!.?]*[!.?]?)$/.exec(t);return m?[m[1],m[2]]:[t,''];};

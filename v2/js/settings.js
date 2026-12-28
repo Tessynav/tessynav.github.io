@@ -240,6 +240,8 @@ TN.Settings.prototype.build=function(){
        '<div class="h">APP</div>'+tog('intro','Opening animation')+'<div class="r"><div>Check for updates<div class="sub">Version and what\u2019s new</div></div><div class="lnk" id="tn-setver">Check \u203a</div></div>'+legal+
        '<div id="tn-build" class="notr" style="margin:10px 0 4px;font-size:12px;opacity:.5;user-select:none;-webkit-user-select:none;cursor:default">MapKoon v2 \u00b7 build '+TN.APPBUILD+(S.dev?' \u00b7 admin':'')+'</div>'+
        (S.dev?'<div class="h">DEVELOPER & TESTING</div>'+tog('record','Record and Trips buttons','For test drives (hidden while navigating)')+
+         '<div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Test arrival pose<div class="sub">Shows the arrival banner for a made-up trip, on any screen, without a route or GPS. Nothing is saved or sent</div></div>'+
+         '<div class="vsel notr"><select id="tn-arrsel" aria-label="Test arrival pose">'+[['costco','Costco'],['home','Saved Home'],['supercharger','Tesla Supercharger'],['coffee','Coffee'],['default','Default']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select><button id="tn-arrtest">Preview</button></div></div>'+
          tog('smoothTurn2','Smooth map turning','In turns the map turns gently after the car (off: it turns with the car, like Tesla)')+TN.envHtml():'')}];   /* (Dec 25: the developer tools and the Environment preview only in Admin Mode) */
   /* (Nov 22, option B: two panes like the car's own settings: the sections on the left, their switches on the right;
      opens on the last section used. Your account card, the update notice and the links sit in Account) */
@@ -273,6 +275,9 @@ TN.Settings.prototype.build=function(){
     p.querySelector('.x').onclick=()=>{p.style.display='none';};
     p.querySelectorAll('.t').forEach(t=>t.onclick=()=>{const k=t.dataset.k,v=!this.s[k];t.classList.toggle('off',!v);this.userTap=true;try{this.set(k,v);}finally{this.userTap=false;}});
     {const sm=p.querySelector('#tn-snowsim');if(sm) sm.onclick=()=>{if(!TN.snow) return;TN.snow.setSim(!TN.snow.sim);sm.classList.toggle('off',!TN.snow.sim);const i=p.querySelector('#tn-envurl input');if(i) i.value=location.href;};}
+    /* (v93 Dec 28, Admin Mode) the arrival banner for a made-up trip (nav.js previewArrive): the settings close so it is seen over the map */
+    {const as=p.querySelector('#tn-arrsel'),ab=p.querySelector('#tn-arrtest');if(as&&ab){for(const t of ['keydown','keyup','keypress']) as.addEventListener(t,ev=>ev.stopPropagation());
+       ab.onclick=()=>{if(!TN.isAdmin()||!TN.nav||!TN.nav.previewArrive) return;p.style.display='none';try{TN.nav.previewArrive(as.value);}catch(e){console.warn('arrival preview',e);}};}}
     {const rv=p.querySelector('#tn-rvoice'),rt=p.querySelector('#tn-rvtest');if(rv){rv.onchange=()=>{this.userTap=true;try{this.set('roccoVoice',rv.value);}finally{this.userTap=false;}};
        for(const t of ['keydown','keyup','keypress']) rv.addEventListener(t,ev=>ev.stopPropagation());}if(rt) rt.onclick=()=>{try{TN.voice&&TN.voice.test();}catch(e){}};}
     p.querySelectorAll('.chips .ch').forEach(t=>t.onclick=()=>{const k=t.dataset.k,v=!this.s[k];t.classList.toggle('on',v);this.set(k,v);});

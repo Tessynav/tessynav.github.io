@@ -1,4 +1,4 @@
-/* TessyNav v2 — store.js (v1)
+/* TessyNav v2 — store.js (v4)
    Map data kept on Tessy: road and building packs are saved in the browser's permanent storage (Cache Storage) after
    the first download, labelled with the map's version (the roads index's build time, the buildings index's date), so
    areas you've driven load instantly, even with a weak signal, and are never downloaded twice. When the weekly map
@@ -21,19 +21,31 @@ TN.Store={
     if(!this.ok) return;
     caches.keys().then(ks=>{for(const k of ks) if(k.indexOf('tn-'+kind+'-')===0&&k!==name) caches.delete(k);}).catch(()=>{});
   },
+  /* (v4 Dec 28) packs the server does not have (404): kept per map version, in memory and in localStorage, so each is asked for once per
+     version and never again (every 404 is a red line in the browser's console, and it was asked again at each pass and each reload).
+     Offline and not saved: not asked at all (null: asked again later, once the signal is back) */
+  gone:{},
+  goneOf(kind){const n=this.names[kind]||'';let g=this.gone[kind];
+    if(!g||g.n!==n){let o=null;try{o=JSON.parse(localStorage.getItem('tn2_404_'+kind)||'null');}catch(e){}
+      g=this.gone[kind]={n:n,u:new Set(o&&o.n===n&&Array.isArray(o.u)?o.u:[])};}return g.u;},
+  isGone(kind,url){return this.goneOf(kind).has(url);},
+  addGone(kind,url){const u=this.goneOf(kind);if(u.has(url)) return;u.add(url);if(u.size>2000) u.delete(u.values().next().value);
+    if(this.names[kind]) try{localStorage.setItem('tn2_404_'+kind,JSON.stringify({n:this.names[kind],u:[...u]}));}catch(e){}},
+  offline(){return typeof navigator!=='undefined'&&navigator.onLine===false;},
   /* a pack: from storage if saved, otherwise downloaded (and saved). A missing pack (404) comes back as {missing:true}. */
   async json(kind,url){
-    const name=this.names[kind];
+    if(this.isGone(kind,url)) return {missing:true};
+    const name=this.names[kind];let c=null;
     if(this.ok&&name){
-      try{
-        const c=await caches.open(name),hit=await c.match(url);
-        if(hit){this.hits++;this.seen(kind,url);return hit.status===404?{missing:true}:await hit.json();}
-        const r=await fetch(url);this.miss++;
-        if(r.ok){this.seen(kind,url);c.put(url,r.clone()).then(()=>this.trim(kind,c)).catch(()=>{});}
-        return r.status===404?{missing:true}:(r.ok?await r.json():null);
-      }catch(e){}
+      try{c=await caches.open(name);const hit=await c.match(url);
+        if(hit){this.hits++;this.seen(kind,url);if(hit.status===404){this.addGone(kind,url);return {missing:true};}return await hit.json();}
+      }catch(e){c=null;}
     }
-    const r=await fetch(url);return r.status===404?{missing:true}:(r.ok?await r.json():null);
+    if(this.offline()) return null;
+    const r=await fetch(url);this.miss++;
+    if(r.status===404){this.addGone(kind,url);if(c) c.put(url,r).catch(()=>{});return {missing:true};}
+    if(r.ok&&c){this.seen(kind,url);c.put(url,r.clone()).then(()=>this.trim(kind,c)).catch(()=>{});}
+    return r.ok?await r.json():null;
   },
   /* the size limit: past it, the least recently used packs of that kind are deleted, 100 at a time (never used since this was added:
      oldest saved first, as before) */
@@ -49,13 +61,13 @@ TN.Store={
   /* save packs in advance (the route ahead): only those not saved yet, two at a time */
   prefetch(kind,urls){
     if(!this.ok||!this.names[kind]) return;
-    for(const u of urls) if(!this.queue.some(q=>q[1]===u)) this.queue.push([kind,u]);
+    for(const u of urls) if(!this.isGone(kind,u)&&!this.queue.some(q=>q[1]===u)) this.queue.push([kind,u]);
     this.pump();
   },
   async pump(){
-    while(this.busy<2&&this.queue.length){
+    while(this.busy<2&&this.queue.length&&!this.offline()){
       const [kind,u]=this.queue.shift();this.busy++;
-      (async()=>{try{const c=await caches.open(this.names[kind]);if(!(await c.match(u))){const r=await fetch(u);if(r.ok||r.status===404){await c.put(u,r);this.seen(kind,u);this.trim(kind,c);}}}catch(e){}
+      (async()=>{try{const c=await caches.open(this.names[kind]);if(!(await c.match(u))){const r=await fetch(u);if(r.status===404) this.addGone(kind,u);if(r.ok||r.status===404){await c.put(u,r);this.seen(kind,u);this.trim(kind,c);}}}catch(e){}
         this.busy--;this.pump();})();
     }
   }
