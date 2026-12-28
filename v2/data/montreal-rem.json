@@ -1,4 +1,5 @@
-{"src":"OpenStreetMap (ODbL), Dec 28 2026; YUL: approximate (not yet in OpenStreetMap)","stations":[{"n":"Deux-Montagnes","c":[-73.9124135,45.5456833]},
+{"src":"OpenStreetMap (ODbL), Dec 28 2026; YUL: terminal station coordinates","stations":[
+{"n":"Deux-Montagnes","c":[-73.9124135,45.5456833]},
 {"n":"Grand-Moulin","c":[-73.8878846,45.5372549]},
 {"n":"Sainte-Dorothée","c":[-73.8624724,45.5234599]},
 {"n":"Île-Bigras","c":[-73.8529506,45.5199056]},
@@ -23,4 +24,5 @@
 {"n":"Fairview–Pointe-Claire","c":[-73.8353279,45.4599523]},
 {"n":"Des Sources","c":[-73.7911081,45.4771109]},
 {"n":"Marie-Curie","c":[-73.7603757,45.4801117]},
-{"n":"YUL–Aéroport-Montréal-Trudeau","c":[-73.7502,45.4578]}]}
+{"n":"YUL–Aéroport-Montréal-Trudeau","c":[-73.7418,45.4577]}
+]}

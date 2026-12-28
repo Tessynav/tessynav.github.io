@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v47 Dec 28: map pins only along the route (80 m, next 2.5 km) or, with no route, police / cameras / accidents / closures within 1.5 km; same-kind pins within 150 m merged; v45 Dec 26: an alert said out loud drops its pin at once, shared 5 s later unless undone; v43 Dec 26: no Planif-Neige curb (real or simulated) on a highway, bridge, raised or sunken road; v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v48 Dec 28: speed cameras and plate readers from data/quebec-cameras.json, no Overpass; v47 Dec 28: map pins only along the route (80 m, next 2.5 km) or, with no route, police / cameras / accidents / closures within 1.5 km; same-kind pins within 150 m merged; v45 Dec 26: an alert said out loud drops its pin at once, shared 5 s later unless undone; v43 Dec 26: no Planif-Neige curb (real or simulated) on a highway, bridge, raised or sunken road; v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -271,19 +271,30 @@ TN.Incidents.prototype.findRails=function(car){
   const sig=out.map(o=>o.id).join('|');if(sig!==this.railSig){this.railSig=sig;this.rails=out;this.merge();}
 };
 /* speed and red-light cameras (Transports Quebec's open data, refreshed weekly with the road tiles) */
-TN.Incidents.prototype.loadCams=async function(){
-  if(this.camsLoading||this.cams) return;this.camsLoading=true;
+TN.Incidents.prototype.loadCams=async function(have){
+  if(this.camsLoading||(this.cams&&!have)) return;this.camsLoading=true;
+  /* (v48 Dec 28) the app's own copy first (data/quebec-cameras.json: they appear at once, even with no answer from the roads
+     server); the weekly list of the roads server replaces it a few seconds later when it is newer */
   try{let j=null;try{const c=JSON.parse(localStorage.getItem('tn2_cams')||'null');if(c&&Date.now()-c.t<86400000) j=c.j;}catch(e){}
+    if(!j&&!have){const L=await TN.localCams();if(L&&L.r){this.camsFrom(L);this.camsLoading=false;setTimeout(()=>this.loadCams(L.date||'0'),4000);return;}}
     if(!j){const r=await fetch((this.api.roadsBase||'https://app.mapkoon.com/tessynav-roads/')+'radars.json?d='+new Date().toISOString().slice(0,10));if(!r.ok) throw 0;j=await r.json();
+      if(!(j&&j.r&&j.r.length)) throw 0;if(have&&String(j.date||'')<String(have)){this.camsLoading=false;return;}
       try{localStorage.setItem('tn2_cams',JSON.stringify({t:Date.now(),j:j}));}catch(e){}}
+    this.camsFrom(j);
+  }catch(e){this.camsTried=Date.now();}
+  this.camsLoading=false;
+};
+/* the app's own file of cameras (asked for once, shared by the speed cameras and the plate readers) */
+TN.localCams=function(){
+  if(!TN._localCams) TN._localCams=fetch('data/quebec-cameras.json?v=1').then(r=>r.ok?r.json():null).catch(()=>null);
+  return TN._localCams;};
+TN.Incidents.prototype.camsFrom=function(j){
     const K={f:'camera',r:'redlight',fr:'speedred',m:'mobile'};
     this.cams=(j.r||[]).map(e=>{const lng=e[0],lat=e[1];let dir=e[3];
       /* on the island of Montreal and in Laval, "north" follows the street grid, about 35 degrees west of true north */
       if(dir>=0&&lat>45.40&&lat<45.72&&lng>-73.98&&lng<-73.47) dir=(dir-35+360)%360;
       return {id:'cam'+(e[4]||lng+','+lat),kind:K[e[2]]||'camera',pts:[TN.toLocal(lng,lat)],ll:[lng,lat],dir:dir,desc:e[5]||'',from:'',to:'',road:'',cam:true};});
     this.merge();
-  }catch(e){this.camsTried=Date.now();}
-  this.camsLoading=false;
 };
 TN.Incidents.prototype.nearest=function(max){
   const c=this.api.getCar&&this.api.getCar();if(!c||c.x==null||this.list.length<=max) return this.list;
@@ -670,13 +681,14 @@ TN.Incidents.prototype.radarPill=function(r){
 TN.ALPR_STORE='tn2_alpr';TN.ALPR_DY=0.02;TN.ALPR_DX=0.03;TN.ALPR_TTL=7*86400000;
 TN.Alpr=function(api){
   this.api=api;this.cells=new Map();this.fail=new Map();this.busy=false;this.lastQ=0;this.ep=0;this.list=[];this.sig='';this.open=null;
-  try{const L=JSON.parse(localStorage.getItem(TN.ALPR_STORE)||'null');if(L&&L.v===1) for(const k in L.c){const c=L.c[k];if(Date.now()-c.t<TN.ALPR_TTL) this.cells.set(k,c);}}catch(e){}
+  /* (v48 Dec 28) every plate reader of Quebec comes from the app's own file (data/quebec-cameras.json, from OpenStreetMap),
+     sorted once into the same areas: no more live Overpass questions while driving */
+  try{localStorage.removeItem(TN.ALPR_STORE);}catch(e){}
+  TN.localCams().then(j=>{if(!j||!j.a) return;for(const e of j.a){const k=Math.floor(e[1]/TN.ALPR_DY)+'_'+Math.floor(e[2]/TN.ALPR_DX);
+    let c=this.cells.get(k);if(!c){c={t:Date.now(),a:[]};this.cells.set(k,c);}c.a.push(e);}this.sig='';});
   this.tickT=setInterval(()=>{try{this.tick();}catch(e){if(!this.err){this.err=1;console.warn('alpr',e);}}},1000);
 };
 TN.Alpr.prototype.on=function(){const m=this.api.map;return !(TN.settings&&TN.settings.cameras===false)&&m&&m.getZoom()>=14.5;};
-TN.Alpr.prototype.save=function(){
-  try{const ks=[...this.cells.keys()].sort((a,b)=>this.cells.get(b).t-this.cells.get(a).t).slice(0,60),c={};for(const k of ks) c[k]=this.cells.get(k);
-    localStorage.setItem(TN.ALPR_STORE,JSON.stringify({v:1,c:c}));}catch(e){}};
 /* compass bearings from a tag: "104", "0;72;145", "NE", "90-180" (its middle) */
 TN.alprDirs=function(t){
   const C={N:0,NNE:22.5,NE:45,ENE:67.5,E:90,ESE:112.5,SE:135,SSE:157.5,S:180,SSW:202.5,SW:225,WSW:247.5,W:270,WNW:292.5,NW:315,NNW:337.5},out=[];
@@ -687,20 +699,6 @@ TN.alprDirs=function(t){
   return out;
 };
 TN.alprCompass=function(b){return ['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'][Math.round(b/22.5)%16];};
-TN.Alpr.prototype.fetchCell=async function(k){
-  this.busy=true;this.lastQ=Date.now();
-  const [iy,ix]=k.split('_').map(Number),s=iy*TN.ALPR_DY,w=ix*TN.ALPR_DX,n=s+TN.ALPR_DY,e=w+TN.ALPR_DX;
-  const q='[out:json][timeout:20];node["man_made"="surveillance"]["surveillance:type"~"^(ALPR|ANPR)$",i]('+s.toFixed(4)+','+w.toFixed(4)+','+n.toFixed(4)+','+e.toFixed(4)+');out;';
-  let ok=false;
-  try{const j=await TN.overpass(q,20000);if(!j) throw new Error('no answer');
-    const a=[];
-    for(const el of j.elements||[]){if(el.type!=='node') continue;const g=el.tags||{};
-      a.push([el.id,+el.lat.toFixed(6),+el.lon.toFixed(6),TN.alprDirs(g['camera:direction']||g.direction),g.operator||'',g.name||'',g['surveillance:zone']||'',g['camera:mount']||'']);}
-    this.cells.set(k,{t:Date.now(),a:a});this.fail.delete(k);ok=true;this.save();
-  }catch(err){this.perr='overpass '+String(err&&err.message||err).slice(0,40);}
-  if(!ok) this.fail.set(k,Date.now());
-  this.busy=false;this.sig='';
-};
 TN.Alpr.prototype.tick=function(){
   if(typeof document!=='undefined'&&document.hidden) return;
   const m=this.api.map,S=this.api.scene;if(!m||!S||!S.three) return;
@@ -712,7 +710,6 @@ TN.Alpr.prototype.tick=function(){
     const ny=Math.max(y0,Math.min(y0+TN.ALPR_DY,c.lat)),nx=Math.max(x0,Math.min(x0+TN.ALPR_DX,c.lng)),d=TN.distLL([c.lng,c.lat],[nx,ny]);
     if(d<900) need.push([d,(iy+dy)+'_'+(ix+dx)]);}
   need.sort((a,b)=>a[0]-b[0]);
-  if(!this.busy&&now-this.lastQ>3000) for(const [d,k] of need){if(this.cells.has(k)) continue;if(now-(this.fail.get(k)||0)<45000) continue;this.fetchCell(k);break;}
   /* the 40 nearest cameras within 900 m */
   const q=TN.toLocal(c.lng,c.lat),near=[];
   for(const [d,k] of need){const cl=this.cells.get(k);if(!cl) continue;

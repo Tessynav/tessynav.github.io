@@ -1,4 +1,4 @@
-/* TessyNav v2 — rem.js (v17 Dec 28: stations from data/montreal-rem.json instead of Overpass)
+/* TessyNav v2 — rem.js (v18 Dec 28: YUL at the terminal; v17 Dec 28: stations from data/montreal-rem.json instead of Overpass)
    REM trains on the elevated guideway (drawn by roads.js): white two-car trains with a teal stripe that glide
    along the line, stop now and then like at a station, and continue; lit windows and headlights at night.
    Stations: found from the map's railway stations that sit right beside the REM line: platforms, a white canopy on
@@ -71,7 +71,7 @@ TN.Rem.prototype.stationList=function(){
   if(this.stLoading||Date.now()-(this.stTried||0)<120000) return null;
   this.stLoading=true;this.stTried=Date.now();
   try{localStorage.removeItem('tn2_remst');}catch(e){}
-  fetch('data/montreal-rem.json?v=1').then(r=>r.ok?r.json():null).then(j=>{
+  fetch('data/montreal-rem.json?v=2').then(r=>r.ok?r.json():null).then(j=>{
     this.stLoading=false;if(!j||!j.stations) return;
     /* the same shape the rest of this file reads (like a map feature) */
     const list=j.stations.filter(s=>s.n&&s.c).map(s=>({properties:{class:'railway',name:s.n},geometry:{type:'Point',coordinates:s.c}}));
