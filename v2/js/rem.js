@@ -1,4 +1,4 @@
-/* TessyNav v2 — rem.js
+/* TessyNav v2 — rem.js (v17 Dec 28: stations from data/montreal-rem.json instead of Overpass)
    REM trains on the elevated guideway (drawn by roads.js): white two-car trains with a teal stripe that glide
    along the line, stop now and then like at a station, and continue; lit windows and headlights at night.
    Stations: found from the map's railway stations that sit right beside the REM line: platforms, a white canopy on
@@ -66,17 +66,16 @@ TN.Rem.prototype.nextPiece=function(t){
 /* ---------- stations ---------- */
 TN.Rem.prototype.stationList=function(){
   if(this.stList) return this.stList;
-  try{const c=JSON.parse(localStorage.getItem('tn2_remst')||'null');if(c&&Date.now()-c.t<7*86400000&&c.list&&c.list.length){this.stList=c.list;return this.stList;}}catch(e){}
+  /* (v17 Dec 28) the REM stations come from the app's own small file (data/montreal-rem.json, from OpenStreetMap), not a live
+     Overpass question that often timed out: they appear at once */
   if(this.stLoading||Date.now()-(this.stTried||0)<120000) return null;
   this.stLoading=true;this.stTried=Date.now();
-  const q='[out:json][timeout:20];(node["railway"="station"]["network"~"REM"](45.2,-74.3,45.9,-73.2);node["public_transport"="station"]["network"~"REM"](45.2,-74.3,45.9,-73.2););out;';
-  TN.overpass(q,18000).then(j=>{
-    this.stLoading=false;if(!j||!j.elements) return;const seen=new Set(),list=[];
-    for(const e of j.elements){const name=(e.tags&&(e.tags['name:latin']||e.tags.name))||'';if(!name||e.lat==null) continue;
-      const k=name+Math.round(e.lat*500)+Math.round(e.lon*500);if(seen.has(k)) continue;seen.add(k);
-      /* the same shape the rest of this file reads (like a map feature) */
-      list.push({properties:{class:'railway',name:name},geometry:{type:'Point',coordinates:[e.lon,e.lat]}});}
-    if(list.length){this.stList=list;try{localStorage.setItem('tn2_remst',JSON.stringify({t:Date.now(),list:list}));}catch(e){}this.stT=0;}
+  try{localStorage.removeItem('tn2_remst');}catch(e){}
+  fetch('data/montreal-rem.json?v=1').then(r=>r.ok?r.json():null).then(j=>{
+    this.stLoading=false;if(!j||!j.stations) return;
+    /* the same shape the rest of this file reads (like a map feature) */
+    const list=j.stations.filter(s=>s.n&&s.c).map(s=>({properties:{class:'railway',name:s.n},geometry:{type:'Point',coordinates:s.c}}));
+    if(list.length){this.stList=list;this.stT=0;}
   }).catch(()=>{this.stLoading=false;});
   return null;
 };
