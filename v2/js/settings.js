@@ -199,7 +199,7 @@ TN.Settings.prototype.build=function(){
     '<div class="seg" data-k="'+k+'"'+(full?' style="flex:1 1 100%;display:flex"':'')+'>'+opts.map(([v,l])=>'<span data-v="'+v+'"'+(full?' style="flex:1;text-align:center"':'')+'>'+l+'</span>').join('')+'</div></div>';
   const CATS=[
     {id:'nav',t:'Navigation & Alerts',
-     html:()=>'<div class="h">GUIDANCE</div>'+tog('voice','Voice instructions','Spoken turns, arrival and alerts')+
+     html:()=>placesHtml()+'<div class="h">GUIDANCE</div>'+tog('voice','Voice instructions','Spoken turns, arrival and alerts')+
        seg('voiceVol','Voice volume','Louder than the music, without crackling',[['normal','Normal'],['loud','Loud'],['xloud','Extra loud']],true)+
        seg('alertStyle','Alert style','How speed cameras and road hazards tell you',[['voice','Voice + Chime'],['chime','Chime only'],['visual','Visual only']],true)+
        tog('chime','Chime before turns','A soft two-note sound just before each turn')+tog('arrows','Turn arrows on the road','White arrows on the route line before your next turn')+
@@ -243,6 +243,11 @@ TN.Settings.prototype.build=function(){
          tog('smoothTurn2','Smooth map turning','In turns the map turns gently after the car (off: it turns with the car, like Tesla)')+TN.envHtml():'')}];   /* (Dec 25: the developer tools and the Environment preview only in Admin Mode) */
   /* (Nov 22, option B: two panes like the car's own settings: the sections on the left, their switches on the right;
      opens on the last section used. Your account card, the update notice and the links sit in Account) */
+  /* (v92 Dec 28) Home and Work: the address, a pencil and a bin; not set yet: Set */
+  const placesHtml=()=>{const N=TN.nav,fr=TN.LANG==='fr';if(!N||!N.places||!TN.placeActs) return '';
+    return '<div class="h notr">'+(fr?'LIEUX ENREGISTR\u00c9S':'SAVED PLACES')+'</div>'+['home','work'].map(k=>{const q=N.places[k],l=k==='home'?(fr?'Domicile':'Home'):(fr?'Travail':'Work');
+      return '<div class="r notr" data-place="'+k+'"><span style="flex:none;display:flex">'+TN.ICON(k,22,k==='home'?'#60a5fa':'#f59e0b')+'</span><div style="flex:1;min-width:0">'+l+'<div class="sub" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">'+(q?TN.esc(q.sub&&q.sub.startsWith(q.name)?q.sub:q.name+(q.sub?', '+q.sub:'')):(fr?'Pas encore d\u00e9fini':'Not set yet'))+'</div></div>'+
+        (q?TN.placeActs(k):'<span class="pa"><button type="button" class="tx" data-pedit="'+k+'">'+(fr?'D\u00e9finir':'Set')+'</button></span>')+'</div>';}).join('');};
   const acctHtml=()=>{let t=null,sp=false;try{t=JSON.parse(localStorage.getItem('tn2_tesla')||'null');sp=!!localStorage.getItem('tn_sp_tok');}catch(e){}
     const car=!!(t&&t.refresh),nm=(t&&t.name)||(car?'My Tesla':'MapKoon driver'),hb=!!(TN.settings&&TN.settings.habits);
     const chip=(okk,txt)=>'<span class="chip'+(okk?' ok':'')+'">'+(okk?'● ':'○ ')+txt+'</span>';
@@ -260,6 +265,7 @@ TN.Settings.prototype.build=function(){
       CATS.map(x=>'<button class="tab'+(x.id===id?' on':'')+'" data-c="'+x.id+'">'+ic(x.id)+'<span>'+x.t+'</span></button>').join('')+'</div>'+
       '<div class="pane"><div class="phd"><div class="pt">'+c.t+'</div><button class="x" aria-label="Close">✕</button></div>'+updHtml()+c.html()+'</div>';
     const pane=p.querySelector('.pane');pane.scrollTop=sy;
+    if(TN.nav&&TN.nav.wireActs) TN.nav.wireActs(p,()=>show(id,true));
     p.querySelectorAll('#tn-cars .car').forEach(e=>e.onclick=()=>{this.set('carModel',e.dataset.car);show(id,true);});
     TN.carThumbFill(p);   /* (Dec 23: the real 3D pictures, drawn in the background and put in as each is ready) */
     p.querySelectorAll('#tn-paints .pnt').forEach(e=>e.onclick=()=>{const k=e.dataset.paint;this.set('carColor',this.s.carColor===k?'':k);show(id,true);});

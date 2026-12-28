@@ -13,6 +13,7 @@ TN.MBX='pk.eyJ1IjoibXpud2F0dGFyIiwiYSI6ImNtdzNramNhMDAyaXIyeW9na3FpYnVtN2gifQ.Y9
 TN.centerLine=()=>!(TN.settings&&TN.settings.centerLine===false);
 TN.TRAFFIC_COL={low:'#3b82f6',moderate:'#f59e0b',heavy:'#ef4444',severe:'#991b1b',unknown:'#3b82f6'};
 
+TN.PA_CSS='.pa{flex:none;display:flex;gap:6px}.pa button{flex:1;min-width:44px;height:44px;padding:0;border:0;border-radius:10px;background:transparent;color:var(--tn-sub,#9fb3c8);display:flex;align-items:center;justify-content:center;cursor:pointer}.pa button:hover,.pa button:active{background:var(--tn-btn);color:var(--tn-text)}.pa button.tx{padding:0 16px;background:var(--tn-btn);color:var(--tn-text);font:600 15px system-ui,sans-serif}.pa button:focus-visible{outline:2px solid var(--tn-link);outline-offset:-2px}';
 TN.Nav=function(api){
   this.stops=[];
   this.note=(k,d,sh)=>{try{api.note&&api.note(k,d,sh);}catch(e){}};
@@ -31,7 +32,7 @@ TN.Nav.prototype.build=function(){
    '#tn-res .tile{position:relative;flex:0 0 auto;width:132px;min-height:76px;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:rgba(255,255,255,.07);cursor:pointer;display:flex;flex-direction:column;gap:3px}'+
    '#tn-res .tile b{font:600 15px system-ui,sans-serif;color:var(--tn-text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}#tn-res .tile small{font-size:13px;color:var(--tn-sub,#9fb3c8)}#tn-res .tile small.eta{color:#5dcaa5}'+
    '#tn-res .tile.unset{background:transparent;border:1px dashed rgba(255,255,255,.18)}#tn-res .tile.tedit{width:auto;min-width:76px;align-items:center;justify-content:center;background:transparent}#tn-res .tile:active{opacity:.7}'+
-   '#tn-res .tile .tx{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;background:#ef4444;display:flex;align-items:center;justify-content:center}'+
+   '#tn-res .tile.hw{padding-bottom:4px}#tn-res .tile .pa{display:flex;gap:4px;margin:2px -8px 0}'+TN.PA_CSS+
    '#tn-search .tz{display:flex;align-items:center;gap:6px;flex-shrink:0;align-self:stretch;padding:0 14px;border-left:1px solid var(--tn-line,rgba(255,255,255,.1));cursor:pointer}#tn-search .tz b{font:600 14px system-ui,sans-serif;color:var(--tn-sub,#b9b6ae)}#tn-search .tz:active{opacity:.6}'+
    '#tn-search .i{padding-left:16px;flex-shrink:0}#tn-search .x{padding:0 14px;cursor:pointer;display:none;flex-shrink:0;align-items:center}'+
    '#tn-res{right:82px;top:76px;width:min(40vw,520px);padding:6px;display:none;max-height:56vh;overflow:auto;z-index:9}#tn-search{z-index:9}'+   /* (above the Record / Trips buttons) */
@@ -91,7 +92,7 @@ TN.Nav.prototype.build=function(){
    '@media (max-width:700px){#tn-alt{right:auto;left:16px;bottom:160px}}'+
    '#tn-alt{display:none!important}'+   /* (Nov 25: the faster way is offered automatically by Rocco; no button) */
    'body.tn-routing #trips{display:none!important}'+   /* (Record stays available while navigating, so a drive can be recorded after starting the route) */
-   'body.tn-routing.tn-addstop #tn-search{display:flex}body.tn-routing.tn-addstop #tn-bar{display:none!important}'+
+   'body.tn-routing:is(.tn-addstop,.tn-setpl) #tn-search{display:flex}body.tn-routing:is(.tn-addstop,.tn-setpl) #tn-bar{display:none!important}'+
    '#tn-roadname{left:16px;bottom:96px;display:none;font-size:15px;color:var(--tn-sub)}'+
    '#tn-limit{left:168px;bottom:20px;display:none;flex-direction:column;align-items:center;justify-content:flex-start;width:56px;height:72px;padding:0;box-sizing:border-box;background:#fff;color:#111;border:2.5px solid #111;outline:2px solid #fff;border-radius:7px;box-shadow:0 2px 10px rgba(0,0,0,.35);transition:background .25s,border-color .25s}'+
    '#tn-limit small{display:block;margin-top:5px;font:800 8.5px/1.05 system-ui,"Segoe UI",Arial,sans-serif;letter-spacing:.04em;text-align:center;text-transform:uppercase}'+
@@ -130,7 +131,7 @@ TN.Nav.prototype.build=function(){
   /* (v189: three letters and more ask Google, 350 ms after the last key; two letters the usual search. qn: an answer to older text is dropped) */
   inp.addEventListener('input',()=>{x.style.display=inp.value?'flex':'none';clearTimeout(tmr);this.qn++;this.results=null;
     const q=inp.value.trim();if(q.length<2){this.showRecent();return;}tmr=setTimeout(()=>q.length>=3?this.suggest(q):this.search(q),350);});
-  inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&this.results&&this.results[0]) this.pick(this.results[0]);if(e.key==='Escape'){if(this.addingStop) this.cancelAddStop();else this.closeSearch();}});
+  inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&this.results&&this.results[0]) this.pick(this.results[0]);if(e.key==='Escape'){if(this.addingStop) this.cancelAddStop();else{this.setMode(null);this.closeSearch();}}});
   x.onclick=()=>{clearTimeout(tmr);this.qn++;inp.value='';x.style.display='none';this.showRecent();inp.focus();};
   this.endBtn.onclick=()=>this.end();
   this.bar.querySelector('.dst').onclick=ev=>{ev.stopPropagation();this.openTrip();};
@@ -138,7 +139,7 @@ TN.Nav.prototype.build=function(){
     if(!this.box.contains(e.target)&&!this.res.contains(e.target)){this.res.style.display='none';clearTimeout(tmr);this.qn++;
     /* (tapping outside while adding a stop: back to the route, nothing added) */
     if(this.addingStop&&!(this.stopBtn&&this.stopBtn.contains(e.target))&&!(this.ov&&this.ov.contains(e.target))) this.cancelAddStop();
-    if(this.setting){this.setting=null;this.input.placeholder='Search a place or address';}}},true);
+    if(this.setting) this.setMode(null);}},true);
 };
 TN.Nav.prototype.closeSearch=function(){this.qn++;this.res.style.display='none';this.input.blur();this.syncX();if(!this.addingStop) this.input.placeholder='Search a place or address';};
 TN.Nav.prototype.syncX=function(){const x=this.box&&this.box.querySelector('.x');if(x) x.style.display=this.input.value?'flex':'none';};
@@ -168,6 +169,7 @@ TN.Nav.prototype.list=function(items,msg){
 };
 /* icons as small drawings (some car browsers lack symbol fonts) */
 TN.ICON=(name,size,color)=>{const c=color||'currentColor',z=size||22,P={
+  bin:'<path d="M4 7h16M10 11v6M14 11v6M5 7l1 12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2l1-12M9 7V4h6v3" stroke="'+c+'" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>',
   search:'<circle cx="10" cy="10" r="6.5" fill="none" stroke="'+c+'" stroke-width="2.4"/><path d="M15 15l5.5 5.5" stroke="'+c+'" stroke-width="2.6" stroke-linecap="round"/>',
   x:'<path d="M6 6l12 12M18 6L6 18" stroke="'+c+'" stroke-width="2.6" stroke-linecap="round"/>',
   pin:'<path d="M12 22s7-7.2 7-12.2A7 7 0 0 0 5 9.8C5 14.8 12 22 12 22z" fill="#ff5a4f"/><circle cx="12" cy="9.8" r="2.6" fill="#fff"/>',
@@ -199,15 +201,14 @@ TN.Nav.prototype.showStart=function(){
   if(this.addingStop) html+='<div class="r cancelstop" style="color:var(--tn-danger)">'+TN.ICON('x',22,'#ff8a80')+'<div>Cancel adding a stop<small>Back to your route</small></div></div>';
   if(this.setting) html+='<div class="r cancelset" style="color:var(--tn-danger)">'+TN.ICON('x',22,'#ff8a80')+'<div>Cancel<small>Keep '+(this.setting==='home'?'Home':'Work')+' as it is</small></div></div>';
   else{
-    /* Home, Work and favorites as a row of tiles (one tap to go); Edit shows a remove/change button on each */
-    const ed=!!this.tileEdit;let t='';
+    /* Home and Work as tiles (one tap to go), each with its own pencil (new address) and bin (clear) */
+    let t='';
     for(const k of ['home','work']){const pl=P[k],lab=k==='home'?'Home':'Work',col=k==='home'?'#60a5fa':'#f59e0b';
       if(pl){const tm=this.etaFor(k);items.push(pl);
-        t+='<div class="tile" data-i="'+(items.length-1)+'">'+TN.ICON(k,22,col)+'<b>'+lab+'</b><small class="'+(tm?'eta':'')+'">'+(tm?tm+' min':fmtDist(TN.distLL(h,[pl.lng,pl.lat])))+'</small>'+(ed?'<i class="tx" data-del="'+k+'" title="Change">'+TN.ICON('x',14,'#ffffff')+'</i>':'')+'</div>';}
+        t+='<div class="tile hw" data-i="'+(items.length-1)+'">'+TN.ICON(k,22,col)+'<b>'+lab+'</b><small class="'+(tm?'eta':'')+'">'+(tm?tm+' min':fmtDist(TN.distLL(h,[pl.lng,pl.lat])))+'</small>'+TN.placeActs(k)+'</div>';}
       else t+='<div class="tile unset" data-set="'+k+'">'+TN.ICON(k,22,col)+'<b>'+lab+'</b><small>Tap to set</small></div>';}
     /* Montreal's bridges and tunnels (when you're within about 70 km of them) */
-    if(TN.bridges&&!ed&&TN.bridges.near()) t+='<div class="tile tbr"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5dcaa5" stroke-width="2" stroke-linecap="round"><path d="M2 16h20M4 16V9M20 16V9M4 9c3 3 13 3 16 0M8 16v-4.6M12 16v-4M16 16v-4.6"/></svg><b>Bridges</b><small>Live status</small></div>';
-    if(P.home||P.work) t+='<div class="tile tedit">'+TN.ICON(ed?'check':'edit',20,'#9fb3c8')+'<b>'+(ed?'Done':'Edit')+'</b></div>';
+    if(TN.bridges&&TN.bridges.near()) t+='<div class="tile tbr"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#5dcaa5" stroke-width="2" stroke-linecap="round"><path d="M2 16h20M4 16V9M20 16V9M4 9c3 3 13 3 16 0M8 16v-4.6M12 16v-4M16 16v-4.6"/></svg><b>Bridges</b><small>Live status</small></div>';
     html+='<div class="tiles">'+t+'</div>';}
   /* favorites as a list (like Recent): star, name and address, distance, and a trash button that removes just that one */
   if(!this.setting&&P.favs.length){
@@ -226,7 +227,7 @@ TN.Nav.prototype.showStart=function(){
     this.recent.forEach((r,ri)=>{items.push(r);html+=row('rec','',r.name,r.sub,'<span class="d">'+fmtDist(TN.distLL(h,[r.lng,r.lat]))+'</span><i class="rdel" data-rdel="'+ri+'" role="button" aria-label="Remove" style="flex:none;display:flex;align-items:center;justify-content:center;width:44px;height:44px;margin-left:4px;border-radius:10px;cursor:pointer">'+bin+'</i>',' data-i="'+(items.length-1)+'"').replace('<span></span>','<span>'+TN.ICON('recent',22,'#9fb3c8')+'</span>');});}
   if(!html){R.style.display='none';return;}
   this.results=items;R.innerHTML=html;R.style.display='block';
-  R.querySelectorAll('[data-i]').forEach(r=>r.onclick=ev=>{if(ev.target.closest('.tx,.rdel,.fdel')) return;this.pick(items[+r.dataset.i]);});
+  R.querySelectorAll('[data-i]').forEach(r=>r.onclick=ev=>{if(ev.target.closest('.pa,.rdel,.fdel')) return;this.pick(items[+r.dataset.i]);});
   {const fh=R.querySelector('.favhd');if(fh) fh.onclick=ev=>{ev.stopPropagation();this.favOpen=!this.favOpen;try{localStorage.setItem('tn2_favOpen',this.favOpen?'1':'0');}catch(e){}this.showStart();};}
   R.querySelectorAll('[data-rdel]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();const r=this.recent[+b.dataset.rdel];this.recent.splice(+b.dataset.rdel,1);
     try{localStorage.setItem('tn2_recent',JSON.stringify(this.recent));}catch(e){}this.toast((r?r.name:'Place')+' removed');this.showStart();});
@@ -234,16 +235,36 @@ TN.Nav.prototype.showStart=function(){
    const c2=R.querySelector('.rclr-no');if(c2) c2.onclick=ev=>{ev.stopPropagation();this.clearAsk=false;this.showStart();};
    const c3=R.querySelector('.rclr-yes');if(c3) c3.onclick=ev=>{ev.stopPropagation();this.clearAsk=false;this.recent=[];try{localStorage.setItem('tn2_recent','[]');}catch(e){}this.toast('Recent places cleared');this.showStart();};}
   R.querySelectorAll('.tile[data-set]').forEach(r=>r.onclick=()=>this.startSetting(r.dataset.set));
-  R.querySelectorAll('[data-del]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();this.tileEdit=false;this.startSetting(b.dataset.del);});
+  this.wireActs(R,()=>this.showStart());
   R.querySelectorAll('[data-fav]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();const f=P.favs[+b.dataset.fav];P.favs.splice(+b.dataset.fav,1);this.savePlaces();this.toast((f?f.name:'Favorite')+' removed');this.showStart();});
   const tb=R.querySelector('.tile.tbr');if(tb) tb.onclick=ev=>{ev.stopPropagation();this.closeSearch&&this.closeSearch();TN.bridges.open();};
-  const te=R.querySelector('.tedit');if(te) te.onclick=ev=>{ev.stopPropagation();this.tileEdit=!this.tileEdit;this.showStart();};
   const cs=R.querySelector('.cancelstop');if(cs) cs.onclick=ev=>{ev.stopPropagation();this.cancelAddStop();};
-  const ct=R.querySelector('.cancelset');if(ct) ct.onclick=ev=>{ev.stopPropagation();this.setting=null;this.input.placeholder='Search a place or address';this.showStart();};
+  const ct=R.querySelector('.cancelset');if(ct) ct.onclick=ev=>{ev.stopPropagation();const on=this.active;this.setMode(null);if(on) this.closeSearch();else this.showStart();};
 };
 /* setting Home or Work: the next place picked is saved there */
 TN.Nav.prototype.startSetting=function(k){
-  this.setting=k;this.input.value='';this.input.placeholder=k==='home'?'Search your home address':'Search your work address';this.syncX();this.input.focus();this.showStart();
+  if(this.as||this.addingStop) this.cancelAddStop();this.qn++;
+  this.setMode(k);this.input.value='';this.syncX();this.input.focus();this.showStart();
+};
+/* (v198 Dec 28) "Set Home Address" mode on or off (null); while driving a route the search box is only on screen in this mode */
+TN.Nav.prototype.setMode=function(k){
+  const fr=TN.LANG==='fr';this.setting=k||null;document.body.classList.toggle('tn-setpl',!!k);
+  this.input.placeholder=k==='home'?(fr?'D\u00e9finir l\u2019adresse du domicile':'Set Home Address'):k==='work'?(fr?'D\u00e9finir l\u2019adresse du travail':'Set Work Address'):'Search a place or address';
+};
+/* the pencil and the bin of Home / Work, in the search list and in Settings */
+TN.placeActs=function(k){const fr=TN.LANG==='fr',n=k==='home'?(fr?'le domicile':'Home'):(fr?'le travail':'Work'),b=(a,i,t)=>'<button type="button" data-'+a+'="'+k+'" aria-label="'+t+'" title="'+t+'">'+TN.ICON(i,18)+'</button>';
+  return '<span class="pa notr">'+b('pedit','edit',(fr?'Modifier ':'Edit ')+n)+b('pclear','bin',(fr?'Effacer ':'Clear ')+n)+'</span>';};
+TN.Nav.prototype.wireActs=function(root,after){
+  root.querySelectorAll('[data-pedit]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();const p=document.getElementById('tn-set');if(p) p.style.display='none';this.startSetting(b.dataset.pedit);});
+  root.querySelectorAll('[data-pclear]').forEach(b=>b.onclick=ev=>{ev.stopPropagation();this.clearSaved(b.dataset.pclear,after);if(after) after();});
+};
+/* cleared at once, with an Undo on the message: a bin touched by mistake while driving must not cost the address */
+TN.Nav.prototype.clearSaved=function(k,after){
+  const fr=TN.LANG==='fr',old=this.places[k];if(!old) return;
+  const put=v=>{this.places[k]=v;if(this.etaC) delete this.etaC[k];this.savePlaces();try{TN.layout&&TN.layout.quickFill&&TN.layout.quickFill();}catch(e){}};put(null);
+  this.toast(k==='home'?(fr?'Adresse du domicile effac\u00e9e':'Home address cleared'):(fr?'Adresse du travail effac\u00e9e':'Work address cleared'),
+    [fr?'Annuler':'Undo',()=>{if(this.places[k]) return;put(old);if(this.res.style.display==='block'&&!this.input.value) this.showStart();if(after&&root()) after();}]);
+  function root(){const p=document.getElementById('tn-set');return p&&p.style.display==='flex';}
 };
 /* the time to get Home / to Work right now (live traffic), refreshed every 3 minutes */
 TN.Nav.prototype.etaFor=function(k){
@@ -414,14 +435,14 @@ TN.Nav.prototype.checkHome=async function(){
 };
 /* an address nobody could place exactly: the driver decides */
 TN.Nav.prototype.askApprox=function(it,setK,stop){
-  const fr=TN.LANG==='fr',o=this.ov,again=()=>{o.style.display='none';this.setting=setK||null;this.addingStop=!!stop;it.nx=false;this.pick(it);},b=(c,t)=>'<button class="'+c+'">'+t+'</button>';it.nx=true;
+  const fr=TN.LANG==='fr',o=this.ov,again=()=>{o.style.display='none';this.setMode(setK);this.addingStop=!!stop;it.nx=false;this.pick(it);},b=(c,t)=>'<button class="'+c+'">'+t+'</button>';it.nx=true;
   o.style.display='flex';o.innerHTML='<div class="notr"><b>'+TN.esc(it.name)+'</b><br><small>'+(fr?'L\u2019endroit exact de ce num\u00e9ro n\u2019a pas pu \u00eatre confirm\u00e9.':'The exact spot of this number couldn\u2019t be confirmed.')+'</small></div>'+b('go again',fr?'R\u00e9essayer':'Try again')+(it.lng!=null||it.mbid||it.sg?b('apx',fr?'Utiliser la position approximative':'Use the approximate spot'):'')+b('cancel',fr?'Fermer':'Close');
   o.querySelector('.again').onclick=again;{const a=o.querySelector('.apx');if(a) a.onclick=async()=>{a.disabled=true;if(it.lng==null&&it.sg){const t={gid:it.sg,name:it.name};if(await this.gDetails(t)&&t.lng!=null){it.lng=t.lng;it.lat=t.lat;}else{a.disabled=false;return;}}it.apx=true;again();};}
   o.querySelector('.cancel').onclick=()=>{o.style.display='none';if(this.route&&this.dest&&!this.active) this.overview();};
 };
 /* the address saved as Home or Work (from the search, or in one tap from the route) */
 TN.Nav.prototype.setSaved=function(k,d){
-  const fr=TN.LANG==='fr';this.places[k]=this.slim(d);if(this.etaC) delete this.etaC[k];this.savePlaces();
+  const fr=TN.LANG==='fr';setTimeout(()=>{try{TN.layout&&TN.layout.quickFill&&TN.layout.quickFill();}catch(e){}},0);this.places[k]=this.slim(d);if(this.etaC) delete this.etaC[k];this.savePlaces();
   this.toast((k==='home'?(fr?'Domicile enregistr\u00e9 : ':'Home saved: '):(fr?'Travail enregistr\u00e9 : ':'Work saved: '))+d.name);};
 /* Google's opening hours for the days ahead, as TN.bizOpenAt reads them ([day, "HHMM", day, "HHMM"], 0 = Monday) */
 TN.gHours=function(o){
@@ -478,7 +499,7 @@ TN.Nav.prototype.pick=async function(it){
     const fr=TN.LANG==='fr';let ok=false;try{ok=await this.exactAddr(it);}finally{busy();}
     if(my!==this.pickN) return;
     this.note('exact address',{ok:ok,known:!!known,moved:was.lng!=null&&ok?Math.round(TN.distLL([was.lng,was.lat],[it.lng,it.lat])):null});
-    if(!ok&&(!known||setK)){this.askApprox(it,setK,this.addingStop);return;}
+    if(!ok&&(!known||setK)){if(setK) this.setMode(null);this.askApprox(it,setK,this.addingStop);return;}
     if(!ok) this.toast(fr?'Adresse exacte non confirm\u00e9e : position enregistr\u00e9e utilis\u00e9e':'Exact address not confirmed: using the saved position');
     this.input.value=it.name;}
   busy();if(known&&it.ex) this.syncSaved(was,it);
@@ -499,8 +520,8 @@ TN.Nav.prototype.pick=async function(it){
   this.recent=[{name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,ub:it.ub,gid:it.gid,gt:it.gt,ex:it.ex,types:it.types,biz:this.keepBiz(it.biz)}].concat(this.recent.filter(r=>r.name!==it.name||Math.abs(r.lat-it.lat)>1e-4)).slice(0,6);
   try{localStorage.setItem('tn2_recent',JSON.stringify(this.recent));}catch(e){}
   if(TN.snow&&!setK) TN.snow.noticeAt(it.lng,it.lat,'search');   /* (Dec 23) Montreal snow loading on that street: Rocco's notice */
-  if(setK){this.setting=null;
-    this.input.value='';this.input.placeholder='Search a place or address';this.syncX();this.res.style.display='none';this.input.blur();
+  if(setK){this.setMode(null);
+    this.input.value='';this.syncX();this.res.style.display='none';this.input.blur();
     this.setSaved(setK,it);return;}
   if(this.addingStop){this.addingStop=false;document.body.classList.remove('tn-addstop');
     if(this.dest) this.input.value=this.dest.name;this.syncX();   /* (the box keeps naming where the trip goes) */
@@ -911,9 +932,11 @@ TN.Nav.prototype.dropAt=async function(lng,lat){
       if(this.dropPin) this.pinCard(it,0,'');}}catch(e){}
 };
 /* ---------- live traffic around you (Mapbox traffic) ---------- */
-TN.Nav.prototype.toast=function(msg){
+TN.Nav.prototype.toast=function(msg,act){   /* (act: [label, what it does], a button on the message) */
   const t=document.createElement('div');t.className='hud tn-toast';t.style.cssText='left:50%;top:'+(TN.toastTop?TN.toastTop():84)+'px;transform:translateX(-50%);z-index:9;font-size:15px;padding:10px 16px;max-width:calc(100vw - 32px);box-sizing:border-box';
-  t.textContent=msg;document.body.appendChild(t);setTimeout(()=>{t.style.opacity='0';setTimeout(()=>{try{t.parentNode&&t.parentNode.removeChild(t);}catch(e){}},700);},8000);
+  {const s=document.getElementById('tn-set');if(s&&s.style.display==='flex') t.style.zIndex=12;}   /* (Settings open: above its panel) */
+  t.textContent=msg;if(act){t.classList.add('notr');const b=document.createElement('button');b.type='button';b.textContent=act[0];b.style.cssText='margin:-6px -8px -6px 12px;height:44px;padding:0 14px;border:0;border-radius:10px;background:var(--tn-btn);color:var(--tn-link);font:700 15px system-ui,sans-serif;cursor:pointer;pointer-events:auto';b.onclick=ev=>{ev.stopPropagation();t.remove();act[1]();};t.appendChild(b);}
+  document.body.appendChild(t);setTimeout(()=>{t.style.opacity='0';setTimeout(()=>{try{t.parentNode&&t.parentNode.removeChild(t);}catch(e){}},700);},8000);
 };
 TN.Nav.prototype.traffic=function(show){
   const map=this.api.map;if(!TN.MBX||!map||!map.getStyle) return;
