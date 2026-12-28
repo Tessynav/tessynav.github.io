@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=172;
+TN.APPBUILD=173;
 TN.stageUpdate=async function(running){
   /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
      the new version and swaps it for the old one in one go. 
@@ -138,7 +138,7 @@ return qrcode;})();
    cv.addEventListener('touchstart',down,{passive:true});cv.addEventListener('touchmove',move,{passive:true});cv.addEventListener('touchend',up);
    cv.addEventListener('mousedown',down);cv.addEventListener('mousemove',move);cv.addEventListener('mouseup',up);}catch(e){}
   TN.app={map:map,net:net,track:track,scene:scene,rec:rec};
-  const brk={t:0,v:0,d:0,k:0,moved:0};let lastFollowT=null,incT=0,dispHd=null,dispX=null,dispZ=null,mvX=null,mvZ=null,mvHd=null,dX=null,dZ=null,dH=null,dV=0;
+  const brk={t:0,v:0,d:0,k:0};let lastFollowT=null,incT=0,dispHd=null,dispX=null,dispZ=null,mvX=null,mvZ=null,mvHd=null,dX=null,dZ=null,dH=null,dV=0;
   let watchId=null,ready=false,camHd=null,lastFollowView=null,gZoom=20.5,gPitch=55,camY=0,sKmh=0,autoZoom=20.5,zMaxNow=24;
 
   map.on('move',()=>{lastFollowView=null;});
@@ -1373,9 +1373,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       if(parking){try{parking.update(dt);}catch(e){}}
       if(water){try{water.update(dt,ahead.lng,ahead.lat);}catch(e){}}
       if(season){try{if(follow&&car&&car.x!=null) season.update(dt,car.x,car.y||0,car.z,lastFps);else{const q=TN.toLocal(ac.lng,ac.lat);season.update(dt,q[0],0,q[1],lastFps);}}catch(e){}}
-      /* brake lights: on while slowing down clearly, and while stopped after driving (like a held brake) */
+      /* brake lights: on while slowing down clearly, and while stopped (like a held brake) */
       {const L=track.last;if(L&&L.t!==brk.t){
-        brk.t=L.t;brk.v=L.v;if(L.v>3) brk.moved=Date.now();
+        brk.t=L.t;brk.v=L.v;
         /* the speed trend over the last 2 s (a straight-line fit): steady even with noisy readings */
         brk.h=(brk.h||[]).filter(q=>L.t-q[0]<2200);brk.h.push([L.t,L.v]);
         if(brk.h.length>=2){const n=brk.h.length,mt=brk.h.reduce((a,q)=>a+q[0],0)/n,mv=brk.h.reduce((a,q)=>a+q[1],0)/n;
@@ -1384,7 +1384,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        /* braking: slowing down by more than 0.6 m/s per second, or creeping to a stop; stays on 0.8 s after */
        const braking=v>0.5&&(brk.d>0.6||(v<3&&brk.d>0.25));
        if(braking) brk.hold=Date.now();
-       const on=braking||Date.now()-(brk.hold||0)<800||(v<0.5&&Date.now()-brk.moved<600000);
+       const on=braking||Date.now()-(brk.hold||0)<800||(!!track.last&&v<0.5);
        brk.k+=((on?1:0)-brk.k)*Math.min(1,dt*(on?12:5));try{scene.setBrake(Math.round(brk.k*20)/20);}catch(e){}}
       try{scene.blinkTick(performance.now());}catch(e){}
       if(replayTelemetry&&TN.replay?.play){

@@ -2896,8 +2896,8 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   {const t=nx.type,m=nx.mod||'',G=this.api.gps?this.api.gps():null,v=G&&G.v||0;
    const kind=/^(turn|end of road|off ramp|fork|on ramp|merge)$/.test(t)||(t==='continue'&&/^(left|right|sharp)/.test(m));
    const side=!kind?0:m==='uturn'?-1:/left/.test(m)?-1:/right/.test(m)?1:0;
-   /* (how early: highway exits and forks about 12 s before, 250 to 400 m; city turns about 6 s, 50 to 120 m) */
-   const hwy=t==='off ramp'||t==='fork'||v>19,start=hwy?Math.min(400,Math.max(250,v*12)):Math.min(120,Math.max(50,v*6));
+   /* (how early: highway exits and forks about 12 s before, 250 to 400 m; city turns about 6 s, 80 to 120 m) */
+   const hwy=t==='off ramp'||t==='fork'||v>19,start=hwy?Math.min(400,Math.max(250,v*12)):Math.min(120,Math.max(80,v*6));
    if(side&&dNext<start) this.blk={side:side,until:nx.at+20};
    const nb=this.blk&&s<this.blk.until?this.blk.side:0;
    /* (written in the recording when it comes on: how far before the turn, and how fast, so the timing can be checked) */

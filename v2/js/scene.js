@@ -1,4 +1,4 @@
-/* TessyNav v2 — scene.js (v126 Dec 26: haze in more, softer rings that also reaches low houses at driving height, plain charcoal roads carry on past the detailed areas, warmer sunset; v125 Dec 26: railway tracks, distance haze, clear blue shadows of a natural length on snow, woods under snow; v121 Dec 24: every car file turned nose first (TN.carYaw); v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
+/* TessyNav v2 — scene.js (v131 Dec 28: the rear lights, one rig for every car; v126 Dec 26: haze in more, softer rings that also reaches low houses at driving height, plain charcoal roads carry on past the detailed areas, warmer sunset; v125 Dec 26: railway tracks, distance haze, clear blue shadows of a natural length on snow, woods under snow; v121 Dec 24: every car file turned nose first (TN.carYaw); v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
    The map (OpenFreeMap) for ground, water, parks and buildings; our own 3D layer for roads, bridges and the car.
    Road areas are built once and kept (one area at a time so nothing freezes); areas far behind are deleted.
    Roads have no lighting to compute: their colors are baked in, with a gentle darkening at night. */
@@ -500,6 +500,7 @@ TN.Scene.prototype.setNight=function(nt){
   for(const k in this.mats) if(k!=='glow') this.tintMat(k,this.mats[k]);
   this.glowOp=Math.max(0,Math.min(1,(nt-0.45)/0.35));   /* street lights only once it is really getting dark */if(this.mats.glow) this.mats.glow.opacity=this.lightsOff?0:this.glowOp;
   if(this.headMat) this.headMat.opacity=this.glowOp;   /* headlamps on the car */
+  this.tailN=Math.max(0,Math.min(1,(nt-0.25)/0.3));this.rigLook();   /* the rear running lights, from dusk on */
   if(this.skyStars) this.skyStars.material.opacity=this.glowOp;
 };
 /* ---------- the car (Dec 23: the real model of the Tesla chosen in Settings -> My Tesla, assets/*.glb) ----------
@@ -522,11 +523,11 @@ TN.Scene.prototype.loadCar=async function(){
     if(stale()) return;
     try{
       const buf=await TN.carFetch(u);if(stale()) return;
-      this.tails=[];TN.paintMats=[];TN.paintMat=null;this.wheels=[];this.glows=null;
-      const len=TN.CAR_LEN[u===url?mk:'model3'],c=await this.carBuild(buf,len,TN.CAR_NOSE[u]);
+      this.tails=[];TN.paintMats=[];TN.paintMat=null;this.wheels=[];
+      const len=TN.CAR_LEN[u===url?mk:'model3'],c=await this.carBuild(buf,len,TN.CAR_NOSE[u],u);
       if(stale()){TN.disposeObj(c.norm);return;}
       root.remove(tmp);tmp.geometry.dispose();tmp.material.dispose();root.add(c.norm);
-      this.body3d=c.body;this.wheels3d=c.wheels;this.carOwn=u===url;this.carFile=u;ok=true;break;
+      this.body3d=c.body;this.wheels3d=c.wheels;this.useRig(c.rig);this.carOwn=u===url;this.carFile=u;ok=true;break;
     }catch(e){console.warn('car model',u,e&&e.message);if(stale()) return;}
   }
   if(ok){
@@ -554,7 +555,7 @@ TN.carImage=function(blob){
 };
 /* builds the car from a glTF binary: { norm: the whole car, scaled to len metres long, centred, tyres TN.CAR_LIFT above y = 0;
    body; wheels } (the brake glow is added here, measured while the car stands at the origin) */
-TN.Scene.prototype.carBuild=async function(buf,len,nose){
+TN.Scene.prototype.carBuild=async function(buf,len,nose,file){
   const dv=new DataView(buf);
   let off=12,j=null,bin=null;
   while(off+8<=buf.byteLength){
@@ -611,12 +612,12 @@ TN.Scene.prototype.carBuild=async function(buf,len,nose){
   norm.updateMatrixWorld(true);const bx=new THREE.Box3().setFromObject(norm),sz=new THREE.Vector3(),ct=new THREE.Vector3();bx.getSize(sz);bx.getCenter(ct);
   if(bx.isEmpty()||!(sz.z>0)||!isFinite(sz.z)) throw new Error('no shape in the model file');
   norm.traverse(o=>{if(o.isMesh) o.renderOrder=o.material&&o.material.transparent?51:50;});   /* (Dec 22, Tesla) the car draws after the blue line (34-36), cleanly on top of it */
-  this.addBrakeGlow(body);   /* (measured here, the car at the origin, before it is scaled) */
-  const s=(len||4.72)/sz.z;norm.scale.setScalar(s);norm.position.set(ct.x*s,TN.CAR_LIFT-bx.min.y*s,ct.z*s);norm.rotation.y=Math.PI;
+  const s=(len||4.72)/sz.z;let rig=null;try{this.carBox=bx;rig=this.addBrakeGlow(body,s,file);}catch(e){console.warn('car lights',e&&e.message);}   /* (measured here, the car at the origin, before it is scaled) */
+  norm.scale.setScalar(s);norm.position.set(ct.x*s,TN.CAR_LIFT-bx.min.y*s,ct.z*s);norm.rotation.y=Math.PI;
   /* (v127) every car, at the start and after a change in Settings, comes in the same carRoot: nose along its +z, centred, tyres at TN.CAR_LIFT. The map, the
      brake glow, the turn signals and the camera count the nose along -z, so carRoot sits half a turn round in its holder, the one half turn there is */
   const root=new THREE.Group(),hold=new THREE.Group();root.name='carRoot';root.add(norm);root.rotation.y=Math.PI;hold.add(root);
-  return {norm:hold,root:root,body:body,wheels:wheelsG};
+  return {norm:hold,root:root,body:body,wheels:wheelsG,rig:rig};
 };
 /* (v128) which way each car file's nose points, checked one by one: nothing is guessed from its size or its parts any more, so the same file always comes out
    the same way. A new file in assets/ needs its line here. */
@@ -868,8 +869,8 @@ TN.Scene.prototype.addSantaHat=function(car){
   car.position.copy(sp);car.rotation.copy(sr);body.rotation.x=brx;body.rotation.z=brz;car.updateMatrixWorld(true);
   if(box.isEmpty()||!(box.max.y>0.3)) return null;
   const c=new THREE.Vector3(),sz=new THREE.Vector3();box.getCenter(c);box.getSize(sz);
-  /* which way is the back: where the tail lights are (as for the brake glow); no tail lights found: the hat stands straight */
-  let back=0;{const tb=new THREE.Box3();let f=false;body.traverse(o=>{if(o.isMesh&&this.tails&&this.tails.indexOf(o.material)>=0){tb.expandByObject(o);f=true;}});if(f){const tc=new THREE.Vector3();tb.getCenter(tc);back=Math.sign(tc.z-c.z);}}
+  /* the back of the car is +z here (as for its lights) */
+  const back=this.rig?1:0;
   const R=0.65/2/1.08,H=0.85;   /* a small hat: the brim 0.65 m wide, 0.85 m tall in all */
   const red=new THREE.MeshLambertMaterial({color:0xd32f2f,flatShading:true}),white=new THREE.MeshLambertMaterial({color:0xf7f7f2,flatShading:true});
   const hat=new THREE.Group();
@@ -1287,65 +1288,130 @@ TN.cutPatch=function(mat,opts){
   if(opts.fade) mat.transparent=true;
   mat.customProgramCacheKey=()=>'cut'+(opts.high?'h':'')+(opts.fade?'f':'')+(prev?'p':'');
   mat.needsUpdate=true;
-};/* a soft red glow behind each tail light, and on the road behind the car, shown while braking */
-TN.Scene.prototype.addBrakeGlow=function(body){
-  try{
-    const cv=document.createElement('canvas');cv.width=cv.height=64;const g=cv.getContext('2d');
-    const gr=g.createRadialGradient(32,32,0,32,32,32);gr.addColorStop(0,'rgba(255,60,50,1)');gr.addColorStop(0.35,'rgba(255,30,30,0.55)');gr.addColorStop(1,'rgba(255,0,0,0)');
-    g.fillStyle=gr;g.fillRect(0,0,64,64);
-    const tex=new THREE.CanvasTexture(cv);
-    /* where the tail lights are, from the model's own tail-light parts */
-    const box=new THREE.Box3();let found=false;
-    body.updateMatrixWorld(true);
-    body.traverse(o=>{if(o.isMesh&&this.tails&&this.tails.indexOf(o.material)>=0){box.expandByObject(o);found=true;}});
-    /* (a model without tail-lamp parts, the Model S: a strip across its back, at lamp height) */
-    if(!found){const fb=new THREE.Box3().setFromObject(body);if(fb.isEmpty()) return;const h=fb.max.y-fb.min.y;
-      box.min.set(fb.min.x*0.8,fb.min.y+h*0.6,fb.max.z-0.25);box.max.set(fb.max.x*0.8,fb.min.y+h*0.68,fb.max.z);}
-    const c=new THREE.Vector3();box.getCenter(c);const size=new THREE.Vector3();box.getSize(size);
-    const back=Math.sign(c.z)||1;
-    this.glows=[];
-    for(const sx of [-1,1]){
-      const m=new THREE.SpriteMaterial({map:tex,color:0xff2a2a,transparent:true,opacity:0,depthWrite:false});
-      const sp=new THREE.Sprite(m);sp.scale.set(0.9,0.6,1);sp.position.set(c.x+sx*size.x*0.42,c.y,c.z+back*0.15);body.add(sp);this.glows.push(m);
-    }
-    const gm=new THREE.MeshBasicMaterial({map:tex,color:0xff1e1e,transparent:true,opacity:0,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-12});   /* over road and curb, without drawing over the car */
-    const plane=new THREE.Mesh(new THREE.PlaneGeometry(3.0,3.2),gm);plane.rotation.x=-Math.PI/2;plane.position.set(c.x,0.24,c.z+back*1.8);   /* above sidewalks: no flicker */
-    body.add(plane);this.glows.push(gm);this.glowGround=gm;
-    /* the headlamps themselves glow at night (the light on the road is the beam, see updateBeam) */
-    const full=new THREE.Box3().setFromObject(body),fz=back>0?full.min.z:full.max.z;
-    const cw=document.createElement('canvas');cw.width=cw.height=64;const gw=cw.getContext('2d');
-    const gg=gw.createRadialGradient(32,32,0,32,32,32);gg.addColorStop(0,'rgba(255,255,255,1)');gg.addColorStop(0.3,'rgba(240,246,255,0.6)');gg.addColorStop(1,'rgba(255,255,255,0)');
-    gw.fillStyle=gg;gw.fillRect(0,0,64,64);const wt=new THREE.CanvasTexture(cw);
-    this.headMat=new THREE.SpriteMaterial({map:wt,transparent:true,opacity:this.glowOp||0,depthWrite:false,blending:THREE.AdditiveBlending});
-    for(const sx of [-1,1]){const sp=new THREE.Sprite(this.headMat);sp.scale.set(0.8,0.5,1);sp.position.set(c.x+sx*size.x*0.5,c.y-0.2,fz-back*0.05);body.add(sp);}
-    /* the turn signals: an amber glow at each rear corner (on the tail light) and each front corner, one set per side.
-       The car's front is toward -back, so its left side is -x when back>0. (Positions from the tail-light parts: the
-       whole body's box also holds the ground glow, which is bigger than the car.) */
-    {const ca=document.createElement('canvas');ca.width=ca.height=64;const ga=ca.getContext('2d');
-     const gb=ga.createRadialGradient(32,32,0,32,32,32);gb.addColorStop(0,'rgba(255,236,170,1)');gb.addColorStop(0.25,'rgba(255,170,30,0.9)');gb.addColorStop(1,'rgba(255,140,0,0)');
-     ga.fillStyle=gb;ga.fillRect(0,0,64,64);const at=new THREE.CanvasTexture(ca);
-     this.blinkMats={};for(const side of [-1,1]){const sx=side*(back>0?1:-1),ms=[];
-       for(const [px,py,pz,w,h] of [[c.x+sx*size.x*0.55,c.y+0.03,c.z+back*0.2,1.0,0.8],[c.x+sx*size.x*0.5,c.y-0.15,fz-back*0.08,0.8,0.6]]){
-         /* (flat glows facing back and front, not sprites: sprites don't show in the map's 3D layer) */
-         const m=new THREE.MeshBasicMaterial({map:at,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,toneMapped:false});
-         const pl=new THREE.Mesh(new THREE.PlaneGeometry(w,h),m);pl.position.set(px,py,pz);pl.renderOrder=6;body.add(pl);ms.push(m);}
-       /* and a soft amber light on the road beside the rear corner, easy to see from the camera above */
-       {const m=new THREE.MeshBasicMaterial({map:at,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-12});
-        const pl=new THREE.Mesh(new THREE.PlaneGeometry(1.6,1.6),m);pl.rotation.x=-Math.PI/2;pl.position.set(c.x+sx*size.x*0.75,0.24,c.z+back*0.6);body.add(pl);m.userData.k=0.55;ms.push(m);}
-       this.blinkMats[side]=ms;}}
-  }catch(e){}
 };
-/* brake lights: 0 = normal tail lights, 1 = braking (bright red, with glow) */
-TN.Scene.prototype.setBrake=function(k){
-  if(!this.tails||this.brakeK===k) return;this.brakeK=k;
-  if(this.glows) for(const m of this.glows) m.opacity=(m===this.glowGround?0.6:0.85)*k;
-  for(const m of this.tails){m.emissive.setRGB(0.35+0.65*k,0.02*(1-k),0.02*(1-k));m.emissiveIntensity=1+1.6*k;m.color.setRGB(0.48+0.5*k,0.05,0.06);}
+/* ---------- (v131 Dec 28) the rear lights, one rig for every car ----------
+   Night running lights (deep red), brake lights with the third brake light under the top of the rear window, amber turn signals.
+   All in metres on the finished car: x from its middle, y above the bottom of its tyres; the rear is where the nose is not (+z in the body).
+   band: the height of the lamps (red parts of the file below it are plain reflectors, above it the file's own third brake light)
+   own: the file has the real LED shapes, they are lit themselves; otherwise a strip is laid on the lamp (c: its line, on the right side) and the lamp's
+   red cover only glows faintly (soft)
+   a: the line of the turn signal; w: how wide the strips are; hi: the height of the third brake light, as a share of the car's height */
+TN.CAR_RIG={
+  'assets/model3.glb':{band:[.74,.98],w:.03,c:[[.45,.9],[.52,.922],[.66,.928],[.785,.92],[.803,.86],[.785,.803],[.64,.803]],a:[[.52,.864],[.735,.862]]},
+  'assets/model3-highland.glb':{band:[.8,.99],own:1,w:.026,a:[[.57,.85],[.755,.848],[.778,.905]]},
+  'assets/modely.glb':{band:[.93,1.16],w:.03,c:[[.4,1.078],[.46,1.098],[.6,1.106],[.7,1.105],[.718,1.05],[.695,.992],[.565,.99]],a:[[.46,1.045],[.655,1.045]],hi:.89},
+  'assets/modely-juniper.glb':{band:[.9,1.12],w:.026,soft:.6,c:[[.47,1.073],[.6,1.071],[.7,1.063],[.745,1.03],[.758,.985],[.745,.958],[.56,.96]],a:[[.54,.958],[.775,.955],[.79,1.02]]},
+  'assets/models.glb':{band:[.78,.96],w:.028,c:[[.465,.895],[.49,.917],[.63,.922],[.775,.918],[.795,.87],[.8,.826],[.62,.826]],a:[[.52,.87],[.735,.87]]},
+  'assets/modelx.glb':{band:[.9,1.13],w:.032,c:[[.5,1.07],[.56,1.09],[.7,1.092],[.79,1.07],[.838,1.01],[.84,.958],[.69,.956]],a:[[.56,1.024],[.77,1.02]]},
+  'assets/cybertruck.glb':{band:[1.3,1.5],own:1,w:.045,a:[[.6,1.387],[.855,1.387]],hi:.965},
+  '../model3.glb':{band:[.8,.99],own:1,w:.026,a:[[.57,.85],[.755,.848],[.778,.905]]}};
+TN.LED={red:0xff1a1a,amber:0xff9900,day:.35,night:1.6,brake:4.5,amberI:2};
+/* an LED part: its light (emissive x emissiveIntensity) is eased off like a camera does, so 1.6 is a deep red and 4.5 a bright one with a hot core; the
+   map has no tone mapping, there both would be the same flat red */
+TN.ledMat=function(col,base,back){
+  const m=new THREE.MeshStandardMaterial({color:base,emissive:col,emissiveIntensity:0,roughness:0.35,side:back?THREE.BackSide:THREE.FrontSide});
+  m.onBeforeCompile=sh=>{sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',
+    '{vec3 e=totalEmissiveRadiance;float p=max(e.r,max(e.g,e.b));outgoingLight+=e*((1.0-exp(-p))/max(p,1e-4)-1.0)+vec3(0.0,0.05,0.035)*smoothstep(2.0,4.5,p);}\n#include <opaque_fragment>');};
+  m.customProgramCacheKey=()=>'tnled';m.polygonOffset=true;m.polygonOffsetFactor=back?4:0;m.polygonOffsetUnits=back?16:0;return m;
 };
-/* turn signals: TN.blink is -1 (left), 1 (right) or 0, set by the navigation; about 1.5 flashes a second, like Tessy */
+TN.glowTex=function(stops){
+  const cv=document.createElement('canvas');cv.width=cv.height=64;const g=cv.getContext('2d'),gr=g.createRadialGradient(32,32,0,32,32,32);
+  for(const [t,c] of stops) gr.addColorStop(t,c);g.fillStyle=gr;g.fillRect(0,0,64,64);return new THREE.CanvasTexture(cv);
+};
+/* builds the lights of one car and hands them back (loadCar puts them to use once the car is on the map). s: file units to metres */
+TN.Scene.prototype.addBrakeGlow=function(body,s,file){
+  const G=TN.CAR_RIG[file]||TN.CAR_RIG[TN.CAR_FALLBACK],V=THREE.Vector3,K=TN.LED;s=s||1;
+  body.updateMatrixWorld(true);
+  const full=new THREE.Box3().setFromObject(body),y0=(this.carBox||full).min.y,H=(full.max.y-y0)*s,mx=(full.min.x+full.max.x)/2,mz=(full.min.z+full.max.z)/2;
+  const X=x=>mx+x/s,Y=y=>y0+y/s;
+  /* the rear half's surface seen from straight behind, in 5 cm squares, so a strip can be laid on it without a ray through every triangle */
+  const Q=.05/s,grid=new Map(),z0=mz+.1/s,A=new V(),B=new V(),C=new V();
+  const rear=[];body.traverse(o=>{if(o.isMesh&&o.parent===body) rear.push(o);});
+  for(const o of rear){const p=o.geometry.attributes.position,ix=o.geometry.index,n=ix?ix.count:p.count,M=o.matrixWorld,q=new Float32Array(p.count*3);
+    for(let i=0;i<p.count;i++){A.fromBufferAttribute(p,i).applyMatrix4(M);q[i*3]=A.x;q[i*3+1]=A.y;q[i*3+2]=A.z;}
+    for(let i=0;i+2<n;i+=3){const a=3*(ix?ix.getX(i):i),b=3*(ix?ix.getX(i+1):i+1),c=3*(ix?ix.getX(i+2):i+2);
+      if(q[a+2]<z0&&q[b+2]<z0&&q[c+2]<z0) continue;
+      const t=[q[a],q[a+1],q[a+2],q[b],q[b+1],q[b+2],q[c],q[c+1],q[c+2]];
+      const u0=Math.floor(Math.min(t[0],t[3],t[6])/Q),u1=Math.floor(Math.max(t[0],t[3],t[6])/Q),v0=Math.floor(Math.min(t[1],t[4],t[7])/Q),v1=Math.floor(Math.max(t[1],t[4],t[7])/Q);
+      for(let u=u0;u<=u1;u++)for(let v=v0;v<=v1;v++){const k=u*4096+v;let l=grid.get(k);if(!l) grid.set(k,l=[]);l.push(t);}}}
+  const surf=(x,y)=>{let z=null;for(const t of grid.get(Math.floor(x/Q)*4096+Math.floor(y/Q))||[]){
+    const d=(t[4]-t[7])*(t[0]-t[6])+(t[6]-t[3])*(t[1]-t[7]);if(Math.abs(d)<1e-12) continue;
+    const a=((t[4]-t[7])*(x-t[6])+(t[6]-t[3])*(y-t[7]))/d,b=((t[7]-t[1])*(x-t[6])+(t[0]-t[6])*(y-t[7]))/d,c=1-a-b;
+    if(a<-1e-4||b<-1e-4||c<-1e-4) continue;const w=a*t[2]+b*t[5]+c*t[8];if(z===null||w>z) z=w;}return z;};
+  const add=(geo,m,ord)=>{const o=new THREE.Mesh(geo,m);o.frustumCulled=false;o.renderOrder=ord;body.add(o);return o;};
+  const strip=(rows,m,ord)=>{const pos=[],nor=[],id=[];rows.forEach(([p,q,n],i)=>{pos.push(p.x,p.y,p.z,q.x,q.y,q.z);nor.push(n.x,n.y,n.z,n.x,n.y,n.z);
+      if(i){const k=i*2;id.push(k-2,k-1,k,k,k-1,k+1);}});
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.setIndex(id);return add(g,m,ord);};
+  const led=(col,base,pull)=>{const m=TN.ledMat(col,base);m.side=THREE.DoubleSide;m.polygonOffsetFactor=-pull;m.polygonOffsetUnits=-pull*2;return m;};
+  /* a strip along a line of points (right side; sd -1: mirrored), a centimetre off the surface */
+  const lay=(line,w,sd,m,ord,up)=>{const cu=new THREE.CatmullRomCurve3(line.map(p=>new V(p[0],p[1],0)),false,'catmullrom',.25),n=Math.max(6,Math.round(cu.getLength()/.02)),rows=[];let last=null;
+    for(let i=0;i<=n;i++){const p=cu.getPointAt(i/n),t=cu.getTangentAt(i/n),r=[];
+      for(const e of [-1,1]){const x=X(sd*(p.x-t.y*e*w/2)),y=Y(p.y+t.x*e*w/2);let z=surf(x,y);if(z===null||(last!==null&&Math.abs(z-last)>.12/s)) z=last;if(z===null) z=full.max.z-.1/s;last=z;r.push(new V(x,y,z+up/s));}
+      rows.push([r[0],r[1],new V(0,0,1)]);}
+    return strip(rows,m,ord);};
+  const R={red:[],refl:[],third:[],glow:[],blink:{'-1':[],'1':[]}};
+  /* the file's own red parts, sorted by height: reflectors, lamps, third brake light */
+  const kind=(x,y,z)=>{const h=(y-y0)*s;return (z-mz)*s<1.4||h<G.band[0]?'refl':h<=G.band[1]?'red':Math.abs(x-mx)*s<.5?'third':'refl';},own={};
+  const mats=k=>own[k]||(own[k]=[0,1].map(b=>{const m=TN.ledMat(K.red,k==='refl'?0x5a0c0e:0x7a0d10,b);m.userData.soft=k==='red'&&!G.own?G.soft||.1:k==='refl'?.12:1;R[k].push(m);return m;}));
+  for(const o of rear) if(this.tails&&this.tails.indexOf(o.material)>=0){
+    const g=o.geometry,p=g.attributes.position,ix=g.index,n=ix?ix.count:p.count,sp={refl:[],red:[],third:[]};
+    for(let i=0;i+2<n;i+=3){const v=[0,1,2].map(j=>ix?ix.getX(i+j):i+j);A.set(0,0,0);for(const j of v) A.add(B.fromBufferAttribute(p,j));A.multiplyScalar(1/3).applyMatrix4(o.matrixWorld);sp[kind(A.x,A.y,A.z)].push(...v);}
+    let first=true;for(const k in sp){if(!sp[k].length) continue;const m=mats(k);let q=o;
+      if(first){g.setIndex(sp[k]);first=false;q.material=m[0];for(const c of q.children) if(c.isMesh) c.material=m[1];}
+      else{const h=new THREE.BufferGeometry();for(const at in g.attributes) h.setAttribute(at,g.attributes[at]);h.setIndex(sp[k]);
+        q=new THREE.Mesh(h,m[0]);q.frustumCulled=false;q.renderOrder=o.renderOrder;const tw=new THREE.Mesh(h,m[1]);tw.frustumCulled=false;tw.renderOrder=o.renderOrder;q.add(tw);q.applyMatrix4(o.matrix);body.add(q);}}}
+  /* the strips on the lamps, and the amber ones */
+  if(!G.own){const m=led(K.red,0x5a0c0e,3);R.red.push(m);for(const sd of [-1,1]) lay(G.c,G.w,sd,m,52,.01);}
+  const amb=sd=>{const m=led(K.amber,0x3a2000,5);m.emissiveIntensity=K.amberI;const o=lay(G.a,G.w*1.15,sd,m,53,.016);o.visible=false;return o;};
+  for(const sd of [-1,1]) R.blink[sd].push(amb(sd));
+  /* the third brake light: 46 cm wide, lying on the glass just under its top edge */
+  {const m=led(K.red,0x2a0608,4),h=H*(G.hi||.94),rows=[];let lz=null;
+    for(let i=0;i<=10;i++){const x=X((i/10-.5)*.46);let z=surf(x,Y(h));if(z===null) z=lz;if(z===null) continue;lz=z;
+      const a=surf(x,Y(h-.02)),b=surf(x,Y(h+.02)),t=new V(0,.04/s,(a!==null&&b!==null&&Math.abs(b-a)<.5/s?b-a:0)).normalize(),n=new V(0,-t.z,t.y),c=new V(x,Y(h),z).addScaledVector(n,.014/s);
+      rows.push([c.clone().addScaledVector(t,-.024/s),c.clone().addScaledVector(t,.024/s),n]);}
+    if(rows.length>2){const o=strip(rows,m,52);R.third.push(m);R.thirdStrip=o;o.visible=false;const q=rows[rows.length>>1][0];R.thirdAt=[q.x,q.y,q.z];}}
+  /* soft light around them (flat pieces facing back: sprites don't show in the map's 3D layer) and on the road */
+  const red=TN.glowTex([[0,'rgba(255,26,20,1)'],[.35,'rgba(255,16,14,.5)'],[1,'rgba(255,0,0,0)']]),amt=TN.glowTex([[0,'rgba(255,150,20,1)'],[.3,'rgba(255,130,6,.7)'],[1,'rgba(255,120,0,0)']]);
+  const flat=(tx,w,h,x,y,z,k)=>{const m=new THREE.MeshBasicMaterial({map:tx,transparent:true,opacity:0,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false,side:THREE.DoubleSide});
+    m.userData.k=k;const o=add(new THREE.PlaneGeometry(w/s,h/s),m,54);o.position.set(x,y,z);o.visible=false;return o;};
+  const road=(tx,w,h,x,z,k)=>{const o=flat(tx,w,h,x,Y(.02),z,k);o.rotation.x=-Math.PI/2;o.material.blending=THREE.NormalBlending;o.renderOrder=40;   /* (over the blue line, under the car) */o.material.polygonOffset=true;o.material.polygonOffsetFactor=-6;o.material.polygonOffsetUnits=-12;return o;};
+  const cy=(G.band[0]+G.band[1])/2,cx=.66,rz=full.max.z,fz=full.min.z,at=sd=>{const z=surf(X(sd*cx),Y(cy));return (z===null?rz-.15/s:z)+.1/s;};
+  for(const sd of [-1,1]) R.glow.push(flat(red,.85,.42,X(sd*cx),Y(cy),at(sd),[.3,.6]));
+  if(R.thirdAt) R.glow.push(flat(red,.9,.22,R.thirdAt[0],R.thirdAt[1],R.thirdAt[2]+.06/s,[0,.6]));
+  R.glow.push(road(red,2.8,2.6,mx,rz+1.1/s,[.22,.6,.2]));
+  /* the headlamps themselves glow at night (the light on the road is the beam, see updateBeam) */
+  R.head=new THREE.SpriteMaterial({map:TN.glowTex([[0,'rgba(255,255,255,1)'],[.3,'rgba(240,246,255,.6)'],[1,'rgba(255,255,255,0)']]),transparent:true,opacity:this.glowOp||0,depthWrite:false,blending:THREE.AdditiveBlending});
+  for(const sd of [-1,1]){const sp=new THREE.Sprite(R.head);sp.scale.set(.8/s,.5/s,1);sp.position.set(X(sd*.7),Y(.68),fz-.05/s);body.add(sp);}
+  /* the turn signals' light: at the rear lamp, at the front corner, and on the road beside the rear corner, easy to see from the camera above */
+  for(const sd of [-1,1]) R.blink[sd].push(flat(amt,.7,.42,X(sd*(G.a[0][0]+G.a[G.a.length-1][0])/2),Y(G.a[0][1]),at(sd)+.03/s,.5),flat(amt,.8,.6,X(sd*.75),Y(.7),fz-.08/s,1),road(amt,1.5,1.5,X(sd*1.05),rz+.35/s,.5));
+  return R;
+};
+/* puts a car's lights to use: from now on the brakes, the night and the turn signals drive these */
+TN.Scene.prototype.useRig=function(R){this.rig=R||null;if(R) this.headMat=R.head;this.blinkOn=null;this.rigLook();};
+/* k: 0 cruising .. 1 braking; n: 0 day .. 1 night */
+TN.Scene.prototype.rigLook=function(){
+  const R=this.rig;if(!R) return;const K=TN.LED,k=this.brakeK||0,n=this.tailN||0,run=K.day+(K.night-K.day)*n,I=run+(K.brake-run)*k;
+  for(const m of R.red) m.emissiveIntensity=I*(m.userData.soft||1);
+  for(const m of R.refl) m.emissiveIntensity=run*.12;
+  for(const m of R.third) m.emissiveIntensity=K.brake*k;
+  if(R.thirdStrip) R.thirdStrip.visible=k>.03;
+  for(const o of R.glow){const q=o.material.userData.k,b=q[2]!=null?q[2]+(q[1]-q[2])*n:q[1],v=q[0]*n+(b-q[0]*n)*k;   /* (q: night, braking, braking by day) */o.material.opacity=v;o.visible=v>.01;}
+};
+/* brake lights: 0 = running lights, 1 = braking (bright red, with the third brake light) */
+TN.Scene.prototype.setBrake=function(k){if(this.brakeK===k) return;this.brakeK=k;this.rigLook();};
+/* turn signals, 2 flashes a second: TN.blink is -1 (left), 1 (right) or 0, set by the navigation; without it, the way the car is really turning (over 8 degrees a second) */
 TN.Scene.prototype.blinkTick=function(now){
-  if(!this.blinkMats) return;const sd=TN.blink||0;if(sd!==this.blinkSide){this.blinkSide=sd;this.blinkT0=now;}
-  const on=sd&&((now-this.blinkT0)%660)<330;
-  for(const k of [-1,1]){const o=on&&k===sd?1:0;for(const m of this.blinkMats[k]){const v=o*(m.userData.k||1);if(m.opacity!==v) m.opacity=v;}}
+  const P=this.phys;
+  if(P&&P.hd!=null){const T=this.turnT||(this.turnT={h:[],sd:0,t:0}),h=T.h;
+    if(!h.length||now-h[h.length-1][0]>=50) h.push([now,P.hd]);while(h.length>2&&now-h[1][0]>=400) h.shift();
+    const dt=(now-h[0][0])/1000,dh=((P.hd-h[0][1]+540)%360)-180,r=dt>.25&&dt<1.5&&Math.abs(dh)<60&&P.vs>1.5?dh/dt:0;this.yawRate=r;
+    /* (a turn, not a steering correction: held 0.25 s, or 0.9 s to change sides; kept on 0.6 s, so it doesn't stutter in the middle of a turn) */
+    const q=Math.abs(r)>8?(r<0?-1:1):0;if(q!==T.q){T.q=q;T.q0=now;}
+    if(q&&(q===T.sd||now-T.q0>=(T.sd?900:250))){T.sd=q;T.t=now;}else if(T.sd&&now-T.t>600) T.sd=0;
+    if(dt>=1.5) h.length=0;}
+  const sd=TN.blink||(this.turnT?this.turnT.sd:0)||0;if(sd!==this.blinkSide){this.blinkSide=sd;this.blinkT0=now;}
+  const on=sd&&((now-this.blinkT0)%500)<250?sd:0,R=this.rig;if(!R||on===this.blinkOn) return;this.blinkOn=on;
+  for(const k of [-1,1]) for(const o of R.blink[k]){o.visible=on===k;if(o.material.userData.k) o.material.opacity=o.material.userData.k;}
 };
 TN.Scene.prototype.placeCar=function(x,z,y,hd,v,dt){
   if(!this.car3d) return;
