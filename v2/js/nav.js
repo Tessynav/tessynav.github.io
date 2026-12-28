@@ -320,12 +320,12 @@ TN.Nav.prototype.search=async function(q){
 };
 TN.Nav.prototype.qn=0;
 /* ---------- (v189 Dec 26) Google Places while you type ----------
-   Three letters or more in the search box, 350 ms after the last key: Google's suggestions around the car (25 km), only names, addresses, kinds and
+   Three letters or more in the search box, 500 ms after the last key: Google's suggestions around the car (15 km, with each one's distance), only names, addresses, kinds and
    distances. Where a place is and its opening hours are asked for when it is tapped, and only then; the two share a session, so they count as one search.
    Anything wrong (offline, slow, refused, the day's quota used up): the usual search (Mapbox, Photon, then the places on the device) answers instead, and
    Google rests: an hour after a refusal or the quota, half a minute after a network failure. Spoken places keep the usual search.
    The key only works from the app's own address (it is refused on localhost). Google's hours are kept only until the app is closed. */
-TN.GPLACES={key:'AIzaSyAO3QjLaAaxVRJjWXwMPpN6NHOwRGABUqY',url:'https://places.googleapis.com/v1/places',ms:3500,radius:25000,off:0};
+TN.GPLACES={key:'AIzaSyAO3QjLaAaxVRJjWXwMPpN6NHOwRGABUqY',url:'https://places.googleapis.com/v1/places',ms:3500,radius:15000,off:0};
 TN.gFetch=async function(path,mask,body,ctl){
   const G=TN.GPLACES,tm=setTimeout(()=>ctl.abort(),G.ms);
   try{const r=await fetch(G.url+path,{method:body?'POST':'GET',signal:ctl.signal,headers:Object.assign({'X-Goog-Api-Key':G.key,'X-Goog-FieldMask':mask},body?{'Content-Type':'application/json'}:{}),body:body?JSON.stringify(body):undefined});
@@ -349,9 +349,11 @@ TN.Nav.prototype.suggest=async function(q){
     }catch(e){if(my!==this.qn) return;this.note('google search',{err:String(e&&e.message||e).slice(0,60)});return this.search(q);}
     if(my!==this.qn) return;
     if(!items.length) return this.search(q);
-    /* (Google's order is kept, but of several places with one name, a chain's branches, the nearest comes first) */
-    {const g=new Map(),ql=q.toLowerCase();items.forEach((it,i)=>{const l=it.name.toLowerCase(),n=l.startsWith(ql)?ql:l;if(it.dist!=null) g.set(n,(g.get(n)||[]).concat(i));});
-      for(const I of g.values()){const s=I.map(i=>items[i]).sort((a,b)=>a.dist-b.dist);I.forEach((i,k2)=>{items[i]=s[k2];});}}
+    /* (v205) the places whose name has the words typed (a chain, a brand: "Tim Hortons", "Pharmaprix", "Supercharger") come first, nearest first, so the
+       closest branch is the first line; the others (addresses, other names) follow in Google's order */
+    {const N=t=>String(t||"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g," ").trim(),qn=N(q);
+      const hit=qn?items.filter(it=>it.dist!=null&&(" "+N(it.name)+" ").includes(" "+qn)):[];
+      if(hit.length) items=hit.sort((a,b)=>a.dist-b.dist).concat(items.filter(it=>!hit.includes(it)));}
     if(C.size>40) C.clear();C.set(k,items);}
   const mine=this.localMatches(q).filter(m=>!items.some(it=>it.gid===m.gid||it.name===m.name));
   /* (Google leaves out branches close by, for better known ones further away: up to two from the places file on the device, within 8 km and clearly nearer) */
