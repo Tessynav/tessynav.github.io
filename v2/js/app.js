@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=173;
+TN.APPBUILD=174;
 TN.stageUpdate=async function(running){
   /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
      the new version and swaps it for the old one in one go. 
@@ -98,7 +98,7 @@ return qrcode;})();
   if(settings){try{settings.build();}catch(e){}}
   /* navigation: search, route, directions */
   const nav=TN.Nav?new TN.Nav({map:map,scene:scene,net:net,getCar:()=>track.car,
-    gps:()=>track.last?{x:track.last.x,z:track.last.z,v:track.last.v,hd:track.hd,t:track.last.t,raw:track.last.hd}:null,gpsHd:()=>track.hd,note:(k,d,sh)=>{if(rec&&rec.rec) rec.note(k,d,sh);if(TN.fb) TN.fb.note(k,d);},
+    gps:()=>track.last?{x:track.last.x,z:track.last.z,v:track.last.v,hd:track.hd,t:track.last.t,raw:track.last.hd,acc:track.last.acc}:null,gpsHd:()=>track.hd,note:(k,d,sh)=>{if(rec&&rec.rec) rec.note(k,d,sh);if(TN.fb) TN.fb.note(k,d);},
     setFollow:b=>{if(b){if(typeof startFollow==='function') startFollow();}else{follow=false;$('btn').classList.add('free');}}}):null;
   if(nav){try{nav.build();}catch(e){}setTimeout(()=>nav.checkHome().catch(()=>{}),15000);}TN.nav=nav;
   /* road incidents with Rocco (TomTom) */
@@ -1043,7 +1043,8 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
      is opened it is a normal start again (with the opening animation and the welcome flight); it stayed in the address
      bar and made every later start count as an update reload */
   setTimeout(()=>{try{if(/[?&](r|bust)=\d/.test(location.search)){const q=location.search.replace(/^\?/,'').split('&').filter(x=>x&&!/^(r|b|bust)=\d*$/.test(x)).join('&');history.replaceState(null,'',location.pathname+(q?'?'+q:'')+location.hash);}}catch(e){}},6000);
-  map.on('load',()=>{scene.styleMap();ready=true;setTimeout(()=>{try{applyView();setLite(follow);}catch(e){}},500);if(settings){try{settings.applyAll();}catch(e){}}night();
+  map.on('load',()=>{scene.styleMap();ready=true;if(nav) try{nav.resumeSession();}catch(e){}   /* (a trip was under way when the page was closed) */
+    setTimeout(()=>{try{applyView();setLite(follow);}catch(e){}},500);if(settings){try{settings.applyAll();}catch(e){}}night();
     try{window.TN_PROGRESS&&window.TN_PROGRESS(90,'Building the streets…');}catch(e){}
     try{map.once('idle',()=>{try{window.TN_PROGRESS&&window.TN_PROGRESS(100,'Ready');}catch(e){}});}catch(e){try{window.TN_PROGRESS&&window.TN_PROGRESS(100,'Ready');}catch(e2){}}
     /* opening animation: the city in glowing lines with the MapKoon name, then real colours */
@@ -1056,7 +1057,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     /* (Nov 24) Settings -> Map and view -> Welcome flight: every start (default), first start only, or off.
        Not after an update reload. */
     let wm='always';try{wm=(JSON.parse(localStorage.getItem('tn2_settings')||'{}').welcome)||'always';}catch(e){}
-    const want=!(TN.driveCard&&TN.driveCard.shared)&&(wm==='always'||(wm==='first'&&first));
+    const want=!(TN.driveCard&&TN.driveCard.shared)&&!(TN.readSession&&TN.readSession())&&(wm==='always'||(wm==='first'&&first));
     const forced=/[?&]welcome=1/.test(q);
     if(!/[?&]welcome=0/.test(q)&&!TN.ORBIT&&(forced||(want&&!/[?&]r=\d/.test(q)))){
       TN.welcome={t0:0,dur:6200,done:false,forced};

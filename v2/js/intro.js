@@ -17,6 +17,7 @@ TN.Intro.allowed=function(){
     if(TN.settings&&TN.settings.intro===false) return false;
     if(/[?&]r=\d/.test(location.search)) return false;          /* reload after an update */
     if(sessionStorage.getItem('tn2_target')) return false;
+    if(TN.readSession&&TN.readSession()) return false;          /* a trip was under way: straight back to it */
   }catch(e){}
   return true;
 };

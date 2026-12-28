@@ -134,6 +134,7 @@ TN.Nav.prototype.build=function(){
   inp.addEventListener('keydown',e=>{if(e.key==='Enter'&&this.results&&this.results[0]) this.pick(this.results[0]);if(e.key==='Escape'){if(this.addingStop) this.cancelAddStop();else{this.setMode(null);this.closeSearch();}}});
   x.onclick=()=>{clearTimeout(tmr);this.qn++;inp.value='';x.style.display='none';this.showRecent();inp.focus();};
   this.endBtn.onclick=()=>this.end();
+  addEventListener('pagehide',()=>this.saveSession(true));document.addEventListener('visibilitychange',()=>{if(document.hidden) this.saveSession(true);});
   this.bar.querySelector('.dst').onclick=ev=>{ev.stopPropagation();this.openTrip();};
   document.addEventListener('pointerdown',e=>{if(this.as&&!this.asBusy&&!this.as.contains(e.target)&&!this.stopBtn.contains(e.target)) this.cancelAddStop();
     if(!this.box.contains(e.target)&&!this.res.contains(e.target)){this.res.style.display='none';clearTimeout(tmr);this.qn++;
@@ -832,6 +833,7 @@ TN.Nav.prototype.chgCss=function(){
 };
 /* small numbered pins for the stops */
 TN.Nav.prototype.stopPins=function(){
+  if(this.active) this.saveSession(true);   /* (every change of the stops comes through here) */
   if(this.sPins) for(const m of this.sPins){try{m.remove();}catch(e){}}this.sPins=[];
   if(typeof maplibregl==='undefined') return;
   this.stops.forEach((p,i)=>{const el=document.createElement('div');
@@ -1124,7 +1126,7 @@ TN.Nav.prototype.plan=async function(reroute){
   try{
     const rt=await this.fetchRoute(from,to);if(my!==this.planN) return;this.wantAlts=false;
     if(this.alts&&this.alts.length>1&&rt.adjusted) this.alts=null;   /* (the route's end was corrected: compare nothing) */
-    this.setRoute(rt);this.curRt=rt;this.viaPlace=!!rt.viaPlace;this.viaParking=!!rt.viaParking;this.jam=null;this.jamSaid=null;this.jamEndS=null;this.fasterAt=Date.now();
+    this.setRoute(rt);this.curRt=rt;this.viaPlace=!!rt.viaPlace;this.viaParking=!!rt.viaParking;this.jam=null;this.jamSaid=null;this.jamEndS=null;this.fasterAt=Date.now();if(this.active) this.saveSession(true);
     try{this.wxFetch(rt);}catch(e){}
     /* (for the trip recording: where this route really goes, to check a wrong destination) */
     /* (the route's line itself, a point every ~15 m, so a drive can be replayed with its navigation) */
@@ -1192,9 +1194,9 @@ TN.Nav.prototype.setRoute=function(rt){
     sp[i]=Math.hypot(rnd[k][0]-q[0],rnd[k][1]-q[1]);}}
   /* (a point right at one of the route's own points, at the end of a long gap, is as far off the curve as the gap's middle) */
   {const s0=Float32Array.from(sp);let lo=0,hi=0;for(let i=0;i<pts.length;i++){while(cum[i]-cum[lo]>20) lo++;while(hi<pts.length-1&&cum[hi+1]-cum[i]<=20) hi++;let m=0;for(let j=lo;j<=hi;j++) if(s0[j]>m) m=s0[j];sp[i]=m;}}
-  const steps=[];let legN=0;const legCount=rt.legs.length;let annPrev=null;for(const lg of rt.legs){legN++;for(const s of lg.steps){const q=TN.toLocal(s.maneuver.location[0],s.maneuver.location[1]);
+  const steps=[],gone=rt.passed||0;let legN=0;rt.via_=this.stops.slice();rt.to_=this.dest;const legCount=rt.legs.length;let annPrev=null;for(const lg of rt.legs){legN++;for(const s of lg.steps){const q=TN.toLocal(s.maneuver.location[0],s.maneuver.location[1]);
     let bi=0,bd=1e18;for(let i=0;i<pts.length;i++){const d=(pts[i][0]-q[0])**2+(pts[i][1]-q[1])**2;if(d<bd){bd=d;bi=i;}}
-    steps.push({at:cum[bi],type:s.maneuver.type,mod:s.maneuver.modifier||'',exit:s.maneuver.exit,name:s.name||'',ref:s.ref||'',dest:s.destinations||'',exits:s.exits||'',lanes:(s.intersections&&s.intersections[0]&&s.intersections[0].lanes)||null,stop:s.maneuver.type==='arrive'&&legN<legCount?legN:0,
+    steps.push({at:cum[bi],type:s.maneuver.type,mod:s.maneuver.modifier||'',exit:s.maneuver.exit,name:s.name||'',ref:s.ref||'',dest:s.destinations||'',exits:s.exits||'',lanes:(s.intersections&&s.intersections[0]&&s.intersections[0].lanes)||null,stop:s.maneuver.type==='arrive'&&legN<legCount?Math.max(0,legN-gone):0,
       ann:annPrev});
     annPrev=(s.voiceInstructions||[]).map(v=>({d:v.distanceAlongGeometry,text:v.announcement})).sort((a,b)=>b.d-a.d);}}
   this.said=new Set();
@@ -2368,18 +2370,98 @@ TN.Nav.prototype.junctionSvg=function(nx){
     '<path d="'+path+'" stroke="#ffffff" stroke-width="10.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'+
     '<path d="'+path+'" stroke="#2f8cff" stroke-width="7" fill="none" stroke-linecap="round" stroke-linejoin="round"/>'+arrow+car+sign+rx2+'</svg>';
 };
-TN.Nav.prototype.go=function(){
+/* ---------- (v200 Dec 28) the trip survives a reload ----------
+   Tesla's browser drops the page when you go to Spotify, the cameras...; it comes back as a fresh start. The trip under way is kept in
+   localStorage.mk_active_session {destination, waypoints, routeGeometry, preferences, updatedAt}: at every change of route or stops, then every 2 s with
+   how far you are. End, or arriving, clears it. On the next start (under 2 h later, more than 60 m from the destination) it carries on by itself. */
+TN.SES={key:'mk_active_session',max:2*3600*1000,near:60};
+/* the route as downloaded, small: only what the app reads; the line as steps of a millionth of a degree, repeated traffic levels and limits counted */
+TN.packRoute=function(rt){
+  const rle=a=>{const o=[];for(const v of a||[]){const k=JSON.stringify(v),l=o[o.length-1];if(l&&l.k===k) l.n++;else o.push({k:k,n:1,v:v});}return o.map(e=>[e.v,e.n]);};
+  const line=[];let px=0,py=0;for(const c of rt.geometry.coordinates){const x=Math.round(c[0]*1e6),y=Math.round(c[1]*1e6);line.push(x-px,y-py);px=x;py=y;}
+  return {line:line,distance:rt.distance,duration:rt.duration,duration_typical:rt.duration_typical,traffic:!!rt.traffic,viaPlace:!!rt.viaPlace,viaParking:!!rt.viaParking,
+    legs:(rt.legs||[]).map(l=>({summary:l.summary,annotation:l.annotation&&{congestion:rle(l.annotation.congestion),maxspeed:rle(l.annotation.maxspeed)},
+      steps:(l.steps||[]).map(s=>{const m=s.maneuver,L=s.intersections&&s.intersections[0]&&s.intersections[0].lanes;
+        return {name:s.name,ref:s.ref,destinations:s.destinations,exits:s.exits,maneuver:{location:m.location,type:m.type,modifier:m.modifier,exit:m.exit},intersections:L?[{lanes:L}]:undefined,
+          voiceInstructions:(s.voiceInstructions||[]).map(v=>({distanceAlongGeometry:v.distanceAlongGeometry,announcement:v.announcement}))};})}))};
+};
+TN.unpackRoute=function(p){
+  const un=a=>{const o=[];for(const [v,n] of a||[]) for(let i=0;i<n;i++) o.push(v);return o;},C=[];let x=0,y=0;
+  for(let i=0;i+1<p.line.length;i+=2){x+=p.line[i];y+=p.line[i+1];C.push([x/1e6,y/1e6]);}
+  if(C.length<2||!p.legs||!p.legs.length) throw new Error('saved route');
+  const rt=Object.assign({},p,{geometry:{type:'LineString',coordinates:C},legs:p.legs.map(l=>Object.assign({},l,{annotation:l.annotation&&{congestion:un(l.annotation.congestion),maxspeed:un(l.annotation.maxspeed)}}))});
+  delete rt.line;return rt;
+};
+/* the saved trip, or null; one that is too old or can't be read is thrown away */
+TN.readSession=function(){
+  try{const t=localStorage.getItem(TN.SES.key);if(!t) return null;const s=JSON.parse(t),age=Date.now()-s.updatedAt;
+    if(age<TN.SES.max&&age>-300000&&s.destination&&Number.isFinite(s.destination.lng)&&Number.isFinite(s.destination.lat)) return s;}catch(e){}
+  TN.clearSession();return null;
+};
+TN.clearSession=function(){try{localStorage.removeItem(TN.SES.key);}catch(e){}};
+TN.Nav.prototype.saveSession=function(force){
+  if(!this.active||!this.dest||TN.replay) return;const now=Date.now();
+  if(!force&&now-(this.sesAt||0)<(this.sesBig?10000:2000)) return;this.sesAt=now;   /* (a very long route: every 10 s) */
+  try{
+    /* the line goes with these stops and this destination; else (a stop just added, its route still on the way) it is left out and asked for again */
+    const rt=this.curRt,V=rt&&rt.via_,S=this.stops,ok=!!V&&rt.to_===this.dest&&S.length<=V.length&&S.every((p,i)=>p===V[V.length-S.length+i]);
+    if(ok&&this.sesRt!==rt){this.sesRt=rt;this.sesTx=JSON.stringify(TN.packRoute(rt));this.sesBig=this.sesTx.length>400000;}
+    const R=this.route,s=JSON.stringify({destination:this.dest,waypoints:S,preferences:{avoid:TN.avoidList(),units:TN.settings&&TN.settings.units,voice:!(TN.settings&&TN.settings.voice===false)},
+      progress:ok&&R?Math.round(R.cum[this.idx]||0):0,etaGo:this.etaGo||null,updatedAt:now});
+    const w=g=>localStorage.setItem(TN.SES.key,s.slice(0,-1)+',"routeGeometry":'+g+'}');
+    try{w(ok?this.sesTx:'null');}catch(e){w('null');}   /* (no room for the line: the places alone) */
+  }catch(e){}
+};
+/* called once the map is ready */
+TN.Nav.prototype.resumeSession=function(){
+  if(!TN.readSession()) return;const t0=Date.now(),busy=()=>this.active||this.dest||this.route||TN.replay||TN.PEEK||TN.ORBIT;
+  const t=setInterval(()=>{
+    if(busy()){clearInterval(t);return;}   /* (you already chose something else) */
+    const G=this.api.gps&&this.api.gps();let at=G&&G.x!=null&&!(G.acc>100)?TN.fromLocal(G.x,G.z):null;
+    /* (no position after 12 s, in a garage for example: the last one known) */
+    if(!at&&Date.now()-t0>12000) try{at=JSON.parse(localStorage.getItem('lastPos')||'null');}catch(e){}
+    if(!at||!this.api.scene||!this.api.scene.three) return;
+    clearInterval(t);const s=TN.readSession();if(s) this.restoreSession(s,at).catch(e=>{this.note('resume failed',{err:String(e&&e.message||e)},true);});
+  },250);
+};
+TN.Nav.prototype.restoreSession=async function(s,at){
+  const d=s.destination,W=Array.isArray(s.waypoints)?s.waypoints:[],fr=TN.LANG==='fr';let rt=null;
+  try{if(s.routeGeometry&&String((s.preferences||{}).avoid||'')===String(TN.avoidList())) rt=TN.unpackRoute(s.routeGeometry);}catch(e){rt=null;}
+  /* already there: nothing to carry on (with stops left, a round trip may well start beside its end) */
+  if(!W.length&&TN.distLL(at,[d.lng,d.lat])<=TN.SES.near){TN.clearSession();this.note('resume',{no:'arrived'});return;}
+  this.dest=d;this.stops=W;this.stopPins();this.input.value=d.name||'';this.syncX();
+  if(rt){
+    rt.passed=Math.max(0,rt.legs.length-1-W.length);   /* (stops already made: the route still has them) */
+    try{this.setRoute(rt);this.curRt=rt;this.viaPlace=rt.viaPlace;this.viaParking=rt.viaParking;}catch(e){rt=null;}}
+  if(!rt){   /* no saved line: the route is asked for again, a few times (the car's internet may be waking up too) */
+    for(let i=0;i<5&&this.dest===d&&!this.active;i++){if(i) await new Promise(r=>setTimeout(r,4000));if(this.dest!==d||this.active) return;this.route=null;await this.plan(true);if(this.route) break;}
+    if(this.dest!==d||this.active) return;
+    if(!this.route){this.dest=null;this.stops=[];this.stopPins();this.input.value='';this.syncX();this.toast(fr?'Impossible de reprendre l\u2019itin\u00e9raire':'Could not resume the route');return;}}
+  else{
+    /* where the car is on it now: the nearest point; where the route comes back beside itself, the first one after the saved place */
+    const R=this.route,q=TN.toLocal(at[0],at[1]),s0=s.progress||0,D=R.pts.map(p=>Math.hypot(p[0]-q[0],p[1]-q[1]));let m=1e18,bi=0;for(const v of D) if(v<m) m=v;
+    let bs=1e18;for(let i=0;i<D.length;i++) if(D[i]<=m+15){const a=R.cum[i]-s0,sc=(a<-100?1e7-a:Math.abs(a))+D[i]*10;if(sc<bs){bs=sc;bi=i;}}
+    this.idx=this.pi=Math.min(bi,Math.max(0,R.pts.length-2));this.draw(Math.max(0,bi-4));
+    if(m>300) setTimeout(()=>{if(this.active&&this.route===R&&!this.rerouting) this.reroute();},1500);   /* (you drove another way meanwhile) */
+    try{this.wxFetch(rt);}catch(e){}}
+  this.fasterAt=Date.now()-(Date.now()-s.updatedAt>240000?200000:0);   /* (away a while: the traffic is checked again soon) */
+  this.jam=null;this.jamSaid=null;this.jamEndS=null;this.etaGo=s.etaGo||Date.now()+this.route.dur*1000;this.slowSaid=false;
+  this.go(true);this.note('resume',{dest:d.name,stops:W.length,line:!!rt,awayS:Math.round((Date.now()-s.updatedAt)/1000),at:Math.round(this.route.cum[this.idx]||0)},true);
+  this.toast((fr?'Itin\u00e9raire repris vers ':'Resumed route to ')+(d.name||(fr?'votre destination':'your destination')),[fr?'Terminer':'End',()=>{if(this.active&&this.dest===d) this.end();}]);
+};
+TN.Nav.prototype.go=function(resumed){   /* (resumed: after a reload, without the hello) */
   this.clearAlts();if(TN.dropPin) TN.dropPin.clear();
   /* while driving, the 3D line shows the route; the flat map line was only for the overview */
   try{for(const id of ['tn-route-casing','tn-route-line']) if(this.api.map.getLayer(id)) this.api.map.setLayoutProperty(id,'visibility','none');}catch(e){}
   this.ov.style.display='none';this.active=true;TN.navActive=true;{const self=this;TN.routeNear=(x,z)=>self.routeDist(x,z);}this.saidArrive=false;this.arriveT=0;this.parkT=0;this.latGo=false;document.body.classList.add('tn-routing');
   /* (Dec 23) a new trip for the snow notice: hidden while driving; shown on arrival, stopped within 40 m of the final destination */
   try{if(TN.snow) TN.snow.newTrip(this.dest);}catch(e){}
-  if(TN.voice&&this.route){TN.voice.say('Starting route to '+(this.dest?this.dest.name:'your destination'),true);}
-  if(this.route) this.note('go',{dest:this.dest&&this.dest.name,km:+(this.route.L/1000).toFixed(2),pts:this.route.pts.length},true);
+  if(TN.voice&&this.route&&!resumed){TN.voice.say('Starting route to '+(this.dest?this.dest.name:'your destination'),true);}
+  if(this.route&&!resumed) this.note('go',{dest:this.dest&&this.dest.name,km:+(this.route.L/1000).toFixed(2),pts:this.route.pts.length},true);
   this.bar.style.display='flex';this.endBtn.style.display='block';this.roadName.style.display='block';
   this.api.setFollow(true);
-  try{this.roccoGo();}catch(e){}
+  if(!resumed) try{this.roccoGo();}catch(e){}
+  this.saveSession(true);
 };
 /* how far a point is from the route line, looked up around where the car is on it (used by the car's road matching
    to pick the route's branch where a ramp splits off alongside the main road) */
@@ -2399,7 +2481,7 @@ TN.Nav.prototype.routeDist=function(x,z){
   return Math.sqrt(m);
 };
 TN.Nav.prototype.end=function(why){
-  this.planN=(this.planN||0)+1;if(this.stopBan) this.stopBan();this.asClose();
+  this.planN=(this.planN||0)+1;if(this.stopBan) this.stopBan();this.asClose();this.active=false;TN.clearSession();
   if(why==='arrived') TN.arrivedAt=Date.now();else this.roccoArriveHide();   /* (End tapped: Rocco's arrival card goes with the route; the trip ending by itself leaves it its 9 s) */
   try{if(TN.snow) TN.snow.endTrip(why);}catch(e){}   /* (the parking rules show right after arriving) */
   TN.navActive=false;TN.routeNear=null;TN.blink=0;try{if(TN.rrCard) TN.rrCard(0);}catch(e){}this.blk=null;try{this.wx=null;this.wxSaid={};this.wxChip(null);}catch(e){}try{this.clearAlts();}catch(e){}this.alts=null;
@@ -2818,6 +2900,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
     /* (the casing and the chevrons fade with the line while it recalculates) */
     if(this.mat){const op=this.mat.opacity;if(this.caseMat) this.caseMat.opacity=op;if(this.chevMat) this.chevMat.opacity=Math.min(0.9,op);}}
   if(!this.route||!this.active) return;
+  this.saveSession();
   const R=this.route,c=this.api.getCar();
   /* (the car not on a road yet: parked in a garage or a lot, or a rough location on a computer): the bar shows the
      route's first instruction from its start, instead of staying empty, until the car is placed */
