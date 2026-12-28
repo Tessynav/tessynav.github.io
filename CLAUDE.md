@@ -5,6 +5,9 @@
 ### Always test locally
 1. Serve the repo root on port 8080 (e.g. `npx --yes http-server . -p 8080 -c-1 -s` from the repo root, run in the background; `python` is not installed on this machine) and open **http://localhost:8080/v2/** — the app lives in `v2/`; `http://localhost:8080` is the repo root.
 2. Open it in Playwright (or the browser tools) with a **1280x720** viewport.
+   **Always headed:** every Playwright run (tests, visual checks, screenshots) launches Chromium with `headless: false`, so the window shows live on screen. Never run headless.
+   - Node scripts: use `tools/pw.js` (`const {launch}=require('C:/Users/mwattar/tessynav.github.io/tools/pw.js'); const {browser,context,page}=await launch({viewport:{width:1280,height:800}})`). It forces `headless:false` on Chrome. If a script calls `chromium.launch` / `launchPersistentContext` directly, pass `headless:false`.
+   - Playwright MCP (`mcp__playwright__*`): it is configured as `npx -y @playwright/mcp@latest` with no `--headless` flag, so it is headed. Don't add `--headless`.
 3. Pan the map to both reference spots and screenshot each:
    - **Place du Commerce** — 45.4685, -73.5415
    - **Boul. René-Lévesque** — 45.4620, -73.5480
