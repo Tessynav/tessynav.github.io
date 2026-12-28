@@ -1126,19 +1126,20 @@ TN.ttRoute=function(r){
   const S=r.summary||{};
   return {geometry:{type:'LineString',coordinates:C},distance:S.lengthInMeters,duration:S.travelTimeInSeconds,duration_typical:S.travelTimeInSeconds-(S.trafficDelayInSeconds||0),traffic:true,src:'tomtom',legs:out};
 };
-TN.Nav.prototype.fetchTomTom=async function(pts){
+TN.Nav.prototype.fetchTomTom=async function(pts,na){   /* (na: the number of other ways wanted; then all the routes come back, best first, and this.alts is left alone) */
   if(!TN.TT||TN.ttOff()) return null;
-  const G=this.api.gps?this.api.gps():null,S=TN.settings||{},av=[],alt=this.wantAlts&&pts.length===2;
+  const G=this.api.gps?this.api.gps():null,S=TN.settings||{},av=[],alt=!na&&this.wantAlts&&pts.length===2,nA=na&&pts.length===2?na:alt?2:0;
   if(S.avoidToll) av.push('tollRoads');if(S.avoidHwy) av.push('motorways');if(S.avoidFerry) av.push('ferries');if(S.avoidUnpaved) av.push('unpavedRoads');
   const u='https://api.tomtom.com/routing/1/calculateRoute/'+pts.map(p=>p[1].toFixed(6)+','+p[0].toFixed(6)).join(':')+'/json?key='+TN.TT+
     '&traffic=true&travelMode=car&routeType=fastest&instructionsType=text&language='+(TN.LANG==='fr'?'fr-FR':'en-US')+'&sectionType=traffic&sectionType=speedLimit&computeTravelTimeFor=all'+
-    (G&&G.v>2&&G.hd!=null?'&vehicleHeading='+Math.round((G.hd%360+360)%360):'')+av.map(a=>'&avoid='+a).join('')+(alt?'&maxAlternatives=2':'');
+    (G&&G.v>2&&G.hd!=null?'&vehicleHeading='+Math.round((G.hd%360+360)%360):'')+av.map(a=>'&avoid='+a).join('')+(nA?'&maxAlternatives='+nA:'');
   let r,j;try{r=await fetch(u);}catch(e){return null;}
   if(r.status===403||r.status===429){const t=new Date();if(r.status===403) t.setHours(24,0,0,0);else t.setTime(t.getTime()+600000);try{localStorage.setItem(TN.TT_OFF_K,String(t.getTime()));}catch(e){}return null;}
   if(!r.ok) return null;try{j=await r.json();}catch(e){return null;}
   let R;try{R=(j.routes||[]).map(TN.ttRoute).filter(q=>q.geometry.coordinates.length>1&&q.legs.length===pts.length-1);}catch(e){return null;}if(!R.length) return null;
   let line=0;for(let i=1;i<pts.length;i++) line+=TN.distLL(pts[i-1],pts[i]);
   if(R[0].distance>4*line&&R[0].distance-line>5000) return null;
+  if(na) return R;
   if(alt){this.alts=R.slice(0,3);this.wantAlts=false;}
   return R[0];
 };
@@ -2120,27 +2121,37 @@ TN.Nav.prototype.jamShow=function(){
       try{map.setPadding(pad0);}catch(e6){}
       try{if(this.api.setFollow) this.api.setFollow(true);}catch(e3){}},10000);}catch(e){}
 };
-/* ---- a faster way during traffic: every 4 minutes while navigating (right away when a jam appears ahead), the route
-   from where you are now is asked again; if it's at least 3 minutes quicker and really goes another way, Rocco
-   offers it (Take it / Stay; no answer in 15 s = you stay) ---- */
+/* ---- (v207) smart congestion rerouting: while driving with more than 3 km to go, every 3.5 min (right away when a jam
+   appears ahead, but never twice within 90 s, and not while the app is hidden) TomTom is asked again from where the car is,
+   with live traffic and one other way (maxAlternatives=1): about 17 requests an hour of driving, well inside the free
+   2,500 a day. The answer that follows the current route gives its live time; a way that really goes elsewhere (a good
+   part more than 150 m off) and saves at least 4 min is offered (Switch / Dismiss), or taken after 8 s with
+   "Auto-reroute faster routes" on. TomTom off for the day (403 / 429): Mapbox (traffic) instead; nothing without traffic ---- */
+TN.FASTER_EVERY=210000;TN.FASTER_SAVE=240;
+TN.offRoute=function(rt,R){const C=rt.geometry.coordinates;let off=0,tot=0;
+  for(let i=0;i<C.length;i+=Math.max(1,Math.floor(C.length/40))){tot++;const q=TN.toLocal(C[i][0],C[i][1]);let bd=1e18;
+    for(let k=0;k<R.pts.length;k+=3){const d=(R.pts[k][0]-q[0])**2+(R.pts[k][1]-q[1])**2;if(d<bd) bd=d;}if(bd>150*150) off++;}
+  return off/Math.max(1,tot);};
 TN.Nav.prototype.fasterCheck=async function(){
-  if(!this.active||this.fasterBusy||this.offer||!this.dest||!this.route||(this.leftM||0)<3000) return;
-  const now=Date.now();if(this.fasterAt&&now-this.fasterAt<240000) return;if(!this.fasterAt&&this.fasterAt!==0){this.fasterAt=now;return;}
+  if(!this.active||this.fasterBusy||this.offer||!this.dest||!this.route||(this.leftM||0)<=3000) return;
+  if(typeof document!=='undefined'&&document.hidden) return;
+  const now=Date.now();if(this.fasterAt&&now-this.fasterAt<TN.FASTER_EVERY) return;if(!this.fasterAt&&this.fasterAt!==0){this.fasterAt=now;return;}
+  if(this.fasterQ&&now-this.fasterQ<90000) return;
   this.fasterAt=now;this.fasterBusy=true;
-  try{const G=this.api.gps&&this.api.gps();if(!G||G.x==null) return;const from=TN.fromLocal(G.x,G.z);
-    const keep=this.alts,wa=this.wantAlts;this.wantAlts=false;
-    const rt=await this.fetchRouteOnce(from,TN.routeTo(this.dest));this.alts=keep;this.wantAlts=wa;
-    if(!rt||!this.active) return;
-    const save=(this.remainS||0)-rt.duration;
-    /* really another way: a good part of it more than 150 m from the current route */
-    const C=rt.geometry.coordinates,R=this.route;let off=0,tot=0;
-    for(let i=0;i<C.length;i+=Math.max(1,Math.floor(C.length/40))){tot++;const q=TN.toLocal(C[i][0],C[i][1]);let bd=1e18;
-      for(let k=0;k<R.pts.length;k+=3){const d=(R.pts[k][0]-q[0])**2+(R.pts[k][1]-q[1])**2;if(d<bd) bd=d;}if(bd>150*150) off++;}
-    try{this.note('faster check',{saveMin:Math.round(save/60),other:+(off/Math.max(1,tot)).toFixed(2)});}catch(e){}
+  try{const G=this.api.gps&&this.api.gps();if(!G||G.x==null) return;const from=TN.fromLocal(G.x,G.z),to=TN.routeTo(this.dest);this.fasterQ=now;
+    const pts=[from].concat((this.stops||[]).map(p=>TN.routeTo(p)),[to]);
+    let list=await this.fetchTomTom(pts,1);
+    if(!list&&TN.ttOff()){const keep=this.alts,wa=this.wantAlts;this.wantAlts=false;let rt=null;try{rt=await this.fetchRouteOnce(from,to);}finally{this.alts=keep;this.wantAlts=wa;}
+      if(rt&&rt.traffic) list=[rt];}
+    if(!list||!list.length||!this.active||!this.route) return;
+    const R=this.route,sc=list.map(r=>({r:r,off:TN.offRoute(r,R)}));
+    const same=sc.find(x=>x.off<=0.15),best=sc.filter(x=>x.off>0.15).sort((p,q)=>p.r.duration-q.r.duration)[0];
+    const base=same?same.r.duration:(this.remainS||0),save=best?base-best.r.duration:0;
+    try{this.note('faster check',{src:list[0].src,n:list.length,baseMin:Math.round(base/60),saveMin:Math.round(save/60),other:best?+best.off.toFixed(2):0});}catch(e){}
     /* (Nov 25, trip 11:26: the arrival time was 4-6 min too late) the same way with fresher traffic: keep its time, so the
        arrival time follows the traffic instead of staying on the estimate made at the start */
-    if(off/Math.max(1,tot)<=0.15&&this.route&&this.leftM>200&&rt.duration>0) this.route.dur=rt.duration*this.route.L/this.leftM;
-    if(save>=180&&off/Math.max(1,tot)>0.15) this.fasterOffer(rt,save);}
+    if(same&&this.leftM>200&&same.r.duration>0) R.dur=same.r.duration*R.L/this.leftM;
+    if(best&&save>=TN.FASTER_SAVE) this.fasterOffer(best.r,save);}
   catch(e){}finally{this.fasterBusy=false;}
 };
 TN.navPanelCss=function(){if(typeof document==='undefined'||document.getElementById('tn-panelcss')) return;
@@ -2153,7 +2164,7 @@ TN.Nav.prototype.altsNow=async function(){
   if(!this.active||!this.dest||this.altBusy||typeof document==='undefined') return;const fr=TN.LANG==='fr';
   if(TN.isPro&&!TN.isPro()){try{TN.proHint('faster',fr?'\u26a1 Trajets alternatifs : Premium':'\u26a1 Other routes: Premium');}catch(e){}return;}
   TN.navPanelCss();let el=document.getElementById('tn-faster');if(!el){el=document.createElement('div');el.id='tn-faster';el.className='notr';document.body.appendChild(el);}
-  clearTimeout(this.offerT);el.innerHTML='<b>'+(fr?'Je cherche d\u2019autres chemins\u2026':'Looking for other ways\u2026')+'</b>';el.style.display='block';
+  clearTimeout(this.offerT);clearInterval(this.offerI);this.offer=null;el.innerHTML='<b>'+(fr?'Je cherche d\u2019autres chemins\u2026':'Looking for other ways\u2026')+'</b>';el.style.display='block';
   this.altBusy=true;
   try{const G=this.api.gps&&this.api.gps();if(!G||G.x==null) throw new Error('no gps');const from=TN.fromLocal(G.x,G.z);
     const keep=this.alts;this.alts=null;this.wantAlts=true;
@@ -2193,25 +2204,29 @@ TN.Nav.prototype.altsNow=async function(){
 TN.Nav.prototype.fasterOffer=function(rt,save){
   if(typeof document==='undefined') return;TN.navPanelCss();
   /* (Premium: free drivers are only told a faster way exists) */
-  if(TN.isPro&&!TN.isPro()){try{TN.proHint('faster',(TN.LANG==='fr'?'\u26a1 Trajet plus rapide : ':'\u26a1 Faster route: ')+Math.round(save/60)+' min'+(TN.LANG==='fr'?' de moins':' less'));this.note('faster offer',{premium:false,saveMin:Math.round(save/60)});}catch(e){}return;}const fr=TN.LANG==='fr',map=this.api.map;this.offer=rt;
-  /* the faster way on the map, in grey */
+  if(TN.isPro&&!TN.isPro()){try{TN.proHint('faster',(TN.LANG==='fr'?'\u26a1 Trajet plus rapide : ':'\u26a1 Faster route: ')+Math.round(save/60)+' min'+(TN.LANG==='fr'?' de moins':' less'));this.note('faster offer',{premium:false,saveMin:Math.round(save/60)});}catch(e){}return;}
+  const fr=TN.LANG==='fr',map=this.api.map,auto=!!(TN.settings&&TN.settings.autoFaster),wait=auto?8:20;this.offer=rt;
+  /* the faster way on the map, in emerald under the route */
   try{const data={type:'FeatureCollection',features:[{type:'Feature',properties:{},geometry:rt.geometry}]};
     if(map.getSource('tn-faster')) map.getSource('tn-faster').setData(data);
-    else{map.addSource('tn-faster',{type:'geojson',data:data});map.addLayer({id:'tn-faster',type:'line',source:'tn-faster',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#9aa0a6','line-width':8,'line-opacity':0.9}},map.getLayer('tn-route-casing')?'tn-route-casing':undefined);}}catch(e){}
+    else{map.addSource('tn-faster',{type:'geojson',data:data});map.addLayer({id:'tn-faster',type:'line',source:'tn-faster',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#1e9e4a','line-width':8,'line-opacity':0.85}},map.getLayer('tn-route-casing')?'tn-route-casing':undefined);}}catch(e){}
   let el=document.getElementById('tn-faster');if(!el){el=document.createElement('div');el.id='tn-faster';el.className='notr';document.body.appendChild(el);}
-  const via=(rt.legs&&rt.legs[0]&&rt.legs[0].summary)||'';const mn=Math.round(save/60);
-  el.innerHTML='<div style="display:flex;gap:12px;align-items:center">'+(TN.roccoSVG?TN.roccoSVG(46):'')+'<div><b>'+(fr?'Embouteillage devant. Plus rapide : ':'Traffic ahead. Faster way: saves ')+mn+' min'+(fr?' de moins':'')+'</b>'+(via?'<div style="opacity:.85">'+(fr?'par ':'via ')+TN.esc(via)+'</div>':'')+'</div></div>'+
-    '<div class="bt"><button class="go" style="background:#1e9e4a;color:#fff">'+(fr?'Je le prends':'Take it')+'</button><button class="st" style="background:#3a3f47;color:#fff">'+(fr?'Je reste':'Stay')+'</button></div><div class="bar" style="width:100%"></div>';
-  try{if(TN.voice&&TN.voice.say) TN.voice.say(fr?'Il y a un chemin plus rapide, '+mn+' minutes de moins. Tu le prends ?':'There\u2019s a faster way, '+mn+' minutes quicker. Want to take it?');}catch(e){}
-  el.style.display='block';const bar=el.querySelector('.bar');requestAnimationFrame(()=>{bar.style.transitionDuration='15s';bar.style.width='0%';});
-  const close=(take)=>{clearTimeout(this.offerT);el.style.display='none';this.offer=null;
+  const L=rt.legs&&rt.legs[0],via=((L&&L.summary)||'').split(', ')[0],mn=Math.max(1,Math.round(save/60));
+  el.innerHTML='<div style="display:flex;gap:12px;align-items:center">'+(TN.roccoSVG?TN.roccoSVG(46):'')+'<div><b class="fh">'+(fr?'Trajet plus rapide':'Faster route')+(via?(fr?' par ':' via ')+TN.esc(via):'')+' \u00b7 '+(fr?mn+' min de moins':'Saves '+mn+' min')+'</b>'+
+    '<div class="fs" style="opacity:.85">'+(auto?(fr?'Changement dans '+wait+' s':'Switching in '+wait+' s'):(fr?'Bouchon devant':'Traffic ahead'))+'</div></div></div>'+
+    '<div class="bt"><button class="go" style="background:#1e9e4a;color:#fff;min-width:110px;min-height:44px">'+(fr?'Changer':'Switch')+'</button><button class="st" style="background:#3a3f47;color:#fff;min-width:110px;min-height:44px">'+(fr?'Ignorer':'Dismiss')+'</button></div><div class="bar" style="width:100%"></div>';
+  el.style.display='block';const bar=el.querySelector('.bar');void bar.offsetWidth;bar.style.transitionDuration=wait+'s';requestAnimationFrame(()=>{bar.style.width='0%';});
+  const close=(take,how)=>{clearTimeout(this.offerT);clearInterval(this.offerI);if(this.offer!==rt) return;el.style.display='none';this.offer=null;
     try{if(map.getLayer('tn-faster')) map.removeLayer('tn-faster');if(map.getSource('tn-faster')) map.removeSource('tn-faster');}catch(e){}
-    try{this.note('faster offer',{take:!!take,saveMin:mn});}catch(e){}
-    if(take){try{this.plan(true);}catch(e){}}};
-  el.querySelector('.go').onclick=ev=>{ev.stopPropagation();close(true);};
-  el.querySelector('.st').onclick=ev=>{ev.stopPropagation();close(false);};
-  this.offerT=setTimeout(()=>close(false),15000);
-  try{if(TN.voice&&TN.voice.say) TN.voice.say(fr?('Un chemin plus rapide te sauve '+mn+' minutes. Tu le prends?'):('A faster way saves '+mn+' minutes. Take it?'),false);}catch(e){}
+    try{this.note('faster offer',{take:!!take,how:how,auto:auto,saveMin:mn});}catch(e){}
+    if(take&&this.active){try{this.setRoute(rt);this.curRt=rt;this.jam=null;this.jamSaid=null;this.jamEndS=null;this.fasterAt=Date.now();this.saveSession(true);this.noteRoute(rt);}catch(e){}
+      try{if(TN.voice&&TN.voice.say) TN.voice.say(fr?'Nouveau trajet.':'Switched to the faster route.',false);}catch(e){}}};
+  this.offerClose=()=>close(false,'end');
+  el.querySelector('.go').onclick=ev=>{ev.stopPropagation();close(true,'tap');};
+  el.querySelector('.st').onclick=ev=>{ev.stopPropagation();close(false,'dismiss');};
+  if(auto){let n=wait;const fs=el.querySelector('.fs');this.offerI=setInterval(()=>{n--;if(n>0&&fs) fs.textContent=fr?'Changement dans '+n+' s':'Switching in '+n+' s';},1000);}
+  this.offerT=setTimeout(()=>close(auto,auto?'auto':'timeout'),wait*1000);
+  try{if(TN.voice&&TN.voice.say) TN.voice.say(fr?('Bouchon devant. Un trajet plus rapide fait gagner '+mn+' minutes.'):('Traffic ahead\u2014faster route saves '+mn+' minute'+(mn===1?'':'s')+'.'),false);}catch(e){}
 };
 TN.Nav.prototype.wxFetch=async function(rt){
   if(!rt||!rt.geometry) return;const C=rt.geometry.coordinates;if(C.length<2) return;
@@ -2561,7 +2576,7 @@ TN.Nav.prototype.end=function(why){
   this.planN=(this.planN||0)+1;if(this.stopBan) this.stopBan();this.asClose();this.active=false;TN.clearSession();
   if(why==='arrived') TN.arrivedAt=Date.now();else this.roccoArriveHide();   /* (End tapped: Rocco's arrival card goes with the route; the trip ending by itself leaves it its 9 s) */
   try{if(TN.snow) TN.snow.endTrip(why);}catch(e){}   /* (the parking rules show right after arriving) */
-  TN.navActive=false;TN.routeNear=null;TN.blink=0;try{if(TN.rrCard) TN.rrCard(0);}catch(e){}this.blk=null;try{this.wx=null;this.wxSaid={};this.wxChip(null);}catch(e){}try{this.clearAlts();}catch(e){}this.alts=null;
+  TN.navActive=false;TN.routeNear=null;TN.blink=0;try{if(TN.rrCard) TN.rrCard(0);}catch(e){}this.blk=null;try{this.wx=null;this.wxSaid={};this.wxChip(null);}catch(e){}try{this.clearAlts();}catch(e){}this.alts=null;try{if(this.offer&&this.offerClose) this.offerClose();}catch(e){}
   /* moments flagged on the way: Rocco offers to add details, after his arrival animation */
   if(TN.fb) setTimeout(()=>{try{TN.fb.afterTrip();}catch(e){}},why==='arrived'?10500:2500);
   this.note('end',{why:typeof why==='string'?why:'button',at:this.route?Math.round(this.route.cum[this.idx]||0):null,left:this.route?Math.round(this.route.L-(this.route.cum[this.idx]||0)):null},true);
