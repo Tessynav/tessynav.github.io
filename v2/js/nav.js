@@ -1150,6 +1150,7 @@ TN.simplifyPts=function(P,tol){
   return P.filter((p,i)=>keep[i]);
 };
 TN.Nav.prototype.setRoute=function(rt){
+  if(this.active&&this.route&&this.route.cum) this.tripPre=(this.tripPre||0)+(this.route.cum[this.idx]||0);   /* (v201: a new route on the way: the distance already driven is kept for the arrival card) */
   try{if(TN.prefetchRoute&&rt&&rt.geometry) TN.prefetchRoute(rt.geometry.coordinates);}catch(e){}   /* (the map data along the route, saved in advance) */
   /* a new route starts from scratch: where the car is along it, its lane, the release timers (a leftover position
      from a previous route made the car look for itself in the wrong part of the new one, for the whole trip) */
@@ -2407,7 +2408,7 @@ TN.Nav.prototype.saveSession=function(force){
     const rt=this.curRt,V=rt&&rt.via_,S=this.stops,ok=!!V&&rt.to_===this.dest&&S.length<=V.length&&S.every((p,i)=>p===V[V.length-S.length+i]);
     if(ok&&this.sesRt!==rt){this.sesRt=rt;this.sesTx=JSON.stringify(TN.packRoute(rt));this.sesBig=this.sesTx.length>400000;}
     const R=this.route,s=JSON.stringify({destination:this.dest,waypoints:S,preferences:{avoid:TN.avoidList(),units:TN.settings&&TN.settings.units,voice:!(TN.settings&&TN.settings.voice===false)},
-      progress:ok&&R?Math.round(R.cum[this.idx]||0):0,etaGo:this.etaGo||null,updatedAt:now});
+      progress:ok&&R?Math.round(R.cum[this.idx]||0):0,etaGo:this.etaGo||null,tripT0:this.tripT0||null,tripPre:Math.round(this.tripPre||0),updatedAt:now});
     const w=g=>localStorage.setItem(TN.SES.key,s.slice(0,-1)+',"routeGeometry":'+g+'}');
     try{w(ok?this.sesTx:'null');}catch(e){w('null');}   /* (no room for the line: the places alone) */
   }catch(e){}
@@ -2446,6 +2447,7 @@ TN.Nav.prototype.restoreSession=async function(s,at){
     try{this.wxFetch(rt);}catch(e){}}
   this.fasterAt=Date.now()-(Date.now()-s.updatedAt>240000?200000:0);   /* (away a while: the traffic is checked again soon) */
   this.jam=null;this.jamSaid=null;this.jamEndS=null;this.etaGo=s.etaGo||Date.now()+this.route.dur*1000;this.slowSaid=false;
+  this.tripT0=s.tripT0||Date.now();this.tripPre=(s.tripPre||0)+(rt?0:(s.progress||0));this.trace=[];   /* (the saved line still has the part already driven; a new one starts here) */
   this.go(true);this.note('resume',{dest:d.name,stops:W.length,line:!!rt,awayS:Math.round((Date.now()-s.updatedAt)/1000),at:Math.round(this.route.cum[this.idx]||0)},true);
   this.toast((fr?'Itin\u00e9raire repris vers ':'Resumed route to ')+(d.name||(fr?'votre destination':'your destination')),[fr?'Terminer':'End',()=>{if(this.active&&this.dest===d) this.end();}]);
 };
@@ -2460,7 +2462,7 @@ TN.Nav.prototype.go=function(resumed){   /* (resumed: after a reload, without th
   if(this.route&&!resumed) this.note('go',{dest:this.dest&&this.dest.name,km:+(this.route.L/1000).toFixed(2),pts:this.route.pts.length},true);
   this.bar.style.display='flex';this.endBtn.style.display='block';this.roadName.style.display='block';
   this.api.setFollow(true);
-  if(!resumed) try{this.roccoGo();}catch(e){}
+  if(!resumed){try{this.roccoGo();}catch(e){}this.tripT0=Date.now();this.tripPre=0;this.trace=[];}   /* (v201: the trip's start, the distance of routes replaced on the way, the trace for Share) */
   this.saveSession(true);
 };
 /* how far a point is from the route line, looked up around where the car is on it (used by the car's road matching
@@ -3064,6 +3066,8 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   /* (but not stopped at a red light on the way in: on a main road it waits much longer, 2 minutes, and right after
      a traffic-light wait on Boulevard Taschereau, 170 m before the Pharmacy's lot, it used to end the route) */
   {const G=this.api.gps&&this.api.gps(),v=G&&G.v!=null?G.v:9,car=this.api.getCar&&this.api.getCar();
+    /* (v201) the drive, one point a second, for Share on the arrival card: kept in memory only, never sent */
+    if(G&&G.x!=null&&this.tripT0){const t=Date.now();if(!this.trace) this.trace=[];if(t-(this.trT||0)>=1000&&this.trace.length<14400){this.trT=t;const ll=TN.fromLocal(G.x,G.z);this.trace.push([t-this.tripT0,+ll[1].toFixed(6),+ll[0].toFixed(6),0,G.v!=null?Math.round(G.v*100)/100:null]);}}
     const cc=car&&((car.w&&car.w.cls)||car.cls)||'',main=/^(motorway|trunk|primary|secondary|tertiary)/.test(cc);
     const near=this.dest&&G&&G.x!=null?TN.distLL(TN.fromLocal(G.x,G.z),[this.dest.lng,this.dest.lat]):(this.dest&&car&&car.x!=null?TN.distLL(TN.fromLocal(car.x,car.z),[this.dest.lng,this.dest.lat]):0);
     if(left<250&&left<R.L*0.5&&v<0.8&&near<200) this.parkT=(this.parkT||0)+dt;else this.parkT=0;
@@ -3356,50 +3360,82 @@ TN.arrivalLine=function(m,w){
   return L?L[fr?1:0]:fr?'Nous y voil\u00e0 : '+w+'. Rocco est fier.':'Here we are: '+w+'. Rocco is proud.';
 };
 TN.Nav.prototype.roccoArrive=function(){
-  /* arrival: Rocco pops in on a spring, dressed for the place, says his line, then fades away (about 9 s); at a charger a battery fills up in his
-     bubble. Fun mode off: nothing here (the bar already says "You have arrived"). (Premium) */
+  /* arrival: the wide banner along the bottom (v201): Rocco dressed for the place in a big round medallion on the left, his line, the address and the
+     trip (distance, time) in the middle, Done and Share on the right. Fun mode off: nothing here (the bar already says "You have arrived"). (Premium) */
   if(TN.roccoFull&&!TN.roccoFull()) return;
   const f=this.roccoFacts();if(!f) return;
   const m=TN.arrivalPose(this.dest);
-  this.roccoArriveShow(TN.arrivalLine(m,m.brand||f.short),m.pose,TN.arrivalLine({pose:'default'},f.short));
+  this.roccoArriveShow(TN.arrivalLine(m,m.brand||f.short),m.pose,TN.arrivalLine({pose:'default'},f.short),this.arriveInfo(f));
 };
-TN.Nav.prototype.roccoArriveShow=function(text,pose,plain){
-  /* (v191) on a spring (0.45 s), then a slow float; a soft cyan and gold glow, five sparkles that drift up and fade (2.5 s). Only transform and opacity
-     move, so the graphics card does it all and the map is not redrawn for it.
-     (v194) a round glass medallion, 148 px, with the Rocco for this place in it (see TN.arrivalPose) and the dark speech card right above. */
+/* (v201) what the banner says under Rocco's line: the street address, the trip (driven distance, time since Go), and the drive for Share */
+TN.Nav.prototype.arriveInfo=function(f){
+  const fr=TN.LANG==='fr',d=this.dest||{},R=this.route,mi=TN.isMi&&TN.isMi();
+  let addr=String(d.sub||'').split(',')[0].trim();if(addr&&addr.toLowerCase()===String(f.short||'').toLowerCase()) addr='';
+  const m=(this.tripPre||0)+(R&&R.L||0),v=m/(mi?1609.344:1000),dist=(v<100?v.toFixed(1):String(Math.round(v))).replace('.',fr?',':'.')+' '+(mi?'mi':'km');
+  const s=this.tripT0?(Date.now()-this.tripT0)/1000:(R&&R.dur)||0,min=Math.max(1,Math.round(s/60)),time=min<60?min+' min':Math.floor(min/60)+' h '+String(min%60).padStart(2,'0');
+  let share=null;try{if(TN.driveCard&&TN.trips&&this.trace&&this.trace.length>=10){share=TN.trips.compact({start:this.tripT0,g:this.trace.slice()},'arrival-'+this.tripT0);if(share) share.title=(fr?'Vers ':'To ')+f.short;}}catch(e){share=null;}
+  return {addr:addr,stats:(fr?'Trajet termin\u00e9':'Trip complete')+' \u00b7 '+dist+' \u00b7 '+time,share:share};
+};
+/* Rocco's line in two: the headline ("Cart ready at Costco!") and the rest ("Rocco is proud.") */
+TN.arriveSplit=function(t){t=String(t||'');const m=/^(.*[!.?])\s+(\S[^!.?]*[!.?]?)$/.exec(t);return m?[m[1],m[2]]:[t,''];};
+TN.Nav.prototype.roccoArriveShow=function(text,pose,plain,info){
+  /* (v191) the spring and the float; only transform and opacity move, so the graphics card does it all and the map is not redrawn for it.
+     (v194) the Rocco for this place (see TN.arrivalPose). (v201) the horizontal banner, min(820 px, 86 % of the screen) wide, 24 px off the bottom,
+     so the car and the building stay clear above it; a 200 px medallion with a cyan to gold ring overlapping its top left corner; Done (52 px, Tesla
+     blue) and Share (the drive card) big enough for a car screen. It stays until Done, Share, End, or 19 s. */
+  info=info||{};const fr=TN.LANG==='fr';
   if(!document.getElementById('tn-rarr-css')){const st=document.createElement('style');st.id='tn-rarr-css';
-    st.textContent='#tn-rarr{position:absolute;left:0;right:0;margin:0 auto;bottom:22px;width:min(92vw,700px);z-index:31;pointer-events:none;display:flex;flex-direction:column;align-items:center;gap:20px}#tn-rarr>*{pointer-events:auto}'+
-      '#tn-rarr .rc{position:relative;width:148px;height:148px;flex:none;animation:tnSpring .45s cubic-bezier(.22,1.25,.36,1) both}'+
-      '@keyframes tnSpring{from{transform:translateY(90px) scale(.7);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}'+
-      '#tn-rarr .av{position:relative;width:148px;height:148px;box-sizing:border-box;padding:4px;border-radius:50%;background:conic-gradient(from 200deg,#22d3ee,#a5f3fc,#f5c451,#ffe3a1,#f0a93a,#22d3ee);box-shadow:0 8px 26px rgba(4,12,28,.45);animation:tnFloat 3s ease-in-out .45s infinite}'+
-      '@keyframes tnFloat{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}'+
-      '#tn-rarr .md{position:relative;width:100%;height:100%;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 32%,#3b6596,#1b3357 58%,#0d1a30)}#tn-rarr .md img{display:block;width:100%;height:100%;border-radius:50%}'+
-      '#tn-rarr .md:after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(ellipse 62% 34% at 50% 3%,rgba(255,255,255,.34),rgba(255,255,255,0));box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.3),inset 0 -10px 20px rgba(4,12,28,.35)}'+
-      '#tn-rarr .gl{position:absolute;inset:-42%;border-radius:50%;background:radial-gradient(closest-side,rgba(34,211,238,.85) 48%,rgba(103,232,249,.5) 60%,rgba(245,196,81,.42) 72%,rgba(245,184,61,.16) 86%,rgba(245,184,61,0));animation:tnHalo 3s ease-in-out .45s infinite alternate}@keyframes tnHalo{from{opacity:.7;transform:scale(.96)}to{opacity:1;transform:scale(1.05)}}'+
-      '#tn-rarr .sk{position:absolute;opacity:0;clip-path:polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%);animation:tnSpk 2.5s ease-out both}@keyframes tnSpk{0%{opacity:0;transform:translate(0,14px) scale(.3)}18%{opacity:1;transform:translate(calc(var(--x)*.2),-8px) scale(1)}65%{opacity:.95}100%{opacity:0;transform:translate(var(--x),-120px) scale(.6) rotate(50deg)}}'+
-      '#tn-rarr .bub{position:relative;z-index:1;background:rgba(15,22,36,.86);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);color:#f5f7fb;border:1px solid rgba(255,255,255,.16);padding:14px 22px;border-radius:18px;font:700 22px/1.3 system-ui,sans-serif;max-width:100%;box-sizing:border-box;text-align:center;display:flex;align-items:center;gap:12px;box-shadow:0 6px 24px rgba(0,0,0,.4);animation:tnBub .35s cubic-bezier(.22,1.25,.36,1) .15s both}'+
-      '#tn-rarr .bub:after{content:"";position:absolute;left:50%;bottom:-9px;margin-left:-9px;border:9px solid transparent;border-top-color:rgba(15,22,36,.86);border-bottom:0}'+
-      '@keyframes tnBub{from{opacity:0;transform:translateY(12px) scale(.85)}to{opacity:1;transform:none}}#tn-rarr.out{pointer-events:none;opacity:0;transform:translateY(26px);transition:opacity .28s ease-in,transform .28s ease-in}#tn-rarr.out>*{pointer-events:none}'+
+    st.textContent='#tn-rarr{position:absolute;left:0;right:0;margin:0 auto;bottom:24px;width:min(820px,86vw);z-index:31;box-sizing:border-box;min-height:152px;padding:20px 22px 20px 214px;display:flex;align-items:center;gap:22px;border-radius:30px;'+
+        'background:linear-gradient(135deg,rgba(20,30,50,.93),rgba(8,13,25,.94));-webkit-backdrop-filter:blur(18px) saturate(1.3);backdrop-filter:blur(18px) saturate(1.3);border:1px solid rgba(255,255,255,.14);'+
+        'box-shadow:0 20px 54px rgba(0,0,0,.52),inset 0 1px 0 rgba(255,255,255,.1);color:#fff;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;animation:tnBan .5s cubic-bezier(.22,1.25,.36,1) both}'+
+      '@keyframes tnBan{from{opacity:0;transform:translateY(46px) scale(.96)}to{opacity:1;transform:none}}'+
+      '#tn-rarr:before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;background:radial-gradient(120% 140% at 0 0,rgba(34,211,238,.16),rgba(34,211,238,0) 45%),radial-gradient(80% 120% at 100% 100%,rgba(245,196,81,.1),rgba(245,196,81,0) 55%)}'+
+      '#tn-rarr .rc{position:absolute;left:-26px;top:-60px;width:200px;height:200px;animation:tnSpring .55s cubic-bezier(.22,1.25,.36,1) .08s both}'+
+      '@keyframes tnSpring{from{transform:translateY(80px) scale(.6);opacity:0}to{transform:translateY(0) scale(1);opacity:1}}'+
+      '#tn-rarr .av{position:relative;width:200px;height:200px;box-sizing:border-box;padding:6px;border-radius:50%;background:conic-gradient(from 200deg,#22d3ee,#a5f3fc,#f5c451,#ffe3a1,#f0a93a,#22d3ee);box-shadow:0 12px 34px rgba(4,12,28,.55);animation:tnBreath 4.2s ease-in-out .6s infinite;transition:transform .35s cubic-bezier(.22,1.25,.36,1)}'+
+      '@keyframes tnBreath{0%,100%{transform:translateY(0) scale(1)}50%{transform:translateY(-3px) scale(1.022)}}#tn-rarr .rc:hover .av{animation-play-state:paused;transform:translateY(-4px) scale(1.04)}'+
+      '#tn-rarr .md{position:relative;width:100%;height:100%;border-radius:50%;overflow:hidden;background:radial-gradient(circle at 50% 32%,#3b6596,#1b3357 58%,#0d1a30)}#tn-rarr .md img{display:block;width:100%;height:100%;border-radius:50%;object-fit:cover}'+
+      '#tn-rarr .md:after{content:"";position:absolute;inset:0;border-radius:50%;background:radial-gradient(ellipse 62% 34% at 50% 3%,rgba(255,255,255,.34),rgba(255,255,255,0));box-shadow:inset 0 0 0 1.5px rgba(255,255,255,.32),inset 0 -14px 26px rgba(4,12,28,.35)}'+
+      '#tn-rarr .gl{position:absolute;inset:-22%;border-radius:50%;pointer-events:none;background:radial-gradient(closest-side,rgba(34,211,238,.7) 56%,rgba(103,232,249,.4) 66%,rgba(245,196,81,.34) 77%,rgba(245,184,61,.12) 89%,rgba(245,184,61,0));animation:tnHalo 3.2s ease-in-out .5s infinite alternate}@keyframes tnHalo{from{opacity:.65;transform:scale(.97)}to{opacity:1;transform:scale(1.04)}}'+
+      '#tn-rarr .sk{position:absolute;opacity:0;pointer-events:none;clip-path:polygon(50% 0,64% 36%,100% 50%,64% 64%,50% 100%,36% 64%,0 50%,36% 36%);animation:tnSpk 3s ease-out infinite}@keyframes tnSpk{0%{opacity:0;transform:translate(0,14px) scale(.3)}18%{opacity:1;transform:translate(calc(var(--x)*.2),-8px) scale(1)}65%{opacity:.9}100%{opacity:0;transform:translate(var(--x),-110px) scale(.6) rotate(50deg)}}'+
+      '#tn-rarr .tx{position:relative;flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;animation:tnBub .4s cubic-bezier(.22,1.25,.36,1) .18s both}'+
+      '#tn-rarr .hd{display:flex;align-items:center;gap:12px;font-weight:800;font-size:26px;line-height:1.2;letter-spacing:-.01em;color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.35)}#tn-rarr .hd .ht{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}'+
+      '#tn-rarr .sb{font-weight:500;font-size:15px;line-height:1.35;color:#c4ccd8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
+      '#tn-rarr .st{align-self:flex-start;display:inline-flex;align-items:center;gap:8px;margin-top:4px;padding:6px 12px 6px 9px;border-radius:999px;background:rgba(34,211,238,.12);border:1px solid rgba(34,211,238,.28);font-weight:700;font-size:14px;line-height:1;color:#a5f0ff;font-variant-numeric:tabular-nums;white-space:nowrap}'+
+      '#tn-rarr .bs{position:relative;flex:none;display:flex;flex-direction:column;gap:10px;animation:tnBub .4s cubic-bezier(.22,1.25,.36,1) .26s both}'+
+      '#tn-rarr .bs button{display:flex;align-items:center;justify-content:center;gap:8px;border-radius:999px;cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent;transition:transform .12s,filter .15s}#tn-rarr .bs button:active{transform:scale(.96)}'+
+      '#tn-rarr .dn{min-height:52px;min-width:132px;padding:0 26px;border:0;background:linear-gradient(180deg,#4a90ff,#3e6ae1);color:#fff;font-size:17px;font-weight:800;box-shadow:0 6px 18px rgba(62,106,225,.5),inset 0 1px 0 rgba(255,255,255,.25)}#tn-rarr .dn:hover{filter:brightness(1.08)}'+
+      '#tn-rarr .sh{min-height:44px;min-width:132px;padding:0 18px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);color:#e6edf7;font-size:15px;font-weight:700}#tn-rarr .sh:hover{background:rgba(255,255,255,.14)}'+
+      '@keyframes tnBub{from{opacity:0;transform:translateX(14px)}to{opacity:1;transform:none}}#tn-rarr.out{pointer-events:none;opacity:0;transform:translateY(30px);transition:opacity .28s ease-in,transform .28s ease-in}#tn-rarr.out *{pointer-events:none}'+
       '#tn-rarr .bt{position:relative;width:42px;height:20px;border:2px solid currentColor;border-radius:4px;flex-shrink:0}#tn-rarr .bt:after{content:"";position:absolute;right:-6px;top:4px;width:3px;height:6px;border-radius:0 2px 2px 0;background:currentColor}'+
       '#tn-rarr .bt i{position:absolute;left:2px;top:2px;bottom:2px;width:4px;border-radius:1px;background:#5dcaa5;animation:tnFill 3.4s ease-in-out 1.4s forwards}@keyframes tnFill{to{width:26px}}'+
-      '@media (prefers-reduced-motion:reduce){#tn-rarr :is(.rc,.av,.gl,.bub,.bt i){animation:none}#tn-rarr .sk{display:none}#tn-rarr.out{transition:none}}';
+      /* a narrow screen (a phone): Rocco on top, the text, the buttons side by side */
+      '@media (max-width:640px){#tn-rarr{width:94vw;bottom:14px;flex-direction:column;align-items:stretch;gap:14px;padding:84px 18px 18px;text-align:center}#tn-rarr .rc{left:50%;top:-70px;margin-left:-70px;width:140px;height:140px}#tn-rarr .av{width:140px;height:140px;padding:5px}'+
+        '#tn-rarr .hd{justify-content:center;font-size:22px}#tn-rarr .st{align-self:center}#tn-rarr .bs{flex-direction:row-reverse}#tn-rarr .bs button{flex:1;min-width:0}}'+
+      '@media (prefers-reduced-motion:reduce){#tn-rarr,#tn-rarr :is(.rc,.av,.gl,.tx,.bs,.bt i){animation:none}#tn-rarr .sk{display:none}#tn-rarr.out{transition:none}}';
     document.head.appendChild(st);}
   const old=document.getElementById('tn-rarr');if(old) old.remove();
-  const el=document.createElement('div');el.id='tn-rarr';el.className='notr';
-  /* (size, left %, top %, sideways drift, delay, colour) */
-  const spk=[[30,-24,52,-26,.25,'#ffc93c'],[22,-6,20,-40,.55,'#22d3ee'],[20,-34,78,-14,.7,'#ffdf80'],[24,96,18,40,.4,'#ffc93c'],[28,112,56,24,.3,'#22d3ee']].map(c=>'<i class="sk" style="width:'+c[0]+'px;height:'+c[0]+'px;left:'+c[1]+'%;top:'+c[2]+'%;--x:'+c[3]+'px;animation-delay:'+c[4]+'s;background:'+c[5]+'"></i>').join('');
-  const im=document.createElement('img');im.alt='';im.draggable=false;im.width=im.height=140;
+  const el=document.createElement('div');el.id='tn-rarr';el.className='notr';el.setAttribute('role','status');
+  /* (size, left %, top %, sideways drift, delay, colour): golden sparkles drifting up around the medallion, again and again */
+  const spk=[[30,-10,56,-24,.3,'#ffc93c'],[20,4,12,-36,1.1,'#ffdf80'],[18,-14,84,-12,1.9,'#22d3ee'],[24,92,10,34,.7,'#ffc93c'],[16,104,52,22,1.5,'#ffe3a1'],[22,84,86,30,2.3,'#22d3ee']].map(c=>'<i class="sk" style="width:'+c[0]+'px;height:'+c[0]+'px;left:'+c[1]+'%;top:'+c[2]+'%;--x:'+c[3]+'px;animation-delay:'+c[4]+'s;background:'+c[5]+'"></i>').join('');
+  const im=document.createElement('img');im.alt='';im.draggable=false;im.width=im.height=188;
+  const put=t=>{const p=TN.arriveSplit(t),h=el.querySelector('.hd .ht'),s=el.querySelector('.sb');if(h) h.textContent=p[0];if(s) s.textContent=[info.addr,p[1]].filter(Boolean).join(' \u00b7 ');if(s) s.style.display=s.textContent?'':'none';};
   /* (a picture that can't be loaded: the default one with the plain line; then the usual Rocco; then the drawn one, which is part of the app: never a broken icon) */
   const next=[TN.poseSrc('default'),TN.roccoPic().src,TN.roccoURL()].filter(u=>u!==TN.poseSrc(pose));
-  im.onerror=()=>{const u=next.shift();if(!u){im.remove();return;}if(plain){const t=el.querySelector('.bub .tx'),b=el.querySelector('.bt');if(t) t.textContent=plain;if(b) b.remove();}im.src=u;};
-  el.innerHTML='<div class="bub">'+(pose==='ev'||pose==='supercharger'?'<span class="bt"><i></i></span>':'')+'<span class="tx">'+TN.esc(text)+'</span></div>'+
-    '<div class="rc"><i class="gl"></i><div class="av"><div class="md"></div></div>'+spk+'</div>';
+  im.onerror=()=>{const u=next.shift();if(!u){im.remove();return;}if(plain){put(plain);const b=el.querySelector('.bt');if(b) b.remove();}im.src=u;};
+  const shareIc='<svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M8 7.5L12 3.5l4 4M6 12v6.5a1.5 1.5 0 0 0 1.5 1.5h9a1.5 1.5 0 0 0 1.5-1.5V12" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  const flag='<svg width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  el.innerHTML='<div class="rc"><i class="gl"></i><div class="av"><div class="md"></div></div>'+spk+'</div>'+
+    '<div class="tx"><div class="hd">'+(pose==='ev'||pose==='supercharger'?'<span class="bt"><i></i></span>':'')+'<span class="ht"></span></div><div class="sb"></div>'+(info.stats?'<div class="st">'+flag+TN.esc(info.stats)+'</div>':'')+'</div>'+
+    '<div class="bs"><button type="button" class="dn">'+(fr?'Termin\u00e9':'Done')+'</button>'+(info.share?'<button type="button" class="sh">'+shareIc+(fr?'Partager':'Share')+'</button>':'')+'</div>';
+  put(text);
   im.src=TN.poseSrc(pose);el.querySelector('.md').appendChild(im);
-  el.onclick=()=>this.roccoArriveHide();
+  el.querySelector('.dn').onclick=e=>{e.stopPropagation();this.roccoArriveHide();};
+  const sh=el.querySelector('.sh');if(sh) sh.onclick=e=>{e.stopPropagation();this.roccoArriveHide();try{TN.driveCard.open(info.share).catch(x=>console.warn('arrival share',x));}catch(x){console.warn('arrival share',x);}};
   document.body.appendChild(el);
-  clearTimeout(this.rarrT);this.rarrT=setTimeout(()=>this.roccoArriveHide(),8800);
+  clearTimeout(this.rarrT);this.rarrT=setTimeout(()=>this.roccoArriveHide(),19000);
 };
-/* the card leaves (after 9 s, a tap on it, or End): a short fade, then it is gone */
+/* the banner leaves (Done, Share, End, or after 19 s): a short fade, then it is gone */
 TN.Nav.prototype.roccoArriveHide=function(){
   clearTimeout(this.rarrT);const el=document.getElementById('tn-rarr');if(!el||el.classList.contains('out')) return;
   el.classList.add('out');setTimeout(()=>el.remove(),300);
