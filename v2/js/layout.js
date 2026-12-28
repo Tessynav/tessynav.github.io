@@ -1,4 +1,4 @@
-/* MapKoon v2 — layout.js (v42 Dec 27: + Stop beside the arrival time; v41 Dec 24: the Day / Night HUD combo: no bottom bar, floating frosted glass by day and smoked obsidian glass at night, a round speed gauge, the right buttons in one capsule under Rocco, a sky haze, cyan routes at night; v40 Dec 24: map buttons faded on a phone come back when the screen gets wide; v36 Dec 23: the "Hey Rocco" mic button in the map buttons; on a phone the buttons stack above the open route card and fade out under the snow notice or the voice pill; v22 Nov 25: round map buttons, End in the column, Rerouting card, speed-radar pill; v21 Nov 25: calmer screen (Record/Trips/GPS only in Developer mode, short credits, lighter buttons); v20: map credit line above the bottom bar; v19: badge lower, moon after sunset; v18: street name box stops before the search box; v17: weather as a see-through badge on the map while navigating; v16: weather inside the arrival box while navigating; v15: weather while navigating (button, Arrival tab, Rocco rain/snow warnings); v14: 7-day bars coloured by the real temperature; v13: coloured weather icons; v12: tighter fit in the normal (not full-screen) view; v11: Rocco weather tip, smaller Set Work; v10: weather card (today / 7 days), music shrinks for Home/Work/weather; v9: weather without GPS; v8: weather no longer hidden by the music's empty space; v7: Home/Work/weather when idle, scrolling song names; v1, Nov 22 2026: the cleaner main screen, "style 1")
+/* MapKoon v2 — layout.js (v45 Dec 28: the map credits on the bottom edge, between the buttons; v42 Dec 27: + Stop beside the arrival time; v41 Dec 24: the Day / Night HUD combo: no bottom bar, floating frosted glass by day and smoked obsidian glass at night, a round speed gauge, the right buttons in one capsule under Rocco, a sky haze, cyan routes at night; v40 Dec 24: map buttons faded on a phone come back when the screen gets wide; v36 Dec 23: the "Hey Rocco" mic button in the map buttons; on a phone the buttons stack above the open route card and fade out under the snow notice or the voice pill; v22 Nov 25: round map buttons, End in the column, Rerouting card, speed-radar pill; v21 Nov 25: calmer screen (Record/Trips/GPS only in Developer mode, short credits, lighter buttons); v20: map credit line above the bottom bar; v19: badge lower, moon after sunset; v18: street name box stops before the search box; v17: weather as a see-through badge on the map while navigating; v16: weather inside the arrival box while navigating; v15: weather while navigating (button, Arrival tab, Rocco rain/snow warnings); v14: 7-day bars coloured by the real temperature; v13: coloured weather icons; v12: tighter fit in the normal (not full-screen) view; v11: Rocco weather tip, smaller Set Work; v10: weather card (today / 7 days), music shrinks for Home/Work/weather; v9: weather without GPS; v8: weather no longer hidden by the music's empty space; v7: Home/Work/weather when idle, scrolling song names; v1, Nov 22 2026: the cleaner main screen, "style 1")
    Everything you need while driving in clear places, in the same look as the settings:
    - one bar across the bottom: your speed and the limit on the left, the music in the middle, and while navigating
      the arrival time, "Faster?" and "End" on the right;
@@ -16,7 +16,11 @@ TN.Layout=function(){
   const CR='body .maplibregl-ctrl-attrib.maplibregl-ctrl-attrib',CRED=CR+'{display:flex!important;align-items:center;gap:7px;box-sizing:border-box;min-height:24px;padding:0 9px 0 3px!important;border-radius:12px!important;background:rgba(15,20,29,.72)!important;border:1px solid rgba(255,255,255,.14)!important;box-shadow:0 1px 6px rgba(0,0,0,.22)!important;color:#cbd5e1!important;font:500 11px/1.25 system-ui,sans-serif!important;text-shadow:none!important}'+
     CR+' a{color:inherit!important;text-decoration:none!important;font-weight:500!important}'+CR+' .maplibregl-ctrl-attrib-button{display:none!important}'+
     CR+' .tn-ci{flex:none;width:18px;height:18px;padding:0;border:1.5px solid #cbd5e1;border-radius:50%;background:none;color:#cbd5e1;font:italic 700 12px/1 Georgia,serif;cursor:pointer;position:relative}'+CR+' .tn-ci::after{content:"";position:absolute;inset:-14px}'+
-    CR+'.tn-crx{padding:0 3px!important;gap:0;cursor:pointer}'+CR+'.tn-crx .maplibregl-ctrl-attrib-inner{display:none!important}';
+    CR+'.tn-crx{padding:0 3px!important;gap:0;cursor:pointer}'+CR+'.tn-crx .maplibregl-ctrl-attrib-inner{display:none!important}'+
+    /* (v45) wide screens: one short line on the bottom edge, in the middle of the free space between the left and right buttons (credPlace) */
+    'body.tn-l1.tn-crb #map:not(#tn-x) .maplibregl-ctrl-bottom-right{bottom:6px!important;right:auto!important;left:var(--tn-crl,40%)!important}body.tn-l1.tn-crb '+CR.slice(5)+'{white-space:nowrap;max-width:none!important;min-height:22px;font-size:10px!important;background:rgba(15,20,29,.5)!important;border-color:rgba(255,255,255,.1)!important;box-shadow:none!important;-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}body.tn-crb '+CR.slice(5)+' .tn-ci{width:16px;height:16px;font-size:11px;line-height:13px;vertical-align:middle}'+
+    /* (the credit is a <details>: flex does not reach what is inside it, so the "i" and the line are set side by side here) */
+    'body.tn-crb '+CR.slice(5)+':not(.tn-crx) .maplibregl-ctrl-attrib-inner{display:inline-block!important;vertical-align:middle;margin-left:6px}';
   const W='@media (min-width:760px){',P='rgb(var(--tn-panel-rgb) / .96)';
   st.textContent=W+
   /* the bottom bar */
@@ -280,7 +284,7 @@ TN.Layout.prototype.tick=function(){
     if(!b){b=document.createElement('button');b.className='tn-ci';b.type='button';b.textContent='i';b.setAttribute('aria-label','Map credits');ct.insertBefore(b,ct.firstChild);
       ct.addEventListener('click',ev=>{ev.stopPropagation();if(ev.target.closest('a')) return;const x=ct.classList.contains('tn-crx');this.crT=x?Date.now()+8000:0;ct.classList.toggle('tn-crx',!x);b.setAttribute('aria-expanded',x);});}
     if(!ct.hasAttribute('open')) ct.setAttribute('open','');
-    const x=document.body.classList.contains('tn-routing')&&Date.now()>(this.crT||0);if(x!==ct.classList.contains('tn-crx')&&(x||Date.now()>(this.crT||0))) {ct.classList.toggle('tn-crx',x);b.setAttribute('aria-expanded',!x);}}}catch(e){}
+    const x=(document.body.classList.contains('tn-routing')||this.crTight)&&Date.now()>(this.crT||0);if(x!==ct.classList.contains('tn-crx')&&(x||Date.now()>(this.crT||0))) {ct.classList.toggle('tn-crx',x);b.setAttribute('aria-expanded',!x);}this.credPlace(ct);}}catch(e){}
   if(document.body.classList.contains('tn-routing')) try{this.wxDrive();}catch(e){}
   if(wide&&document.body.classList.contains('tn-routing')) try{this.wxRoute();}catch(e){}else if(this.wxr) this.wxr.classList.remove('ok');
   {const sb=document.getElementById('tn-stopbtn');if(sb){const k=window.TN_UIK||1,bq=this.beta.getBoundingClientRect(),on=wide&&bq.width;   /* (v42: + Stop just left of the arrival time, level with it) */
@@ -362,6 +366,20 @@ TN.Layout.prototype.watchCards=function(){
   if(!this.cardRO){if(!window.ResizeObserver) return;
     this.seen=new Set();this.cardRO=new ResizeObserver(()=>{const c=document.body.classList;try{if(this.on&&(c.contains('tn-lcol')||c.contains('tn-pcol'))) this.stackCards();}catch(e){}});}
   for(const id of ['status','tn-bar','tn-search','tn-mus']){const e=document.getElementById(id);if(e&&!this.seen.has(e)){this.seen.add(e);this.cardRO.observe(e);}}
+};
+/* (v45) the map credits: centred at the bottom between what is on the left (speed, limit, Record, Trips) and on the right (Home, Work,
+   + Stop, arrival). Not enough room: folded into the "i"; opened by a tap there, it goes back above the buttons */
+TN.Layout.prototype.credPlace=function(ct){
+  const B=document.body,c=B.classList;if(!c.contains('tn-lcol')||c.contains('tn-fly')){c.remove('tn-crb');this.crTight=false;return;}
+  const k=window.TN_UIK||1,W=innerWidth,H=innerHeight;let L=0,R=W,l0=0,r0=W;   /* (L, R: between the buttons; l0, r0: only what comes down to the line itself, it may pass under Record, Trips and the limit) */
+  for(const e of document.querySelectorAll('#speed,#tn-limit,#rec,#trips,#tn-roadname,#tn-mus,#tn-quick>div,#tn-beta,#tn-stopbtn,#tn-wxr,#tn-rcol')){const r=e.getBoundingClientRect();if(!r.width||!r.height||r.bottom<H-110*k||r.top>H) continue;const s=getComputedStyle(e);if(s.visibility==='hidden'||s.display==='none') continue;
+    const low=r.bottom>H-34*k;if((r.left+r.right)/2<W/2){L=Math.max(L,r.right);if(low) l0=Math.max(l0,r.right);}else{R=Math.min(R,r.left);if(low) r0=Math.min(r0,r.left);}}
+  /* the full line's width, measured again only when its text or the scale changes */
+  const key=ct.textContent.length+'|'+k,fold=ct.classList.contains('tn-crx');
+  if(this.crKey!==key||!this.crW){const had=c.contains('tn-crb');c.add('tn-crb');ct.classList.remove('tn-crx');this.crW=ct.getBoundingClientRect().width;ct.classList.toggle('tn-crx',fold);if(this.crW) this.crKey=key;c.toggle('tn-crb',had);}
+  const room=r0-l0-24*k;this.crTight=this.crW>room;
+  const on=fold||!this.crTight;c.toggle('tn-crb',on);if(!on) return;
+  const w=ct.getBoundingClientRect().width,x=Math.round(Math.max(l0+12*k,Math.min(r0-12*k-w,(L+R-w)/2))/k)+'px';if(x!==this.crX){this.crX=x;B.style.setProperty('--tn-crl',x);}
 };
 TN.Layout.prototype.quickFill=function(){
   const nv=TN.nav,tr=x=>TN.tr?TN.tr(x):x;let h='';
