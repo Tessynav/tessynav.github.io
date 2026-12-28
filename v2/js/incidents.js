@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v45 Dec 26: an alert said out loud drops its pin at once, shared 5 s later unless undone; v43 Dec 26: no Planif-Neige curb (real or simulated) on a highway, bridge, raised or sunken road; v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v47 Dec 28: map pins only along the route (80 m, next 2.5 km) or, with no route, police / cameras / accidents / closures within 1.5 km; same-kind pins within 150 m merged; v45 Dec 26: an alert said out loud drops its pin at once, shared 5 s later unless undone; v43 Dec 26: no Planif-Neige curb (real or simulated) on a highway, bridge, raised or sunken road; v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -288,14 +288,39 @@ TN.Incidents.prototype.loadCams=async function(){
 TN.Incidents.prototype.nearest=function(max){
   const c=this.api.getCar&&this.api.getCar();if(!c||c.x==null||this.list.length<=max) return this.list;
   return this.list.slice().sort((a,b)=>Math.hypot(a.pts[0][0]-c.x,a.pts[0][1]-c.z)-Math.hypot(b.pts[0][0]-c.x,b.pts[0][1]-c.z)).slice(0,max);};
+/* (v47 Dec 28) fewer pins: with a route, only what sits within 80 m of it in the next 2.5 km; without one, only police and
+   cameras, accidents and full closures within 1.5 km (road works and lane closures too with Settings > Map > Show all minor
+   roadwork); the same kind of pin within 150 m of another is one pin (the nearest), so highway corridors don't stack badges */
+TN.INC_HIGH={police:1,camera:1,speedred:1,redlight:1,mobile:1,accident:1,closed:1};
+TN.INC_GROUP={camera:'cam',speedred:'cam',redlight:'cam',mobile:'cam',works:'works',lane:'works'};
+TN.INC_ROUTE_M=80;TN.INC_AHEAD_M=2500;TN.INC_FREE_M=1500;TN.INC_CLUSTER_M=150;
+/* where an incident meets the way ahead: {off: metres from the line, at: metres along it}, or null if further than lim */
+TN.incOnWay=function(it,W,box,lim){let best=null;const P=it.pts,st=Math.max(1,Math.ceil(P.length/24));
+  for(let k=0;k<P.length;k+=st){const p=P[k];if(p[0]<box[0]||p[0]>box[1]||p[1]<box[2]||p[1]>box[3]) continue;
+    for(let i=0;i+1<W.pts.length;i++){const a=W.pts[i],b=W.pts[i+1],vx=b[0]-a[0],vz=b[1]-a[1],L2=vx*vx+vz*vz||1;
+      const t=Math.max(0,Math.min(1,((p[0]-a[0])*vx+(p[1]-a[1])*vz)/L2)),d=Math.hypot(a[0]+vx*t-p[0],a[1]+vz*t-p[1]);
+      if(d<=lim&&(!best||d<best.off)) best={off:d,at:W.cum[i]+(W.cum[i+1]-W.cum[i])*t};}}
+  return best;};
+TN.Incidents.prototype.pinList=function(){
+  const c=this.api.getCar&&this.api.getCar(),nav=this.api.nav,cand=[];
+  if(!c||c.x==null) return [];
+  const W=nav&&nav.active&&nav.route?this.wayAhead(c,TN.INC_AHEAD_M):null;
+  if(W){const b=TN.ptsBox(W.pts),M=TN.INC_ROUTE_M,box=[b[0]-M,b[1]+M,b[2]-M,b[3]+M];
+    for(const i of this.list){if(i.kind==='jam'&&i.sev<2) continue;
+      const o=TN.incOnWay(i,W,box,M);if(o&&o.at<=TN.INC_AHEAD_M) cand.push({i,d:o.at});}}
+  else{const follow=this.api.following?this.api.following():true,minor=!!(TN.settings&&TN.settings.minorWorks),h=(c.hd||0)*Math.PI/180;
+    for(const i of this.list){if(!TN.INC_HIGH[i.kind]&&!(minor&&TN.INC_GROUP[i.kind]==='works')) continue;
+      const dx=i.pts[0][0]-c.x,dz=i.pts[0][1]-c.z,d=Math.hypot(dx,dz);if(d>TN.INC_FREE_M) continue;
+      if(follow&&d>150&&(dx*Math.sin(h)-dz*Math.cos(h))/d<0.2) continue;   /* (behind the car while following it) */
+      cand.push({i,d});}}
+  cand.sort((a,b)=>a.d-b.d);
+  const shown=[],g=i=>TN.INC_GROUP[i.kind]||(i.sev===3?'stand':i.kind);
+  for(const {i} of cand){if(shown.length>=40) break;
+    if(shown.some(o=>g(o)===g(i)&&Math.hypot(o.pts[0][0]-i.pts[0][0],o.pts[0][1]-i.pts[0][1])<TN.INC_CLUSTER_M)) continue;shown.push(i);}
+  return shown;};
 TN.Incidents.prototype.drawMarkers=function(){
   if(typeof maplibregl==='undefined') return;
-  const c=this.api.getCar&&this.api.getCar(),follow=this.api.following?this.api.following():true;
-  const vis=i=>{if(i.kind==='jam'&&i.sev<2) return false;if(!c||c.x==null) return true;
-    const dx=i.pts[0][0]-c.x,dz=i.pts[0][1]-c.z,d=Math.hypot(dx,dz);if(d>(i.rail||i.school?800:3000)) return false;
-    if(follow&&d>150){const h=(c.hd||0)*Math.PI/180;if((dx*Math.sin(h)-dz*Math.cos(h))/d<0.2) return false;}return true;};
-  const shown=[];for(const i of this.nearest(40).filter(vis)){
-    if(shown.some(o=>o.kind===i.kind&&Math.hypot(o.pts[0][0]-i.pts[0][0],o.pts[0][1]-i.pts[0][1])<40)) continue;shown.push(i);}
+  const shown=this.pinList();
   const keep=new Set(shown.map(i=>i.id));
   for(const [id,m] of this.markers) if(!keep.has(id)){try{m.remove();}catch(e){}this.markers.delete(id);}
   const night=(this.api.scene&&this.api.scene.night||0)>0.45;
@@ -484,7 +509,7 @@ TN.Incidents.prototype.update=function(car,lng,lat){
   if(am&&TN.voice&&!(this.spoken||(this.spoken=new Set())).has(am.it.id)){this.spoken.add(am.it.id);
     TN.alertSay('Moderate traffic ahead, '+TN.sayDist(am.d));}
   if(showIt) this.show(a.it,a.d,false);else if(this.card&&this.card.style.display!=='none') this.hide();
-  /* the map badges: every 2 s, the ones within 4 km (and ahead of the car while following it) */
+  /* the map badges: every 2 s (pinList: along the route, or the important ones nearby) */
   if(now-(this.mkT||0)>2000){this.mkT=now;this.drawMarkers();}
 };
 

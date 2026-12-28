@@ -8,7 +8,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.ACCOUNT_URL=new URL('../account.html',location.href).href;   /* (the MapKoon website's Account page; mapkoon.com once the domain is set up) */
-TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',roccoVoice:'orion',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,autoFaster:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn2:true,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,snow:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
+TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',roccoVoice:'orion',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,autoFaster:false,minorWorks:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn2:true,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,snow:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
   carModel:'auto',carColor:'',units:'km',alertStyle:'voice'};
 /* (Dec 23) switches that left the menu: always at these values (an old saved choice is dropped, so nobody stays stuck on it) */
 TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'always',nightLook:'soft'};
@@ -224,7 +224,7 @@ TN.Settings.prototype.build=function(){
        '<div class="h">MAP</div>'+tog('traffic','Live traffic','Traffic colours when browsing the map')+tog('chargers','Superchargers','Tap one for its stalls and to go there')+
        tog('fastdc','Other fast chargers','FLO, Circuit électrique, Electrify Canada… (adapter needed)')+
        seg('chgKw','EV charger filter','On the map and for the charging stop on long trips',[['all','All fast'],['150','150 kW+ only']])+
-       tog('zoombtns','Zoom buttons','Pinching the map works too')},
+       tog('minorWorks','Show all minor roadwork','Road works and lane closures as map pins when no route is set (on a route, everything on it shows)')+tog('zoombtns','Zoom buttons','Pinching the map works too')},
     {id:'look',t:'3D World & Seasons',
      html:()=>'<div class="h">THE CITY</div>'+tog('buildings','Detailed buildings')+tog('trees','Trees')+tog('rem','REM trains & labels')+tog('fuel','Gas stations','Simple 3D canopies, as landmarks')+
        tog('chg3d','3D charging posts','Charging posts and a sign beside the charger pins')+tog('buses','Bus stops & next buses','STM stops near you, with the next buses in minutes (STM data, unofficial)')+tog('water','Animated water')+
