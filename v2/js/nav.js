@@ -1,6 +1,6 @@
 /* MapKoon v2 — nav.js  (navigation, part 1) — v152 Nov 25: only slowdowns on the traffic layer (no green lines); v151: big Rerouting card; v124, Nov 21: smooth direction in corners; car height on slopes
    - search: results as you type (Photon, nearest first), recent destinations when the box is empty
-   - route: OSRM (fastest by car), overview with time / distance / arrival, then Go or Cancel
+   - route: TomTom (live traffic, v206), else Mapbox (traffic), Valhalla, OSRM; overview with time / distance / arrival, then Go or Cancel
    - the route as a blue line laid on the 3D roads (bridges included), trimmed behind the car
    - top bar: turn arrow, distance, instruction and street; arrival time, minutes and kilometres left
    - rerouting when you leave the route, arrival detection, End route
@@ -71,7 +71,7 @@ TN.Nav.prototype.build=function(){
    '#tn-bar .pb .car{position:absolute;top:50%;left:0;width:14px;height:14px;border-radius:50%;background:#fff;border:3px solid #3b82f6;transform:translate(-50%,-50%);box-sizing:border-box;box-shadow:0 0 0 2px rgba(255,255,255,.35),0 0 10px 2px rgba(59,130,246,.85);transition:left .3s linear}'+
    '#tn-bar .etabox{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex-shrink:0;max-width:40%}'+
    '#tn-bar .dst{border:1px solid rgba(252,211,77,.55);background:rgba(252,211,77,.12);color:var(--tn-joke);border-radius:999px;padding:5px 12px;font:600 14px system-ui,sans-serif;cursor:pointer;max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}'+
-   '#tn-bar .exit{display:inline-block;background:#0b6b3a;color:#fff;border:2px solid #fff;border-radius:6px;padding:1px 8px;margin-right:10px;font:700 15px system-ui,sans-serif;letter-spacing:.04em;vertical-align:1px}#tn-bar .eta{text-align:right;color:var(--tn-text);font-size:14px}#tn-bar .eta b{font-size:20px;display:block;color:var(--tn-text)}'+
+   '#tn-bar .exit{display:inline-block;background:#0b6b3a;color:#fff;border:2px solid #fff;border-radius:6px;padding:1px 8px;margin-right:10px;font:700 15px system-ui,sans-serif;letter-spacing:.04em;vertical-align:1px}#tn-bar .eta{text-align:right;color:var(--tn-text);font-size:14px}#tn-bar .eta b{font-size:20px;display:block;color:var(--tn-text)}#tn-bar .eta .dl,#tn-beta .dl{display:block;margin-top:2px;font:700 13px system-ui,sans-serif;color:#d97706}#tn-bar .eta .dl.hi,#tn-beta .dl.hi{color:#dc2626}'+
    '#tn-end{right:100px;bottom:24px;display:none;background:rgb(var(--tn-panel-rgb) / .88);color:var(--tn-danger)}'+   '@media (max-width:560px){#tn-end{right:auto;left:16px;bottom:104px}}'+   /* (phones: above the speed box) */
 
    '#tn-mute{right:16px;top:76px;width:50px;height:50px;padding:0;border:0;display:none;align-items:center;justify-content:center;cursor:pointer;color:#e8f1fa;background:transparent}body.tn-routing #tn-mute{display:flex}'+
@@ -1085,14 +1085,72 @@ TN.Nav.prototype.fetchRoute=async function(from,to){
         if(better){rt2.adjusted=true;return rt2;}}}}catch(e){}
   return rt;
 };
+/* (v206) TomTom Routing with live traffic is asked first. Its answer is turned into the shape the other routers give (Mapbox, Valhalla in its
+   OSRM format, OSRM): the line, legs and steps (highway exit numbers, road numbers, signs, roundabout exits), the traffic of each stretch
+   from its TRAFFIC sections (minor / moderate delays amber, major crimson, closures dark red, clear emerald), speed limits, and the time
+   without the traffic delay (for "+X min"). Refused (403: the free 2,500 a day are used up) it is left alone until tomorrow, too many at
+   once (429) for 10 min; any other failure, or a start snapped onto the wrong road (over 4x the straight line and 5 km more), goes on to
+   Mapbox (traffic), then Valhalla (valhalla1.openstreetmap.de), then OSRM */
+TN.TT_OFF_K='tn2_ttOff';
+TN.ttOff=()=>{try{return Date.now()<(+localStorage.getItem(TN.TT_OFF_K)||0);}catch(e){return false;}};
+TN.ttCong=s=>{const m=s.magnitudeOfDelay,c=s.simpleCategory;if(c==='ROAD_CLOSURE'||m===4) return 'severe';if(m===3) return 'heavy';if(m===1||m===2) return 'moderate';return c==='JAM'?'heavy':'moderate';};
+TN.TT_MAN={DEPART:['depart'],ARRIVE:['arrive'],ARRIVE_LEFT:['arrive','left'],ARRIVE_RIGHT:['arrive','right'],WAYPOINT_REACHED:['arrive'],WAYPOINT_LEFT:['arrive','left'],WAYPOINT_RIGHT:['arrive','right'],
+  STRAIGHT:['continue','straight'],FOLLOW:['continue','straight'],KEEP_LEFT:['fork','slight left'],KEEP_RIGHT:['fork','slight right'],BEAR_LEFT:['turn','slight left'],BEAR_RIGHT:['turn','slight right'],
+  TURN_LEFT:['turn','left'],TURN_RIGHT:['turn','right'],SHARP_LEFT:['turn','sharp left'],SHARP_RIGHT:['turn','sharp right'],MAKE_UTURN:['turn','uturn'],TRY_MAKE_UTURN:['turn','uturn'],
+  ENTER_MOTORWAY:['on ramp'],ENTER_FREEWAY:['on ramp'],ENTER_HIGHWAY:['on ramp'],TAKE_EXIT:['off ramp'],MOTORWAY_EXIT_LEFT:['off ramp','slight left'],MOTORWAY_EXIT_RIGHT:['off ramp','slight right'],
+  SWITCH_MOTORWAY_LEFT:['fork','slight left'],SWITCH_MOTORWAY_RIGHT:['fork','slight right'],SWITCH_PARALLEL_ROAD:['fork'],SWITCH_MAIN_ROAD:['fork'],
+  ROUNDABOUT_CROSS:['roundabout','straight'],ROUNDABOUT_RIGHT:['roundabout','right'],ROUNDABOUT_LEFT:['roundabout','left'],ROUNDABOUT_BACK:['roundabout','uturn'],TAKE_FERRY:['notification','straight']};
+TN.ttRoute=function(r){
+  const legs=r.legs||[],all=[],ls=[];for(const L of legs){ls.push(all.length);for(const p of L.points||[]) all.push([p.longitude,p.latitude]);}
+  const n=all.length,cg=new Array(Math.max(0,n-1)).fill('low'),ms=new Array(Math.max(0,n-1)).fill(null);
+  for(const s of r.sections||[]){const a=Math.max(0,s.startPointIndex|0),b=Math.min(n-1,s.endPointIndex|0);
+    if(s.sectionType==='TRAFFIC'){const v=TN.ttCong(s);for(let i=a;i<b;i++) cg[i]=v;}
+    else if(s.sectionType==='SPEED_LIMIT'&&s.maxSpeedLimitInKmh){const v={speed:s.maxSpeedLimitInKmh,unit:'km/h'};for(let i=a;i<b;i++) ms[i]=v;}}
+  /* (one line without repeated points: a leg ends on the point the next one starts from) */
+  const C=[],map=new Int32Array(n),G=[],M=[];
+  for(let i=0;i<n;i++){const p=all[i],q=C[C.length-1];if(q&&q[0]===p[0]&&q[1]===p[1]){map[i]=C.length-1;continue;}if(q){G.push(cg[i-1]);M.push(ms[i-1]);}map[i]=C.length;C.push(p);}
+  const I=(r.guidance&&r.guidance.instructions)||[],out=legs.map(L=>({steps:[],summary:'',distance:(L.summary||{}).lengthInMeters,duration:(L.summary||{}).travelTimeInSeconds}));
+  const side=a=>a==null?'straight':a>=60?'right':a>=15?'slight right':a<=-60?'left':a<=-15?'slight left':'straight',num=t=>String(t).replace(/^[A-Z]{2}-/,'');
+  for(let j=0;j<I.length&&out.length;j++){const x=I[j],pi=x.pointIndex|0,wp=/^WAYPOINT/.test(x.maneuver||'');let k=0;while(k<legs.length-1&&pi>=ls[k+1]) k++;
+    if(wp&&k>0&&pi<=ls[k]) k--;   /* (a stop ends the leg before it) */
+    const mm=TN.TT_MAN[x.maneuver]||['turn'],nx=I[j+1],t=mm[0];
+    const st={name:x.street||'',ref:(x.roadNumbers||[]).map(num).join('; '),destinations:x.signpostText||'',exits:x.exitNumber||'',
+      distance:nx?Math.max(0,nx.routeOffsetInMeters-x.routeOffsetInMeters):0,duration:nx?Math.max(0,nx.travelTimeInSeconds-x.travelTimeInSeconds):0,
+      maneuver:{type:t,modifier:mm[1]||(t==='depart'||t==='arrive'?undefined:side(x.turnAngleInDecimalDegrees)),location:[x.point.longitude,x.point.latitude]}};
+    if(x.roundaboutExitNumber) st.maneuver.exit=x.roundaboutExitNumber;
+    out[k].steps.push(st);
+    if(wp&&out[k+1]) out[k+1].steps.push({name:(nx&&nx.street)||'',ref:'',destinations:'',exits:'',distance:0,duration:0,maneuver:{type:'depart',location:st.maneuver.location}});}
+  for(let k=0;k<out.length;k++){const a=map[ls[k]]||0,b=k+1<out.length?map[ls[k+1]]:C.length-1;
+    out[k].annotation={congestion:G.slice(a,b),maxspeed:M.slice(a,b).map(v=>v||{unknown:true})};
+    const w={};for(const s of out[k].steps){const nm=s.name||s.ref;if(nm) w[nm]=(w[nm]||0)+s.distance;}out[k].summary=Object.keys(w).sort((p,q)=>w[q]-w[p]).slice(0,2).join(', ');}
+  const S=r.summary||{};
+  return {geometry:{type:'LineString',coordinates:C},distance:S.lengthInMeters,duration:S.travelTimeInSeconds,duration_typical:S.travelTimeInSeconds-(S.trafficDelayInSeconds||0),traffic:true,src:'tomtom',legs:out};
+};
+TN.Nav.prototype.fetchTomTom=async function(pts){
+  if(!TN.TT||TN.ttOff()) return null;
+  const G=this.api.gps?this.api.gps():null,S=TN.settings||{},av=[],alt=this.wantAlts&&pts.length===2;
+  if(S.avoidToll) av.push('tollRoads');if(S.avoidHwy) av.push('motorways');if(S.avoidFerry) av.push('ferries');if(S.avoidUnpaved) av.push('unpavedRoads');
+  const u='https://api.tomtom.com/routing/1/calculateRoute/'+pts.map(p=>p[1].toFixed(6)+','+p[0].toFixed(6)).join(':')+'/json?key='+TN.TT+
+    '&traffic=true&travelMode=car&routeType=fastest&instructionsType=text&language='+(TN.LANG==='fr'?'fr-FR':'en-US')+'&sectionType=traffic&sectionType=speedLimit&computeTravelTimeFor=all'+
+    (G&&G.v>2&&G.hd!=null?'&vehicleHeading='+Math.round((G.hd%360+360)%360):'')+av.map(a=>'&avoid='+a).join('')+(alt?'&maxAlternatives=2':'');
+  let r,j;try{r=await fetch(u);}catch(e){return null;}
+  if(r.status===403||r.status===429){const t=new Date();if(r.status===403) t.setHours(24,0,0,0);else t.setTime(t.getTime()+600000);try{localStorage.setItem(TN.TT_OFF_K,String(t.getTime()));}catch(e){}return null;}
+  if(!r.ok) return null;try{j=await r.json();}catch(e){return null;}
+  let R;try{R=(j.routes||[]).map(TN.ttRoute).filter(q=>q.geometry.coordinates.length>1&&q.legs.length===pts.length-1);}catch(e){return null;}if(!R.length) return null;
+  let line=0;for(let i=1;i<pts.length;i++) line+=TN.distLL(pts[i-1],pts[i]);
+  if(R[0].distance>4*line&&R[0].distance-line>5000) return null;
+  if(alt){this.alts=R.slice(0,3);this.wantAlts=false;}
+  return R[0];
+};
 TN.Nav.prototype.fetchRouteOnce=async function(from,to){
+  {const rt=await this.fetchTomTom([from].concat((this.stops||[]).map(p=>TN.routeTo(p)),[to]));if(rt) return rt;}
   if(TN.MBX){try{
     const via=(this.stops||[]).map(p=>{const r=TN.routeTo(p);return r[0].toFixed(6)+','+r[1].toFixed(6);});
     const G=this.api.gps?this.api.gps():null,brg=G&&G.v>2&&G.hd!=null?'&bearings='+Math.round(G.hd)+',60'+';'.repeat(via.length+1):'';
     const u='https://api.mapbox.com/directions/v5/mapbox/driving-traffic/'+[from[0].toFixed(6)+','+from[1].toFixed(6)].concat(via,[to[0].toFixed(6)+','+to[1].toFixed(6)]).join(';')+
       '?geometries=geojson&overview=full&steps=true&annotations=congestion,maxspeed&language='+(TN.LANG||'en')+'&voice_instructions=true&voice_units='+TN.voiceUnits()+''+brg+TN.avoidParam()+'&access_token='+TN.MBX;
     const r=await fetch(u+(this.wantAlts&&!via.length?'&alternatives=true':''));if(r.ok){const j=await r.json();if(j.routes&&j.routes[0]){
-      for(const q of j.routes) q.traffic=true;
+      for(const q of j.routes){q.traffic=true;q.src='mapbox';}
       if(this.wantAlts&&!via.length){this.alts=j.routes.slice(0,3);this.wantAlts=false;}
       return j.routes[0];}}
   }catch(e){}}
@@ -1109,13 +1167,27 @@ TN.Nav.prototype.fetchVia=async function(from,via,to,rad){
     const r=await fetch(u);if(!r.ok) return null;const j=await r.json();if(!j.routes||!j.routes[0]) return null;
     j.routes[0].traffic=true;return j.routes[0];}catch(e){return null;}
 };
+/* (v206) Valhalla (valhalla1.openstreetmap.de, free, no traffic) in its OSRM format, then OSRM */
+TN.Nav.prototype.fetchValhalla=async function(pts){
+  try{const G=this.api.gps?this.api.gps():null,S=TN.settings||{},alt=this.wantAlts&&pts.length===2,co={};
+    if(S.avoidToll) co.use_tolls=0;if(S.avoidHwy) co.use_highways=0;if(S.avoidFerry) co.use_ferry=0;if(S.avoidUnpaved) co.exclude_unpaved=true;
+    const L=pts.map((p,i)=>{const o={lat:+p[1].toFixed(6),lon:+p[0].toFixed(6),type:'break'};if(!i&&G&&G.v>2&&G.hd!=null){o.heading=Math.round((G.hd%360+360)%360);o.heading_tolerance=60;}return o;});
+    const q={locations:L,costing:'auto',costing_options:{auto:co},format:'osrm',shape_format:'geojson',directions_options:{units:'kilometers',language:TN.LANG==='fr'?'fr-FR':'en-US'}};if(alt) q.alternates=2;
+    const r=await fetch('https://valhalla1.openstreetmap.de/route?json='+encodeURIComponent(JSON.stringify(q)));if(!r.ok) return null;const j=await r.json();
+    const R=(j.routes||[]).filter(x=>x.geometry&&x.geometry.coordinates&&x.geometry.coordinates.length>1&&(x.legs||[]).length===pts.length-1);if(!R.length) return null;
+    for(const x of R) x.src='valhalla';
+    if(alt){this.alts=R.slice(0,3);this.wantAlts=false;}
+    return R[0];}catch(e){return null;}
+};
 TN.Nav.prototype.fetchRouteFree=async function(from,to){
   const pts=[from].concat((this.stops||[]).map(p=>TN.routeTo(p)),[to]);
+  {const rt=await this.fetchValhalla(pts);if(rt) return rt;}
   const u='https://router.project-osrm.org/route/v1/driving/'+pts.map(p=>p[0].toFixed(6)+','+p[1].toFixed(6)).join(';')+'?overview=full&geometries=geojson&steps=true';
   /* (Dec 22) the free router offers other ways too (fastest vs. alternates), when Mapbox can't answer */
   const alt=this.wantAlts&&pts.length===2;
   const r=await fetch(u+(alt?'&alternatives=3':''));if(!r.ok) throw new Error('route');const j=await r.json();
   if(!j.routes||!j.routes[0]) throw new Error('no route');
+  for(const x of j.routes) x.src='osrm';
   if(alt){this.alts=j.routes.slice(0,3);this.wantAlts=false;}
   return j.routes[0];
 };
@@ -1203,7 +1275,7 @@ TN.Nav.prototype.setRoute=function(rt){
       ann:annPrev});
     annPrev=(s.voiceInstructions||[]).map(v=>({d:v.distanceAlongGeometry,text:v.announcement})).sort((a,b)=>b.d-a.d);}}
   this.said=new Set();
-  this.route={pts:pts,cum:cum,sp:sp,L:cum[cum.length-1],dur:rt.duration,dist:rt.distance,steps:steps,hy:null,traffic:!!rt.traffic,typ:rt.duration_typical||null};
+  this.route={pts:pts,cum:cum,sp:sp,L:cum[cum.length-1],dur:rt.duration,dist:rt.distance,steps:steps,hy:null,traffic:!!rt.traffic,typ:rt.duration_typical||null,src:rt.src||''};
   /* traffic per stretch (from the route's congestion levels), placed along the line by distance */
   {const cong=[];for(const lg of rt.legs||[]) if(lg.annotation&&lg.annotation.congestion) cong.push(...lg.annotation.congestion);
    const C=rt.geometry.coordinates,D=[0];for(let i=1;i<C.length;i++) D.push(D[i-1]+TN.distLL(C[i-1],C[i]));
@@ -3047,7 +3119,8 @@ TN.Nav.prototype.update=function(dt,renderedCar){
   /* speed limit here: from the route, otherwise from the road the car is on */
   {const lim=TN.limitFor?TN.limitFor(c.w,c.x,c.z,R.lim&&R.lim[bi],this.api.net):((R.lim&&R.lim[bi])||(c.w&&c.w.lim)||null);this.showLimit(lim,(G&&G.v!=null?G.v:(c.v||0))*3.6);}
   const remain=R.dur*(left/Math.max(1,R.L)),arr=new Date(Date.now()+remain*1000);this.remainS=remain;this.leftM=left;this.remOf=R;
-  {const e=this.bar.querySelector('.eta'),h='<b>'+arr.toTimeString().slice(0,5)+'</b>'+Math.max(1,Math.round(remain/60))+' min \u00b7 '+fmtDist(left);if(e.innerHTML!==h) e.innerHTML=h;}
+  {const e=this.bar.querySelector('.eta'),dl=R.traffic&&R.typ?Math.round((R.dur-R.typ)*(left/Math.max(1,R.L))/60):0,
+    h='<b>'+arr.toTimeString().slice(0,5)+'</b>'+Math.max(1,Math.round(remain/60))+' min \u00b7 '+fmtDist(left)+(dl>=1?'<span class="dl'+(dl>=10?' hi':'')+'">+'+dl+' min '+(TN.LANG==='fr'?'de retard':'delay')+'</span>':'');if(e.innerHTML!==h) e.innerHTML=h;}
   /* the destination (and stops) as a button: tap it to see and change the trip */
   {const db=this.bar.querySelector('.dst'),n=this.stops.length;
    /* where you're heading next (the first line of the trip list); without stops, the destination */
