@@ -1,4 +1,4 @@
-/* TessyNav v2 — roads.js (v123 Dec 26: slim 0.38 m decks with low bevelled parapets, levels of 5.5 m with smooth ramps, bridge piers step aside or span the road below, charcoal asphalt, Pont Saint-Jacques above the Turcot ramps, no sidewalk on sunken ramps; v122 Dec 26: the Turcot ramp into the tunnel under Autoroute Ville-Marie keeps going down under the ramp above it instead of flattening out; OpenStreetMap questions go through mapdata.js, and bike paths and parking lots no longer wait for them; v121 Dec 26: every ramp and sunken road meets its deck or street at the same height (up to 14 m cliffs at Turcot and Ville-Marie), one deck level is 5 m, trenches 4 m deep; roads side by side in one trench share it, no more full-height wall between each of them; v120: a sunken ramp leaving a raised Turcot deck slopes down over at least 70 m, at most 15% (was 45 m, up to 40%, a 9 m drop inside one 25 m piece); stay cables land on the surface of the deck that forms their edge; no Planif-Neige stripe on raised roads or roads named as highways; no bus or bike lane paint on motorways, trunks or ramps; v119 Dec 26: highway and bridge lamps on the outer edge only (bridges: on the outer parapet cap), never where another carriageway lies within 4 m; one set of pylons per group of parallel cable-stayed, suspension or arch decks within 35 m, straddling them all; no Planif-Neige curb stripe on highways, ramps, bridges or trenches; v118 Dec 26: no street lamp within 12 m of a tunnel portal, none down in a trench (since v115 they stood on the trench floor and rose out of the wall), nor on the wall of a trench or over a tunnel; v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
+/* TessyNav v2 — roads.js (v126 Dec 28: no raised curb strip on motorways, trunks, ramps and highway-named primaries; no trench barrier wall between highway carriageways side by side or within 35 m inside an acute fork; the edge line and the deck parapet on the inner side of a fork under 35 degrees stop for its first 35 m; exit gores paved as plain asphalt there (white gore edges and chevrons only from 35 m on and once the roads are 0.5 m apart), also at Y-splits of two highways or two ramps, and the wedge on the left of a road no longer faces down (it was culled); v123 Dec 26: slim 0.38 m decks with low bevelled parapets, levels of 5.5 m with smooth ramps, bridge piers step aside or span the road below, charcoal asphalt, Pont Saint-Jacques above the Turcot ramps, no sidewalk on sunken ramps; v122 Dec 26: the Turcot ramp into the tunnel under Autoroute Ville-Marie keeps going down under the ramp above it instead of flattening out; OpenStreetMap questions go through mapdata.js, and bike paths and parking lots no longer wait for them; v121 Dec 26: every ramp and sunken road meets its deck or street at the same height (up to 14 m cliffs at Turcot and Ville-Marie), one deck level is 5 m, trenches 4 m deep; roads side by side in one trench share it, no more full-height wall between each of them; v120: a sunken ramp leaving a raised Turcot deck slopes down over at least 70 m, at most 15% (was 45 m, up to 40%, a 9 m drop inside one 25 m piece); stay cables land on the surface of the deck that forms their edge; no Planif-Neige stripe on raised roads or roads named as highways; no bus or bike lane paint on motorways, trunks or ramps; v119 Dec 26: highway and bridge lamps on the outer edge only (bridges: on the outer parapet cap), never where another carriageway lies within 4 m; one set of pylons per group of parallel cable-stayed, suspension or arch decks within 35 m, straddling them all; no Planif-Neige curb stripe on highways, ramps, bridges or trenches; v118 Dec 26: no street lamp within 12 m of a tunnel portal, none down in a trench (since v115 they stood on the trench floor and rose out of the wall), nor on the wall of a trench or over a tunnel; v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
    One road network for everything: drawing, the car's road matching and the car's height all use the same data
    (our own road tiles, from OpenStreetMap). No map-tile roads, no patches.
    - TN.net: roads and bridges with their real width/lanes, joined at every shared point (junctions)
@@ -1766,6 +1766,8 @@ TN.WALK={primary:1,secondary:1,tertiary:1,minor:1};
    and the neck is not pinched; a true dead end also gets the sidewalk and curb top bent round it. Where several streets meet at a point,
    a disc as wide as the narrowest of them fills the wedge between them. Not on highways, ramps, bridges, tunnels, raised roads, parking
    aisles or driveways; never where another road of about the same width carries straight on. */
+/* (v126 Dec 28) highways and ramps never get the raised curb strip or barrier walls of city streets: painted edge lines only */
+TN.HWY_NOCURB=w=>!!(w&&(/^(motorway|trunk)(_link)?$/.test(w.cls||'')||/_link$/.test(w.cls||'')||w.ramp||(/^primary/.test(w.cls||'')&&TN.isHwyName&&TN.isHwyName(w.name))));
 TN.CAPCLS=/^(minor|residential|unclassified|tertiary|secondary|service|living_street|street)$/;
 /* the round cap at end j of way w, or null: {x,z,y,ux,uz,hw,dead} (worked out once per map revision) */
 TN.Net.prototype.capInfo=function(w,j){
@@ -3132,14 +3134,19 @@ TN.Net.prototype.drawGore=function(L,w,P,N,hw,H,runs){
   for(const end of [0,1]){
     if(runs&&!runs.some(([a,b])=>end?b===P.length-1:a===0)) continue;
     const key=w.keys[end?w.keys.length-1:0],list=this.keys.get(key)||[];
-    let M=null,mi=-1;for(const [v,vi] of list){if(v!==w&&!v.ramp&&/^(motorway|trunk)$/.test(v.cls||'')&&!v.tun){M=v;mi=vi;break;}}
-    if(!M||!M.cum||!w.cum) continue;
+    /* (v126 Dec 28) every highway at the node is tried in turn (it was only the first: at a Y-split that was often the piece behind the split, so
+       nothing was paved); plain highway branches and ramps splitting in two (Turcot) are paved too: every acute pair once, by the piece with the
+       smaller id when both pieces end there */
+    for(const [M,mi] of list){if(M===w||!(M.ramp||/^(motorway|trunk)(_link)?$/.test(M.cls||''))||M.tun||!M.cum||!w.cum) continue;
+    if((mi===0||mi===M.pts.length-1)&&String(M.id)<String(w.id)) continue;
     /* along both roads, away from the split point (the ramp from its end, the highway in its own direction or backwards) */
     const sR0=end?w.L:0,dR=end?-1:1,sM0=M.cum[mi];
     /* the highway's direction that runs alongside the ramp (the one whose point 30 m on is closest to the ramp's) */
     const r30=TN.wayPt(w,sR0+dR*30,0),mf=TN.wayPt(M,sM0+30,0),mb=TN.wayPt(M,sM0-30,0);if(!r30||!mf||!mb) continue;
     const dM=Math.hypot(mf[0]-r30[0],mf[1]-r30[1])<Math.hypot(mb[0]-r30[0],mb[1]-r30[1])?1:-1;
     if((dM>0&&sM0>M.L-20)||(dM<0&&sM0<20)) continue;
+    {const r10=TN.wayPt(w,sR0+dR*10,0),r0=TN.wayPt(w,sR0,0),m10=TN.wayPt(M,sM0+dM*10,0),mo=TN.wayPt(M,sM0,0);   /* (an acute fork only: under 35 degrees) */
+      const ax=r10[0]-r0[0],az=r10[1]-r0[1],bx=m10[0]-mo[0],bz=m10[1]-mo[1];if((ax*bx+az*bz)/((Math.hypot(ax,az)*Math.hypot(bx,bz))||1)<Math.cos(35*Math.PI/180)) continue;}
     /* which side of the highway the ramp is on (+1: its left), and the edges that face each other */
     const m0=TN.wayPt(M,sM0,0),mm=TN.wayPt(M,sM0+dM*30,0),side=Math.sign((mm[0]-m0[0])*(r30[1]-m0[1])-(mm[1]-m0[1])*(r30[0]-m0[0]))*dM||1;
     const hwM=TN.width(M)/2,hwR=hw,hM=TN.heightAt(M,sM0);if(Math.abs(hM-H(end?P.length-1:0))>1.5) continue;
@@ -3150,20 +3157,26 @@ TN.Net.prototype.drawGore=function(L,w,P,N,hw,H,runs){
       const mA=TN.wayPt(M,sM0+dM*d,hwM),mB=TN.wayPt(M,sM0+dM*d,-hwM),pm=Math.hypot(mA[0]-rc[0],mA[1]-rc[1])<Math.hypot(mB[0]-rc[0],mB[1]-rc[1])?mA:mB;
       const prA=TN.wayPt(w,sR0+dR*d,hwR),prB=TN.wayPt(w,sR0+dR*d,-hwR),pin=Math.hypot(prA[0]-mc[0],prA[1]-mc[1])<Math.hypot(prB[0]-mc[0],prB[1]-mc[1])?prA:prB;
       /* (the wedge starts where the two roads' edges separate: before that they overlap) */
-      const cdist=Math.hypot(mc[0]-rc[0],mc[1]-rc[1]);if(cdist<hwM+hwR-0.5){continue;}
+      const cdist=Math.hypot(mc[0]-rc[0],mc[1]-rc[1]);if(cdist<hwM+hwR-0.6){continue;}   /* (v126: and the thin sliver between two ramps that barely part is paved too) */
       const gap=Math.hypot(pin[0]-pm[0],pin[1]-pm[1]);
-      if(ptsM.length>1&&gap>9) break;ptsM.push([pm[0],pm[1],gap,TN.heightAt(M,sM0+dM*d)]);ptsR.push([pin[0],pin[1],0,TN.heightAt(w,sR0+dR*d)]);
+      if(ptsM.length>1&&gap>9) break;ptsM.push([pm[0],pm[1],gap,TN.heightAt(M,sM0+dM*d),d]);ptsR.push([pin[0],pin[1],0,TN.heightAt(w,sR0+dR*d),d]);
       if(Math.abs(ptsM[ptsM.length-1][3]-ptsR[ptsR.length-1][3])>0.8){ptsM.pop();ptsR.pop();break;}}   /* (v123: the wedge follows both roads up and down, and stops where one leaves the other's level) */
     if(ptsM.length<3) continue;
     const col=TN.C.road||[0.33,0.34,0.36],wh=TN.C.white;
     /* the paved wedge */
     for(let i=0;i<ptsM.length-1;i++){const a=ptsM[i],b=ptsM[i+1],c=ptsR[i+1],d=ptsR[i];
-      if(a[2]<0.3&&b[2]<0.3) continue;TN.quad(L.road||L.lot,[a[0],a[3]+0.02,a[1]],[b[0],b[3]+0.02,b[1]],[c[0],c[3]+0.02,c[1]],[d[0],d[3]+0.02,d[1]],col);}
+      if(a[2]<0.02&&b[2]<0.02) continue;
+      /* (v126: always facing up, whichever side of the other road this one leaves on: the wedge on the other side was drawn face down and culled) */
+      const A=[a[0],a[3]+0.02,a[1]],B=[b[0],b[3]+0.02,b[1]],Cc=[c[0],c[3]+0.02,c[1]],D=[d[0],d[3]+0.02,d[1]];
+      if((B[2]-A[2])*(D[0]-A[0])-(B[0]-A[0])*(D[2]-A[2])>=0) TN.quad(L.road||L.lot,A,B,Cc,D,col);else TN.quad(L.road||L.lot,A,D,Cc,B,col);}
     /* its two white edges and the diagonal stripes, every 8 m */
     const seg=(p,q,wd)=>{const dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz)||1,nx=-dz/l*wd/2,nz=dx/l*wd/2;
       const yp=p[3]+0.06,yq=q[3]+0.06;TN.quad(L.mark,[p[0]+nx,yp,p[1]+nz],[q[0]+nx,yq,q[1]+nz],[q[0]-nx,yq,q[1]-nz],[p[0]-nx,yp,p[1]-nz],wh);};
-    for(let i=0;i<ptsM.length-1;i++){seg(ptsM[i],ptsM[i+1],0.25);seg(ptsR[i],ptsR[i+1],0.25);}
-    for(let i=2;i<ptsM.length-2;i+=2){const a=ptsM[i],b=ptsR[Math.min(ptsR.length-1,i+1)];if(a[2]<1.5) continue;seg(a,b,0.45);}
+    /* (v126 Dec 28) none of that paint in the first 35 m from the split point: there the gore is plain dark asphalt, so no white lines cross or
+       close into a wedge inside the split; nor where the two edges are still under 0.5 m apart (they would cross) */
+    for(let i=0;i<ptsM.length-1;i++){if(ptsM[i][4]<35||ptsM[i][2]<0.5) continue;seg(ptsM[i],ptsM[i+1],0.25);seg(ptsR[i],ptsR[i+1],0.25);}
+    for(let i=2;i<ptsM.length-2;i+=2){const a=ptsM[i],b=ptsR[Math.min(ptsR.length-1,i+1)];if(a[2]<1.5||a[4]<35) continue;seg(a,b,0.45);}
+    }
   }
 };
 /* ---- dividers: where a highway's two directions run side by side with a narrow median (0-4.5 m between their
@@ -3857,6 +3870,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         return [P[i][0]+(P[i+1][0]-P[i][0])*u+nx*off,P[i][1]+(P[i+1][1]-P[i][1])*u+nz*off];};
       const eo=u=>sd*(hwJ(i)+(hwJ(i+1)-hwJ(i))*u),open=k=>{
         const um=(k+0.5)/n,of=eo(um),sg=Math.sign(of)||1,hm=H(i)+(H(i+1)-H(i))*um,q1=at(um,of+sg*1.5),q2=at(um,of),q3=at(um,of+sg*0.3);
+        if(forkSide(w.cum[i]+(w.cum[i+1]-w.cum[i])*um,sd)) return true;   /* (v126: no parapet inside an acute fork's first 35 m) */
         return net.onOther(w,q1[0],q1[1],hm,1.8)||net.onOther(w,q2[0],q2[1],hm,1.8)||net.onMajorSurface(w,q2[0],q2[1],hm)||net.onMajorSurface(w,q3[0],q3[1],hm);};
       /* pieces that carry on in a straight line are drawn as one */
       for(let k=0;k<n;k++){if(open(k)) continue;let m=k+1;while(m<n&&!open(m)) m++;
@@ -3903,7 +3917,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
   /* ---- painted exits: where a ramp leaves (or joins) a highway, the narrow wedge between the two roads is paved and
      painted, like the real ones (white edges and diagonal stripes): from the split point out to where the roads are
      about 9 m apart, at most 120 m. Drawn with the ramp. ---- */
-  if((w.ramp||/_link$/.test(w.cls||''))&&!w.tun&&P.length>1&&!(TN.settings&&TN.settings.gores===false)) try{this.drawGore(L,w,P,N,hw,H,runs);}catch(e){}
+  if((w.ramp||/^(motorway|trunk)(_link)?$/.test(w.cls||'')||/_link$/.test(w.cls||''))&&!w.tun&&P.length>1&&!(TN.settings&&TN.settings.gores===false)) try{this.drawGore(L,w,P,N,hw,H,runs);}catch(e){}
   if(/^Pont Victoria$/.test(w.name||'')&&P.length>1) try{this.drawTruss(L,w,P,N,hw,H,runs);}catch(e){}
   if(/^Pont Jacques-Cartier$/.test(w.name||'')&&P.length>1) try{this.drawJC(L,w,P,N,hw,H,runs);}catch(e){}
   /* ---- (Dec 26) bridges drawn by their own structure, from OpenStreetMap's bridge:structure (in our road tiles): cable-stayed
@@ -4000,6 +4014,20 @@ TN.Net.prototype.drawWay=function(L,w,runs){
   /* (Dec 20) a one-way road that leaves a split point side by side with another one-way road: when that other road lies on its left, its
      left edge faces the gore, so the first 14 m of it are painted white, not yellow (a yellow line must never cut across the gore).
      Returns the stretch [from s, to s] along the piece, or null. */
+  /* (v126 Dec 28) acute forks (exit gores, lane splits and merges under 35 degrees): at a vertex of this piece (an end, or the split point of a through road) shared with another highway-class road
+     whose first 10 m run within 35 degrees of ours, the edge line and the barriers on the side facing it stop for the first 35 m, so two edge lines
+     never cross or form a white wedge inside the asphalt of the split. forkSide(s, side) says whether (s along the piece, side +1/-1) lies there. */
+  const forks=[],HW=v=>v.ramp||/^(motorway|trunk|primary)(_link)?$/.test(v.cls||'');
+  if(!w.tun&&HW(w)){
+    /* (the unit direction from a vertex of a road 10 m along it, forward (+1) or back (-1); a through road's split vertex is not one of its ends) */
+    const dirAt=(v,s0,dg)=>{const s1=Math.max(0,Math.min(v.L,s0+dg*10));if(Math.abs(s1-s0)<3) return null;const p=TN.wayPt(v,s0,0),q=TN.wayPt(v,s1,0);if(!p||!q) return null;
+      const dx=q[0]-p[0],dz=q[1]-p[1],l=Math.hypot(dx,dz)||1;return [dx/l,dz/l];};
+    for(let j=0;j<P.length;j++){const others=(this.keys.get(w.keys[j])||[]).filter(([v])=>v!==w&&!v.tun&&HW(v));if(!others.length) continue;
+      for(const dg of [1,-1]){const dw=dirAt(w,w.cum[j],dg);if(!dw) continue;
+        for(const [v,vi] of others) for(const dv0 of [1,-1]){const dv=dirAt(v,v.cum[vi],dv0);if(!dv) continue;
+          if(dw[0]*dv[0]+dw[1]*dv[1]<Math.cos(35*Math.PI/180)) continue;
+          const side=Math.sign(dv[0]*N[j][0]+dv[1]*N[j][1])||1;forks.push({s:w.cum[j],dg:dg,side:side});}}}}
+  const forkSide=forks.length?((s,side)=>forks.some(f=>f.side===side&&(f.dg>0?(s>=f.s-1&&s-f.s<35):(s<=f.s+1&&f.s-s<35)))):(()=>false);
   const goreZone=(()=>{
     if(!w.ow||w.tun||w.L<20) return null;
     const j=w.ow===1?0:P.length-1,sw=w.ow===1?20:w.L-20;
@@ -4044,6 +4072,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
         if(edgeOut&&net.onOther(w,mx+ux*edgeOut,mz+uz*edgeOut,hh(um)-0.06)) continue;
         if(edgeOut&&net.onOther(w,mx+ux*edgeOut*2,mz+uz*edgeOut*2,hh(um)-0.06)) continue;
         if(edgeOut&&nearJoin(s0+(d0+d1)/2-s0)) continue;
+        if(edgeOut&&forkSide((d0+d1)/2,Math.sign(edgeOut))) continue;   /* (v126: not inside an acute fork's gore) */
         if(ovl){let o_=net.otherAt(w,mx,mz,hh(um)-0.06);   /* (a lane dash over another road's asphalt: the more important road paints it, never both) */
           if(!o_&&splitEnds.length){const sm=(d0+d1)/2;for(const e of splitEnds){if((e===0?sm:w.L-sm)<=45){o_=net.otherAt(w,mx,mz,hh(um)-0.06,1,1.3);if(o_) break;}}}
           if(o_){const ro=({motorway:5,trunk:4,primary:3,secondary:2,tertiary:1}[o_.cls]||0)-(o_.ramp?0.5:0),rm=rank-(w.ramp?0.5:0);
@@ -4080,7 +4109,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
   const nearJoin=w.ramp?(s0=>(joinsAt(0)&&s0<35)||(joinsAt(P.length-1)&&s0>w.L-35)):()=>false;
   for(const [a,b] of runs){
     /* curb strip: only at ground level, and not where it would lie across another road (merges and splits) */
-    if(!w.br){let i0=-1;const flush=e=>{if(i0>=0&&e>i0) strip(L.curb,i0,e,j=>hwJ(j)+0.3,j=>-hwJ(j)-0.3,0.02,TN.C.curb);i0=-1;};
+    if(!w.br&&!TN.HWY_NOCURB(w)){let i0=-1;const flush=e=>{if(i0>=0&&e>i0) strip(L.curb,i0,e,j=>hwJ(j)+0.3,j=>-hwJ(j)-0.3,0.02,TN.C.curb);i0=-1;};
       for(let i=a;i<b;i++){const hh=w.hs?Math.max(w.hs[i],w.hs[i+1]):0;
         const mx=(P[i][0]+P[i+1][0])/2,mz=(P[i][1]+P[i+1][1])/2,nx=(N[i][0]+N[i+1][0])/2,nz=(N[i][1]+N[i+1][1])/2,o=(hwJ(i)+hwJ(i+1))/2+0.15;
         let ok=hh<0.3&&!(w.hs&&Math.min(w.hs[i],w.hs[i+1])<-0.3)&&!net.onOther(w,mx+nx*o,mz+nz*o,0)&&!net.onOther(w,mx-nx*o,mz-nz*o,0);
@@ -4183,6 +4212,7 @@ TN.Net.prototype.drawWay=function(L,w,runs){
             if(net.onOther(w,q1[0],q1[1],hm,1.8)||net.onOther(w,q2[0],q2[1],hm,1.8)) continue;
             {const q3=at(um,of+sd*0.3);if(net.onMajorSurface(w,q2[0],q2[1],hm)||net.onMajorSurface(w,q3[0],q3[1],hm)) continue;}
             const q4=at(um,of+sd*3.5),median=net.onOther(w,q4[0],q4[1],hm,1.5)||net.sameTrench(w,o=>at(um,of+sd*o),hm,(P[i+1][0]-P[i][0])/len,(P[i+1][1]-P[i][1])/len);
+            if(TN.HWY_NOCURB(w)||/^(motorway|trunk)/.test(w.cls||'')){if(median||forkSide(w.cum[i]+(w.cum[i+1]-w.cum[i])*um,sd)) continue;}   /* (v126: highways: no barrier wall between carriageways or in a gore) */
             let top=median?hm+1.05:0.9;const ov=over(q2[0],q2[1],hm);if(ov<Infinity) top=Math.min(top,ov-0.6);
             const hA=H(i)+(H(i+1)-H(i))*u0,hB=H(i)+(H(i+1)-H(i))*u1,dt=top-hm;if(dt<0.3) continue;
             const pa=at(u0,oi+(oj-oi)*u0),pb=at(u1,oi+(oj-oi)*u1),tA=median?hA+1.05:hA+dt,tB=median?hB+1.05:hB+dt;
