@@ -1434,7 +1434,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   /* ahead at speed: up to 2 extra areas beyond the usual range, in front of you only */
   const ahead=(dx,dy)=>{if(!fast) return false;const d=Math.hypot(dx,dy);return d<=R+2.6&&(dx*ux+dy*uy)>0.55*d;};
   this.aheadInfo={moving:moving,mps:Math.round(mps),look:+look.toFixed(1)};
-  for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number),dx=x-cx,dy=y-cy,m=Math.max(Math.abs(dx),Math.abs(dy));
+  for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number),dx=x-cx,dy=y-cy,m=Math.max(Math.abs(dx),Math.abs(dy));if(TN.behind(k,TN.REAR_FREE)){this.free(k);continue;}   /* (v76) */
     /* (dropped only when well out of range: at highway speed, areas up to 3 away are kept, so a change of direction
        never drops something just built) */
     /* (Dec 22) and never while it lies within 1.5 km of the car or the camera's centre: panning the map away and back used to drop and rebuild
@@ -1506,7 +1506,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   const camPt=!moving&&cam?[cam[0]/TN.CELL,cam[1]/TN.CELL]:null;let fwx=0,fwy=0;
   if(camPt){try{const br=this.scene.map.getBearing()*Math.PI/180;fwx=Math.sin(br);fwy=Math.cos(br);}catch(e){}}
   for(let dx=-E;dx<=E;dx++) for(let dy=-E;dy<=E;dy++){
-    if((Math.abs(dx)>R||Math.abs(dy)>R)&&!ahead(dx,dy)) continue;
+    if((Math.abs(dx)>R||Math.abs(dy)>R)&&!ahead(dx,dy)||TN.behind((cx+dx)+','+(cy+dy),TN.REAR_BUILD)) continue;
     /* priority: nearest to where you'll be soon (or to you, when parked); your own area and its neighbours first */
     const k=(cx+dx)+','+(cy+dy),e0=this.cells.get(k),near=Math.max(Math.abs(dx),Math.abs(dy))<=1;
     let d=near?(dx*dx+dy*dy)*0.25:(moving?Math.pow(cx+dx+0.5-ax,2)+Math.pow(cy+dy+0.5-ay,2):dx*dx+dy*dy);
@@ -1526,7 +1526,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   const camCell=cam?[Math.floor(cam[0]/TN.CELL),Math.floor(cam[1]/TN.CELL)]:null;
   if(camCell&&Math.max(Math.abs(camCell[0]-cx),Math.abs(camCell[1]-cy))>R){
     for(let dx=-2;dx<=2;dx++) for(let dy=-2;dy<=2;dy++){   /* (Dec 21: 5 x 5 areas around the camera's centre) */
-      const kx=camCell[0]+dx,ky=camCell[1]+dy;if(Math.max(Math.abs(kx-cx),Math.abs(ky-cy))<=R) continue;
+      const kx=camCell[0]+dx,ky=camCell[1]+dy;if(Math.max(Math.abs(kx-cx),Math.abs(ky-cy))<=R||TN.behind(kx+','+ky,TN.REAR_BUILD)) continue;
       const k=kx+','+ky,e=this.cells.get(k),d=60+dx*dx+dy*dy;
       if(e){const wait=Math.min(30000,4000*Math.pow(2,Math.min(e.tries,3)));if(e.n||now-e.t<wait) continue;this.free(k);if(!best||d<best.d) best={k:k,d:d,tries:e.tries+1};continue;}
       if(!best||d<best.d){if(this.covered(lng,lat)&&this.covered((kx+0.5)*TN.CELL,(ky+0.5)*TN.CELL)&&this.packWaiting(k)) continue;best={k:k,d:d,tries:0};}}}
@@ -1538,7 +1538,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
   /* (Dec 23) everything near is built: the light areas out to 1.8 km around the camera's centre (or the car), nearest first, in the background
      builder only and only while the screen is smooth */
   if(!best&&TN.liteFar()&&bgOk&&tileHere&&(!fps||fps>=40)){const c0=cam||[lng,lat],ccx=Math.floor(c0[0]/TN.CELL),ccy=Math.floor(c0[1]/TN.CELL);let bd=1e9;
-    for(let dx=-5;dx<=5;dx++) for(let dy=-4;dy<=4;dy++){const kx=ccx+dx,ky=ccy+dy,k=kx+','+ky;if(this.cells.has(k)) continue;
+    for(let dx=-5;dx<=5;dx++) for(let dy=-4;dy<=4;dy++){const kx=ccx+dx,ky=ccy+dy,k=kx+','+ky;if(this.cells.has(k)||TN.behind(k,TN.REAR_BUILD)) continue;
       const dd=this.cellDist(k,lng,lat,cam);if(dd>=TN.liteFar()||dd>=bd) continue;if(!this.covered((kx+0.5)*TN.CELL,(ky+0.5)*TN.CELL)||this.packWaiting(k)) continue;
       bd=dd;best={k:k,d:100+dd/100,tries:0};}}
   if(!best) return;

@@ -16,6 +16,17 @@ TN.OMS=1/(2*Math.PI*6371008.8*Math.cos(TN.ORIGIN[1]*Math.PI/180));
 TN.toLocal=(lng,lat)=>[(TN.mercX(lng)-TN.OMX)/TN.OMS,(TN.mercY(lat)-TN.OMY)/TN.OMS];
 TN.fromLocal=(x,z)=>{const mx=TN.OMX+x*TN.OMS,my=TN.OMY+z*TN.OMS;return [mx*360-180,360/Math.PI*Math.atan(Math.exp((180-my*360)*Math.PI/180))-90];};
 TN.CELL=0.005;
+/* (v125 Dec 27) two '#rrggbb' colours mixed, t from 0 to 1. Here because the background builder (roadworker.js) loads this file too: it was in scene.js, so every
+   area with a coloured roof failed there, and after three of them the buildings were built on the screen's own thread for two minutes */
+TN.mix=function(a,b,t){
+  const pa=[1,3,5].map(i=>parseInt(a.substr(i,2),16)),pb=[1,3,5].map(i=>parseInt(b.substr(i,2),16));
+  return '#'+pa.map((v,i)=>Math.round(v+(pb[i]-v)*t).toString(16).padStart(2,'0')).join('');
+};
+/* (v125) what lies well behind the car while driving: TN.rear {x,z,dx,dz} is set by app.js on every frame the map follows a moving car (null when standing, looking
+   around or zoomed out). An area is behind when all of it is more than m metres back. Dropped beyond 650 m, built again only within 500 m, so none flips back and forth */
+TN.rear=null;TN.REAR_FREE=650;TN.REAR_BUILD=500;
+TN.behind=function(k,m){const r=TN.rear;if(!r) return false;const B=TN.cellBox(k);
+  return Math.max((B[0]-r.x)*r.dx,(B[1]-r.x)*r.dx)+Math.max((B[2]-r.z)*r.dz,(B[3]-r.z)*r.dz)<-m;};
 /* (v124 Dec 27, stutter at 80-120 km/h) while the car moves, building the map (roads, buildings, trees) gets at most 3 ms of a frame, and only one of them
    works in any frame: they take turns, the one that has waited longest first. Standing still or looking around, the larger shared budget below, so
    the map fills in fast. TN.cellBud(who, still): the milliseconds this builder may use now (0: not its turn; still: what it gets when not moving) */

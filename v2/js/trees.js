@@ -608,7 +608,7 @@ TN.Trees.prototype.update=function(lng,lat,fps){
     else if(this.slowT>300&&this.range===0&&fps<35){this.on=false;for(const k of [...this.cells.keys()]) this.free(k);return;}
   }
   const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL),R=this.range;
-  for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number);if(Math.abs(x-cx)>R+1||Math.abs(y-cy)>R+1) this.free(k);}
+  for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number);if(Math.abs(x-cx)>R+1||Math.abs(y-cy)>R+1||TN.behind(k,TN.REAR_FREE)) this.free(k);}
   /* the area being made: a few ms of it per frame */
   if(this.job){const J=this.job,[x,y]=J.k.split(',').map(Number);
     if(Math.abs(x-cx)>R+1||Math.abs(y-cy)>R+1||J.season!==this.season){this.job=null;this._wp=null;return;}
@@ -624,7 +624,7 @@ TN.Trees.prototype.update=function(lng,lat,fps){
   if(TN.carMov?!TN.cellFree():TN.workLeft&&TN.workLeft()<4) return;   /* only with this frame's budget left */
   let best=null;
   for(let dx=-R;dx<=R;dx++) for(let dy=-R;dy<=R;dy++){
-    const k=(cx+dx)+','+(cy+dy),e=this.cells.get(k);
+    const k=(cx+dx)+','+(cy+dy),e=this.cells.get(k);if(TN.behind(k,TN.REAR_BUILD)) continue;
     if(e){
       if(e.green||e.tries>=3||now-e.t<4000) continue;
       const d=dx*dx+dy*dy;if(!best||d<best.d) best={k:k,d:d,tries:e.tries+1};continue;

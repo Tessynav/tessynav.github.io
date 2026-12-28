@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=169;
+TN.APPBUILD=170;
 TN.stageUpdate=async function(running){
   /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
      the new version and swaps it for the old one in one go. 
@@ -100,7 +100,7 @@ return qrcode;})();
   const nav=TN.Nav?new TN.Nav({map:map,scene:scene,net:net,getCar:()=>track.car,
     gps:()=>track.last?{x:track.last.x,z:track.last.z,v:track.last.v,hd:track.hd,t:track.last.t,raw:track.last.hd}:null,gpsHd:()=>track.hd,note:(k,d,sh)=>{if(rec&&rec.rec) rec.note(k,d,sh);if(TN.fb) TN.fb.note(k,d);},
     setFollow:b=>{if(b){if(typeof startFollow==='function') startFollow();}else{follow=false;$('btn').classList.add('free');}}}):null;
-  if(nav){try{nav.build();}catch(e){}}TN.nav=nav;
+  if(nav){try{nav.build();}catch(e){}setTimeout(()=>nav.checkHome().catch(()=>{}),15000);}TN.nav=nav;
   /* road incidents with Rocco (TomTom) */
   /* shadows that follow the real sun (buildings and the car), and the car's soft contact shadow */
   TN.shadows=TN.Shadows?new TN.Shadows(scene):null;
@@ -1016,8 +1016,11 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
      road lines, icons and its own 3D (the 3D scene draws the roads and buildings itself); it keeps only its flat
      colours (land, parks, water) and our route layers. Everything comes back when you look around the map yourself.
      ?lite=0 switches it off. */
-  TN.liteOn=!/[?&]lite=0/.test(location.search);let liteIds=null,liteState=null;
-  const setLite=on=>{if(!TN.liteOn) on=false;if(on===liteState) return;
+  TN.liteOn=!/[?&]lite=0/.test(location.search);let liteIds=null,liteState=null,liteT=0,liteNext=null,liteTm=0;
+  /* (v252 Dec 27, real drive: off, on and off again within 360 ms, a stutter each time) at most one switch every 3 seconds: a change asked for sooner waits,
+     and is forgotten when it is taken back meanwhile */
+  const setLite=on=>{if(!TN.liteOn) on=false;liteNext=on;if(on===liteState) return;
+    if(liteState!==null){const wait=3000-(performance.now()-liteT);if(wait>0){if(!liteTm) liteTm=setTimeout(()=>{liteTm=0;setLite(liteNext);},wait);return;}liteT=performance.now();}
     try{if(!liteIds){liteIds=[];for(const L of map.getStyle().layers){if(/^tn-/.test(L.id)) continue;
           if(L.type==='symbol'||L.type==='line'||L.type==='fill-extrusion'||L.type==='circle'||L.type==='heatmap') liteIds.push([L.id,(L.layout&&L.layout.visibility)||'visible']);}}
       for(const [id,v0] of liteIds) if(map.getLayer(id)) map.setLayoutProperty(id,'visibility',on?'none':v0);
@@ -1224,6 +1227,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       const head=car.hd*TN.R;
       TN.aheadDir=follow&&Number.isFinite(head)&&v>4?[Math.sin(head),Math.cos(head)]:null;
       const ac=follow?{lng:carLL[0],lat:carLL[1]}:map.getCenter();
+      {const v2=track.last?track.last.v:0;TN.rear=follow&&v2>8&&Number.isFinite(head)&&!TN.replay&&map.getZoom()>15.2?{x:car.x,z:car.z,dx:Math.sin(head),dz:-Math.cos(head)}:null;}   /* (v252: see TN.behind in roads.js) */
       scene.update(ac.lng,ac.lat);
       if(TN.tunnel)try{TN.tunnel.update(dt,track.isHybrid?car:null,track.good);}catch(e){}
       let presentation=null;
@@ -1273,7 +1277,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       /* the car leaving the screen while the map isn't following it (at the start of a trip, or after looking around):
          driving off the edge brings the view back to the car right away, instead of after the usual wait */
       const viewBusy=(nav&&((nav.res&&nav.res.style.display!=='none'&&nav.res.childElementCount)||(nav.ov&&nav.ov.style.display!=='none')||(nav.lookAway&&Date.now()<nav.lookAway)))||(document.activeElement&&/INPUT|TEXTAREA/.test(document.activeElement.tagName));
-      if(!follow&&ready&&!viewBusy&&track.last&&(track.last.v||0)>2&&typeof startFollow==='function'){
+      if(!follow&&ready&&!viewBusy&&performance.now()-lastTouchT>3000&&track.last&&(track.last.v||0)>2&&typeof startFollow==='function'){   /* (v252: not while a finger is on the map, nor in the 3 s after: it pulled the map back under the finger) */
         try{const pp=map.project([ll[0],ll[1]]),Wd=map.getContainer().clientWidth,Hd=map.getContainer().clientHeight;
           if(pp.y>Hd*0.93||pp.y<Hd*0.05||pp.x<Wd*0.03||pp.x>Wd*0.97){startFollow();try{if(rec&&rec.rec) rec.note('car off screen',{x:Math.round(pp.x),y:Math.round(pp.y)});}catch(e){}}}catch(e){}}
       if(follow){
@@ -1415,7 +1419,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     }else{
 
       if(rec.rec)rec.displayFrame(displayFrameId,gap,track,null,null,map,null,net,follow);
-      const c=map.getCenter();scene.update(c.lng,c.lat);
+      const c=map.getCenter();TN.rear=null;scene.update(c.lng,c.lat);
       if(trees){try{trees.update(c.lng,c.lat,lastFps);}catch(e){}}
       if(buildings){try{buildings.update(c.lng,c.lat,lastFps);}catch(e){}}
       if(landmarks){try{landmarks.update(c.lng,c.lat);}catch(e){}}
@@ -1434,7 +1438,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     const F=TN.fly,p=F.step(dt),v=F.run?p.v:0,ll=TN.fromLocal(p.x,p.z),car={x:p.x,z:p.z,y:p.y,hd:p.hd,snapped:false,lat:0},go=f=>{try{f();}catch(e){if(loopErr++<5) console.warn('3D replay',e);}};
     track.car=car;track.last={x:p.x,z:p.z,v:v,hd:p.hd,t:Date.now(),acc:5};TN.drawnCar={x:p.x,z:p.z};TN.carSlow=v<3;TN.carOffRoad=false;
     TN.aheadDir=v>4?[Math.sin(p.hd*TN.R),Math.cos(p.hd*TN.R)]:null;
-    scene.update(ll[0],ll[1]);scene.placeCar(p.x,p.z,p.y,p.hd,v,dt);TN._ys=p.y;
+    TN.rear=null;scene.update(ll[0],ll[1]);scene.placeCar(p.x,p.z,p.y,p.hd,v,dt);TN._ys=p.y;
     if(ground) go(()=>ground.update({x:p.x,z:p.z,hd:p.hd},dt));
     if(TN.shadows) go(()=>TN.shadows.update(ll[0],ll[1],{x:p.x,z:p.z,y:p.y,hd:p.hd}));
     go(()=>scene.updateBeam(car));

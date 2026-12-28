@@ -68,7 +68,7 @@ TN.Scene.prototype.layer=function(){
       /* (for the recordings: how long the 3D drawing takes, and how many pieces and triangles it draws) */
       try{S.hazeTick(T.scene);}catch(e){}
       {const t0=performance.now();T.renderer.render(T.scene,T.camera);
-       if(TN.prof){TN.prof('draw3d',performance.now()-t0);const ri=T.renderer.info&&T.renderer.info.render;if(ri){TN.prof('calls',ri.calls);TN.prof('ktris',ri.triangles/1000);TN.prof('far',TN.lodFar||0);}}}
+       if(TN.prof){TN.prof('draw3d',performance.now()-t0);const ri=T.renderer.info&&T.renderer.info.render;if(ri){TN.calls=ri.calls;TN.prof('calls',ri.calls);TN.prof('ktris',ri.triangles/1000);TN.prof('far',TN.lodFar||0);}}}
     }
   };
 };
@@ -159,8 +159,8 @@ TN.Scene.prototype.hazeTick=function(scene){
 TN.Scene.prototype.farRoads=function(cx,cy){
   if(TN.MBXMODE||!this.three) return;const net=this.net,now=performance.now(),F=this.far||(this.far={ver:-1,h:-1,t:0,seen:'',job:null,mesh:null,box:{value:new THREE.Vector4(1,1,-1,-1)}});
   /* the square of detailed areas, once all 25 are there (a little smaller, so the two overlap at the edge) */
-  const bk=cx+','+cy+','+(this.surfaceEpoch||0);
-  if(bk!==F.bk){F.bk=bk;const full=(x,y)=>{for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++) if(!this.cells.has((x+i)+','+(y+j))) return false;return true;},all=full(cx,cy);
+  const bk=cx+','+cy+','+(this.surfaceEpoch||0)+(TN.rear?'r':'');
+  if(bk!==F.bk){F.bk=bk;const full=(x,y)=>{for(let i=-2;i<=2;i++)for(let j=-2;j<=2;j++){const k=(x+i)+','+(y+j);if(!this.cells.has(k)&&!TN.behind(k,TN.REAR_BUILD)) return false;}return true;},all=full(cx,cy);
     if(all){const a=TN.toLocal((cx-2)*TN.CELL,(cy+3)*TN.CELL),b=TN.toLocal((cx+3)*TN.CELL,(cy-2)*TN.CELL);F.box.value.set(a[0]+8,a[1]+8,b[0]-8,b[1]-8);F.at=[cx,cy];}else if(!F.at||!full(F.at[0],F.at[1])){F.at=null;F.box.value.set(1,1,-1,-1);}   /* (while the next row loads, the last full square still holds) */}
   const seen=net.ver+'|'+(net.hVer||0);if(seen!==F.seen){F.seen=seen;F.t=now;F.job=null;}
   if(!F.job){if(F.done===seen||now-F.t<1000||net.job||!net.ways.size) return;F.job={it:net.ways.values(),p:[],i:[],n:0};}
@@ -378,7 +378,7 @@ TN.Scene.prototype.update=function(lng,lat){
       if(ch.some(c=>{const [a,b]=c.split('_').map(Number);return x>=a*P-1&&x<=a*P+P&&y>=b*P-1&&y<=b*P+P;})) e.old=true;}
   }
   try{this.farRoads(cx,cy);}catch(e){if(!this.farErr){this.farErr=1;console.warn('far roads',e);}}
-  for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number);if(Math.abs(x-cx)>3||Math.abs(y-cy)>3) this.freeCell(k);}
+  for(const k of [...this.cells.keys()]){const [x,y]=k.split(',').map(Number);if(Math.abs(x-cx)>3||Math.abs(y-cy)>3||TN.behind(k,TN.REAR_FREE)) this.freeCell(k);}
   /* pools of light under the street lamps: only at night, and only in the areas next to the car (farther away they're
      tiny dots that still cost drawing time; during the day they're invisible but were still drawn) */
   {const lit=(this.glowOp||0)>0.01,key=(lit?1:0)+'|'+cx+','+cy;
@@ -469,7 +469,7 @@ TN.Scene.prototype.update=function(lng,lat){
   let best=null;
   for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){
     const k=(cx+dx)+','+(cy+dy),e=this.cells.get(k);
-    if(e&&!e.old&&e.roadRevision===net.ver&&e.heightRevision===(net.hVer||0)) continue;
+    if(e&&!e.old&&e.roadRevision===net.ver&&e.heightRevision===(net.hVer||0)||TN.behind(k,TN.REAR_BUILD)) continue;
     /* the areas ahead of the car come first (along the route or the road you're driving), the ones behind last */
     let d=dx*dx+dy*dy;const A=TN.aheadDir;if(A&&(dx||dy)){const dl=Math.sqrt(dx*dx+dy*dy),dot=(dx*A[0]+dy*A[1])/dl;d-=1.6*dot*dl;}
     if(dx===0&&dy===0&&!e?.surface)d=-10;
@@ -1692,10 +1692,6 @@ TN.farPattern=function(night){
 TN.farRoofColor=function(nt){
   let w=false;try{w=!!(TN.winterNow&&TN.winterNow());}catch(e){}
   return TN.mix(w?'#e6ecf5':'#6a717c',TN.NIGHTFAR||'#4e5463',(nt||0)*0.75);
-};
-TN.mix=function(a,b,t){
-  const pa=[1,3,5].map(i=>parseInt(a.substr(i,2),16)),pb=[1,3,5].map(i=>parseInt(b.substr(i,2),16));
-  return '#'+pa.map((v,i)=>Math.round(v+(pb[i]-v)*t).toString(16).padStart(2,'0')).join('');
 };
 /* the time the sky is drawn for: now, or during a trip replay the moment of the drive being replayed (Nov 23: a 4:15 pm
    sunset drive replayed at night showed a dark sky, which didn't match the real video beside it) */

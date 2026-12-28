@@ -646,7 +646,9 @@ TN.Copilot.prototype.go=async function(q,asStop){
   if(!best){if(asStop){N.spokenStop=null;N.cancelAddStop();}else{N.res.style.display='none';}
     this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+q,false,true);this.say('Sorry, I couldn\u2019t find '+q+'.','D\u00e9sol\u00e9, je ne trouve pas '+q+'.',true);if(!N.results) N.results=before;return;}
   if(!asStop) this.showPill(fr?'Itin\u00e9raire':'Route to',best.name+(best.sub?' \u00b7 '+best.sub:''),false,true);
-  await N.pick(best);if(asStop&&N.spokenStop){N.spokenStop=null;N.cancelAddStop();this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+q,false,true);this.say('Sorry, I couldn\u2019t find '+q+'.','D\u00e9sol\u00e9, je ne trouve pas '+q+'.',true);return;}if(!asStop) TN.Copilot.setPending(best,false);
+  await N.pick(best);if(asStop&&N.spokenStop){N.spokenStop=null;N.cancelAddStop();this.showPill('Rocco',(fr?'Introuvable : ':'Couldn\u2019t find ')+q,false,true);this.say('Sorry, I couldn\u2019t find '+q+'.','D\u00e9sol\u00e9, je ne trouve pas '+q+'.',true);return;}
+  if(!asStop&&best.nx){this.say('I couldn\u2019t confirm the exact spot for '+best.name+'. Have a look at the screen.','Je ne peux pas confirmer l\u2019endroit exact de '+best.name+'. Regardez l\u2019\u00e9cran.',true);return;}   /* (nav.js: an address nobody could place exactly; he asks) */
+  if(!asStop) TN.Copilot.setPending(best,false);
   if(!asStop&&this.voiceGo){this.autoGo(best,this.voiceGo);return;}
   this.say(asStop?'Added stop: '+best.name+'.':'Here\u2019s the route to '+best.name+'.',asStop?'Arr\u00eat ajout\u00e9 : '+best.name+'.':'Voici l\u2019itin\u00e9raire vers '+best.name+'.',true);
 };

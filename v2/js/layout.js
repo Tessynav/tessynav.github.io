@@ -707,7 +707,7 @@ TN.DropPin.prototype.hideUnder=function(){
 TN.DropPin.prototype.unhide=function(){if(this.hid) for(const [e,v] of this.hid) e.style.visibility=v;this.hid=[];};
 TN.DropPin.prototype.item=function(){const a=this.at;if(!a) return null;
   const name=a.name||a.street||'Dropped pin',sub=[a.name?a.street:'',a.city].filter(Boolean).join(' \u00b7 ')||(a.lat.toFixed(5)+', '+a.lng.toFixed(5));
-  return {name:name,sub:sub,lng:a.lng,lat:a.lat};};
+  return {name:name,sub:sub,lng:a.lng,lat:a.lat,pin:true};};   /* (pin: exactly where you dropped it, never looked up by its address) */
 TN.DropPin.prototype.syncSave=function(){const N=TN.nav,b=this.card.querySelector('.sv'),f=!!(N&&this.at&&N.isFav&&N.isFav(this.at));
   b.classList.toggle('ok',f);b.querySelector('span').textContent=f?'Saved':'Save';};
 TN.DropPin.prototype.clear=function(){
