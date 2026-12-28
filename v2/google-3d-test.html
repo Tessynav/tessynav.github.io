@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="robots" content="noindex">
+<title>MapKoon: Google 3D test</title>
+<style>
+html,body{margin:0;height:100%;background:#0b0d10;color:#e8eaed;font:14px/1.3 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+gmp-map-3d{position:fixed;inset:0;width:100%;height:100%}
+.pill{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);display:flex;gap:6px;padding:6px;border-radius:999px;
+  background:rgba(18,20,24,.82);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 8px 30px rgba(0,0,0,.45);
+  border:1px solid rgba(255,255,255,.08);z-index:10;max-width:calc(100vw - 24px);overflow-x:auto;scrollbar-width:none}
+.pill::-webkit-scrollbar{display:none}
+.pill button{flex:0 0 auto;border:0;border-radius:999px;padding:0 18px;min-height:44px;background:transparent;color:#cfd3d8;
+  font:600 14px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;cursor:pointer;white-space:nowrap}
+.pill button:hover{background:rgba(255,255,255,.08);color:#fff}
+.pill button.on{background:#2f6fed;color:#fff}
+.hud{position:fixed;top:66px;left:14px;z-index:10;display:flex;gap:8px;align-items:center}
+.chip{padding:8px 12px;border-radius:12px;background:rgba(18,20,24,.82);border:1px solid rgba(255,255,255,.08);
+  backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);font:600 13px ui-monospace,Consolas,monospace}
+#fps b{font-size:18px}
+#fps.good b{color:#4cd07d}#fps.ok b{color:#f2c94c}#fps.bad b{color:#ff5c5c}
+#mode{cursor:pointer;border:1px solid rgba(255,255,255,.08);color:#cfd3d8;min-height:36px}
+#msg{position:fixed;inset:0;display:none;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:20;background:#0b0d10}
+#msg div{max-width:520px}
+</style>
+</head>
+<body>
+<div class="hud">
+  <div id="fps" class="chip"><b>--</b> fps <span id="low"></span></div>
+  <button id="mode" class="chip" type="button">Hybrid</button>
+</div>
+<nav class="pill" id="pill" aria-label="Camera presets"></nav>
+<div id="msg"><div id="msgText"></div></div>
+
+<script>
+// Standalone preview of Google's Photorealistic 3D Maps. Not linked from the app and loads nothing from it.
+// The key is a browser key restricted by HTTP referrer in Google Cloud, which is how Maps JS keys are meant to be used.
+(g=>{var h,a,k,p="The Google Maps JavaScript API",c="google",l="importLibrary",q="__ib__",m=document,b=window;b=b[c]||(b[c]={});var d=b.maps||(b.maps={}),r=new Set,e=new URLSearchParams,u=()=>h||(h=new Promise(async(f,n)=>{await (a=m.createElement("script"));e.set("libraries",[...r]+"");for(k in g)e.set(k.replace(/[A-Z]/g,t=>"_"+t[0].toLowerCase()),g[k]);e.set("callback",c+".maps."+q);a.src=`https://maps.${c}apis.com/maps/api/js?`+e;d[q]=f;a.onerror=()=>h=n(Error(p+" could not load."));a.nonce=m.querySelector("script[nonce]")?.nonce||"";m.head.append(a)}));d[l]?console.warn(p+" only loads once. Ignoring:",g):d[l]=(f,...n)=>r.add(f)&&u().then(()=>d[l](f,...n))})({
+  key:"AIzaSyD2Pyv0quuC_POkSXAdhY1JxqiKKRoNsy0", v:"alpha"
+});
+
+const PRESETS=[
+  {name:"Turcot",            lat:45.4695, lng:-73.6008, range:1400, tilt:62, heading:35},
+  {name:"Décarie",           lat:45.4785, lng:-73.6165, range:1100, tilt:65, heading:340},
+  {name:"Downtown",          lat:45.5017, lng:-73.5673, range:1600, tilt:60, heading:300},
+  {name:"Île-des-Sœurs",     lat:45.4698, lng:-73.5376, range:1500, tilt:58, heading:20}
+];
+const cam=p=>({center:{lat:p.lat,lng:p.lng,altitude:0},range:p.range,tilt:p.tilt,heading:p.heading});
+
+function fail(text){const m=document.getElementById('msg');document.getElementById('msgText').textContent=text;m.style.display='flex';}
+const keyMsg=()=>fail('Google refused the API key on '+location.host+'. Add this site to the key\'s allowed referrers and enable "Map Tiles API" and "Maps JavaScript API".');
+window.gm_authFailure=keyMsg;
+const _err=console.error.bind(console);console.error=(...a)=>{if(/RefererNotAllowed|ApiNotActivated|InvalidKey/.test(a.join(' '))) keyMsg();_err(...a);};
+
+(async()=>{
+  let lib;
+  try{lib=await google.maps.importLibrary("maps3d");}
+  catch(e){fail('The Google Maps 3D library could not load: '+(e&&e.message||e));return;}
+  const {Map3DElement}=lib;
+  const map=new Map3DElement({...cam(PRESETS[0]),mode:"HYBRID",defaultUIHidden:true});
+  document.body.prepend(map);
+
+  const pill=document.getElementById('pill');
+  PRESETS.forEach((p,i)=>{
+    const b=document.createElement('button');b.type='button';b.textContent=p.name;if(!i) b.classList.add('on');
+    b.onclick=()=>{
+      pill.querySelectorAll('button').forEach(x=>x.classList.toggle('on',x===b));
+      if(map.flyCameraTo) map.flyCameraTo({endCamera:cam(p),durationMillis:2500});
+      else Object.assign(map,cam(p));
+    };
+    pill.appendChild(b);
+  });
+
+  const modeBtn=document.getElementById('mode');
+  modeBtn.onclick=()=>{const sat=map.mode==="HYBRID";map.mode=sat?"SATELLITE":"HYBRID";modeBtn.textContent=sat?"Satellite":"Hybrid";};
+})();
+
+// FPS: frames the browser actually painted each second, plus the worst second in the last 10.
+(()=>{
+  const el=document.getElementById('fps'),num=el.querySelector('b'),low=document.getElementById('low');
+  let n=0,t0=performance.now();const hist=[];
+  function tick(t){
+    n++;
+    if(t-t0>=1000){
+      const f=Math.round(n*1000/(t-t0));n=0;t0=t;
+      hist.push(f);if(hist.length>10) hist.shift();
+      num.textContent=f;low.textContent='· low '+Math.min(...hist);
+      el.className='chip '+(f>=50?'good':f>=30?'ok':'bad');
+    }
+    requestAnimationFrame(tick);
+  }
+  requestAnimationFrame(tick);
+})();
+</script>
+</body>
+</html>
