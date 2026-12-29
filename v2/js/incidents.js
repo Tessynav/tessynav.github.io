@@ -1,4 +1,4 @@
-/* TessyNav v2 — incidents.js (v48 Dec 28: speed cameras and plate readers from data/quebec-cameras.json, no Overpass; v47 Dec 28: map pins only along the route (80 m, next 2.5 km) or, with no route, police / cameras / accidents / closures within 1.5 km; same-kind pins within 150 m merged; v45 Dec 26: an alert said out loud drops its pin at once, shared 5 s later unless undone; v43 Dec 26: no Planif-Neige curb (real or simulated) on a highway, bridge, raised or sunken road; v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
+/* TessyNav v2 — incidents.js (v49 Dec 29: a plate reader's pole never stands on asphalt or in a building: a mapped spot within 1.8 m of the drawn road or 1 m of a 3D building moves to the sidewalk beside the road it watches, 1.5 m further out at a time up to 14 m, and with no clear spot only its beam is drawn; v48 Dec 28: speed cameras and plate readers from data/quebec-cameras.json, no Overpass; v47 Dec 28: map pins only along the route (80 m, next 2.5 km) or, with no route, police / cameras / accidents / closures within 1.5 km; same-kind pins within 150 m merged; v45 Dec 26: an alert said out loud drops its pin at once, shared 5 s later unless undone; v43 Dec 26: no Planif-Neige curb (real or simulated) on a highway, bridge, raised or sunken road; v40 Dec 25: the 3D snow-removal curb band is a thin 0.45 m strip on the curb (halo 0.7 m) instead of up to 4 m wide with a 9.6 m halo; v39 Dec 24: the white-background cut (TN.roccoKey) is shared with Rocco's six moods in copilot.js; v38 Dec 23: the snow-removal notice also opens with nothing in progress (pin, curb, address), and simulated curbs for testing (?snowsim=1); v37 Dec 23: sendReport, one report with its 5 s to undo, shared by the Alert grid and the "Hey Rocco" voice commands; v36 Dec 23: snow-removal curbs by status (red scheduled or under way, amber being rescheduled, slate nothing planned), any curb tappable, the notice under the route card; v33 Dec 23: Montreal snow loading (Planif-Neige) on the curbs and Rocco’s snow-removal notice card; v32 Dec 23: licence plate reader cameras (ALPR) from OpenStreetMap / DeFlock in 3D, tap for their card; v31: report pictures via TN.reportPic, no longer overwriting rocco.js's TN.roccoPic; v30: the 3D Rocco report pictures; the approach banner with "Still there?" Yes / No for drivers' reports)
    Road incidents with Rocco, TessyNav's raccoon mascot.
    - source: TomTom Traffic Incidents (all roads, city streets included): accidents, closures, road works, lane
      closures, broken-down vehicles, ice, fog, flooding... refreshed every 2 minutes around the car
@@ -725,7 +725,7 @@ TN.Alpr.prototype.cam=function(e,p){
   const net=this.api.net,nv=net?(net.ver||0)+':'+(net.hVer||0):'';
   const old=this.list.find(o=>o.id===e[0]);if(old&&old.nv===nv) return old;
   let best=null;
-  if(net&&net.near) net.near(p[0],p[1],30,(w,k)=>{if(w.tun) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d<30&&(!best||r.d<best.r.d)) best={r:r,w:w};});
+  if(net&&net.near) net.near(p[0],p[1],30,(w,k)=>{if(w.tun||w.pa||w.dw) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d<30&&(!best||r.d<best.r.d)) best={r:r,w:w};});
   let h=0,dirs=e[3].slice(),along=false;
   if(best){try{h=TN.heightAt?TN.heightAt(best.w,best.r.s)||0:0;}catch(err){}
     if(!dirs.length){dirs=[((Math.atan2(best.r.tx,-best.r.tz)*180/Math.PI)+360)%360];along=true;}
@@ -733,7 +733,17 @@ TN.Alpr.prototype.cam=function(e,p){
     else{const rb=((Math.atan2(best.r.tx,-best.r.tz)*180/Math.PI)+360)%360;
       dirs=dirs.map(d=>{for(const b of [rb,(rb+180)%360]){const o=Math.abs((((d-b)%360)+540)%360-180);if(o<40) return b;}return d;});}}
   if(!dirs.length) dirs=[0],along=true;
-  const c={id:e[0],nv:nv,ll:[e[2],e[1]],x:p[0],z:p[1],h:h,dirs:dirs,along:along,op:e[4],name:e[5],zone:e[6],mount:e[7]};
+  /* (v49) where the pole stands: the mapped spot if it is clear (1.8 m from all drawn asphalt, 1 m from any 3D building), otherwise the
+     sidewalk on that side of the road it watches, 1.5 m further out at a time up to 14 m; none clear: no pole (the beam stays) */
+  let px=p[0],pz=p[1],noPole=false;
+  const bad=(x,z)=>(net&&net.isPointOnRoad&&net.isPointOnRoad(x,z,1.5))||(TN.nearBuilding&&TN.nearBuilding(x,z,1.0));
+  if(best&&bad(px,pz)){const r=best.r,s0=r.lat>=0?1:-1,hw=TN.width(best.w)/2;let ok=false;
+    for(let ds=0;ds<=14&&!ok;ds+=1.5) for(const sg of [s0,-s0]){if(ok) break;const nx=-r.tz*sg,nz=r.tx*sg;   /* (its own side first, then across) */
+      for(const da of [0,1.5,-1.5,3,-3]){const o=hw+2.0+ds,x=r.qx+nx*o+r.tx*da,z=r.qz+nz*o+r.tz*da;
+        if(!bad(x,z)){px=x;pz=z;ok=true;break;}}}
+    if(!ok) noPole=true;}
+  else if(!best&&bad(px,pz)) noPole=true;
+  const c={id:e[0],nv:nv,ll:[e[2],e[1]],x:px,z:pz,noPole:noPole,h:h,dirs:dirs,along:along,op:e[4],name:e[5],zone:e[6],mount:e[7]};
   if(old){Object.assign(old,c);return old;}   /* (the same object: an open card stays open) */
   return c;
 };
@@ -756,7 +766,7 @@ TN.Alpr.prototype.show=function(v){for(const o of [this.mesh,this.badge,this.con
 TN.Alpr.prototype.place=function(sc){
   if(Math.abs(sc-this.sc)<0.01) return;this.sc=sc;
   const M=this.mat||(this.mat=new THREE.Matrix4()),Q=this.qt||(this.qt=new THREE.Quaternion()),V=this.vs||(this.vs=new THREE.Vector3()),Pp=this.vp||(this.vp=new THREE.Vector3()),Y=new THREE.Vector3(0,1,0);
-  this.list.forEach((c,i)=>{Q.setFromAxisAngle(Y,-c.dirs[0]*Math.PI/180);V.set(sc,sc,sc);Pp.set(c.x,c.h,c.z);M.compose(Pp,Q,V);
+  this.list.forEach((c,i)=>{Q.setFromAxisAngle(Y,-c.dirs[0]*Math.PI/180);const k=c.noPole?1e-4:sc;V.set(k,k,k);Pp.set(c.x,c.h,c.z);M.compose(Pp,Q,V);
     this.mesh.setMatrixAt(i,M);this.badge.setMatrixAt(i,M);});
   this.mesh.instanceMatrix.needsUpdate=true;this.badge.instanceMatrix.needsUpdate=true;
 };
@@ -767,7 +777,7 @@ TN.Alpr.prototype.tap=function(px,py){
   const cv=this.api.map.getCanvas(),W=cv.clientWidth,H=cv.clientHeight,sc=this.sc>0?this.sc:1,v=new THREE.Vector4();
   const scr=(x,y,z)=>{v.set(x,y,z,1).applyMatrix4(T.camera.projectionMatrix);return v.w>0?[(v.x/v.w+1)/2*W,(1-v.y/v.w)/2*H]:null;};
   let best=null;
-  for(const c of this.list){const a=scr(c.x,c.h,c.z),b=scr(c.x,c.h+7.05*sc,c.z);if(!a||!b) continue;
+  for(const c of this.list){if(c.noPole) continue;const a=scr(c.x,c.h,c.z),b=scr(c.x,c.h+6.8*sc,c.z);if(!a||!b) continue;
     const ex=b[0]-a[0],ey=b[1]-a[1],l2=ex*ex+ey*ey||1,f=Math.max(0,Math.min(1,((px-a[0])*ex+(py-a[1])*ey)/l2));
     const d=Math.min(Math.hypot(px-a[0]-ex*f,py-a[1]-ey*f)*(28/20),Math.hypot(px-b[0],py-b[1]));
     if(d<28&&(!best||d<best.d)) best={c:c,d:d};}

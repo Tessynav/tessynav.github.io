@@ -1,4 +1,4 @@
-/* TessyNav v2 — scene.js (v131 Dec 28: the rear lights, one rig for every car; v126 Dec 26: haze in more, softer rings that also reaches low houses at driving height, plain charcoal roads carry on past the detailed areas, warmer sunset; v125 Dec 26: railway tracks, distance haze, clear blue shadows of a natural length on snow, woods under snow; v121 Dec 24: every car file turned nose first (TN.carYaw); v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
+/* TessyNav v2 — scene.js (v133 Dec 29: the plate readers' yellow camera badge is 0.65 of its size (1.24 m, was 1.9 m), sitting on the pole's top; v131 Dec 28: the rear lights, one rig for every car; v126 Dec 26: haze in more, softer rings that also reaches low houses at driving height, plain charcoal roads carry on past the detailed areas, warmer sunset; v125 Dec 26: railway tracks, distance haze, clear blue shadows of a natural length on snow, woods under snow; v121 Dec 24: every car file turned nose first (TN.carYaw); v120 Dec 24: sunlit walls a touch warm by day; v72 Nov 25: back to the v70 ground (grass), the grey ground hid the roads at night; v70 Nov 25: parked or slow, a wider see-through cone so a building next to the car never fills the screen)
    The map (OpenFreeMap) for ground, water, parks and buildings; our own 3D layer for roads, bridges and the car.
    Road areas are built once and kept (one area at a time so nothing freezes); areas far behind are deleted.
    Roads have no lighting to compute: their colors are baked in, with a gentle darkening at night. */
@@ -2094,7 +2094,7 @@ TN.alprParts=function(){
   x.beginPath();x.moveTo(80,56);x.lineTo(106,42);x.lineTo(106,86);x.lineTo(80,72);x.closePath();x.fill();
   x.fillStyle='#facc15';x.beginPath();x.arc(51,64,11,0,7);x.fill();x.fillStyle='#111827';x.beginPath();x.arc(51,64,6,0,7);x.fill();
   const tex=new THREE.CanvasTexture(cv);tex.anisotropy=4;if(THREE.SRGBColorSpace) tex.colorSpace=THREE.SRGBColorSpace;   /* (as drawn: not brightened as if linear) */
-  const badge=new THREE.BoxGeometry(1.9,1.9,1.9);badge.translate(0,7.05,0);
+  const badge=new THREE.BoxGeometry(1.235,1.235,1.235);badge.translate(0,6.8,0);   /* (v133: 0.65 of the old 1.9 m block, its foot just over the pole's top) */
   /* the beam: bright near the camera, fading out at its reach, with a brighter rim */
   const gc=document.createElement('canvas');gc.width=gc.height=128;const y=gc.getContext('2d'),gr=y.createRadialGradient(64,64,0,64,64,64);
   gr.addColorStop(0,'rgba(255,110,0,0.7)');gr.addColorStop(0.65,'rgba(255,115,0,0.34)');gr.addColorStop(0.9,'rgba(255,120,0,0.28)');gr.addColorStop(0.96,'rgba(255,150,20,0.7)');gr.addColorStop(1,'rgba(255,140,20,0)');
