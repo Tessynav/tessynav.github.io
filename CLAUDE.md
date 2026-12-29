@@ -4,7 +4,7 @@
 
 ### Always test locally
 1. Serve the repo root on port 8080 (e.g. `npx --yes http-server . -p 8080 -c-1 -s` from the repo root, run in the background; `python` is not installed on this machine) and open **http://localhost:8080/v2/** — the app lives in `v2/`; `http://localhost:8080` is the repo root.
-2. Open it in Playwright (or the browser tools) with a **1280x720** viewport.
+2. Open it in Playwright (or the browser tools) with a **1280x800** viewport (Tesla touchscreen).
    **Always headed:** every Playwright run (tests, visual checks, screenshots) launches Chromium with `headless: false`, so the window shows live on screen. Never run headless.
    - Node scripts: use `tools/pw.js` (`const {launch}=require('C:/Users/mwattar/tessynav.github.io/tools/pw.js'); const {browser,context,page}=await launch({viewport:{width:1280,height:800}})`). It forces `headless:false` on Chrome. If a script calls `chromium.launch` / `launchPersistentContext` directly, pass `headless:false`.
    - Playwright MCP (`mcp__playwright__*`): it is configured as `npx -y @playwright/mcp@latest` with no `--headless` flag, so it is headed. Don't add `--headless`.
@@ -22,3 +22,24 @@
 ### Pushing
 - Push to `main` once the screenshots look right.
 - Commit messages follow the existing style: `module vN: what changed` (e.g. `buildings v56, names v39: ...`).
+
+## Mandatory "Think-Ahead & Visual Self-Audit" Protocol
+Follow this on every coding task, before committing and before saying it is done.
+
+### 1. Anticipate real-world edge cases before coding
+When changing 3D placement, roads, signs, cars or UI cards, never assume a simple 2-lane street. Check each of these explicitly:
+- Multi-lane divided boulevards: Boul. Robert-Bourassa at Notre-Dame (45.4988, -73.5595), two carriageways about 60 m apart.
+- Elevated and sunken highway splits: Turcot Interchange (around 45.4740, -73.5850).
+- Acute curves and sharp forks.
+- Night Mode (e.g. `?sunTime=22:00`).
+- Winter Snow Mode (`?snowsim=1&weather=heavy_snow&ground=snow&sunTime=13:00`).
+- The 1280×800 Tesla touchscreen layout: cards, buttons and labels must fit without clipping or overlap.
+
+### 2. Mandatory visual screenshot inspection (`headless: false`)
+- After every visual or 3D change, take headed Playwright screenshots at 1280×800, saved under `.playwright-mcp/`.
+- Open each screenshot image and look at it yourself. Check for overlapping geometry, objects floating or misplaced on roads or roofs, clipped text, and sideways cars.
+- Fix any defect you find, and screenshot again, before reporting completion.
+
+### 3. Zero-error and cache-bust gate (every push to `main`)
+- Zero `console.error` messages and zero `404` responses. An outside service failing (e.g. an Overpass 504) is not our error, but say so in the report.
+- The `?v=` query in `v2/index.html` is bumped for every `.js` file the push changes, and only for those.
