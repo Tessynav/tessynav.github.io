@@ -119,6 +119,11 @@ TN.Track.prototype.trueHeading=function(t,x,z,speed,heading,acc){
       if(this.badHd===2){this.okHd=false;if(slow){this.hd=this.mvHd;this.fwd=null;this.rev=false;}}}   /* (what it said so far is forgotten) */
     else{this.badHd=0;if(da<35) this.okHd=true;}}
   if(this.badHd>=2) return null;
+  /* (v63 Dec 28) not even for the first two readings: a direction that points across the way the GPS moves, and has never agreed with it, or that jumped faster
+     than a car can turn, is left out at once; so is the very first one while driving, until the movement can be compared */
+  {const q=this.hdRaw;this.hdRaw=[t,heading];
+   if(!slow&&!this.okHd&&(this.mvHd==null||this.badHd)) return null;
+   if(this.badHd&&q&&TN.angDiff(q[1],heading)>10+55*Math.max(0.2,(t-q[0])/1000)) return null;}
   if(slow&&!this.okHd){const r=this.restHd(x,z);if(r!=null&&!this.rest.svc&&Math.min(TN.angDiff(r,heading),TN.angDiff(r+180,heading))>50) return null;}
   return heading;
 };
@@ -766,7 +771,14 @@ TN.Track.prototype.frame=function(now,dt){
 };
 TN.angDiff2=(a,b)=>((a-b+540)%360)-180;
 
-/* (v60 Dec 27) where the nose of the car on screen points: the direction the car really drives, from the GPS, carried on through a corner between two readings.
+/* (v63 Dec 28) THE direction of a car driving along a line, live on a route (nav.js) and in 3D Replay (trip3d.js) alike: from 1.4 m behind it to 2.4 m ahead of it
+   along the line, so always nose first. at(s): the line's point [x, .., z] or [x, z] s metres along; L: its length */
+TN.lineHeading=function(at,s,L){const a=at(Math.max(0,Math.min(L-0.5,s)-1.4)),b=at(Math.min(L,Math.max(0.5,s)+2.4)),k=a.length-1>1?2:1;
+  return (Math.atan2(b[0]-a[0],-(b[k]-a[k]))*180/Math.PI+360)%360;};
+/* the car on screen turns to that direction, eased by real time */
+TN.turnTo=function(cur,want,dt){if(cur==null) return want;const d=TN.angDiff2(want,cur),m=220*dt;return (cur+Math.max(-m,Math.min(m,d*TN.ease(TN.TURN_CAR,dt)))+360)%360;};
+
+/* (v60 Dec 27) off the route: where the nose of the car on screen points: the direction the car really drives, from the GPS, carried on through a corner between two readings.
    The road's or the route's own direction only takes over where it says nearly the same (steadier on a straight street, on the line in a curve): a street
    crossing yours, or the place being corrected, can't turn the car. Standing still: it stays as it is. cur: the direction now (null: take it at once) */
 TN.noseHd=function(cur,car,T,now,dt){
@@ -775,22 +787,11 @@ TN.noseHd=function(cur,car,T,now,dt){
   if(L&&L.t!==N.t){const s=(L.t-N.t)/1000;N.r=N.h!=null&&g!=null&&v>1&&s>0.2&&s<2.5?Math.max(-50,Math.min(50,TN.angDiff2(g,N.h)/s)):0;N.t=L.t;N.h=g;}
   if(g!=null&&v>1&&N.r) g=(g+N.r*Math.max(0,Math.min(1,(now-L.t)/1000))*0.7+360)%360;
   let want=car.hd;
-  if(g!=null){const line=(car.ak||0)>0.5,a=TN.angDiff(car.hd,g),lo=line?45:25,hi=line?75:45,k=a<=lo?1:a>=hi?0:(hi-a)/(hi-lo);want=(g+TN.angDiff2(car.hd,g)*k+360)%360;}
+  if(g!=null){const a=TN.angDiff(car.hd,g),k=a<=25?1:a>=45?0:(45-a)/20;want=(g+TN.angDiff2(car.hd,g)*k+360)%360;}
   if(cur==null||want==null) return want==null?cur||0:want;
-  /* (v61 Dec 27) on the route: 70% the line's direction just ahead (nav.lookHd), 30% the real driving direction, so the car leads into corners and roundabouts.
-     Less and less when you drive 45 to 75 degrees away from the line (a missed turn): then only the real direction counts */
-  {const NV=TN.nav,t=NV&&NV.active&&v>0.4&&!(L&&L.rev)&&NV.lookHd?NV.lookHd(now,v):null;
-   if(t){const r0=L&&L.hd!=null&&v>0.7?L.hd:g,h=r0!=null?TN.angDiff2(t.ahead,r0):0,x=r0!=null?TN.angDiff2(g,r0):0,   /* (the reading, carried on in time but never past the line's direction ahead) */
-       gr=r0!=null?r0+(x*h>0?Math.sign(x)*Math.min(Math.abs(x),Math.abs(h)):0):null,e=gr!=null?TN.angDiff2(gr,car.hd):0,live=(car.hd+Math.sign(e)*Math.max(0,Math.abs(e)-4)+360)%360,   /* (GPS wobble under 4 degrees doesn't shake the nose) */
-       a=TN.angDiff(t.at,g!=null?g:car.hd),k=(a<=45?1:a>=75?0:(75-a)/30)*Math.max(0,Math.min(1,(v-0.5)/2)),   /* (v62: fades out below 9 km/h, so the nose doesn't drift toward the corner while you stand at the line) */
-       most=6*TN.LOOK_AHEAD/(2*Math.max(9,v*v))*180/Math.PI,   /* (no further ahead than a car can turn at this speed, 6 m/s2 to the side: at 40 km/h you are going straight on) */
-       lead=Math.max(-most,Math.min(most,TN.angDiff2(t.ahead,live)));
-     if(k>0) want=(want+TN.angDiff2((live+lead*0.7+360)%360,want)*k+360)%360;}}
   const d=TN.angDiff2(want,cur);
-  /* (v62) standing on the route: toward the last direction really driven, not the line's, which looks ahead into the next corner */
-  if(v<=0.4&&g!=null&&(car.ak||0)>0.01){const q=TN.angDiff2(g,cur);return Math.abs(q)>50?cur:(cur+q*Math.min(1,dt*1.5)+360)%360;}
   if(v<=0.4) return Math.abs(d)>50?(g==null?want:cur):(cur+d*Math.min(1,dt*1.5)+360)%360;
-  const m=220*dt;return (cur+Math.max(-m,Math.min(m,d*TN.ease(TN.TURN_CAR,dt)))+360)%360;
+  return TN.turnTo(cur,want,dt);
 };
 /* (v61 Dec 27) turning is eased by real time, not per picture: the same at 20, 30 or 60 pictures a second. The car first (9), the map just behind it (5.2) */
 TN.TURN_CAR=9.0;TN.TURN_CAM=5.2;

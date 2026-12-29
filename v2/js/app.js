@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=174;
+TN.APPBUILD=175;
 TN.stageUpdate=async function(running){
   /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
      the new version and swaps it for the old one in one go. 
@@ -1180,23 +1180,15 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     if(signs&&!(car&&car.x!=null)) try{signs.updateBus(Date.now());}catch(e){}
     if(TN.tunnel&&TN.tunnel.portalsTick) TN.tunnel.portalsTick();   /* (Dec 26: tunnel portals and the lid over tunnels, tunnel.js v5) */
     if(car&&car.x!=null){
-      /* navigating: the car is drawn on the route path (smooth turns like Google Maps / Waze) */
-      /* navigating: the car keeps its normal tracking (the same as without a route); gluing it onto the route line
-         is optional (Settings), it made the car and the line shift sideways */
-      /* navigating: on straight roads the car keeps its normal tracking (steady); in turns it follows the route's curve,
-         blended in and out gradually (Settings: glue Off / In turns / Always) */
-      const glueAll=TN.glueAll(),glueTurns=!(TN.settings&&TN.settings.glueTurns===false);
-      if(!track.engine&&nav&&nav.active&&(glueAll||glueTurns)){try{const pc=nav.place(car,track.last,Date.now(),dt);
-          /* (Nov 22, trip 16:00: in the tunnel the car's own position estimate drifted up to 9 m sideways and the car
-             swung across the lanes: in a tunnel, on a route, the car stays on the route's line, moving at its speed) */
-          if(glueAll||(pc&&track.last&&track.last.dr)){if(pc) car=pc;frameBody.gw=0;if(pc) car.ak=1;}
-          else{const w=pc?nav.turnWeight():0;frameBody.gw=(frameBody.gw||0)+(w-(frameBody.gw||0))*Math.min(1,dt*2.5);const k=frameBody.gw;
-            if(pc&&k>0.01){const dh=((pc.hd-car.hd+540)%360)-180;
-              car=Object.assign({},car,{x:car.x+(pc.x-car.x)*k,z:car.z+(pc.z-car.z)*k,y:(car.y||0)+((pc.y||0)-(car.y||0))*k,hd:(car.hd+dh*k+360)%360,ax:pc.ax,az:pc.az,ak:k});}}}catch(e){}}
-      else if(nav&&nav.ps!=null){nav.ps=null;nav.latS=null;nav.laneI=null;frameBody.gw=0;}
+      /* (v257 Dec 28) on a route the car is locked onto the blue line, place and direction (nav.place, nav.js); away from it (over 35 m, or driving another way) it
+         follows the GPS as without a route */
+      let lock=null;
+      if(!track.engine&&nav&&nav.active&&!TN.inGarage){try{lock=nav.place(car,track.last,Date.now(),dt);}catch(e){if(loopErr++<5) console.warn('lock',e);}if(lock) car=lock;}
+      else if(nav&&nav.ps!=null) nav.ps=null;
       /* (v245) the car on screen points where the car really drives (TN.noseHd, track.js), as in 3D Replay, and its place is corrected without turning it. Until
          now it was steered toward where it should be: catching up on its place turned the nose away, up to 95 degrees across the street in parking lots and after corners */
       if(track.isHybrid&&car.engine){dX=car.x;dZ=car.z;dH=car.hd;dispHd=car.hd;TN.drawnCar={x:dX,z:dZ};}
+      else if(lock){dX=car.x;dZ=car.z;dV=track.last.v;dH=dispHd=TN.turnTo(car.fresh?null:dH,car.hd,dt);if(nav) nav.relAt=0;TN.drawnCar={x:dX,z:dZ};car.hd=dH;}
       else {const vT=track.last?track.last.v:0;
        /* (just released from the route after leaving it: placed straight at the real position if it's more than
           8 m away, rather than driving across a median to get there) */

@@ -1643,7 +1643,7 @@ TN.Nav.prototype.draw=function(from){
   const mk=(P,extra)=>{const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.BufferAttribute(P,3));if(extra) extra(gg);gg.setIndex(idx);gg.boundingSphere=sph;return gg;};
   const g=mk(shrink(CEN?0.72:1),gg=>{gg.setAttribute('color',new THREE.Float32BufferAttribute(col,3));gg.setAttribute('rd',new THREE.Float32BufferAttribute(rd,1));});
   this.ribbonDrawOffsets=offsets?{route:R,start:a0,offsets}:null;
-  this.CL=CL;   /* (kept for the recording: the line's height near the car, see 'line height') */
+  this.CL=CL;this.CLa=a0;this.CLr=R;   /* (kept for the recording: the line's height near the car, see 'line height') */
   /* (Dec 24) the road pieces the route runs on: in a turn the car's road matching prefers them (track.js) */
   {const ids=new Set();if(R.fit) for(const f of R.fit) if(f&&!f.miss&&f.w!=null) ids.add(f.w);this.wayIds=ids;}
   this.mesh=new THREE.Mesh(g,TN.settings&&TN.settings.rainbow?this.rainbowMat():this.mat);this.mesh.frustumCulled=false;this.mesh.renderOrder=35;
@@ -2600,11 +2600,10 @@ TN.Nav.prototype.noteRoute=function(rt){
   try{const d=this.dest;if(d) this.note('route to',{name:d.name,place:[+d.lng.toFixed(5),+d.lat.toFixed(5)],km:+(rt.distance/1000).toFixed(2),reroute:false,mid:true});}catch(e){}
 };
 TN.Nav.prototype.place=function(base,L,now,dt){
-  this.tz=false;
+  this.tz=false;if(this.ps==null) this.lkP=null;
   /* (Nov 20, trip 22:08: in the last metres, turning into the driveway, the car was let go, caught again, let go again:
-     a wobble just before arriving. In the last 25 m of the route the car is let go once, for good, and follows you) */
+     a wobble just before arriving. In the last 25 m of the route the car is let go once, for good, as soon as you really leave the line: 12 m from it, or driving another way) */
   if(this.noGlue) return null;
-  if(this.route&&this.ps!=null&&this.route.L-this.ps<25){this.noGlue=true;this.note('released',{why:'arriving',left:Math.round(this.route.L-this.ps)});this.relAt=Date.now();this.ps=null;this.latD=null;return null;}
   const R=this.route;if(!R||!this.active||!L||!base||base.x==null) return null;
   /* where the GPS is along the route (searching around the last place) */
   let bi=this.pi||this.idx||0,bd=1e18;
@@ -2643,11 +2642,14 @@ TN.Nav.prototype.place=function(base,L,now,dt){
    const off=Math.abs(((hdUse-rh+540)%360)-180);
    /* (a different direction must last a moment: during a normal turn the two briefly differ) */
    const fresh=now-L.t<3000;   /* only judge from a recent GPS reading (not one frozen during a pause) */
-   if(fresh&&gd>8&&off>55&&L.v>2) this.relT=(this.relT||0)+dt;else this.relT=0;
+   if(fresh&&gd>10&&off>55&&L.v>2) this.relT=(this.relT||0)+dt;else this.relT=0;
    /* in a tunnel the GPS is only the car's own estimate, often 15-20 m off the tunnel's curves: the route keeps the
       car (not let go at 18 m, which threw it back and forth between the route and the estimate) */
    const inTun=!!(base&&base.w&&base.w.tun)&&(L.acc||0)>4.5;this.inTun=inTun;
-   if(gd>(inTun?45:18)||this.relT>0.35||this.rerouting){if(this.ps!=null){this.note('released',{gps:Math.round(gd),dir:Math.round(off)});this.relAt=Date.now();}this.ps=null;this.latD=null;return null;}}
+   /* (v208: up to 35 m to the side the car stays on the line (it was 18 m, and 11.5 m from the road it was matched to); driving clearly another way for 1.2 s, a missed
+      turn, lets it go) */
+   const end=this.ps!=null&&R.L-this.ps<25;
+   if(gd>(end?12:inTun?45:TN.LOCK_M)||this.relT>(end?0.35:1.2)){if(this.ps!=null){this.note('released',{gps:Math.round(gd),dir:Math.round(off)});this.relAt=Date.now();}if(end) this.noGlue=true;this.ps=null;this.latD=null;return null;}}
   this.pi=bi;
   /* projection on the segment for a precise distance */
   const i0=Math.max(0,Math.min(R.pts.length-2,bi-(bi>0&&bi===R.pts.length-1?1:0)));
@@ -2655,166 +2657,37 @@ TN.Nav.prototype.place=function(base,L,now,dt){
   const u=Math.max(0,Math.min(1,((L.x-A[0])*dx+(L.z-A[1])*dz)/l2));
   const age=Math.min(1,Math.max(0,(now-L.t)/1000));
   const sGps=R.cum[i0]+u*Math.sqrt(l2)+L.v*age*0.5;
-  if(this.ps==null) this.ps=sGps;
+  if(this.ps==null||Math.abs(sGps-this.ps)>60){this.ps=sGps;this.lkP=null;}
   /* glide at the current speed, and correct a part of the gap each second (never backwards when moving) */
   const v=L.v<0.5?0:L.v;
   /* (in a tunnel the estimate only nudges it: the car moves at your speed, smoothly) */
   let ns=this.ps+v*dt+(sGps-this.ps)*Math.min(1,dt*(this.inTun?0.35:1.5));
-  if(v>0.5&&ns<this.ps) ns=this.ps;
+  if((v>0.5&&ns<this.ps)||(!v&&Math.abs(sGps-this.ps)<4)) ns=this.ps;   /* (standing still: GPS wobble doesn't move it) */
   this.ps=Math.max(0,Math.min(R.L,ns));
   /* (Dec 24) the turn zone: a turn ahead within 65 m, or one passed less than 5 s ago (see turnZone) */
   this.tz=this.turnZone(now);this.tzT=now;
-  /* point and direction on the path at that distance */
-  let j=Math.max(0,Math.min(R.pts.length-2,this.pi));while(j>0&&R.cum[j]>this.ps) j--;while(j<R.pts.length-2&&R.cum[j+1]<this.ps) j++;
-  const P=R.pts[j],Q=R.pts[j+1],sg=R.cum[j+1]-R.cum[j]||1,t=(this.ps-R.cum[j])/sg;
-  const px=P[0]+(Q[0]-P[0])*t,pz=P[1]+(Q[1]-P[1])*t;
-  /* direction from a little behind to a little ahead: smooth through the curve */
-  const at=sd=>{let k=j;sd=Math.max(0,Math.min(R.L,sd));while(k>0&&R.cum[k]>sd) k--;while(k<R.pts.length-2&&R.cum[k+1]<sd) k++;
-    const a=R.pts[k],b=R.pts[k+1],g=R.cum[k+1]-R.cum[k]||1,tt=(sd-R.cum[k])/g;return [a[0]+(b[0]-a[0])*tt,a[1]+(b[1]-a[1])*tt];};
-  /* (v184 Dec 25) the direction looks 8 to 12 m ahead along the line (by speed; it was 3 m), like a driver: the car starts to turn with the curve, not after it.
-     The point to steer at is on the line too (ax, az below, used by app.js), so on tight curves and ramps the car stays on the blue line */
-  const lkA=Math.max(8,Math.min(12,v)),p1=at(this.ps-2),p2=at(this.ps+lkA),aimP=at(this.ps+Math.max(3,v*0.7)),aimT=at(this.ps+Math.max(3,v*0.7)+1);
-  const q1=at(this.ps-3),q2=at(this.ps+3),hd=(Math.atan2(q2[0]-q1[0],-(q2[1]-q1[1]))*180/Math.PI+360)%360,hdA=(Math.atan2(p2[0]-p1[0],-(p2[1]-p1[1]))*180/Math.PI+360)%360;
-  const m0=(R.sm&&R.sm[j])||[0,0,0,0],m1=(R.sm&&R.sm[j+1])||m0,mi=k=>m0[k]+(m1[k]-m0[k])*t;
-  let lo=mi(0);const ux=Math.sin(hd*Math.PI/180),uz=-Math.cos(hd*Math.PI/180);
-  /* which lane, held steady (like Google and Tesla): on regular streets the car keeps its standard lane (GPS wobble is
-     ignored); on wide one-way roads (3 lanes or more: highways, big boulevards) the app works out which lane you're
-     in, changes only once the GPS has clearly been in another lane for 1.5 s, and the car and the whole line move
-     to that lane together */
-  {const f=R.fit&&R.fit[j];
-   /* (lane picking only when the car is glued to the line everywhere: otherwise the car rides in the middle of wide
-      roads, and the line must stay in that same middle, not in a lane guessed from the GPS) */
-   const wide=!TN.centerLine()&&f&&!f.miss&&f.ow&&2*f.hw>=9.5&&TN.glueAll();
-   if(wide&&L.v>3&&now-L.t<3000){
-     const cx0=px+mi(1),cz0=pz+mi(2),latG=(L.x-cx0)*(-uz)+(L.z-cz0)*ux;
-     this.latF=this.latF==null?latG:this.latF+(latG-this.latF)*Math.min(1,dt*1.0);
-     const n=Math.max(1,Math.round(2*f.hw/3.5)),lw=2*f.hw/n,center=k=>-f.hw+lw*(k+0.5);
-     const cand=Math.max(0,Math.min(n-1,Math.round((this.latF+f.hw)/lw-0.5)));
-     if(this.laneI==null||this.laneI>=n){this.laneI=cand;this.laneT=0;}
-     else if(cand!==this.laneI&&Math.abs(this.latF-center(cand))<lw*0.3){this.laneT=(this.laneT||0)+dt;if(this.laneT>4){this.laneI=cand;this.laneT=0;}}
-     else this.laneT=0;
-     const tgt=center(this.laneI);
-     if(this.latS==null) this.latS=tgt;else{const d=tgt-this.latS,st=1.2*dt;this.latS+=Math.abs(d)<st?d:Math.sign(d)*st;}}
-   else if(!wide&&this.latS!=null){const d=lo-this.latS,st=1.2*dt;this.latS+=Math.abs(d)<st?d:Math.sign(d)*st;if(Math.abs(lo-this.latS)<0.05){this.latS=null;this.laneI=null;this.latF=null;}}
-   if(this.latS!=null) lo=this.latS;}
-  /* the blue line in your lane (not glued): near the car the line is drawn where the car is across the road, so in a
-     turn lane or the left lane of a wide street the car sits on the line instead of beside it (Rue De Montbrun, Nov 17:
-     5 m apart). The line goes back to its normal place 60-200 m ahead. */
-  if(!TN.centerLine()&&!TN.glueAll()&&this.latS==null&&base.x!=null){
-    const cx0=px+mi(1),cz0=pz+mi(2);let lc=(base.x-cx0)*(-uz)+(base.z-cz0)*ux;
-    /* (Nov 20, "on rails" in turns: through a turn the line no longer follows where the GPS puts the car across the road;
-       it eases back to its own place, and the car rides on it. Blended by how much of a turn this is) */
-    /* (only at real turns, not gentle bends of the road: in bends it pulled the car about 1 m sideways onto the route's
-       middle and back, trip 22:08 on Rue des Mésanges) */
-    let twC=0;
-    if(TN.railTurns()){const tw0=this.turnWeight(false);twC=tw0;if(tw0>0) lc=lc+(lo-lc)*tw0;}   /* (v167: also round the curves with no instruction: the line and the car stay on the route's rounded curve) */
-    /* (v3, Nov 18: v2 kept the line still while the car was within 1.3 m of it and slid it over only past that, so the
-       car looked like it was chasing the line (trip 13:46). Back to the line following the car smoothly (about 1 s), which
-       drove well in the morning (trip 08:22); kept from v2: more than 5 m off is somewhere else (a parking lot, a service
-       road: the 8 m jump at 12:34), and the line glides back onto the route instead of jumping) */
-    /* (Nov 18, trip 19:50: at the start, in a parking lot a few metres from the road, the line bent off the road to reach
-       the car. Until the car first reaches 15 km/h after a route starts, the line stays on the road, like Tesla's own
-       navigation; after that it follows the car again, also when stopped at a light in a turn lane) */
-    if(!this.latGo&&L.v>=4.2) this.latGo=true;
-    this._lc=lc-lo;const dd=lc-lo,cur=this.latD==null?lo:this.latD;let nx;
-    /* (v167) the line leaves its own place only when the car is really in another lane or a turn lane: 2.4 to 5.5 m from it, for
-       more than 1.5 s in a row. Smaller wiggles (road joins, GPS noise) leave it centred, so it never shifts left and right.
-       Mid-corner on rails the car is on the route's curve, so there is nothing to separate from. */
-    /* (v170, trip 20:44 on the Samuel-De Champlain Bridge: in the right lane of a 3+ lane carriageway the car is 6.6-10 m from the route's
-       middle, past the 5.5 m limit, so the line stayed in the middle and the car was not glued. On such a road, and on the same deck
-       (under 1.5 m up or down), the line may follow the car's lane up to 9 m.) */
-    const fW=R.fit&&R.fit[j],multi=!!(fW&&!fW.miss&&2*fW.hw>=10.4),dyS=base.y!=null?Math.abs(mi(3)-base.y):0,mxA=(multi&&dyS<1.5)?9:5.5;
-    {const ad=Math.abs(dd);if(this.latGo&&ad>=2.4&&ad<=mxA&&twC<0.5) this.latSep=(this.latSep||0)+dt;else this.latSep=0;}
-    const far=!(this.latGo&&this.latSep>1.5);
-    /* (Nov 18, trip 21:58 report: in turns the line trailed the car by about a second. Small gaps (wobble, under 0.5 m)
-       are still followed calmly in about 1 s; bigger gaps (a turn, a lane change) up to 5 times faster) */
-    if(!far){const u=Math.min(1,Math.max(0,(Math.abs(lc-cur)-0.5)/1.5));nx=cur+(lc-cur)*Math.min(1,dt*(1+4*u));}
-    else{const df=lo-cur,st=1.2*dt;nx=cur+(Math.abs(df)<st?df:Math.sign(df)*st);}
-    this.latD=(far&&Math.abs(nx-lo)<0.05)?null:nx;}
-  else this.latD=null;
-  let y=base.y!=null?base.y:mi(3);
-  {const ry=mi(3);if(ry-y>0.15&&ry-y<4) y=ry;}   /* the route's road is a little higher (a bridge deck): sit on it */
-  /* (Nov 21, trips 17:09, 19:10 and 22:38: on climbs the blue line floated 0.15-0.2 m too high over the road under the
-     car, and on descents too low, so on bridges and ramps the car looked sunk under the line. The line's heights are
-     read a couple of metres off along the slope. The whole line is now shifted up or down by exactly that difference
-     at the car (smoothly), so near the car it lies on the road the car is on) */
-  if(this.mesh){const dd=base.y!=null?base.y-mi(3):0,want=Math.abs(dd)<0.6?dd:0;
-    this.lineDy=(this.lineDy||0)+(want-(this.lineDy||0))*Math.min(1,dt*3);this.mesh.position.y=this.lineDy;}
-  /* (Nov 19, trip 15:03 at 16:33 and 17:09: in city turns the car is pulled onto this point (the turn blend), which sat
-     on the route's centre, while the blue line is drawn where the car is across the road (latD): car in one lane, line
-     in the next for 2-3 s. The point now uses the line's own place across the road, so the car is pulled onto the line) */
-  const lp=(this.latD!=null&&!TN.glueAll()&&this.latS==null)?this.latD:lo;
-  let ox=px+mi(1)-uz*lp,oz=pz+mi(2)+ux*lp,oh=hdA;
-  let ax=null,az=null;{const ex=aimT[0]-aimP[0],ez=aimT[1]-aimP[1],l=Math.hypot(ex,ez);if(l>0.01){ax=aimP[0]+mi(1)-ez/l*lp;az=aimP[1]+mi(2)+ex/l*lp;}}
-  /* (Dec 20, trip 13:46 at 14:24-14:30: the route line ran 12-14.5 m to the side of the road the car was really on, and 12 m
-     higher or lower (an upper deck or a parallel ramp), and the car was still pulled toward it. The car is never pulled toward
-     a line that is more than 6.5 m to the side of it, or more than 3.5 m above or below the road it is matched to: it stays
-     on its own road. It is glued again once the line is back within 5.5 m and 3 m.) */
-  if(base.x!=null){
-    const latG=Math.abs((base.x-ox)*(-uz)+(base.z-oz)*ux),dyG=base.y!=null?Math.abs(mi(3)-base.y):0;
-    /* (v170) the sideways limit grows with the road: at least 11.5 m, or the road's half width + 2.5 m (a wide bridge deck); the height limit stays */
-    const fG=R.fit&&R.fit[j],rhw=Math.max((fG&&!fG.miss&&fG.hw)||0,base.w?TN.width(base.w)/2:0),latLim=Math.max(this.tz?TN.TURN_ZONE_LAT:this.curveAt(this.ps)>0?15:11.5,rhw+2.5);   /* (v184: 15 m on a curve or a ramp) */   /* (Dec 24, 90-degree left turn: "glue skipped (lat 11.6)": 18 m in the turn zone) */
-    const lim=this.glueSkip?[latLim-1,3.0]:[latLim,3.5];
-    if(latG>lim[0]||dyG>lim[1]){
-      if(!this.glueSkip||now-(this.gsT||0)>3000){this.gsT=now;this.note('glue skipped',{lat:+latG.toFixed(1),dy:+dyG.toFixed(1),v:+(L.v||0).toFixed(1)});}
-      this.glueSkip=true;this.latD=null;this.turnW=0;return null;}
-    this.glueSkip=false;}
-  /* city turns: the route's corners sit in the middle of the intersection, while a driver starts turning earlier;
-     near a turn at city speed, when the real direction clearly differs from the route line's, the car follows the
-     real path (the GPS) through the turn, blended in smoothly, and goes back onto the route line after */
-  {const gh=L.hd!=null&&L.v>2?L.hd:(this.api.gpsHd?this.api.gpsHd():null);
-   let nearTurn=false;if(R.steps&&gh!=null&&L.v<14&&now-L.t<2500){const sNow=R.cum[j]||0;
-     for(const st of R.steps){const dd=st.at-sNow;if(dd>-30&&dd<35&&st.type!=='depart'&&st.type!=='arrive'&&!/straight/.test(st.mod||'')){nearTurn=true;break;}}}
-   let w=0;if(nearTurn){const dif=Math.abs(((gh-hd+540)%360)-180);w=Math.max(0,Math.min(1,(dif-8)/30));}
-   /* (Nov 20: "on rails" in turns (the default): the car follows the blue line's curve whatever path you really took,
-      tight or wide; your GPS only says how far along the turn you are. Leaving the route still releases the car) */
-   if(TN.railTurns()) w=0;
-   this.turnW=(this.turnW||0)+(w-(this.turnW||0))*Math.min(1,dt*(w>(this.turnW||0)?6:2));
-   /* (it follows the tracked car, which is kept on the road surface through turns, rather than the raw GPS point:
-      the GPS can be a few metres off, on the sidewalk, and the car went over the curb and back onto the line; and
-      never more than 4 m from the route line, within the street) */
-   if(this.turnW>0.01){const tw=this.turnW,TC=this.api.getCar&&this.api.getCar(),use=TC&&TC.x!=null&&TC.snapped!==false?TC:L;
-     let tx=ox+(use.x-ox)*tw,tz=oz+(use.z-oz)*tw;const dx=tx-ox,dz=tz-oz,dd=Math.hypot(dx,dz);if(dd>4){tx=ox+dx*4/dd;tz=oz+dz*4/dd;}
-     ox=tx;oz=tz;oh=(oh+(((gh-oh+540)%360)-180)*tw+360)%360;}}
-  /* (for the recording, once a second: where the line is across the road compared with the car (m), whether it is
-     following the car, and how much the city-turn blend moves things: to find why the car sits beside the line) */
-  this.lnT=(this.lnT||0)+dt;if(this.lnT>=1){this.lnT=0;
-    this.note('line',{car:this._lc!=null?+this._lc.toFixed(2):null,line:this.latD!=null?+(this.latD-lo).toFixed(2):null,lane:this.latS!=null?1:0,tw:+(this.turnW||0).toFixed(2),v:+(L.v||0).toFixed(1),dy:+(y-(base.y||0)).toFixed(2)});}
-  /* (Nov 20, for the recording: on bridges the car looked sunk under the blue line. Once a second, when the line at
-     the car is not the usual 0.22 m above the car, note by how much, with the heights behind it: the route's road (rt),
-     the road the car tracks on (trk), the car as shown (car, smoothed) and the highest road piece within 3 m (top)) */
-  this.lhT=(this.lhT||0)+dt;if(this.lhT>=1&&this.CL&&this.CL.length>1){this.lhT=0;
-    try{const C=this.CL;let k=0;while(k<C.length-2&&C[k+1][3]<this.ps) k++;const A=C[k],B=C[k+1],g2=B[3]-A[3]||1,tt=Math.max(0,Math.min(1,(this.ps-A[3])/g2));
-      if(this.ps>=A[3]-5&&this.ps<=B[3]+5){const ly=A[1]+(B[1]-A[1])*tt,cy=TN._ys!=null?TN._ys:y,gap=ly+(this.lineDy||0)-cy;
-        if(Math.abs(gap-0.22)>0.1){let top=-1e9,nw=0;this.api.net.near(ox,oz,3,(w,kk)=>{if(w.tun) return;const r=TN.seg(w,kk,ox,oz);if(r.d>TN.width(w)/2) return;nw++;
-            const h=w.hs?w.hs[kk]+(w.hs[kk+1]-w.hs[kk])*r.u:(w.br?w.H:0);if(h>top) top=h;});
-          const ll=TN.fromLocal(ox,oz);
-          this.note('line height',{gap:+gap.toFixed(2),line:+ly.toFixed(2),car:+cy.toFixed(2),rt:+mi(3).toFixed(2),trk:base.y!=null?+base.y.toFixed(2):null,top:top>-1e8?+top.toFixed(2):null,roads:nw,v:+(L.v||0).toFixed(1),at:[+ll[1].toFixed(5),+ll[0].toFixed(5)]});}}}catch(e){}}
-  this._lc=null;
-  /* (Nov 21, trip 19:10 at 1:35, the left turn onto the Champlain approach: through the corner the car's direction
-     came from the line's corner points, which zig-zag a little (282° → 261° → 272° → 278° within 4 s): the car
-     shook. Its direction now eases toward the line's (in about 0.4 s), so small zig-zags are smoothed out) */
-  {const d=((oh-(this.hdS==null?oh:this.hdS)+540)%360)-180;
-   const tn=Date.now(),gap=tn-(this.hdT||0);this.hdT=tn;   /* (a fresh start after the car was let go) */
-   if(this.hdS==null||gap>500||Math.abs(d)>100) this.hdS=oh;
-   else this.hdS=(this.hdS+d*Math.min(1,dt*2.5)+360)%360;
-   oh=this.hdS;}
-  return Object.assign({},base,{x:ox,z:oz,hd:oh,y:y,onRoute:true,ax:ax,az:az});
+  /* (v208 Dec 28) the car is ON the blue line: its place is the line's own middle at this distance (the very points it is drawn with), its nose the line's direction
+     there, worked out as in 3D Replay (TN.lineHeading). The GPS only says how far along you are; its sideways error and its compass can't move or turn the car.
+     Taken onto the line, or the line itself moved a little: the gap (off) closes smoothly in about half a second */
+  const p=this.lineAt(this.ps);
+  if(this.lkP){const o=this.lineAt(this.lkS),e=this.lkE;e[0]+=this.lkP[0]-o[0];e[1]+=this.lkP[2]-o[2];}
+  else{const d=TN.drawnCar;this.lkE=d&&d.x!=null?[d.x-p[0],d.z-p[2]]:[0,0];}
+  const e=this.lkE,g=Math.hypot(e[0],e[1]);this.lkNew=g>TN.LOCK_M+5;if(this.lkNew) e[0]=e[1]=0;else if(g>0){const k=Math.max(0,1-Math.min(1,dt*5)-dt/g);e[0]*=k;e[1]*=k;}
+  this.lkS=this.ps;this.lkP=p;this.latS=this.latD=null;
+  this.lineDy=(this.lineDy||0)*Math.max(0,1-dt*3);if(this.mesh) this.mesh.position.y=this.lineDy;
+  this.lnT=(this.lnT||0)+dt;if(this.lnT>=5){this.lnT=0;this.note('line',{gps:+gd.toFixed(1),car:+Math.hypot(e[0],e[1]).toFixed(2),v:+(L.v||0).toFixed(1)});}
+  return Object.assign({},base,{x:p[0]+e[0],z:p[2]+e[1],hd:TN.lineHeading(s=>this.lineAt(s),this.ps,R.L),y:p[1],onRoute:true,locked:true,ak:1,fresh:this.lkNew});
 };
-/* (v192 Dec 27) the route's direction for the car's nose (TN.noseHd, track.js). at: the line's direction where the car is; ahead: from the car to the point
-   10 m further along the line, so the nose starts turning as the curve starts instead of after the next GPS reading. (Not the line's direction at that
-   far point itself: tried, it turned the car about 1.2 s too early, up to 51 degrees across the street before the corner.)
-   Slower than 16 km/h it looks less far (3 m at a crawl), so a car stopped at the line before a corner stands straight. null: not on the route */
-TN.LOOK_AHEAD=10;
-TN.Nav.prototype.lookHd=function(now,v){const R=this.route;
-  if(!R||!R.pts||R.pts.length<2||this.ps==null||now-(this.tzT||0)>500) return null;
-  let j=this.lkJ|0;if(j>R.pts.length-2||R.cum[j]>this.ps) j=0;while(j<R.pts.length-2&&R.cum[j+1]<this.ps) j++;this.lkJ=j;
-  const at=s=>{s=Math.max(0,Math.min(R.L,s));let k=j;while(k>0&&R.cum[k]>s) k--;while(k<R.pts.length-2&&R.cum[k+1]<s) k++;
-    const a=R.pts[k],b=R.pts[k+1],u=(s-R.cum[k])/((R.cum[k+1]-R.cum[k])||1);return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u];};
-  const dir=(a,b)=>{const p=at(a),q=at(b);return (Math.atan2(q[0]-p[0],-(q[1]-p[1]))*180/Math.PI+360)%360;};
-  if(this.ps>R.L-3) return null;
-  return {at:dir(this.ps-3,this.ps+3),ahead:dir(this.ps-1,this.ps+Math.max(3,Math.min(TN.LOOK_AHEAD,v*2.2)))};
+/* the middle of the blue line s metres along the route, [x, height of the road under it, z]: from the line on screen (this.CL), else as it will be drawn */
+TN.Nav.prototype.lineAt=function(s){
+  const R=this.route,n=R.pts.length;s=Math.max(0,Math.min(R.L,s));
+  let j=this.laJ|0;if(j>n-2) j=0;while(j>0&&R.cum[j]>s) j--;while(j<n-2&&R.cum[j+1]<s) j++;this.laJ=j;
+  const C=this.CLr===R?this.CL:null,at=i=>{const c=C&&C[i-this.CLa],m=R.sm&&R.sm[i],b=R.rib&&R.rib[i];
+    return c?[c[0],c[1]-0.28,c[2]]:b?[b.x,b.y-0.28,b.z]:[R.pts[i][0]+(m?m[1]:0),m?m[3]:0,R.pts[i][1]+(m?m[2]:0)];};
+  const a=at(j),b=at(j+1),u=Math.max(0,Math.min(1,(s-R.cum[j])/((R.cum[j+1]-R.cum[j])||1)));
+  return [a[0]+(b[0]-a[0])*u,a[1]+(b[1]-a[1])*u,a[2]+(b[2]-a[2])*u];
 };
+TN.LOCK_M=35;   /* (this close to the line, going its way: the car is on it) */
 /* (Dec 24, Tesla drive log: in a 90-degree left turn the car lost its road for about 5 s, "glue skipped (lat 11.6 m)" then no road)
    The turn zone: a turn (not straight on, not the start or the end) within 65 m ahead, or one passed less than 5 s ago. In it the route keeps
    the car up to 18 m to the side (instead of 11.5), and the road matching (track.js) prefers the route's own road pieces, looks 18 m wide and

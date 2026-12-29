@@ -128,7 +128,7 @@ TN.TripPath.prototype.dist=function(x){const t=this.t,s=this.s,n=t.length;if(n<2
   const i=seg(t,x),h=t[i+1]-t[i],u=(x-t[i])/h,u2=u*u,u3=u2*u;return (2*u3-3*u2+1)*s[i]+(u3-2*u2+u)*h*this.m[i]+(3*u2-2*u3)*s[i+1]+(u3-u2)*h*this.m[i+1];};
 TN.TripPath.prototype.at=function(s){const i=seg(this.cum,Math.max(0,Math.min(this.L,s))),a=this.pts[i],b=this.pts[i+1],k=Math.max(0,Math.min(1,(s-this.cum[i])/Math.max(1e-6,this.cum[i+1]-this.cum[i])));
   return [a[0]+(b[0]-a[0])*k,a[1]+(b[1]-a[1])*k,a[2]+(b[2]-a[2])*k];};
-TN.TripPath.prototype.heading=function(s){const L=this.L,a=this.at(Math.max(0,Math.min(L-0.5,s)-1.4)),b=this.at(Math.min(L,Math.max(0.5,s)+2.4));return (Math.atan2(b[0]-a[0],-(b[1]-a[1]))*180/Math.PI+360)%360;};
+TN.TripPath.prototype.heading=function(s){return TN.lineHeading(q=>this.at(q).slice(0,2),s,this.L);};   /* (the same as live driving: track.js) */
 TN.TripPath.prototype.speed=function(x){
   if(this.vv){const i=seg(this.vt,x),a=this.vv[i],b=this.vv[i+1];if(a!=null&&b!=null) return a+(b-a)*Math.max(0,Math.min(1,(x-this.vt[i])/Math.max(1,this.vt[i+1]-this.vt[i])));if(a!=null) return a;}
   return Math.max(0,(this.dist(x+500)-this.dist(x-500)));};
