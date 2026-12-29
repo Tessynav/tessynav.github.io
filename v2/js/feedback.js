@@ -1,4 +1,6 @@
-/* MapKoon v2 — feedback.js (v8: the tester's name, and details for sorting reports by type: garage, Spotify)
+/* MapKoon v2 — feedback.js (v13: the beta report: 5 category pills, a note with dictation, "Notify me when fixed"; each report is a ticket #MK-num kept in
+   localStorage.mk_my_reports, whose status (Open / Investigating / Fixed) and the team's reply, set in MK Admin, show in Settings → My Reports)
+   (v8: the tester's name, and details for sorting reports by type: garage, Spotify)
    While driving (a route, or moving): one tap on the button SENDS the moment right away (screenshot, time, street,
    position, what the app was doing) and Rocco confirms it clearly; no typing on the road. After the trip, Rocco asks
    whether to add details, which are added to that same report (a comment on the same issue). The app keeps a light
@@ -23,6 +25,10 @@ TN.Feedback=function(api){
   setInterval(()=>{if(!fbAdmin()) return;const c=me.api.getCar&&me.api.getCar();if(c&&c.x!=null&&TN.fromLocal){const ll=TN.fromLocal(c.x,c.z);
     me.gps.push([Date.now(),+ll[1].toFixed(5),+ll[0].toFixed(5)]);if(me.gps.length>1200) me.gps.shift();}},3000);
   setInterval(()=>me.flush(),60000);setTimeout(()=>me.flush(),15000);
+  /* (v13) the tickets' status: 20 s after start, then every 15 minutes; Rocco says when one changed */
+  const chk=()=>me.refreshMine(true).then(ch=>{if(!ch) return;const m=me.mine().find(x=>x.num===ch[0]),fr=TN.LANG==='fr',S=TN.FB_STATUS[m&&m.status]||TN.FB_STATUS.open;
+    me.notice(fr?'Votre signalement #MK-'+ch[0]:'Your report #MK-'+ch[0],(fr?S[1]:S[0])+(m&&m.reply?' · '+m.reply.slice(0,120):'')+(ch.length>1?(fr?' (et '+(ch.length-1)+' autre(s))':' (and '+(ch.length-1)+' more)'):'')+(fr?' · Réglages → Mes signalements':' · Settings → My Reports'));}).catch(()=>{});
+  setTimeout(chk,20000);setInterval(chk,900000);
   /* the clip: one small picture per second while driving, the last 15 kept (sent with a report) */
   this.clip=[];setInterval(()=>{me.clipTick();me.vidTick();},1000);
   document.addEventListener('visibilitychange',()=>{me.visT=Date.now();});   /* (coming back from the background is not a freeze) */
@@ -61,7 +67,21 @@ TN.Feedback.prototype.button=function(){
     '#tn-fb .k{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin-bottom:12px}#tn-fb .k button{border:0;border-radius:11px;padding:11px 8px;font:600 14px system-ui,sans-serif;background:rgba(255,255,255,.08);color:var(--tn-text,#f3f1ec)}'+
     '#tn-fb .k button.on{background:var(--tn-accent,#e8913a);color:var(--tn-on-accent,#2b1a08)}#tn-fb textarea{width:100%;box-sizing:border-box;min-height:84px;border-radius:12px;border:1px solid rgba(127,127,127,.35);background:rgba(0,0,0,.15);color:inherit;padding:10px;font:15px system-ui,sans-serif;resize:vertical}'+
     '#tn-fb label{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:14px}#tn-fb label input{width:20px;height:20px}'+
-    '#tn-fb .row{display:flex;gap:8px;margin-top:14px}#tn-fb .row button{flex:1;border:0;border-radius:11px;padding:12px;font:600 15px system-ui,sans-serif;background:rgba(255,255,255,.08);color:var(--tn-text,#f3f1ec)}#tn-fb .row .send{background:var(--tn-accent,#e8913a);color:var(--tn-on-accent,#2b1a08)}';
+    '#tn-fb .row{display:flex;gap:8px;margin-top:14px}#tn-fb .row button{flex:1;border:0;border-radius:11px;padding:12px;font:600 15px system-ui,sans-serif;background:rgba(255,255,255,.08);color:var(--tn-text,#f3f1ec)}#tn-fb .row .send{background:var(--tn-accent,#e8913a);color:var(--tn-on-accent,#2b1a08)}'+
+    /* (v13) the beta report: 5 category pills on one row (Tesla 1280x800), the note with a dictate button, the contact to be told when it's fixed */
+    '#tn-fb.v13{width:min(94vw,680px);max-height:calc(100vh - 40px);box-sizing:border-box}#tn-fb .pills{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:12px}'+
+    '#tn-fb .pills button{min-width:0;min-height:68px;border:0;border-radius:16px;padding:8px 4px;font:600 13px/1.2 system-ui,sans-serif;background:rgba(255,255,255,.08);color:var(--tn-text,#f3f1ec);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center}#tn-fb .pills button span{font-size:20px;line-height:1}'+
+    '@media (max-width:560px){#tn-fb .pills{grid-template-columns:repeat(3,minmax(0,1fr))}}'+
+    '#tn-fb .pills button.on{background:var(--tn-accent,#e8913a);color:var(--tn-on-accent,#2b1a08)}#tn-fb .note{position:relative}#tn-fb .note textarea{min-height:76px;padding-right:62px}'+
+    '#tn-fb .mic{position:absolute;right:8px;top:8px;width:46px;height:46px;border:0;border-radius:50%;background:rgba(255,255,255,.1);color:inherit;display:flex;align-items:center;justify-content:center}#tn-fb .mic.on{background:#e5484d;color:#fff}'+
+    '#tn-fb .two{display:flex;gap:8px;margin-top:8px}#tn-fb .two input{flex:1;min-width:0;box-sizing:border-box;height:48px;border-radius:12px;border:1px solid rgba(127,127,127,.35);background:rgba(0,0,0,.15);color:inherit;padding:0 12px;font:15px system-ui,sans-serif}'+
+    '#tn-fb .att{margin-top:10px;font-size:13px;color:var(--tn-sub,#b9b6ae)}#tn-fb .att b{color:var(--tn-text,#f3f1ec);font-weight:600}#tn-fb .row button{min-height:52px}'+
+    '@media (max-height:820px){#tn-fb.v13{padding:14px 18px}#tn-fb.v13 .s{margin-bottom:8px}#tn-fb.v13 label{margin-top:6px}}'+
+    /* My Reports (in Settings) */
+    '#tn-myr{display:flex;flex-direction:column;gap:10px}#tn-myr .mr{border-radius:14px;background:var(--tn-btn,rgba(255,255,255,.06));padding:12px 14px;border:1px solid transparent}#tn-myr .mr.new{border-color:var(--tn-accent,#e8913a)}'+
+    '#tn-myr .mh{display:flex;align-items:center;gap:10px;flex-wrap:wrap}#tn-myr .mh b{font-size:16px}#tn-myr .st{font:700 12px system-ui,sans-serif;padding:3px 10px;border-radius:99px;border:1.5px solid}#tn-myr .nw{font:700 11px system-ui,sans-serif;padding:2px 8px;border-radius:99px;background:var(--tn-accent,#e8913a);color:var(--tn-on-accent,#2b1a08)}'+
+    '#tn-myr .tm{margin-left:auto;font-size:12px;color:var(--tn-sub,#b9b6ae)}#tn-myr .mc{margin-top:6px;font-size:14px;color:var(--tn-sub,#b9b6ae);overflow-wrap:anywhere}#tn-myr .mc .tx{color:var(--tn-text,#f3f1ec)}'+
+    '#tn-myr .rp{margin-top:8px;padding:8px 10px;border-radius:10px;background:rgba(95,224,176,.1);border-left:3px solid #5fe0b0;font-size:14px;overflow-wrap:anywhere}#tn-myr .rp span{display:block;font:700 11px system-ui,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#5fe0b0;margin-bottom:2px}';
   document.head.appendChild(st);
   const b=document.createElement('button');b.id='tn-fbbtn';b.className='hud';
   b.innerHTML='<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/></svg><span>Report</span>';b.setAttribute('aria-label','Report a problem');b.title='Report a problem';
@@ -73,22 +93,50 @@ TN.Feedback.prototype.open=function(){
   let P=document.getElementById('tn-fb');if(!P){P=document.createElement('div');P.id='tn-fb';document.body.appendChild(P);}
   /* (the screenshot is taken now, before the form covers the map) */
   this.shot=null;this.capture().then(s=>{this.shot=s;});
-  const kinds=[['bug','Something went wrong'],['route','Wrong route'],['map','Map error'],['idea','An idea']];this.kind='bug';
-  P.innerHTML='<h3>Send feedback</h3><div class="s">Tell us what happened. A tap on Send is enough: the details are added for you.</div>'+
-    '<div class="k">'+kinds.map(k=>'<button data-k="'+k[0]+'" class="'+(k[0]==='bug'?'on':'')+'">'+k[1]+'</button>').join('')+'</div>'+
-    '<textarea placeholder="What happened? (optional)"></textarea>'+
-    '<input class="tst" maxlength="24" placeholder="Your name (beta testers, optional)" value="'+fbEsc(this.tester())+'" style="width:100%;box-sizing:border-box;margin-top:8px;border-radius:12px;border:1px solid rgba(127,127,127,.35);background:rgba(0,0,0,.15);color:inherit;padding:10px;font:15px system-ui,sans-serif">'+
-    (fbAdmin()?'<label><input type="checkbox" class="sh" checked> Include a screenshot</label>'+
-    '<label><input type="checkbox" class="lo" checked> Include my location</label>':
-    /* (public: nothing is attached unless ticked: one still picture, and the car's position) */
-    '<label><input type="checkbox" class="sh"> Include a screenshot (one still picture)</label>'+
-    '<label><input type="checkbox" class="lo"> Include GPS location</label>')+
-    '<div class="row"><button class="cancel">Cancel</button><button class="send">Send</button></div>';
+  /* (v13) one tap on a category; it becomes the report's type (the issue's label in MK Admin) */
+  const fr=TN.LANG==='fr';this.kind=this.kind&&TN.FB_CATS.some(c=>c[0]===this.kind)?this.kind:'visual';
+  const mine=this.mine(),open=mine.filter(m=>m.status!=='fixed').length;
+  P.className='v13';
+  P.innerHTML='<h3>'+(fr?'Signaler un problème':'Report an issue')+'</h3><div class="s">'+(fr?'Choisissez une catégorie et touchez Envoyer : les détails sont ajoutés pour vous.':'Pick a category and tap Send: the details are added for you.')+
+      (mine.length?' <span class="lnk myr" style="cursor:pointer;color:var(--tn-link,#7fd3c8);white-space:nowrap">'+(fr?'Mes signalements':'My Reports')+' ('+mine.length+(open?', '+open+(fr?' en cours':' open'):'')+') \u203a</span>':'')+'</div>'+
+    '<div class="pills">'+TN.FB_CATS.map(c=>'<button data-k="'+c[0]+'" class="'+(c[0]===this.kind?'on':'')+'"><span aria-hidden="true">'+c[2]+'</span>'+(fr?c[3]:c[1])+'</button>').join('')+'</div>'+
+    '<div class="note"><textarea placeholder="'+(fr?'Une note rapide (facultatif)':'A quick note (optional)')+'"></textarea>'+
+      (fbSR()?'<button class="mic" aria-label="'+(fr?'Dicter':'Dictate')+'" title="'+(fr?'Dicter':'Dictate')+'"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>':'')+'</div>'+
+    '<div class="two"><input class="tst" maxlength="24" placeholder="'+(fr?'Votre nom (facultatif)':'Your name (optional)')+'" value="'+fbEsc(this.tester())+'">'+
+      '<input class="ntf" maxlength="80" autocomplete="email" placeholder="'+(fr?'M’aviser quand c’est corrigé (courriel ou @Telegram)':'Notify me when fixed (Email or @Telegram)')+'" value="'+fbEsc(this.contact())+'"></div>'+
+    (fbAdmin()?'<div class="att">'+(fr?'Joint automatiquement : ':'Attached automatically: ')+'<b>'+(fr?'clip de 12 s (chiffré)':'12 s replay clip (encrypted)')+'</b> · <b>'+(fr?'télémétrie':'telemetry')+'</b> · <b>'+(fr?'GPS exact':'exact GPS')+'</b></div>'+
+      '<input type="checkbox" class="sh" checked hidden><input type="checkbox" class="lo" checked hidden>':
+    /* (public: nothing is attached unless ticked: one still picture, and the car's position; the replay clip is recorded in Admin Mode only) */
+    '<div class="att">'+(fr?'Joint : télémétrie de l’app (pas de position).':'Attached: app telemetry (no position).')+'</div>'+
+    '<label><input type="checkbox" class="sh"> '+(fr?'Joindre une capture d’écran':'Attach a screenshot (one still picture)')+'</label>'+
+    '<label><input type="checkbox" class="lo"> '+(fr?'Joindre ma position GPS exacte':'Attach my exact GPS position')+'</label>')+
+    '<div class="row"><button class="cancel">'+(fr?'Annuler':'Cancel')+'</button><button class="send">'+(fr?'Envoyer':'Send')+'</button></div>';
   P.style.display='block';
-  P.querySelectorAll('.k button').forEach(x=>x.onclick=()=>{this.kind=x.dataset.k;P.querySelectorAll('.k button').forEach(y=>y.classList.toggle('on',y===x));});
-  P.querySelector('.cancel').onclick=()=>{P.style.display='none';this.shot=null;};
-  P.querySelector('.send').onclick=()=>this.send(P);
+  /* (typing here must not reach the map's keyboard shortcuts) */
+  P.querySelectorAll('textarea,input').forEach(i=>{for(const t of ['keydown','keyup','keypress']) i.addEventListener(t,ev=>ev.stopPropagation());});
+  P.querySelectorAll('.pills button').forEach(x=>x.onclick=()=>{this.kind=x.dataset.k;P.querySelectorAll('.pills button').forEach(y=>y.classList.toggle('on',y===x));});
+  {const m=P.querySelector('.mic');if(m) m.onclick=()=>this.dictate(P,m);}
+  {const l=P.querySelector('.myr');if(l) l.onclick=()=>{this.stopDictate();P.style.display='none';this.showMine();};}
+  P.querySelector('.cancel').onclick=()=>{this.stopDictate();P.style.display='none';this.shot=null;};
+  P.querySelector('.send').onclick=()=>{this.stopDictate();this.send(P);};
 };
+/* (v13) the five categories: [type, English, icon, French] */
+TN.FB_CATS=[['visual','3D Map / Visual','🗺️','Carte 3D / Visuel'],['route','Routing / ETA','🧭','Itinéraire / ETA'],['camera','Camera / Alert','📷','Caméra / Alerte'],['lag','Lag / Crash','🐢','Lenteur / Plantage'],['idea','Suggestion','💡','Suggestion']];
+TN.FB_CAT_NAME=k=>{const c=TN.FB_CATS.find(x=>x[0]===k),fr=TN.LANG==='fr';return c?(fr?c[3]:c[1]):k==='moment'?(fr?'Moment signalé en roulant':'Moment flagged while driving'):({bug:'Something went wrong',map:'Map error'}[k]||k);};
+/* dictation where the browser has speech recognition (the words stay in the box; nothing is sent until Send) */
+var fbSR=()=>globalThis.SpeechRecognition||globalThis.webkitSpeechRecognition||null;
+TN.Feedback.prototype.dictate=function(P,btn){
+  if(this.sr){this.stopDictate();return;}const SR=fbSR();if(!SR) return;
+  const ta=P.querySelector('textarea'),base=ta.value?ta.value.replace(/\s*$/,' '):'';let r;
+  try{r=new SR();}catch(e){return;}r.lang=TN.LANG==='fr'?'fr-CA':'en-CA';r.interimResults=true;r.continuous=false;
+  r.onresult=e=>{let t='';for(let i=0;i<e.results.length;i++) t+=e.results[i][0].transcript;ta.value=(base+t).slice(0,2000);};
+  r.onend=r.onerror=()=>{btn.classList.remove('on');if(this.sr===r) this.sr=null;};
+  this.sr=r;btn.classList.add('on');try{r.start();}catch(e){this.sr=null;btn.classList.remove('on');}
+};
+TN.Feedback.prototype.stopDictate=function(){const r=this.sr;this.sr=null;if(r) try{r.stop();}catch(e){}};
+/* (v13) the contact typed once to be told when a report is fixed: an email or a Telegram @handle (kept in this browser) */
+TN.Feedback.prototype.contact=function(){try{return localStorage.getItem('mk_notify')||'';}catch(e){return '';}};
+var fbContact=v=>{const s=String(v||'').trim().slice(0,80);if(/^[^\s@<>()",;:|]+@[^\s@<>()",;:|]+\.[a-z]{2,}$/i.test(s)) return s;const t=/^@?([A-Za-z][A-Za-z0-9_]{4,31})$/.exec(s);return t?'@'+t[1]:'';};
 /* a picture of the 3D view: read from the map's canvas right after it draws (the only moment it can be read) */
 TN.Feedback.prototype.capture=function(small){
   const map=this.api.map;if(!map||!map.getCanvas) return Promise.resolve(null);
@@ -117,16 +165,56 @@ TN.Feedback.prototype.send=async function(P){
   if(!this.shot&&P.querySelector('.sh').checked) await new Promise(r=>setTimeout(r,600));
   {const tv=P.querySelector('.tst');if(tv){try{localStorage.setItem('tn2_tester',tv.value.trim().slice(0,24));}catch(e){}}}
   const adm=fbAdmin(),lo=P.querySelector('.lo').checked;if(adm){this.loc=lo;try{localStorage.setItem('tn2_fbloc',JSON.stringify(lo));}catch(e){}}
+  const fr=TN.LANG==='fr',nf=P.querySelector('.ntf'),ntf=nf?fbContact(nf.value):'';
+  if(nf&&nf.value.trim()&&!ntf){btn.disabled=false;btn.textContent=fr?'Envoyer':'Send';nf.focus();this.notice(fr?'Contact non valide':'Contact not valid',fr?'Entrez un courriel ou un @nom Telegram, ou laissez vide.':'Type an email or a Telegram @handle, or leave it empty.');return;}
+  try{localStorage.setItem('mk_notify',ntf);}catch(e){}
   const cl=P.querySelector('.sh').checked?await this.clipData():{img:[],t:[]};
-  const body={kind:this.kind,text:P.querySelector('textarea').value.slice(0,2000),report:Object.assign(this.report(lo),{clipT:cl.t}),
+  const text=P.querySelector('textarea').value.slice(0,2000);
+  const body={kind:this.kind,cat:this.kind,text:text,notify:ntf||undefined,report:Object.assign(this.report(lo),{clipT:cl.t}),
     screenshot:P.querySelector('.sh').checked?this.shot:null,shots:adm?this.auto.map(a=>a.img):[],clip:cl.img};this.shot=null;
   try{
     const r=await fetch((TN.TESLA_SERVER||'https://tessynav.mznwattar.workers.dev')+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));
-    if(r.ok){P.style.display='none';this.auto=[];say('Thanks! Rocco passed it on.');return;}
-    btn.disabled=false;btn.textContent='Send';say('Could not send right now'+(j.error?' ('+j.error+')':''));
-  }catch(e){btn.disabled=false;btn.textContent='Send';say('Could not send right now');}
+    if(r.ok){P.style.display='none';this.auto=[];btn.disabled=false;btn.textContent=fr?'Envoyer':'Send';
+      /* (v13) a ticket the driver can follow in My Reports: #MK- and the issue number */
+      if(j.num){this.addMine({num:j.num,key:j.key,cat:this.kind,text:text,t:Date.now(),notify:!!ntf});
+        this.notice(fr?'Merci!':'Thanks!',fr?'Billet #MK-'+j.num+' envoyé à l’équipe MapKoon.':'Ticket #MK-'+j.num+' sent to the MapKoon team.');}
+      else this.notice(fr?'Merci!':'Thanks!',fr?'Envoyé à l’équipe MapKoon.':'Sent to the MapKoon team.');
+      return;}
+    btn.disabled=false;btn.textContent=fr?'Envoyer':'Send';say((fr?'Envoi impossible pour l’instant':'Could not send right now')+(j.error?' ('+j.error+')':''));
+  }catch(e){btn.disabled=false;btn.textContent=fr?'Envoyer':'Send';say(fr?'Envoi impossible pour l’instant':'Could not send right now');}
 };
+
+/* ---------- (v13) My Reports: the driver's tickets, kept in localStorage.mk_my_reports (newest first, 40 at most), their status asked from the server
+   (/feedback/status, each ticket with its own key) when My Reports opens and once a while after start; a new status or reply shows a badge until seen ---------- */
+TN.Feedback.prototype.mine=function(){try{const a=JSON.parse(localStorage.getItem('mk_my_reports')||'[]');return Array.isArray(a)?a.filter(m=>m&&m.num):[];}catch(e){return [];}};
+TN.Feedback.prototype.saveMine=function(a){try{localStorage.setItem('mk_my_reports',JSON.stringify(a.slice(0,40)));}catch(e){}if(TN.settingsBadge) try{TN.settingsBadge();}catch(e){}};
+TN.Feedback.prototype.addMine=function(m){const a=this.mine().filter(x=>x.num!==m.num);a.unshift(Object.assign({status:'open',reply:'',seen:true},m));this.saveMine(a);};
+TN.Feedback.prototype.unseen=function(){return this.mine().filter(m=>m.seen===false).length;};
+TN.Feedback.prototype.refreshMine=async function(force){
+  const a=this.mine().filter(m=>m.key);if(!a.length) return false;
+  if(!force&&Date.now()-(this.mineT||0)<30000) return false;this.mineT=Date.now();
+  let j;try{j=await this.post('/feedback/status',{t:a.slice(0,25).map(m=>({num:m.num,key:m.key}))});}catch(e){this.mineErr=true;return false;}
+  this.mineErr=false;const T=j.tickets||{},all=this.mine(),changed=[];
+  for(const m of all){const s=T[m.num];if(!s) continue;
+    if(s.status!==m.status||(s.reply||'')!==(m.reply||'')){if(m.status!==undefined) changed.push(m.num);m.status=s.status;m.reply=s.reply||'';m.replyT=s.replyT||0;m.seen=false;}
+    m.checked=Date.now();}
+  this.saveMine(all);return changed.length?changed:false;
+};
+TN.Feedback.prototype.seenMine=function(){const a=this.mine();if(a.some(m=>m.seen===false)){a.forEach(m=>m.seen=true);this.saveMine(a);}};
+TN.FB_STATUS={open:['Open','Ouvert','#8ab4f8'],investigating:['Investigating','En cours d’analyse','#f5b942'],fixed:['Fixed','Corrigé','#5fe0b0']};
+TN.Feedback.prototype.mineHtml=function(){
+  const fr=TN.LANG==='fr',a=this.mine(),tm=t=>new Date(t).toLocaleString(fr?'fr-CA':'en-CA',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'});
+  const head='<div class="sub" style="margin:0 0 10px">'+(fr?'Vos signalements envoyés depuis cette voiture, et où en est l’équipe MapKoon.':'The issues you reported from this car, and where the MapKoon team is with each.')+
+    (this.mineErr?' <span style="color:#f5b942">'+(fr?'Statut indisponible pour l’instant.':'Status unavailable right now.')+'</span>':'')+'</div>';
+  if(!a.length) return head+'<div class="r"><div>'+(fr?'Aucun signalement pour l’instant':'No reports yet')+'<div class="sub">'+(fr?'Touchez Signaler sur la carte pour en envoyer un.':'Tap Report on the map to send one.')+'</div></div></div>';
+  return head+'<div id="tn-myr">'+a.map(m=>{const S=TN.FB_STATUS[m.status]||TN.FB_STATUS.open;
+    return '<div class="mr'+(m.seen===false?' new':'')+'"><div class="mh"><b>#MK-'+(+m.num)+'</b><span class="st" style="color:'+S[2]+';border-color:'+S[2]+'">'+(fr?S[1]:S[0])+'</span>'+(m.seen===false?'<span class="nw">'+(fr?'Nouveau':'New')+'</span>':'')+'<span class="tm">'+fbEsc(tm(m.t))+'</span></div>'+
+      '<div class="mc">'+fbEsc(TN.FB_CAT_NAME(m.cat))+(m.text?' · <span class="tx">'+fbEsc(String(m.text).slice(0,140))+'</span>':'')+'</div>'+
+      (m.reply?'<div class="rp"><span>'+(fr?'Réponse de l’équipe':'Team reply')+'</span>'+fbEsc(m.reply)+'</div>':'')+'</div>';}).join('')+'</div>';
+};
+/* My Reports opens in Settings (its own section) */
+TN.Feedback.prototype.showMine=function(){const g=document.getElementById('tn-set');if(TN.settingsPanel&&TN.settingsPanel.showPage&&g){TN.settingsPanel.showPage('reports');g.style.display='flex';}};
 
 TN.Feedback.prototype.driving=function(){const n=this.api.nav,g=this.api.gps&&this.api.gps();return !!((n&&n.active)||(g&&(g.v||0)>2.5));};
 TN.Feedback.prototype.post=async function(path,body){
@@ -143,6 +231,7 @@ TN.Feedback.prototype.moment=async function(){
   const fr=TN.LANG==='fr',hm=new Date(t).toLocaleTimeString(fr?'fr-CA':'en-CA',{hour:'2-digit',minute:'2-digit'});
   try{const j=await this.post('/feedback',body);this.auto=[];
     this.pend.push({num:j.num,key:j.key,t:t,place:place,asked:false});this.save();
+    if(j.num) this.addMine({num:j.num,key:j.key,cat:'moment',text:place,t:t});
     this.notice(fr?'C’est noté! 📸':'Got it! 📸',fr?'Ce moment ('+hm+(place?', '+place:'')+') a été envoyé à l’équipe MapKoon. Vous pourrez ajouter des détails à l’arrêt.':'This moment ('+hm+(place?', '+place:'')+') was sent to the MapKoon team. You can add details when you stop.');}
   catch(e){this.queue.push({body:body,t:t,place:place});this.save();
     this.notice(fr?'Moment gardé 📸':'Moment saved 📸',fr?'Pas de connexion pour l’instant : je l’enverrai dès que possible.':'No connection right now: I’ll send it as soon as I can.');}
@@ -151,7 +240,7 @@ TN.Feedback.prototype.moment=async function(){
 TN.Feedback.prototype.flush=async function(){
   if(!this.queue.length||this.flushing) return;this.flushing=true;
   try{while(this.queue.length){const q=this.queue[0];const j=await this.post('/feedback',q.body);this.queue.shift();
-      this.pend.push({num:j.num,key:j.key,t:q.t,place:q.place,asked:false});this.save();}}catch(e){}
+      this.pend.push({num:j.num,key:j.key,t:q.t,place:q.place,asked:false});this.save();if(j.num) this.addMine({num:j.num,key:j.key,cat:'moment',text:q.place,t:q.t});}}catch(e){}
   this.flushing=false;
 };
 /* a camera-like flash, so the tap is clearly felt */

@@ -43,3 +43,19 @@ When changing 3D placement, roads, signs, cars or UI cards, never assume a simpl
 ### 3. Zero-error and cache-bust gate (every push to `main`)
 - Zero `console.error` messages and zero `404` responses. An outside service failing (e.g. an Overpass 504) is not our error, but say so in the report.
 - The `?v=` query in `v2/index.html` is bumped for every `.js` file the push changes, and only for those.
+
+## Mandatory "Entire-Map Sibling Sweep & Visual Inspection" Protocol
+Follow this on every task, together with the protocol above.
+
+### 1. Sweep every sibling feature across the entire map
+- Never fix one isolated spot. When a placement or visual problem is found on one map prop, audit the same rule on all related props and apply the fix to every one that shares it: traffic signals, speed-camera and plate-reader poles, bus stops, streetlamps, trees, road splits, bridges, and all 3D car models.
+- Check each fix in the four kinds of places it must hold:
+  - **Downtown:** Boul. Robert-Bourassa at Notre-Dame (45.4988, -73.5595).
+  - **Highways:** Turcot Interchange (around 45.4740, -73.5850).
+  - **Bridges:** Samuel-De Champlain Bridge (deck middle 45.46905, -73.51599, from `TN.BRIDGES`).
+  - **Residential:** Île-des-Sœurs (Boul. René-Lévesque, 45.4620, -73.5480).
+
+### 2. Inspect your own headed Playwright screenshots (1280×800, `headless: false`)
+- Screenshot each of the four places above at 1280×800 under `.playwright-mcp/`, then open every image and look at it yourself.
+- Look for any object standing on asphalt or inside a building footprint, clipped or overlapping text, and dropped or stuttering frames.
+- Fix every sibling issue found, re-screenshot, and only then report completion.

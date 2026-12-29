@@ -163,7 +163,7 @@ TN.Settings.prototype.build=function(){
   '#tn-set .rail{width:196px;flex:none;background:rgba(0,0,0,.18);padding:14px 10px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;overflow-y:auto}'+
   '#tn-set .rh{display:flex;align-items:center;gap:8px;padding:0 6px 10px;font-size:19px;font-weight:700}#tn-set .rh .tn-rocco{display:block}'+
   '#tn-set .tab{display:flex;align-items:center;gap:12px;border:0;background:transparent;color:var(--tn-text);font:500 16px system-ui,sans-serif;text-align:left;padding:12px 10px;border-radius:12px;cursor:pointer;opacity:.85}'+
-  '#tn-set .tab svg{flex:none}#tn-set .tab.on{background:var(--tn-accent);color:var(--tn-on-accent);opacity:1;font-weight:600}#tn-set .tab.on svg{stroke:currentColor}#tn-set .tab.adv{margin-top:auto;font-size:15px;opacity:.7}'+
+  '#tn-set .tab svg{flex:none}#tn-set .tab.on{background:var(--tn-accent);color:var(--tn-on-accent);opacity:1;font-weight:600}#tn-set .tab.on svg{stroke:currentColor}#tn-set .tab.adv{margin-top:auto;font-size:15px;opacity:.7}#tn-set .tab .bdg{margin-left:auto;min-width:22px;height:22px;border-radius:11px;background:#e5484d;color:#fff;font:700 12px/22px system-ui,sans-serif;text-align:center;font-style:normal;padding:0 6px;box-sizing:border-box}'+
   '#tn-set .pane{flex:1;min-width:0;overflow-y:auto;padding:14px 20px 18px;box-sizing:border-box}'+
   '#tn-set .phd{display:flex;align-items:center;gap:10px;margin-bottom:4px}#tn-set .pt{flex:1;font-size:21px;font-weight:700}'+
   '#tn-set .x{flex:none;width:44px;height:44px;border:0;border-radius:12px;background:var(--tn-btn);color:var(--tn-text);font-size:18px;cursor:pointer}'+
@@ -192,7 +192,8 @@ TN.Settings.prototype.build=function(){
   /* (Dec 23) four sections, driver first: Navigation & Alerts, Appearance & Map, 3D World & Seasons, Account & System */
   const I=(d,c)=>'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="'+(c||'#7fd3c8')+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
   const ICN={nav:I('<path d="M12 2l7 19-7-4-7 4z"/>'),map:I('<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>'),
-    look:I('<path d="M3 21V10l6-4 6 4v11"/><path d="M15 21V14h6v7"/><path d="M7 21v-5h4v5"/>'),app:I('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>')};
+    look:I('<path d="M3 21V10l6-4 6 4v11"/><path d="M15 21V14h6v7"/><path d="M7 21v-5h4v5"/>'),app:I('<circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0116 0"/>'),
+    reports:I('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>')};
   const S=this.s;
   /* a choice row: label (and a line under it), then the choices; full: the choices on their own line, sharing the width */
   const seg=(k,label,sub,opts,full)=>'<div class="r"'+(full?' style="flex-wrap:wrap;row-gap:8px"':'')+'><div'+(full?' style="flex:1 1 100%"':'')+'>'+label+(sub?'<div class="sub">'+sub+'</div>':'')+'</div>'+
@@ -232,6 +233,8 @@ TN.Settings.prototype.build=function(){
        tog('leaves','Falling snow & leaves','On the ground and on the car (autumn leaves; snow when there is some)')+tog('screenDrops','Screen rain/snow drops','Drops land near the edges of the screen when it really rains or snows')+
        '<div class="h">THE CAR</div>'+tog('carMotion','Car suspension physics','Dips when braking, leans in turns, front wheels steer')+
        '<div class="h">FOR FUN</div>'+tog('rainbow','Rainbow road','The route line flows through the colours (hides traffic colours on it)')+seg('holiday','Holiday vibe','Rocco\u2019s Santa hat, ornaments on the conifers, holiday lights on houses, a Santa hat on the car \u00b7 Auto: Dec 15 to Jan 3',[['auto','Auto'],['on','On'],['off','Off']],true)},
+    /* (v96) the driver's tickets from Report (feedback.js): status and the team's reply */
+    {id:'reports',t:'My Reports',html:()=>TN.fb?TN.fb.mineHtml():''},
     {id:'app',t:'Account & System',
      html:()=>acctHtml()+'<div class="h">PREMIUM</div><div class="r"><div>'+(TN.proLabel?TN.esc(TN.proLabel()):'Premium')+'<div class="sub">Plans, sign-in and billing</div></div><a class="lnk" href="../account.html" style="color:inherit;text-decoration:none">Account \u203a</a></div>'+
        '<div class="h">LANGUAGE</div><div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Language<div class="sub">Français · Québec: the way it’s spoken here, with the Canadian French voice</div></div><div class="seg notr" data-k="lang" style="flex:1 1 100%;display:flex"><span data-v="en" style="flex:1;text-align:center">English</span><span data-v="fr" style="flex:1.3;text-align:center">Français · Québec</span><span data-v="frfr" style="flex:1.3;text-align:center">Français · France</span></div></div>'+
@@ -265,9 +268,11 @@ TN.Settings.prototype.build=function(){
     if(!id||!CATS.find(x=>x.id===id)) id=CATS.find(x=>x.id===this.tab)?this.tab:'nav';this.tab=id;
     const c=CATS.find(x=>x.id===id),ic=k=>ICN[k],sy=keep&&p.querySelector('.pane')?p.querySelector('.pane').scrollTop:0;
     p.innerHTML='<div class="rail"><div class="rh">'+(TN.roccoSVG?TN.roccoSVG(36):'')+'<span>Settings</span></div>'+
-      CATS.map(x=>'<button class="tab'+(x.id===id?' on':'')+'" data-c="'+x.id+'">'+ic(x.id)+'<span>'+x.t+'</span></button>').join('')+'</div>'+
+      CATS.map(x=>{const nw=x.id==='reports'&&TN.fb?TN.fb.unseen():0;return '<button class="tab'+(x.id===id?' on':'')+'" data-c="'+x.id+'">'+ic(x.id)+'<span>'+x.t+'</span>'+(nw?'<i class="bdg">'+nw+'</i>':'')+'</button>';}).join('')+'</div>'+
       '<div class="pane"><div class="phd"><div class="pt">'+c.t+'</div><button class="x" aria-label="Close">✕</button></div>'+updHtml()+c.html()+'</div>';
     const pane=p.querySelector('.pane');pane.scrollTop=sy;
+    /* (v96) My Reports: the new statuses are shown once as New, then seen; the server is asked again (at most every 30 s) and the list redrawn if anything changed */
+    if(id==='reports'&&TN.fb){TN.fb.seenMine();p.querySelectorAll('.tab .bdg').forEach(b=>b.remove());if(!keep) TN.fb.refreshMine().then(ch=>{if(ch&&this.tab==='reports'&&p.style.display==='flex') show('reports',true);}).catch(()=>{});}
     if(TN.nav&&TN.nav.wireActs) TN.nav.wireActs(p,()=>show(id,true));
     p.querySelectorAll('#tn-cars .car').forEach(e=>e.onclick=()=>{this.set('carModel',e.dataset.car);show(id,true);});
     TN.carThumbFill(p);   /* (Dec 23: the real 3D pictures, drawn in the background and put in as each is ready) */
@@ -311,7 +316,7 @@ TN.Settings.prototype.build=function(){
     const ac=p.querySelector('#tn-acct');if(ac) ac.onclick=()=>{try{const w=window.open(TN.ACCOUNT_URL,'_blank');if(!w) location.href=TN.ACCOUNT_URL;}catch(e){location.href=TN.ACCOUNT_URL;}};
     const ub=p.querySelector('#tn-setupd .updnow');if(ub) ub.onclick=()=>{p.style.display='none';if(TN.doUpdate) TN.doUpdate();else{const v=document.getElementById('ver');if(v) v.click();}};
   };
-  this.showPage=show;show(null);
+  this.showPage=show;TN.settingsPanel=this;show(null);
   g.onclick=()=>{const open=p.style.display==='flex';if(!open) show(null);p.style.display=open?'none':'flex';};   /* (opens on the last section used) */
 
   /* the Version button lives in the menu now */
