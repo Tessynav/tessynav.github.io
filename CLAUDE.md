@@ -1,9 +1,16 @@
 # CLAUDE.md
 
-## Working on v2 (the live app at `v2/`)
+## Where changes go: `beta/` by default, `v2/` only on "promote to v2"
+- `beta/` (https://app.mapkoon.com/beta/) is the testing app; `v2/` (https://app.mapkoon.com/v2/) is what the public drives. Both hold the same kind of files; code that must differ goes by the address (`TN.CHANNEL`, set in `js/release.js`; `sw.js` keeps separate saved copies for each).
+- **Every edit and fix goes to `beta/`** (its files, its `index.html` `?v=` numbers), is tested at http://localhost:8080/beta/ and pushed to `main`. Never edit `v2/` by hand.
+- Only when the user explicitly says **"promote to v2"**: run the **Promote beta to v2** workflow (`.github/workflows/promote-beta-to-v2.yml`, Actions tab → Run workflow, or the 🚀 Promote Beta → Live v2 button in MK Admin or in the beta's Admin Mode). It runs `tools/promote.js`: `v2/` becomes `beta/`, the `?v=` of each changed file goes above the public one, `v2/build.json` records it, commit `promote: beta → v2 (build N) …`. `node tools/promote.js --check` shows locally what would change.
+- The promote stops if a `v2/` file was edited directly since the last promote and differs from `beta/`: copy that change into `beta/` instead of forcing.
+- The data bots (snow removal, Quebec POIs) write the same file to `v2/data/` and `beta/data/`.
+
+## Working on the app (`beta/`)
 
 ### Always test locally
-1. Serve the repo root on port 8080 (e.g. `npx --yes http-server . -p 8080 -c-1 -s` from the repo root, run in the background; `python` is not installed on this machine) and open **http://localhost:8080/v2/** — the app lives in `v2/`; `http://localhost:8080` is the repo root.
+1. Serve the repo root on port 8080 (e.g. `npx --yes http-server . -p 8080 -c-1 -s` from the repo root, run in the background; `python` is not installed on this machine) and open **http://localhost:8080/beta/** — the app being worked on lives in `beta/` (the public one in `v2/`); `http://localhost:8080` is the repo root.
 2. Open it in Playwright (or the browser tools) with a **1280x800** viewport (Tesla touchscreen).
    **Always headed:** every Playwright run (tests, visual checks, screenshots) launches Chromium with `headless: false`, so the window shows live on screen. Never run headless.
    - Node scripts: use `tools/pw.js` (`const {launch}=require('C:/Users/mwattar/tessynav.github.io/tools/pw.js'); const {browser,context,page}=await launch({viewport:{width:1280,height:800}})`). It forces `headless:false` on Chrome. If a script calls `chromium.launch` / `launchPersistentContext` directly, pass `headless:false`.
@@ -16,7 +23,7 @@
 4. Look at the screenshots yourself and judge them visually. Don't rely only on console output or code reasoning. Check buildings, roofs, roads, signs and labels for artifacts.
 
 ### Cache-busting (`?v=`)
-- Before pushing, bump the `?v=N` query in `v2/index.html` **only** for the `.js` files you actually changed (N → N+1).
+- Before pushing, bump the `?v=N` query in `beta/index.html` **only** for the `.js` files you actually changed (N → N+1).
 - Never bump files you did not modify.
 
 ### Pushing
@@ -42,7 +49,7 @@ When changing 3D placement, roads, signs, cars or UI cards, never assume a simpl
 
 ### 3. Zero-error and cache-bust gate (every push to `main`)
 - Zero `console.error` messages and zero `404` responses. An outside service failing (e.g. an Overpass 504) is not our error, but say so in the report.
-- The `?v=` query in `v2/index.html` is bumped for every `.js` file the push changes, and only for those.
+- The `?v=` query in `beta/index.html` is bumped for every `.js` file the push changes, and only for those.
 
 ## Mandatory "Entire-Map Sibling Sweep & Visual Inspection" Protocol
 Follow this on every task, together with the protocol above.

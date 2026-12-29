@@ -1,5 +1,5 @@
 name: Update Montreal snow removal
-# Montreal's Planif-Neige API v1.1 (snow loading per street side) -> v2/data/montreal-snow.json, every 15 minutes.
+# Montreal's Planif-Neige API v1.1 (snow loading per street side) -> v2/data/montreal-snow.json (and beta/data/), every 15 minutes.
 # The key lives only in the repository secrets MTL_SNOW_TOKEN (the apikey) and MTL_SNOW_CONSUMER_ID; never in the app.
 on:
   workflow_dispatch:
@@ -34,7 +34,8 @@ jobs:
         run: node scripts/fetch-mtl-snow.mjs
       - name: Commit if changed
         run: |
-          git add v2/data/montreal-snow.json
+          mkdir -p beta/data && cp v2/data/montreal-snow.json beta/data/montreal-snow.json   # (the beta at /beta/ gets the same data)
+          git add v2/data/montreal-snow.json beta/data/montreal-snow.json
           if git diff --cached --quiet; then echo "unchanged"; exit 0; fi
           git config user.name "snow-bot"; git config user.email "snow-bot@users.noreply.github.com"
           git commit -m "data: Montreal snow removal (Planif-Neige)"

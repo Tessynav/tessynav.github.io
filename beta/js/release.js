@@ -1,0 +1,119 @@
+/* MapKoon — release.js (v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
+   app.mapkoon.com/beta/ is where every change is tried first; app.mapkoon.com/v2/ is what the public drives. The same files run in both
+   (the promote-beta-to-v2 workflow copies beta/ to v2/), so everything here goes by the address:
+   - TN.CHANNEL: 'beta' or 'v2'. On beta: a small BETA mark at the top centre and "MapKoon β" as the page title.
+   - In Admin Mode on beta the mark is a button, 🚀 Promote: a dialog with what is live, the beta changes waiting and the last run, then
+     "Promote Beta → Live v2". The MapKoon server checks the GitHub token (it must be allowed to push to Tessynav/tessynav.github.io; typed
+     once, kept in this browser only) and starts the workflow; the status is followed until the run ends.
+   - ?debug=1 (MK Admin's Jump to Spot): a small panel with the spot, heading, zoom, frames a second and the errors caught since the start. */
+(function(){
+'use strict';
+var TN=globalThis.TN||(globalThis.TN={});
+TN.CHANNEL=/\/beta\//.test(location.pathname)?'beta':'v2';
+var SERVER=TN.TESLA_SERVER||'https://tessynav.mznwattar.workers.dev',FR=TN.LANG==='fr',BETA=TN.CHANNEL==='beta';
+var T=function(en,fr){return FR?fr:en;};
+var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
+var ago=function(t){var s=(Date.now()-Date.parse(t))/1000;if(!isFinite(s)) return '';return s<90?T('just now','à l’instant'):s<5400?Math.round(s/60)+' min':s<129600?Math.round(s/3600)+' h':Math.round(s/86400)+(FR?' j':' d');};
+var stop=function(e){for(var t of ['keydown','keyup','keypress']) e.addEventListener(t,function(ev){ev.stopPropagation();});};
+
+/* ---------- the promote status (the same words as MK Admin) ---------- */
+/* {live:{build,at,from}, ahead, waiting:[{sha,msg,at}], run:{status,conclusion,at,url}} -> [class, text] */
+TN.promoteBadge=function(s){if(!s||s.ok===false) return ['err',T('Status unavailable','Statut indisponible')];
+  var r=s.run||{},busy=/queued|in_progress|waiting|requested|pending/.test(r.status||'');
+  if(busy) return ['busy','⏳ '+T('Promoting…','Publication…')];
+  if(r.conclusion&&r.conclusion!=='success'&&(!s.live||!s.live.at||Date.parse(r.at)>Date.parse(s.live.at))) return ['bad','✕ '+T('Last promote failed','Échec de la dernière publication')];
+  if(s.ahead>0) return ['ahead','● '+T('Beta ahead · ','Bêta en avance · ')+s.ahead+(s.ahead>1?T(' changes',' changements'):T(' change',' changement'))];
+  return ['ok','✓ '+T('Live v2 = beta','v2 publique = bêta')];};
+
+var tok=function(){try{return localStorage.getItem('mk_promote_gh')||'';}catch(e){return '';}};
+function api(path,body){var h={'Content-Type':'application/json'},k=tok();if(k) h.Authorization='Bearer '+k;
+  return fetch(SERVER+path,{method:body?'POST':'GET',headers:h,body:body?JSON.stringify(body):undefined})
+    .then(function(r){return r.json().catch(function(){return {};}).then(function(j){j._s=r.status;return j;});});}
+var S={st:null,poll:0,started:0};
+function status(){return api('/admin/promote/status').then(function(j){S.st=j;paint();return j;}).catch(function(){S.st={ok:false};paint();return S.st;});}
+
+/* ---------- the BETA mark / Promote button ---------- */
+var css=document.createElement('style');css.textContent=
+  '#mk-beta{position:absolute;left:50%;top:18px;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:7px;padding:5px 11px;border-radius:99px;border:1px solid rgba(168,85,247,.55);background:rgba(30,16,48,.86);color:#e9d5ff;font:700 12px/1.2 system-ui,sans-serif;letter-spacing:.08em;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:default;user-select:none}'+
+  '#mk-beta.adm{cursor:pointer;letter-spacing:.02em;padding:7px 13px;font-size:13px}#mk-beta i{width:8px;height:8px;border-radius:50%;background:#a78bfa;display:inline-block}'+
+  '#mk-beta i.ok{background:#34d399}#mk-beta i.ahead{background:#60a5fa}#mk-beta i.busy{background:#fbbf24;animation:mkPulse 1s infinite}#mk-beta i.bad,#mk-beta i.err{background:#fb7185}'+
+  '@keyframes mkPulse{50%{opacity:.3}}'+
+  '#mk-prom{position:fixed;inset:0;z-index:70;display:flex;align-items:center;justify-content:center;background:rgba(2,4,8,.6);font:15px/1.45 system-ui,sans-serif;color:#eaf2ff}'+
+  '#mk-prom .bx{width:min(92vw,600px);max-height:88vh;overflow:auto;padding:22px 24px;border-radius:20px;background:rgba(12,16,26,.97);border:1px solid rgba(168,85,247,.45);box-shadow:0 24px 70px rgba(0,0,0,.6)}'+
+  '#mk-prom h2{margin:0 0 4px;font-size:21px}#mk-prom .sub{color:#9fb0c6;font-size:13px;margin:0 0 14px}'+
+  '#mk-prom .bdg{display:inline-flex;align-items:center;gap:6px;padding:4px 11px;border-radius:99px;font-weight:700;font-size:13px;background:rgba(255,255,255,.08)}'+
+  '#mk-prom .bdg.ok{background:rgba(52,211,153,.16);color:#6ee7b7}#mk-prom .bdg.ahead{background:rgba(96,165,250,.16);color:#bfdbfe}#mk-prom .bdg.busy{background:rgba(251,191,36,.16);color:#fcd34d}#mk-prom .bdg.bad,#mk-prom .bdg.err{background:rgba(251,113,133,.16);color:#fda4af}'+
+  '#mk-prom ul{margin:10px 0 0;padding:0;list-style:none;font-size:13px;color:#cbd5e1;max-height:180px;overflow:auto}#mk-prom li{padding:5px 0;border-top:1px solid rgba(255,255,255,.06);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#mk-prom li code{color:#a78bfa;margin-right:6px}'+
+  '#mk-prom label{display:block;margin-top:14px;font-size:13px;color:#9fb0c6}#mk-prom input{width:100%;box-sizing:border-box;margin-top:6px;padding:11px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:#070b12;color:#fff;font:14px ui-monospace,Consolas,monospace}'+
+  '#mk-prom .row{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}#mk-prom button{min-height:48px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer}'+
+  '#mk-prom button.go{border:0;background:linear-gradient(135deg,#c084fc,#7c3aed);box-shadow:0 6px 20px rgba(124,58,237,.4)}#mk-prom button[disabled]{opacity:.5;cursor:default}'+
+  '#mk-prom .msg{margin-top:12px;font-size:13px;color:#fcd34d;min-height:18px}#mk-prom .msg.bad{color:#fda4af}#mk-prom .msg.good{color:#6ee7b7}#mk-prom a{color:#c4b5fd}'+
+  '#mk-dbg{position:absolute;left:16px;bottom:166px;z-index:7;padding:8px 11px;border-radius:12px;background:rgba(6,10,18,.86);color:#d1fae5;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre;pointer-events:none;border:1px solid rgba(52,211,153,.35);max-width:440px;overflow:hidden}';
+document.head.appendChild(css);
+
+var mark=null;
+function paint(){if(!mark) return;var adm=TN.isAdmin&&TN.isAdmin(),b=TN.promoteBadge(S.st);
+  mark.className=adm?'adm':'';mark.innerHTML='<i class="'+(adm&&S.st?b[0]:'')+'"></i>'+(adm?'BETA · 🚀 '+T('Promote','Publier'):'BETA');
+  mark.title=adm?b[1]:T('MapKoon beta: changes are tried here before every driver gets them','Bêta de MapKoon : les changements sont essayés ici avant d’arriver à tous');
+  var m=document.getElementById('mk-prom');if(m) fill(m);}
+function fill(m){var s=S.st,b=TN.promoteBadge(s),live=s&&s.live,run=s&&s.run;
+  m.querySelector('.st').innerHTML='<span class="bdg '+b[0]+'">'+esc(b[1])+'</span>';
+  m.querySelector('.live').innerHTML=live&&live.build?T('Live v2: build ','v2 publique : version ')+esc(live.build)+(live.at?' · '+T('promoted ','publiée il y a ')+esc(ago(live.at))+(FR?'':' ago'):'')+(live.from?' · <code>'+esc(String(live.from).slice(0,7))+'</code>':''):
+    T('Live v2 has not been promoted from beta yet.','La v2 publique n’a pas encore été publiée depuis la bêta.');
+  var w=(s&&s.waiting)||[];
+  m.querySelector('ul').innerHTML=w.length?w.slice(0,8).map(function(c){return '<li><code>'+esc(String(c.sha).slice(0,7))+'</code>'+esc(c.msg)+'</li>';}).join('')+(s.ahead>w.length?'<li>… +'+(s.ahead-w.length)+'</li>':''):'<li>'+T('No beta changes waiting.','Aucun changement bêta en attente.')+'</li>';
+  var r=m.querySelector('.run');r.innerHTML=run&&run.at?T('Last run: ','Dernière publication : ')+esc(run.conclusion||run.status)+' · '+esc(ago(run.at))+(FR?'':' ago')+(run.url?' · <a href="'+esc(run.url)+'" target="_blank" rel="noopener">GitHub ↗</a>':''):'';
+  var go=m.querySelector('.go');go.disabled=b[0]==='busy'||S.sending;}
+function openPromote(){if(document.getElementById('mk-prom')) return;
+  var m=document.createElement('div');m.id='mk-prom';m.setAttribute('role','dialog');m.setAttribute('aria-modal','true');
+  m.innerHTML='<div class="bx"><h2>🚀 '+T('Promote Beta → Live v2','Publier Bêta → v2 publique')+'</h2>'+
+    '<p class="sub">'+T('Copies app.mapkoon.com/beta/ to app.mapkoon.com/v2/ for every driver, with new cache-bust versions for the files that changed. Pages takes about a minute to publish it.','Copie app.mapkoon.com/beta/ vers app.mapkoon.com/v2/ pour tous les conducteurs, avec de nouvelles versions pour les fichiers changés. Comptez environ une minute.')+'</p>'+
+    '<div class="st"></div><p class="sub live" style="margin:10px 0 0"></p><ul></ul><p class="sub run" style="margin:8px 0 0"></p>'+
+    (tok()?'':'<label>'+T('GitHub token allowed to push to Tessynav/tessynav.github.io (kept in this browser only)','Jeton GitHub autorisé à publier dans Tessynav/tessynav.github.io (gardé dans ce navigateur seulement)')+'<input type="password" class="tk" autocomplete="off" spellcheck="false" placeholder="github_pat_… / ghp_…"></label>')+
+    '<div class="msg"></div><div class="row"><button class="no">'+T('Cancel','Annuler')+'</button><button class="go">🚀 '+T('Promote to every driver','Publier pour tous')+'</button></div></div>';
+  document.body.appendChild(m);var tk=m.querySelector('.tk');if(tk) stop(tk);
+  var close=function(){m.remove();};
+  m.onclick=function(e){if(e.target===m) close();};m.querySelector('.no').onclick=close;
+  m.querySelector('.go').onclick=function(){var msg=m.querySelector('.msg');msg.className='msg';
+    if(tk){var v=tk.value.trim();if(!/^(github_pat_|ghp_|gho_|ghu_)[A-Za-z0-9_]{20,}$/.test(v)){msg.className='msg bad';msg.textContent=T('Paste a GitHub token first.','Collez d’abord un jeton GitHub.');tk.focus();return;}
+      try{localStorage.setItem('mk_promote_gh',v);}catch(e){}}
+    S.sending=true;fill(m);msg.textContent=T('Starting…','Démarrage…');
+    api('/admin/promote',{from:'beta-app'}).then(function(j){S.sending=false;
+      if(j.ok){msg.textContent=T('Started. Following the run…','Lancé. Suivi en cours…');S.started=Date.now();S.st=Object.assign({},S.st||{},{run:{status:'queued',at:new Date().toISOString()}});paint();follow();return;}
+      if(j._s===401){try{localStorage.removeItem('mk_promote_gh');}catch(e){}}
+      msg.className='msg bad';msg.textContent=j.why||j.error||T('The server said no (','Le serveur a refusé (')+j._s+')';fill(m);})
+    .catch(function(){S.sending=false;msg.className='msg bad';msg.textContent=T('The MapKoon server could not be reached.','Le serveur MapKoon est injoignable.');fill(m);});};
+  fill(m);status();}
+/* after a start: the status every 5 s until the run is over (at most 8 minutes) */
+function follow(){clearTimeout(S.poll);if(Date.now()-S.started>480000) return;
+  S.poll=setTimeout(function(){status().then(function(s){var r=s&&s.run||{},busy=/queued|in_progress|waiting|requested|pending/.test(r.status||'');
+    var fresh=r.at&&Date.parse(r.at)>=S.started-60000;
+    if(busy||!fresh){follow();return;}
+    var m=document.getElementById('mk-prom'),msg=m&&m.querySelector('.msg');
+    var ok=r.conclusion==='success',t=ok?T('✓ Promoted. Every driver gets it at their next update check.','✓ Publié. Chaque conducteur l’aura à sa prochaine vérification.'):T('✕ The promote failed: open the run on GitHub.','✕ La publication a échoué : voyez la tâche sur GitHub.');
+    if(msg){msg.className='msg'+(ok?' good':' bad');msg.textContent=t;}
+    try{TN.adminToast&&TN.adminToast(t);}catch(e){}});},5000);}
+
+function setup(){if(!BETA) return;try{document.title=document.title.replace(/MapKoon(?! β)/,'MapKoon β');}catch(e){}
+  mark=document.createElement('div');mark.id='mk-beta';mark.setAttribute('role','button');document.body.appendChild(mark);
+  mark.onclick=function(){if(TN.isAdmin&&TN.isAdmin()) openPromote();};
+  paint();
+  /* the live badge: asked now and every 2 minutes, while Admin Mode is on and the page is in view */
+  var tick=function(){if(TN.isAdmin&&TN.isAdmin()&&!document.hidden) status();else paint();};
+  setTimeout(tick,4000);setInterval(tick,120000);}
+
+/* ---------- ?debug=1 ---------- */
+function debug(){if(!/[?&]debug=1\b/.test(location.search)) return;
+  var errs=[],fr=0,fps=0,t0=performance.now();
+  window.addEventListener('error',function(e){errs.push(String(e.message||e).slice(0,90));});
+  window.addEventListener('unhandledrejection',function(e){errs.push('promise: '+String(e.reason&&e.reason.message||e.reason).slice(0,80));});
+  var d=document.createElement('div');d.id='mk-dbg';document.body.appendChild(d);
+  (function loop(){fr++;var n=performance.now();if(n-t0>=1000){fps=Math.round(fr*1000/(n-t0));fr=0;t0=n;}requestAnimationFrame(loop);})();
+  var P=TN.PEEK;try{console.info('[MK debug] '+TN.CHANNEL+' build '+TN.APPBUILD+(P?' · spot '+P.ll[1]+', '+P.ll[0]+' · heading '+P.b:''));}catch(e){}
+  setInterval(function(){var m=TN.app&&TN.app.map;if(!m) return;var c=m.getCenter(),e=errs.concat(((TN.fb&&TN.fb.errs)||[]).map(function(x){return x[1];}));
+    d.textContent='DEBUG · '+TN.CHANNEL+' · build '+TN.APPBUILD+'\n'+c.lat.toFixed(5)+', '+c.lng.toFixed(5)+' · hd '+Math.round((m.getBearing()+360)%360)+'° · z '+m.getZoom().toFixed(1)+' · '+fps+' fps\n'+
+      (P?'spot '+P.ll[1].toFixed(5)+', '+P.ll[0].toFixed(5)+' · hd '+Math.round(P.b)+'°\n':'')+'errors '+e.length+(e.length?' · '+e[e.length-1]:'');},500);}
+
+var start=function(){setup();debug();};
+if(document.body) start();else document.addEventListener('DOMContentLoaded',start);
+})();

@@ -20,4 +20,5 @@ jobs:
         run: |
           ls -l v2/data/quebec-pois.json
           git config user.name "pois-bot"; git config user.email "pois-bot@users.noreply.github.com"
-          git add v2/data/quebec-pois.json; git commit -m "data: Quebec POIs rebuilt from Overture Maps places" || echo nothing; git push
+          mkdir -p beta/data && cp v2/data/quebec-pois.json beta/data/quebec-pois.json
+          git add v2/data/quebec-pois.json beta/data/quebec-pois.json; git commit -m "data: Quebec POIs rebuilt from Overture Maps places" || echo nothing; git push

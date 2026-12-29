@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+/* Promote beta/ -> v2/ (run by .github/workflows/promote-beta-to-v2.yml; locally: node tools/promote.js --check to see what would change).
+   1. Guard: files changed straight in v2/ since the last promote (by any commit that isn't a promote) and that now differ from beta/ would
+      be overwritten: stop and list them, unless --force. (Data the bots refresh in both folders, like data/montreal-snow.json, is equal in
+      both, so it never stops a promote.)
+   2. v2/ becomes a copy of beta/ (files only in v2/ are removed, except v2/build.json).
+   3. Cache-bust: in index.html, each js/NAME.js?v=N whose file changed gets a number above the one the public had (N stays when beta already
+      bumped it); the same numbers are written back to beta/index.html so the two stay identical.
+   4. v2/build.json: the promote build number, when, from which commit, who asked and the files that changed.
+   Writes the commit message to $PROMOTE_MSG (default .promote-msg) and a summary to $GITHUB_STEP_SUMMARY when set. */
+'use strict';
+const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');
+const ROOT=path.resolve(__dirname,'..'),B=path.join(ROOT,'beta'),V=path.join(ROOT,'v2');
+const args=process.argv.slice(2),FORCE=args.includes('--force'),CHECK=args.includes('--check');
+const git=(...a)=>execFileSync('git',a,{cwd:ROOT,encoding:'utf8',maxBuffer:64<<20}).trim();
+const walk=(d,rel='')=>fs.existsSync(d)?fs.readdirSync(d,{withFileTypes:true}).flatMap(e=>e.isDirectory()?walk(path.join(d,e.name),rel+e.name+'/'):[rel+e.name]):[];
+/* (text files are compared without carriage returns: a Windows checkout has CRLF where git and the runner have LF) */
+const read=f=>{if(!fs.existsSync(f)) return null;const b=fs.readFileSync(f);return /\.(js|mjs|html|json|css|md|txt|svg|yml)$/i.test(f)?Buffer.from(b.toString("latin1").replace(/\r\n/g,"\n"),"latin1"):b;};
+const same=(a,b)=>a===null?b===null:b!==null&&a.equals(b);
+const KEEP=new Set(['build.json']);   /* (v2 only) */
+
+if(!fs.existsSync(path.join(B,'index.html'))){console.error('beta/index.html is missing');process.exit(1);}
+
+/* 1. the guard */
+let last='';
+try{last=git('log','-1','--format=%H','--grep=^promote:','--','v2');}catch(e){}
+if(!last) try{last=git('log','-1','--diff-filter=A','--format=%H','--','beta/index.html');}catch(e){}
+const direct=new Set();
+if(last){
+  for(const h of git('log','--format=%H %s',last+'..HEAD','--','v2').split('\n').filter(Boolean)){
+    const [sha,...s]=h.split(' ');if(/^promote:/.test(s.join(' '))) continue;
+    for(const f of git('diff-tree','--no-commit-id','--name-only','-r',sha,'--','v2').split('\n').filter(Boolean)) direct.add(f.replace(/^v2\//,''));}
+}
+const conflicts=[...direct].filter(f=>!KEEP.has(f)&&!same(read(path.join(V,f)),read(path.join(B,f))));
+if(conflicts.length){
+  const t='These v2/ files were edited straight in v2/ since the last promote and differ from beta/:\n'+conflicts.map(f=>'  v2/'+f).join('\n')+
+    '\nCopy those changes into beta/ first (then promote), or promote with force to overwrite them.';
+  if(!FORCE){console.error(t);if(process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'### Promote stopped\n```\n'+t+'\n```\n');process.exit(2);}
+  console.warn('--force: overwriting\n'+t);
+}
+
+/* 2. what changes */
+const bf=walk(B),vf=walk(V).filter(f=>!KEEP.has(f)),bset=new Set(bf);
+const changed=bf.filter(f=>!same(read(path.join(B,f)),read(path.join(V,f)))),removed=vf.filter(f=>!bset.has(f));
+
+/* 3. cache-bust numbers, from the old v2 index (read before it is replaced) */
+const RE=/((?:\.\/)?js\/([A-Za-z0-9._-]+\.js)\?v=)(\d+)/g;
+const oldV={};for(const m of String(read(path.join(V,'index.html'))||'').matchAll(RE)) oldV[m[2]]=Math.max(oldV[m[2]]||0,+m[3]);
+const bumps=[];
+const betaIdx=fs.readFileSync(path.join(B,'index.html'),'utf8').replace(RE,(all,pre,name,n)=>{n=+n;
+  if(changed.includes('js/'+name)&&oldV[name]!=null&&n<=oldV[name]){bumps.push(name+' '+n+'→'+(oldV[name]+1));return pre+(oldV[name]+1);}return all;});
+
+const prev=(()=>{try{return JSON.parse(read(path.join(V,'build.json')))||{};}catch(e){return {};}})();
+const head=(()=>{try{return git('rev-parse','HEAD');}catch(e){return '';}})();
+const build={build:(prev.build||0)+1,at:new Date().toISOString(),from:head,by:String(process.env.PROMOTE_BY||'').slice(0,40),changed:changed.length,removed:removed.length,
+  files:changed.concat(removed.map(f=>'-'+f)).slice(0,200)};
+const summary='promote: beta → v2 (build '+build.build+'): '+changed.length+' file'+(changed.length===1?'':'s')+' changed'+(removed.length?', '+removed.length+' removed':'')+
+  (bumps.length?'; cache-bust '+bumps.join(', '):'')+(build.by?' (by '+build.by+')':'');
+console.log(summary);
+for(const f of changed.slice(0,60)) console.log('  ~ '+f);for(const f of removed.slice(0,60)) console.log('  - '+f);
+if(CHECK) process.exit(0);
+if(!changed.length&&!removed.length&&!bumps.length){console.log('v2/ already matches beta/: nothing to promote');process.exit(0);}
+
+/* the copy */
+if(bumps.length) fs.writeFileSync(path.join(B,'index.html'),betaIdx);
+for(const f of bf){const s=path.join(B,f),d=path.join(V,f);if(f==='index.html'||!same(read(s),read(d))){fs.mkdirSync(path.dirname(d),{recursive:true});fs.copyFileSync(s,d);}}
+for(const f of removed) fs.rmSync(path.join(V,f));
+fs.writeFileSync(path.join(V,'build.json'),JSON.stringify(build,null,1)+'\n');
+const msg=summary+'\n\nFiles:\n'+build.files.slice(0,80).map(f=>'  '+f).join('\n')+'\n';
+fs.writeFileSync(process.env.PROMOTE_MSG||path.join(ROOT,'.promote-msg'),msg);
+if(process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'### '+summary+'\n```\n'+build.files.join('\n')+'\n```\n');
