@@ -1,4 +1,4 @@
-/* TessyNav v2 — roads.js (v126 Dec 28: no raised curb strip on motorways, trunks, ramps and highway-named primaries; no trench barrier wall between highway carriageways side by side or within 35 m inside an acute fork; the edge line and the deck parapet on the inner side of a fork under 35 degrees stop for its first 35 m; exit gores paved as plain asphalt there (white gore edges and chevrons only from 35 m on and once the roads are 0.5 m apart), also at Y-splits of two highways or two ramps, and the wedge on the left of a road no longer faces down (it was culled); v123 Dec 26: slim 0.38 m decks with low bevelled parapets, levels of 5.5 m with smooth ramps, bridge piers step aside or span the road below, charcoal asphalt, Pont Saint-Jacques above the Turcot ramps, no sidewalk on sunken ramps; v122 Dec 26: the Turcot ramp into the tunnel under Autoroute Ville-Marie keeps going down under the ramp above it instead of flattening out; OpenStreetMap questions go through mapdata.js, and bike paths and parking lots no longer wait for them; v121 Dec 26: every ramp and sunken road meets its deck or street at the same height (up to 14 m cliffs at Turcot and Ville-Marie), one deck level is 5 m, trenches 4 m deep; roads side by side in one trench share it, no more full-height wall between each of them; v120: a sunken ramp leaving a raised Turcot deck slopes down over at least 70 m, at most 15% (was 45 m, up to 40%, a 9 m drop inside one 25 m piece); stay cables land on the surface of the deck that forms their edge; no Planif-Neige stripe on raised roads or roads named as highways; no bus or bike lane paint on motorways, trunks or ramps; v119 Dec 26: highway and bridge lamps on the outer edge only (bridges: on the outer parapet cap), never where another carriageway lies within 4 m; one set of pylons per group of parallel cable-stayed, suspension or arch decks within 35 m, straddling them all; no Planif-Neige curb stripe on highways, ramps, bridges or trenches; v118 Dec 26: no street lamp within 12 m of a tunnel portal, none down in a trench (since v115 they stood on the trench floor and rose out of the wall), nor on the wall of a trench or over a tunnel; v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
+/* TessyNav v2 — roads.js (v127 Dec 29: traffic signal poles stand on the sidewalk: 1.5 m past the asphalt as it is drawn (a street widens towards a wider one over up to 60 m, so its mapped width put poles on the lanes or the red bus lane near junctions), 2.5 m before the crosswalk of their approach, never on any road, junction disc, bus lane or crosswalk (no spot found: no pole), with a 4.5-7.5 m mast arm by lane count holding the heads over the lanes; v126 Dec 28: no raised curb strip on motorways, trunks, ramps and highway-named primaries; no trench barrier wall between highway carriageways side by side or within 35 m inside an acute fork; the edge line and the deck parapet on the inner side of a fork under 35 degrees stop for its first 35 m; exit gores paved as plain asphalt there (white gore edges and chevrons only from 35 m on and once the roads are 0.5 m apart), also at Y-splits of two highways or two ramps, and the wedge on the left of a road no longer faces down (it was culled); v123 Dec 26: slim 0.38 m decks with low bevelled parapets, levels of 5.5 m with smooth ramps, bridge piers step aside or span the road below, charcoal asphalt, Pont Saint-Jacques above the Turcot ramps, no sidewalk on sunken ramps; v122 Dec 26: the Turcot ramp into the tunnel under Autoroute Ville-Marie keeps going down under the ramp above it instead of flattening out; OpenStreetMap questions go through mapdata.js, and bike paths and parking lots no longer wait for them; v121 Dec 26: every ramp and sunken road meets its deck or street at the same height (up to 14 m cliffs at Turcot and Ville-Marie), one deck level is 5 m, trenches 4 m deep; roads side by side in one trench share it, no more full-height wall between each of them; v120: a sunken ramp leaving a raised Turcot deck slopes down over at least 70 m, at most 15% (was 45 m, up to 40%, a 9 m drop inside one 25 m piece); stay cables land on the surface of the deck that forms their edge; no Planif-Neige stripe on raised roads or roads named as highways; no bus or bike lane paint on motorways, trunks or ramps; v119 Dec 26: highway and bridge lamps on the outer edge only (bridges: on the outer parapet cap), never where another carriageway lies within 4 m; one set of pylons per group of parallel cable-stayed, suspension or arch decks within 35 m, straddling them all; no Planif-Neige curb stripe on highways, ramps, bridges or trenches; v118 Dec 26: no street lamp within 12 m of a tunnel portal, none down in a trench (since v115 they stood on the trench floor and rose out of the wall), nor on the wall of a trench or over a tunnel; v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
    One road network for everything: drawing, the car's road matching and the car's height all use the same data
    (our own road tiles, from OpenStreetMap). No map-tile roads, no patches.
    - TN.net: roads and bridges with their real width/lanes, joined at every shared point (junctions)
@@ -2732,7 +2732,7 @@ TN.Net.prototype.drawCrosswalk0=function(L,m){
 };
 /* where a stop or yield sign goes: at the corner of the junction it belongs to, on the right side of the road for
    the traffic it is meant for, facing that traffic; returns null when no junction is close enough */
-TN.Net.prototype.signPlace=function(m){
+TN.Net.prototype.signPlace=function(m,sig){
   const r=this.roadAt(m);if(!r||!r.w) return null;
   const w=r.w,P=w.pts;
   let i0=r.exact?r.i:(r.u>0.5?r.i+1:r.i);
@@ -2754,11 +2754,12 @@ TN.Net.prototype.signPlace=function(m){
   if(dir) J=findJ(dir);
   else{const f=findJ(1),b=findJ(-1);if(f&&(!b||f.d<=b.d)){J=f;dir=1;}else if(b){J=b;dir=-1;}}
   if(!J) return null;
-  return this.approachPlace(w,J.j,dir);
+  return this.approachPlace(w,J.j,dir,sig);
 };
 /* the corner spot for traffic arriving at point j of road w, moving in direction dir along it: on the right side,
    just before the junction, never in a road */
-TN.Net.prototype.approachPlace=function(w,j,dir){
+TN.Net.prototype.approachPlace=function(w,j,dir,sig){
+  if(sig) return this.signalPlace(w,j,dir);
   const P=w.pts;
   const jp=Math.max(0,Math.min(P.length-1,j-dir));
   let dx=P[j][0]-P[jp][0],dz=P[j][1]-P[jp][1];const dl=Math.hypot(dx,dz)||1;dx/=dl;dz/=dl;
@@ -2772,6 +2773,50 @@ TN.Net.prototype.approachPlace=function(w,j,dir){
     const bk=back+db,sd=hw+1.2+ds,x=P[j][0]-dx*bk+rx*sd,z=P[j][1]-dz*bk+rz*sd;
     if(inRoad(x,z)) continue;
     return {x:x,z:z,dx:dx,dz:dz,rx:rx,rz:rz,lx:P[j][0]-dx*(bk-0.8),lz:P[j][1]-dz*(bk-0.8),jx:P[j][0],jz:P[j][1],hw:hw,ow:w.ow,way:w,h:(w.hs&&w.hs[j])||0};
+  }
+  return null;
+};
+/* (v127) is (x,z) on asphalt as it is drawn: a ground road at its drawn width there (widthsAlong: a street widens towards a wider
+   continuation over up to 60 m, wider than its mapped width) plus its 0.3 m curb, or a round junction disc. Crosswalks, bus and bike
+   lanes are painted inside a road, so they count too. */
+TN.Net.prototype.isPointOnRoad=function(x,z,pad){
+  pad=pad||0;let hit=false;
+  this.near(x,z,pad+6,(w,i)=>{
+    if(w.br||w.tun) return;
+    const r=TN.seg(w,i,x,z);if(r.d>TN.width(w)/2+6+pad) return;
+    const WJ=this.widthsAlong(w),hw=Math.max(TN.width(w),WJ[i]+(WJ[i+1]-WJ[i])*r.u)/2;
+    if(r.d<hw+0.3+pad){hit=true;return true;}
+    for(const k of [i,i+1]){const l=this.keys.get(w.keys[k]);if(!l||l.length<2) continue;
+      let R=0;for(const [v] of l) if(!v.tun&&!v.br) R=Math.max(R,TN.width(v)/2);
+      if(Math.hypot(x-w.pts[k][0],z-w.pts[k][1])<R+0.3+pad){hit=true;return true;}}
+  });
+  return hit;
+};
+/* (v127) the pole of a traffic light for traffic arriving at point j of road w (moving dir along it): never at the junction point or on
+   the lanes. Along the road's own heading there, 1.5 m past the right edge of the asphalt as drawn (on the sidewalk), 2.5 m before the
+   crosswalk of this approach (or at the corner when there is none); spots on any road, junction, bus lane or crosswalk are passed over,
+   and with no clear spot there is no pole. */
+TN.Net.prototype.signalPlace=function(w,j,dir){
+  const P=w.pts,jp=Math.max(0,Math.min(P.length-1,j-dir));if(j===jp) return null;
+  let dx=P[j][0]-P[jp][0],dz=P[j][1]-P[jp][1];const dl=Math.hypot(dx,dz)||1;dx/=dl;dz/=dl;
+  const rx=-dz,rz=dx,hw=TN.width(w)/2,WJ=this.widthsAlong(w);
+  let ow=0;for(const h of this.keys.get(w.keys[j])||[]) if(h[0]!==w&&!h[0].tun) ow=Math.max(ow,TN.width(h[0])/2);
+  /* the crosswalk this traffic meets before the junction (as stopLineAt): its far edge 1.5 m on, the pole 2.5 m before its near edge */
+  let cw=null;
+  if(this.marks) for(const m of this.marks.values()){
+    if(m.kind!=='c') continue;const vx=m.x-P[j][0],vz=m.z-P[j][1];if(Math.abs(vx)>40||Math.abs(vz)>40) continue;
+    const al=vx*dx+vz*dz,lat=vx*rx+vz*rz;if(al<-30||al>-1||Math.abs(lat)>hw+3) continue;
+    if(cw==null||al>cw) cw=al;}
+  const back0=cw!=null?Math.max(ow+1,-cw+1.5+2.5):ow+2.6;
+  /* drawn half-width of the road at a distance b before the junction */
+  const hwAt=b=>{let s=0;for(let k=j;k!==jp-dir&&k>=0&&k<P.length;k-=dir){const kn=k-dir;if(kn<0||kn>=P.length) break;
+      const l=Math.hypot(P[k][0]-P[kn][0],P[k][1]-P[kn][1]);if(s+l>=b){const u=l?(b-s)/l:0;return Math.max(hw,(WJ[k]+(WJ[kn]-WJ[k])*u)/2);}s+=l;}
+    return Math.max(hw,WJ[jp]/2);};
+  for(const [db,ds] of [[0,0],[1.5,0],[0,0.8],[3,0],[1.5,0.8],[5,0.5],[-1,0.8],[8,0.3],[-2,1.6],[0,1.6],[3,1.6],[11,0.5],[-3,2.4],[0,2.4],[5,2.4],[15,1]]){
+    const bk=back0+db,hd=hwAt(bk),sd=hd+1.5+ds,x=P[j][0]-dx*bk+rx*sd,z=P[j][1]-dz*bk+rz*sd;
+    if(this.isPointOnRoad(x,z,0.5)) continue;
+    const lanes=Math.max(1,w.lanes?(w.ow?w.lanes:Math.floor(w.lanes/2)):Math.round((w.ow?2:1)*hw/3.4));
+    return {x:x,z:z,dx:dx,dz:dz,rx:rx,rz:rz,lx:P[j][0]-dx*(ow+2.6-0.8),lz:P[j][1]-dz*(ow+2.6-0.8),jx:P[j][0],jz:P[j][1],hw:hw,hd:hd,side:sd,lanes:lanes,ow:w.ow,way:w,h:(w.hs&&w.hs[j])||0};
   }
   return null;
 };
@@ -2806,7 +2851,7 @@ TN.Net.prototype.signalPlaces=function(m){
     }
     return out;
   }
-  const S=this.signPlace(m);if(S) out.push(S);
+  const S=this.signPlace(m,true);if(S) out.push(S);
   return out;
 };
 TN.Net.prototype.drawSignal=function(L,m,done){
@@ -2818,8 +2863,8 @@ TN.Net.prototype.drawSignal=function(L,m,done){
     const f0=[G.p.length,L.glow?L.glow.p.length:0,L.mark.p.length];
     const top=6.2,post=TN.C.post;
     TN.box(G,S.x,S.z,S.dx,S.dz,0.22,0.22,0,top+0.2,post);
-    /* arm towards the middle of the lanes going into the junction */
-    const side=S.hw+1.2,mid=S.ow?0:S.hw/2,reach=Math.max(2,side-mid+1.2);
+    /* (v127) a mast arm from the pole on the sidewalk out over the lanes going into the junction: 4.5 m for one lane, up to 7.5 m */
+    const side=S.side||S.hw+1.2,mid=S.ow?0:S.hw/2,reach=Math.max(4.5,Math.min(7.5,3+1.5*(S.lanes||1)));
     const ax=S.x-S.rx*reach/2,az=S.z-S.rz*reach/2;
     TN.box(G,ax,az,-S.rx,-S.rz,reach,0.14,top,top+0.16,post);
     const head=(hx,hz,y0,sz)=>{
@@ -2840,8 +2885,10 @@ TN.Net.prototype.drawSignal=function(L,m,done){
             for(const tri of [[C3,A3,B3],[C3,B3,A3]]){const b=GL.n;tri.forEach((v2,ii)=>{GL.p.push(v2[0],v2[1],v2[2]);const f=ii===0?0.55:0;GL.c.push(c[0]*f,c[1]*f,c[2]*f);});GL.i.push(b,b+1,b+2);GL.n+=3;}}}
       });
     };
-    const n=S.hw>5&&!S.ow?1:(S.hw>5?2:1);
-    for(let k=0;k<n;k++){const o=side-mid-(n===1?0:(k===0?-S.hw*0.35:S.hw*0.35));const hx=S.x-S.rx*o,hz=S.z-S.rz*o;head(hx,hz,top-1.05,1);}
+    /* the heads over the lanes: over their middle, or for 3 lanes and more two heads, never past the arm's end */
+    const n=(S.lanes||1)>=3?2:1,lane0=side-(S.hd||S.hw);
+    for(let k=0;k<n;k++){const o=n===1?Math.min(reach-0.4,Math.max(lane0+1.2,side-mid)):(k===0?Math.min(reach-0.4,lane0+1.7):reach-0.4);
+      const hx=S.x-S.rx*o,hz=S.z-S.rz*o;head(hx,hz,top-1.05,1);}
     head(S.x-S.dx*0.2,S.z-S.dz*0.2,2.6,0.8);
     /* stop line across the lanes going into the junction (just before the crosswalk) */
     const y=0.075,o0=S.ow?-S.hw:0,o1=S.hw,SL=this.stopLineAt(S);
