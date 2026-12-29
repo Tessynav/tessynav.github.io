@@ -1217,6 +1217,7 @@ TN.Nav.prototype.plan=async function(reroute){
   }
 };
 /* keeps only the points that shape the line (Douglas-Peucker, tolerance in metres); the first and last stay */
+TN.LINE_TOL=1.8;
 TN.simplifyPts=function(P,tol){
   if(P.length<3) return P.slice();const keep=new Uint8Array(P.length);keep[0]=keep[P.length-1]=1;const st=[[0,P.length-1]];
   while(st.length){const [a,b]=st.pop();const A=P[a],B=P[b],dx=B[0]-A[0],dz=B[1]-A[1],L=Math.hypot(dx,dz)||1e-9;let md=-1,mi=-1;
@@ -1237,20 +1238,23 @@ TN.Nav.prototype.setRoute=function(rt){
   /* (Nov 23, trip 14:57: right turns still showed a square corner: the route has extra points a few metres before and
      after each corner, so the arc could only be a metre or two wide. Points that add no shape (less than 0.3 m off the
      straight line) are dropped first, so each corner gets its full arc) */
-  const raw=TN.simplifyPts(C.map(c=>TN.toLocal(c[0],c[1])),0.3),rnd=[raw[0]];
+  /* (v209 Dec 29, real drive: the line wiggled all along the road) TomTom gives a point every 2 to 3 m, each a little beside the last. The route is simplified once,
+     here (Ramer-Douglas-Peucker, 1.8 m), and every bend left becomes one round arc: 12 m (8 m for sharp corners), wider for gentle bends, as long as the arc
+     stays within 0.8 m of the bend's own point */
+  const own=TN.simplifyPts(C.map(c=>TN.toLocal(c[0],c[1])),0.3),raw=TN.simplifyPts(own,TN.LINE_TOL),rnd=[raw[0]];
   for(let i=1;i<raw.length-1;i++){const A=rnd[rnd.length-1],B=raw[i],D=raw[i+1];
     const ax=B[0]-A[0],az=B[1]-A[1],bx=D[0]-B[0],bz=D[1]-B[1],la=Math.hypot(ax,az),lb=Math.hypot(bx,bz);
     if(la<0.5||lb<0.5){continue;}
     const th=Math.acos(Math.max(-1,Math.min(1,(ax*bx+az*bz)/(la*lb))));
-    if(th<0.17){rnd.push(B);continue;}   /* under 10 degrees: keep the point */
+    if(th<0.02){rnd.push(B);continue;}
     /* (Nov 25, trip 07:09: a 12 m arc on a sharp turn pulls ~5 m into the inside corner = onto the sidewalk of a narrow street;
        sharp turns (over ~55 degrees) get an 8 m arc, gentle bends keep 12 m) */
-    let tl=(th>0.95?8:12)*Math.tan(th/2);tl=Math.min(tl,la*0.45,lb*0.45);const Rr=tl/Math.tan(th/2);
+    let tl=(th>0.95?8:Math.max(12,Math.min(600,0.8/(1/Math.cos(th/2)-1))))*Math.tan(th/2);tl=Math.min(tl,la*0.45,lb*0.45);const Rr=tl/Math.tan(th/2);
     const s0=[B[0]-ax/la*tl,B[1]-az/la*tl],s1=[B[0]+bx/lb*tl,B[1]+bz/lb*tl];
     /* a true circular arc from s0 to s1 (radius Rr), turning to the side of the corner */
     const ux=ax/la,uz=az/la,side=Math.sign(ux*bz-uz*bx)||1;
     const nx=-uz*side,nz=ux*side,cx=s0[0]+nx*Rr,cz=s0[1]+nz*Rr;
-    const a0=Math.atan2(s0[0]-cx,s0[1]-cz),n=Math.max(2,Math.ceil(Rr*th/2));
+    const a0=Math.atan2(s0[0]-cx,s0[1]-cz),n=Math.max(2,Math.min(Math.ceil(Rr*th/2),Math.ceil(th*28)));
     for(let k=0;k<=n;k++){const ang=a0-side*th*k/n;rnd.push([cx+Math.sin(ang)*Rr,cz+Math.cos(ang)*Rr]);}
   }
   rnd.push(raw[raw.length-1]);
@@ -1266,8 +1270,8 @@ TN.Nav.prototype.setRoute=function(rt){
      across the curve, up to 14.5 m off the road, farther than the 7 m the road snapping looks. For every point: how far it is
      from the nearest of the route's own points. Over 15 m = inside a sparse stretch, where the snapping looks farther.) */
   const sp=new Float32Array(pts.length);
-  {let k=0;for(let i=0;i<pts.length;i++){const q=pts[i];while(k<rnd.length-1&&Math.hypot(rnd[k+1][0]-q[0],rnd[k+1][1]-q[1])<=Math.hypot(rnd[k][0]-q[0],rnd[k][1]-q[1])) k++;
-    sp[i]=Math.hypot(rnd[k][0]-q[0],rnd[k][1]-q[1]);}}
+  {let k=0;const d=(j,q)=>Math.hypot(own[j][0]-q[0],own[j][1]-q[1]);for(let i=0;i<pts.length;i++){const q=pts[i];let b=k;for(let j=k+1;j<Math.min(own.length,k+12);j++) if(d(j,q)<=d(b,q)) b=j;k=b;
+    sp[i]=d(k,q);}}
   /* (a point right at one of the route's own points, at the end of a long gap, is as far off the curve as the gap's middle) */
   {const s0=Float32Array.from(sp);let lo=0,hi=0;for(let i=0;i<pts.length;i++){while(cum[i]-cum[lo]>20) lo++;while(hi<pts.length-1&&cum[hi+1]-cum[i]<=20) hi++;let m=0;for(let j=lo;j<=hi;j++) if(s0[j]>m) m=s0[j];sp[i]=m;}}
   const steps=[],gone=rt.passed||0;let legN=0;rt.via_=this.stops.slice();rt.to_=this.dest;const legCount=rt.legs.length;let annPrev=null;for(const lg of rt.legs){legN++;for(const s of lg.steps){const q=TN.toLocal(s.maneuver.location[0],s.maneuver.location[1]);
@@ -1423,28 +1427,47 @@ TN.Nav.prototype.fitRange=function(i0,i1){
        nothing and the line fell back on Mapbox's own shape, 2-4 m beside our road. A point whose road runs the same way
        as the route (a curve, not a corner across an intersection) now always stays on our road) */
     const follows=best&&((best.dot>0.94&&Math.hypot(best.dx,best.dz)<best.hw+2.5)||(sparse&&best.dot>0.85&&Math.hypot(best.dx,best.dz)<best.hw+20));   /* (in a sparse stretch a loop ramp is the road itself: keep the snap) */
-    if(best&&turnHere&&!ring&&!follows){const pp=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1]:null;best.dx=pp?pp.dx*0.5:0;best.dz=pp?pp.dz*0.5:0;}
+    const tj=!!(best&&turnHere&&!ring&&!follows);   /* (in a corner: its sideways shift says nothing) */
+    if(tj){const pp=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1]:null;best.dx=pp?pp.dx*0.5:0;best.dz=pp?pp.dz*0.5:0;}
     const pf=i>0&&R.fit[i-1]&&!turnHere&&R.cum[i]-R.cum[i-1]<25?R.fit[i-1]:null;
-    R.fit[i]=best?{h:best.h,rb:!!best.rb,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,ver:net.ver,hVer:net.hVer||0,rg:!!(ring&&turnHere),section:hybrid}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver,hVer:net.hVer||0,section:hybrid};
+    R.fit[i]=best?{h:best.h,rb:!!best.rb,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,tj:tj,ver:net.ver,hVer:net.hVer||0,rg:!!(ring&&turnHere),section:hybrid}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver,hVer:net.hVer||0,section:hybrid};
   }
-  /* smoothed values for drawing and placing the car (lane and shift change gradually, over about 40 m) */
-  R.sm=R.sm||{};const sm=R.sm;
-  /* (the shift is averaged over 70 m, weighted toward the middle; the lane over 40 m as before) */
-  /* (the average uses every point already fitted on both sides, not only the ones fitted in this batch: the route is
-     fitted in batches as you drive, and each batch's first and last 70 m were averaged on one side only, so the line
-     and the car stepped sideways at every batch boundary, a weave of about 1 m every few seconds on highways. The
-     points just before and after the batch are recomputed too. Averaged over 120 m.) */
-  /* (Nov 25, trip 14:40: the line ran 2-5 m off our road for whole stretches: a 120 m average of the shift doesn't follow
-     the curves of the road. The line now follows OUR road closely: the shift is averaged over 8 m only, so the line
-     lies on the road the car is drawn on, curve by curve) */
-  const SW=8;let a0=i0,a1=i1;while(a0>0&&R.cum[i0]-R.cum[a0-1]<SW) a0--;while(a1<R.pts.length-1&&R.cum[a1+1]-R.cum[i1]<SW) a1++;
-  for(let i=a0;i<=a1;i++){if(!R.fit[i]) continue;let ln=0,nl=0,dx=0,dz=0,wt=0;
-    /* (in a roundabout the shift points a different way at every point of the ring, so a 120 m average cancels it out:
-       averaged over 12 m there) */
-    const W=R.fit[i].rg?12:SW;
-    for(let k=i;k>=0&&R.cum[i]-R.cum[k]<W;k--){const f=R.fit[k];if(!f) break;const d=R.cum[i]-R.cum[k],q=1-d/W;dx+=f.dx*q;dz+=f.dz*q;wt+=q;if(d<40){ln+=f.lane;nl++;}}
-    for(let k=i+1;k<R.pts.length&&R.cum[k]-R.cum[i]<W;k++){const f=R.fit[k];if(!f) break;const d=R.cum[k]-R.cum[i],q=1-d/W;dx+=f.dx*q;dz+=f.dz*q;wt+=q;if(d<40){ln+=f.lane;nl++;}}
-    sm[i]=[ln/Math.max(1,nl),dx/(wt||1),dz/(wt||1),R.fit[i].h];}
+  /* where the line is drawn: the route moved sideways onto our road. (v209) Only the sideways part of the shift counts, averaged over 30 m each way (12 m in a
+     roundabout and up to it), without the points in a corner: it was averaged over 8 m, so every small step from one road piece to the next bent the line */
+  R.sm=R.sm||{};const sm=R.sm,SW=TN.LINE_AVG;
+  const nrm=i=>{const a=R.pts[Math.max(0,i-1)],b=R.pts[Math.min(R.pts.length-1,i+1)],x=b[0]-a[0],z=b[1]-a[1],l=Math.hypot(x,z)||1;return [-z/l,x/l];};
+  let a0=i0,a1=i1;while(a0>0&&R.cum[i0]-R.cum[a0-1]<SW) a0--;while(a1<R.pts.length-1&&R.cum[a1+1]-R.cum[i1]<SW) a1++;
+  let b0=a0,b1=a1;while(b0>0&&R.cum[a0]-R.cum[b0-1]<SW) b0--;while(b1<R.pts.length-1&&R.cum[b1+1]-R.cum[a1]<SW) b1++;
+  const lat=[],S1=R.s1||(R.s1=[]),ds=k=>(R.cum[Math.min(R.pts.length-1,k+1)]-R.cum[Math.max(0,k-1)])/2+1e-3;   /* (each point counts for its length of road: corners have many more points) */
+  for(let k=b0;k<=b1;k++){const f=R.fit[k];if(!f){lat.push(null);continue;}const n=nrm(k);lat.push({v:f.dx*n[0]+f.dz*n[1],ok:!f.miss&&!f.tj,ln:f.lane,end:f.rg||f.tj,n:n,s:null});}
+  /* along each street: not past its corner or its roundabout */
+  for(let i=b0;i<=b1;i++){const o=lat[i-b0];if(!o||!o.ok) continue;let W=SW;
+    for(let k=i;k>=b0&&R.cum[i]-R.cum[k]<SW;k--) if(lat[k-b0]&&lat[k-b0].end){W=Math.min(W,Math.max(10,R.cum[i]-R.cum[k]));break;}
+    for(let k=i;k<=b1&&R.cum[k]-R.cum[i]<SW;k++) if(lat[k-b0]&&lat[k-b0].end){W=Math.min(W,Math.max(10,R.cum[k]-R.cum[i]));break;}
+    let v=0,wt=0;const add=k=>{const c=lat[k-b0];if(!c) return false;if(c.ok){const q=(1-Math.abs(R.cum[k]-R.cum[i])/W)**2*ds(k);v+=c.v*q;wt+=q;}return true;};
+    for(let k=i;k>=b0&&R.cum[i]-R.cum[k]<W;k--) if(!add(k)) break;
+    for(let k=i+1;k<=b1&&R.cum[k]-R.cum[i]<W;k++) if(!add(k)) break;
+    o.s=v/wt;}
+  /* through a corner, and where our map has no road: from the one side to the other */
+  for(let i=b0;i<=b1;i++){const o=lat[i-b0];if(!o||o.s!=null) continue;let p=i-1,q=i+1;const has=k=>lat[k-b0]&&lat[k-b0].s!=null&&!lat[k-b0].mid;
+    while(p>=b0&&!has(p)) p--;while(q<=b1&&!has(q)) q++;const P=p>=b0&&R.cum[i]-R.cum[p]<60?lat[p-b0].s:null,Q=q<=b1&&R.cum[q]-R.cum[i]<60?lat[q-b0].s:null;
+    o.mid=true;o.s=P!=null&&Q!=null?P+(Q-P)*(R.cum[i]-R.cum[p])/((R.cum[q]-R.cum[p])||1):P!=null?P:Q!=null?Q:o.v;}
+  for(let i=a0;i<=a1;i++){const o=lat[i-b0];if(o) S1[i]=[R.pts[i][0]+o.n[0]*o.s,R.pts[i][1]+o.n[1]*o.s];}
+  /* one light smoothing of the finished line (12 m each way): no kink is left where one piece meets the next */
+  for(let i=a0;i<=a1;i++){if(!R.fit[i]||!S1[i]) continue;const H=Math.min(12,R.cum[i]-R.cum[0],R.L-R.cum[i])+1e-3;let x=0,z=0,wt=0;
+    const add=k=>{if(!S1[k]) return false;const q=(1-(Math.abs(R.cum[k]-R.cum[i])/H)**2)**2*ds(k);x+=S1[k][0]*q;z+=S1[k][1]*q;wt+=q;return true;};
+    for(let k=i;k>=0&&R.cum[i]-R.cum[k]<H;k--) if(!add(k)) break;
+    for(let k=i+1;k<R.pts.length&&R.cum[k]-R.cum[i]<H;k++) if(!add(k)) break;
+    sm[i]=[lat[i-b0].ln,x/wt-R.pts[i][0],z/wt-R.pts[i][1],R.fit[i].h];}
+};
+TN.LINE_AVG=30;
+/* (v209) a point of the line stays where it is for the whole trip once the roads around it are loaded: later map updates change its height only */
+TN.Nav.prototype.lineFixed=function(R,i){
+  const net=this.api.net,P=net.PACK||4;if(net.job||!R.fit||!R.fit[i]) return false;
+  let a=i,b=i;while(a>0&&R.cum[i]-R.cum[a]<TN.LINE_AVG+15) a--;while(b<R.pts.length-1&&R.cum[b]-R.cum[i]<TN.LINE_AVG+15) b++;
+  for(const k of [a,i,b]){const f=R.fit[k];if(!f||f.ver!==net.ver) return false;const q=TN.fromLocal(R.pts[k][0],R.pts[k][1]);
+    if(!net.packs.has(Math.floor(Math.floor(q[0]/TN.CELL)/P)+'_'+Math.floor(Math.floor(q[1]/TN.CELL)/P))) return false;}
+  return true;
 };
 TN.Nav.prototype.heights=function(){};
 // The redraw check and the mesh use the same applied offset, after
@@ -1481,7 +1504,7 @@ TN.Nav.prototype.ribMemo=function(){const c=this.api.getCar&&this.api.getCar();r
 TN.Nav.prototype.ribPoint=function(R,i){
   const S=this.api.scene,net=this.api.net,now=Date.now(),LIFT=0.28,A=R.rib||(R.rib=[]),was=A[i];
   const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
-  const m=(R.sm&&R.sm[i])||[0,0,0,0],f=R.fit&&R.fit[i],w0=f&&f.w,x=p[0]+m[1],z=p[1]+m[2];let y=m[3]+LIFT,ok=false,h=null,ht=0;
+  const m=(R.sm&&R.sm[i])||[0,0,0,0],f=R.fit&&R.fit[i],w0=f&&f.w,fz=was&&was.fz,x=fz?was.x:p[0]+m[1],z=fz?was.z:p[1]+m[2];let y=m[3]+LIFT,ok=false,h=null,ht=0;
   if(w0!=null){
     const sf=S.surfaceForWay?S.surfaceForWay(w0,x,z):null;
     if(sf&&Number.isFinite(sf.h)){h=sf.h;ht=now;ok=true;y=h+LIFT;}
@@ -1491,7 +1514,7 @@ TN.Nav.prototype.ribPoint=function(R,i){
     if(f.rb){let top=-1e9;net.near(x,z,4,(w,k)=>{if(w.tun) return;const g=TN.seg(w,k,x,z);if(g.d>TN.width(w)/2) return;const t=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*g.u:(w.br?w.H:0);if(t>top) top=t;});
       if(top>-1e8&&top-y<1&&y<top+0.18) y=top+0.18;}
     if(!ok&&TN.tunnel&&TN.tunnel.hasSurface&&TN.tunnel.hasSurface(w0)) ok=true;}
-  const P={x:x,y:y,z:z,ux:ux,uz:uz,w:w0,h:h,ht:ht,ok:ok};
+  const P={x:x,y:y,z:z,ux:ux,uz:uz,w:w0,h:h,ht:ht,ok:ok,fz:fz||this.lineFixed(R,i)};
   P.moved=!was||Math.abs(was.y-y)>0.02||Math.abs(was.x-x)>0.02||Math.abs(was.z-z)>0.02;
   A[i]=P;return P;
 };
@@ -1518,7 +1541,7 @@ TN.Nav.prototype.draw=function(from){
   const S=this.api.scene;if(!S.three) return;
   /* (lifted 0.22 m above the road with only a light "on top" setting: a strong one made it draw over the car's
      lower body on bridges, so the car looked sunk) */
-  if(!this.mat){const cen=TN.centerLine();this.mat=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,opacity:cen?0.92:0.85,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8});if(TN.CUTU) TN.liftPatch(this.mat,0.9);}
+  if(!this.mat){const cen=TN.centerLine();this.mat=new THREE.MeshBasicMaterial({color:0xffffff,vertexColors:true,transparent:true,opacity:cen?0.92:0.85,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8});if(TN.CUTU) TN.liftPatch(this.mat,0.9);TN.clipPatch(this.mat);}
   const pos=[],idx=[],col=[],rd=[],hw=1.3,CL=[],SEC=[],SOFT=[];let n=0;const tc=new THREE.Color();
   const a0=Math.max(0,from|0);
   let a1=a0;while(a1<R.pts.length-1&&R.cum[a1]-R.cum[a0]<1500) a1++;
@@ -1533,7 +1556,7 @@ TN.Nav.prototype.draw=function(from){
   const drawT=Date.now(),CEN=TN.centerLine(),LIFT=0.28;   /* (Dec 22, Tesla night drive: 0.28 m, so it never dips under road, crosswalks or ramps) */
   for(let i=a0;i<=a1;i++){
     if(memo){const P=(R.rib&&R.rib[i])||this.ribPoint(R,i);
-      CL.push([P.x,P.y,P.z,R.cum[i],false]);pos.push(P.x-P.uz*hw,P.y,P.z+P.ux*hw,P.x+P.uz*hw,P.y,P.z-P.ux*hw);
+      CL.push([P.x,P.y,P.z,R.cum[i],false]);
       tc.set(TN.TRAFFIC_COL[R.cong?R.cong[i]:'unknown']||'#3b82f6');col.push(tc.r,tc.g,tc.b,tc.r,tc.g,tc.b);rd.push(R.cum[i],R.cum[i]);continue;}
     const p=R.pts[i],q=R.pts[Math.min(R.pts.length-1,i+1)],o=R.pts[Math.max(0,i-1)];let ux=q[0]-o[0],uz=q[1]-o[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     const m=R.sm[i]||[0,0,0,0];let y=m[3]+LIFT;let lo=CEN?0:m[0];
@@ -1616,6 +1639,11 @@ TN.Nav.prototype.draw=function(from){
     SEC.push(!!R.fit[i]?.section);SOFT.push(ambiguous&&!fit?.ambiguous);
     n+=2;
   }
+  /* (v209) the edges stand square to the line as it is drawn, wider on the outside of a bend by at most 1.5 times (the miter) */
+  if(memo) for(let q=0;q<CL.length;q++){const c=CL[q],a=CL[Math.max(0,q-1)],b=CL[Math.min(CL.length-1,q+1)];let ax=c[0]-a[0],az=c[2]-a[2],bx=b[0]-c[0],bz=b[2]-c[2];
+    const la=Math.hypot(ax,az),lb=Math.hypot(bx,bz);if(la>1e-3){ax/=la;az/=la;}else{ax=bx/(lb||1);az=bz/(lb||1);}if(lb>1e-3){bx/=lb;bz/=lb;}else{bx=ax;bz=az;}
+    let x=ax+bx,z=az+bz;const l=Math.hypot(x,z);if(l>1e-3){x/=l;z/=l;}else{x=ax;z=az;}const w=hw*Math.min(1.5,1/Math.max(0.1,x*ax+z*az));
+    pos.push(c[0]-z*w,c[1],c[2]+x*w,c[0]+z*w,c[1],c[2]-x*w);}
   /* (Dec 7, trip 08:49: the blue line was cut into blocks all along the road. Where one road piece ends and the next one
      begins, the road surface has a hair-thin gap, so the line's points exactly there found no surface and the line was left
      out for 2 or 3 points (about 7 m), at every joint. A gap of up to 6 such points, with good points on both sides at
@@ -1640,15 +1668,15 @@ TN.Nav.prototype.draw=function(from){
   const shrink=k=>{const out=new Float32Array(pos.length);for(let q=0;q<CL.length;q++){const c=CL[q];for(let sd=0;sd<2;sd++){const o=q*6+sd*3;
       out[o]=c[0]+(pos[o]-c[0])*k;out[o+1]=pos[o+1];out[o+2]=c[2]+(pos[o+2]-c[2])*k;}}return out;};
   const mid=CL[CL.length>>1]||[0,0,0],sph=new THREE.Sphere(new THREE.Vector3(mid[0],mid[1],mid[2]),2000);   /* (v185: never culled, so its exact size isn't worked out, 3 times per redraw) */
-  const mk=(P,extra)=>{const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.BufferAttribute(P,3));if(extra) extra(gg);gg.setIndex(idx);gg.boundingSphere=sph;return gg;};
-  const g=mk(shrink(CEN?0.72:1),gg=>{gg.setAttribute('color',new THREE.Float32BufferAttribute(col,3));gg.setAttribute('rd',new THREE.Float32BufferAttribute(rd,1));});
+  const rdA=new THREE.Float32BufferAttribute(rd,1),mk=(P,extra)=>{const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.BufferAttribute(P,3));gg.setAttribute('rd',rdA);if(extra) extra(gg);gg.setIndex(idx);gg.boundingSphere=sph;return gg;};
+  const g=mk(shrink(CEN?0.72:1),gg=>{gg.setAttribute('color',new THREE.Float32BufferAttribute(col,3));});
   this.ribbonDrawOffsets=offsets?{route:R,start:a0,offsets}:null;
   this.CL=CL;this.CLa=a0;this.CLr=R;   /* (kept for the recording: the line's height near the car, see 'line height') */
   /* (Dec 24) the road pieces the route runs on: in a turn the car's road matching prefers them (track.js) */
   {const ids=new Set();if(R.fit) for(const f of R.fit) if(f&&!f.miss&&f.w!=null) ids.add(f.w);this.wayIds=ids;}
   this.mesh=new THREE.Mesh(g,TN.settings&&TN.settings.rainbow?this.rainbowMat():this.mat);this.mesh.frustumCulled=false;this.mesh.renderOrder=35;
   if(CEN){
-    const ribMat=(o)=>{const m=new THREE.MeshBasicMaterial(Object.assign({transparent:true,opacity:0.92,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8},o));if(TN.CUTU) TN.liftPatch(m,0.9);return m;};
+    const ribMat=(o)=>{const m=new THREE.MeshBasicMaterial(Object.assign({transparent:true,opacity:0.92,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8},o));if(TN.CUTU) TN.liftPatch(m,0.9);TN.clipPatch(m);return m;};
     if(!this.caseMat) this.caseMat=ribMat({color:0x1a56db});
     if(!this.chevMat) this.chevMat=ribMat({color:0xffffff,map:this.chevTex(),opacity:0.9});
     const cas=new THREE.Mesh(mk(new Float32Array(pos)),this.caseMat);cas.renderOrder=34;cas.frustumCulled=false;this.mesh.add(cas);
@@ -1898,6 +1926,15 @@ TN.liftPatch=function(mat,m){
       '{vec3 wp=(modelMatrix*vec4(transformed,1.0)).xyz;vec3 tc=liftCam-wp;float l=length(tc);vec3 u=tc/max(l,0.001);float dm=min(min(liftM/max(u.y,0.06),10.0),l*0.5)*smoothstep(5.0,12.0,length(wp.xz-liftCar.xz));transformed+=u*dm;}\n#include <project_vertex>');};
   mat.customProgramCacheKey=()=>'lift'+m;
 };
+/* (v209 Dec 29) the line itself stands still; the part already driven fades out behind the car (from 3 to 14 m) in the shader, by the distance along the route (rd) */
+TN.RIBS={value:-1e9};
+TN.clipPatch=function(mat){
+  const prev=mat.onBeforeCompile,pk=mat.customProgramCacheKey?mat.customProgramCacheKey():'';
+  mat.onBeforeCompile=(sh,r)=>{if(prev) prev(sh,r);sh.uniforms.ribS=TN.RIBS;
+    sh.vertexShader='attribute float rd;varying float vRd;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n  vRd=rd;');
+    sh.fragmentShader='uniform float ribS;varying float vRd;\n'+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n  diffuseColor.a*=smoothstep(ribS-14.0,ribS-3.0,vRd);');};
+  mat.customProgramCacheKey=()=>pk+'|clip';
+};
 /* (Dec 22) white chevrons for the route line's middle: one every 7 m, pointing the way along the route (v grows forward) */
 TN.Nav.prototype.chevTex=function(){
   if(this.chT) return this.chT;
@@ -1908,10 +1945,10 @@ TN.Nav.prototype.chevTex=function(){
 };
 TN.Nav.prototype.rainbowMat=function(){
   if(this.rmat) return this.rmat;
-  this.rmat=new THREE.ShaderMaterial({uniforms:{shift:{value:0},op:{value:0.85}},transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2,
+  this.rmat=new THREE.ShaderMaterial({uniforms:{shift:{value:0},op:{value:0.85},ribS:TN.RIBS},transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2,
     vertexShader:'attribute float rd;varying float vR;void main(){vR=rd;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-    fragmentShader:'uniform float shift;uniform float op;varying float vR;vec3 hue(float h){vec3 k=vec3(1.0,2.0/3.0,1.0/3.0);vec3 p=abs(fract(vec3(h)+k)*6.0-3.0);return clamp(p-1.0,0.0,1.0);}'+
-      'void main(){gl_FragColor=vec4(mix(vec3(1.0),hue(fract(vR/90.0-shift)),0.85),op);}'});
+    fragmentShader:'uniform float shift;uniform float op;uniform float ribS;varying float vR;vec3 hue(float h){vec3 k=vec3(1.0,2.0/3.0,1.0/3.0);vec3 p=abs(fract(vec3(h)+k)*6.0-3.0);return clamp(p-1.0,0.0,1.0);}'+
+      'void main(){gl_FragColor=vec4(mix(vec3(1.0),hue(fract(vR/90.0-shift)),0.85),op*smoothstep(ribS-14.0,ribS-3.0,vR));}'});
   return this.rmat;
 };
 /* the route as a map line: stays thick and visible at any zoom (overview, and far ahead beyond the 3D roads) */
@@ -2864,6 +2901,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
     else if(this.mat&&this.mesh.material!==this.mat) this.mesh.material=this.mat;
     /* (the casing and the chevrons fade with the line while it recalculates) */
     if(this.mat){const op=this.mat.opacity;if(this.caseMat) this.caseMat.opacity=op;if(this.chevMat) this.chevMat.opacity=Math.min(0.9,op);}}
+  TN.RIBS.value=this.route&&this.active?(this.ps!=null?this.ps:this.route.cum[this.idx]||0):-1e9;
   if(!this.route||!this.active) return;
   this.saveSession();
   const R=this.route,c=this.api.getCar();

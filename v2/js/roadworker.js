@@ -18,6 +18,8 @@ const indexOnly=()=>{const keys=new Map(),idx=new Map();
       for(let gz=Math.floor(w.bb[2]/100);gz<=Math.floor(w.bb[3]/100);gz++){const k=gx*1e6+gz;let l=idx.get(k);if(!l){l=[];idx.set(k,l);}l.push(w);}
   }
   net.keys=keys;net.idx=idx;};
+/* (v15) one number for everything in an area, to see whether it changed (FNV over the raw arrays) */
+const hashOf=(h,a)=>{const q=a.byteLength%4?new Uint16Array(a.buffer,a.byteOffset,a.length):new Uint32Array(a.buffer,a.byteOffset,a.byteLength>>2);h=Math.imul(h^q.length,16777619);for(let i=0;i<q.length;i++) h=Math.imul(h^q[i],16777619);return h;};
 const typed=G=>{const big=G.p.length/3>65535;return {n:G.n,p:new Float32Array(G.p),c:new Float32Array(G.c),i:big?new Uint32Array(G.i):new Uint16Array(G.i)};};
 self.onmessage=e=>{const m=e.data;
   try{
@@ -60,6 +62,8 @@ self.onmessage=e=>{const m=e.data;
       const g=net.buildCellJob(m.x,m.y);let r;do{r=g.next();}while(!r.done);net._sg=null;
       const L=r.value,out={lamps:L.lamps||[],drivable:T.packDrivable(L)},tr=[out.drivable.spans.buffer];
       for(const q of ['lot','foot','curb','road','mark','glow','trk']){const G=L[q];if(!G||!G.n) continue;const T=typed(G);out[q]=T;tr.push(T.p.buffer,T.c.buffer,T.i.buffer);}
+      let h=2166136261;for(const q of ['lot','foot','curb','road','mark','glow','trk']) if(out[q]) for(const a of [out[q].p,out[q].c,out[q].i]) h=hashOf(h,a);h=hashOf(h,out.drivable.spans);out.hash=(h>>>0)+'_'+tr.length;
+      if(m.h&&m.h===out.hash){self.postMessage({t:'cell',k:m.k,id:m.id,ver:net.ver,hVer:net.hVer,L:{same:true,hash:out.hash}});return;}
       self.postMessage({t:'cell',k:m.k,id:m.id,ver:net.ver,hVer:net.hVer,L:out},tr);
     }
   }catch(err){self.postMessage({t:'error',k:m.k,id:m.id,msg:String(err&&err.message||err)+' @'+m.t+' '+String(err&&err.stack||'').split('\n').slice(1,3).join(' | ')});}

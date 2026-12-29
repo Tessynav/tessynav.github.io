@@ -26,7 +26,7 @@ const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>
 async function saveApp(html,changed){
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
   const assets=CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',...POSES,
-    'js/roadworker.js?v=14&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+    'js/roadworker.js?v=15&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10',
     'js/record-snapshot-worker.js?v=1']);
   const c=await caches.open(APP),want=filesOf(html).concat(LIBS,assets.map(path=>new URL(path,SCOPE).href));
@@ -40,7 +40,7 @@ async function saveApp(html,changed){
    saved again). Anything else (trees, other own files) is trimmed oldest first above APPMAX. */
 async function wantedApp(){try{const r=await (await caches.open(APP)).match(SCOPE);if(!r) return null;const html=await r.text();
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
-  return new Set(filesOf(html).concat(LIBS,CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',...POSES,'js/roadworker.js?v=14&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+  return new Set(filesOf(html).concat(LIBS,CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',...POSES,'js/roadworker.js?v=15&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10','js/record-snapshot-worker.js?v=1']).map(p=>new URL(p,SCOPE).href),[SCOPE]));}catch(e){return null;}}
 async function pruneApp(keep){try{keep=keep||await wantedApp();if(!keep) return;const c=await caches.open(APP),ks=await c.keys(),js=new URL('js/',SCOPE).href,rest=[];
   for(const k of ks){if(keep.has(k.url)) continue;if(k.url.startsWith(js)) await c.delete(k);else rest.push(k);}

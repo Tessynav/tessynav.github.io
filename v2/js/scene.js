@@ -387,7 +387,7 @@ TN.Scene.prototype.update=function(lng,lat){
        for(const m of e.grp.children) if(m.tnGlow) m.visible=lit&&near;}}}
   if(!TN.MBXMODE){
     const [x,z]=TN.toLocal(lng,lat);
-    this.updatePavement(cx,cy,x,z,TN.aheadDir);
+    const ep=this.surfaceEpoch;this.updatePavement(cx,cy,x,z,TN.aheadDir);if(this.surfaceEpoch!==ep&&this.fin) return;   /* (one new surface a frame) */
   }
   const t0=performance.now();
   /* keep building the current area, a few milliseconds per frame (no stutter) */
@@ -402,6 +402,12 @@ TN.Scene.prototype.update=function(lng,lat){
       this.job=null;
       return;
     }
+    /* (v132 Dec 29, real drive: 88 road areas made again in bursts) any new piece of map or height made all 25 areas out of date. The background builder now compares:
+       an area that comes out exactly as it is on screen keeps its mesh, nothing is freed or sent to the graphics chip */
+    if(J.res&&J.res.same){this.job=null;const e=this.cells.get(J.k);
+      if(e&&e.hash===J.res.hash){e.roadRevision=J.ver;e.heightRevision=J.hVer;if(e.surface) e.surface.revision=J.ver;e.old=J.ver!==net.ver;this.surfaceEpoch=(this.surfaceEpoch||0)+1;this.kept=(this.kept||0)+1;}
+      else if(e) e.hash=null;
+      return;}
     if(J.res){this.job=null;const L=J.res;this.fin={k:J.k,L:L,ver:J.ver,hVer:J.hVer,layers:['lot','foot','curb','road','trk','mark','glow'].filter(q=>L[q]&&L[q].n),li:0,st:0,off:0,arr:null,grp:new THREE.Group()};}
     else if(J.fail||performance.now()-J.t>10000){if(!J.fail&&TN.RW){if(TN.RWfail) TN.RWfail();else{TN.RW.failed=true;net.mirror=false;}}this.job={k:J.k,g:net.buildCellJob(J.x,J.y),ver:net.ver,hVer:net.hVer||0};}
     return;
@@ -452,7 +458,7 @@ TN.Scene.prototype.update=function(lng,lat){
         const surface=F.L.drivable.spans instanceof Float64Array?F.L.drivable:TN.packDrivable(F.L);
         F.surface={...surface,positions:F.typed[0],indices:F.typed[2]};
       }
-      if(k==='glow'){mesh.tnGlow=true;mesh.visible=(this.glowOp||0)>0.01;}
+      if(k==='glow'){mesh.tnGlow=true;mesh.visible=(this.glowOp||0)>0.01&&Math.abs(fx-cx)<=1&&Math.abs(fy-cy)<=1;}   /* (v132: areas farther away lit up for one frame at night each time they were made) */
       F.grp.add(mesh);F.li++;F.st=0;F.typed=null;
     }
     if(F.li>=F.layers.length){
@@ -460,14 +466,17 @@ TN.Scene.prototype.update=function(lng,lat){
       if(this.pavementCells)this.freePavementCell(F.k);
       if(grp) this.three.scene.add(TN.still(grp));
       /* (built from an older map than the one now loaded: shown, and rebuilt again soon) */
-      this.cells.set(F.k,{grp:grp,surface:F.surface||null,roadRevision:F.ver,heightRevision:F.hVer,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.surfaceEpoch=(this.surfaceEpoch||0)+1;TN.rec?.event('surface-installed',[F.k,F.ver,F.hVer]);this.glowKey=null;   /* (refresh which light pools are shown) */
+      this.cells.set(F.k,{grp:grp,surface:F.surface||null,hash:F.L.hash||null,roadRevision:F.ver,heightRevision:F.hVer,lamps:F.L.lamps||[],old:F.ver!=null&&F.ver!==net.ver});this.surfaceEpoch=(this.surfaceEpoch||0)+1;TN.rec?.event('surface-installed',[F.k,F.ver,F.hVer]);this.glowKey=null;   /* (refresh which light pools are shown) */
     }
     TN.prof('roads',performance.now()-t0);
     return;
   }
   /* nearest area that is missing or out of date */
   let best=null;
-  for(let dx=-2;dx<=2;dx++)for(let dy=-2;dy<=2;dy++){
+  /* (v132) driving, the row after those too, straight ahead: it is ready before the car needs it */
+  const far=TN.aheadDir&&TN.carMov?3:2;
+  for(let dx=-far;dx<=far;dx++)for(let dy=-far;dy<=far;dy++){
+    if(Math.max(Math.abs(dx),Math.abs(dy))>2&&(dx*TN.aheadDir[0]+dy*TN.aheadDir[1])<0.8*Math.hypot(dx,dy)) continue;
     const k=(cx+dx)+','+(cy+dy),e=this.cells.get(k);
     if(e&&!e.old&&e.roadRevision===net.ver&&e.heightRevision===(net.hVer||0)||TN.behind(k,TN.REAR_BUILD)) continue;
     /* the areas ahead of the car come first (along the route or the road you're driving), the ones behind last */
@@ -489,7 +498,7 @@ TN.Scene.prototype.update=function(lng,lat){
     else{const id=++RW.id,J={id,k:best.k,wait:true,t:performance.now(),x:best.x,y:best.y,
       requestedRoadRevision:RW.ver,requestedHeightRevision:RW.hVer};this.job=J;
       RW.pend.set(id,(L,err,ver,hVer)=>{if(err||!L) J.fail=true;else{J.res=L;J.ver=ver;J.hVer=hVer;}});
-      try{RW.w.postMessage({t:'cell',x:best.x,y:best.y,k:best.k,id:id});RW.note?.('cell-requested',[id,best.k,RW.ver,RW.hVer]);}catch(e){J.fail=true;}
+      try{const e0=this.cells.get(best.k);RW.w.postMessage({t:'cell',x:best.x,y:best.y,k:best.k,id:id,h:e0&&e0.hash||null});RW.note?.('cell-requested',[id,best.k,RW.ver,RW.hVer]);}catch(e){J.fail=true;}
       TN.prof('roads',performance.now()-t0);return;}
   }
   this.job={k:best.k,g:net.buildCellJob(best.x,best.y),ver:net.ver,hVer:net.hVer||0};
