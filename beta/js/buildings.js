@@ -1,4 +1,4 @@
-/* TessyNav v2 — buildings.js (v74 Dec 26: warm sunny sides and cool shaded sides, flat roofs follow the live snow, dark slate when dry; v72 Dec 26: snow on every roof with the real snow cover, flat roofs in Montreal's plex districts, no more stripes on flat roofs in winter; v71 Dec 23: progressive skyline, the map's plain buildings at once, each detailed area dithering in over them, plain copies hidden the moment it is in; v38 Dec 19: textured walls and roofs, sloped roofs on more houses, rooftop penthouses; v36 Nov 25: fix, buildings were not drawn at all in v35)
+/* TessyNav v2 — buildings.js (v77 Dec 29: nothing generic within 28 m of a REM station; v74 Dec 26: warm sunny sides and cool shaded sides, flat roofs follow the live snow, dark slate when dry; v72 Dec 26: snow on every roof with the real snow cover, flat roofs in Montreal's plex districts, no more stripes on flat roofs in winter; v71 Dec 23: progressive skyline, the map's plain buildings at once, each detailed area dithering in over them, plain copies hidden the moment it is in; v38 Dec 19: textured walls and roofs, sloped roofs on more houses, rooftop penthouses; v36 Nov 25: fix, buildings were not drawn at all in v35)
    Detailed buildings around the car (about 1.1 km each way; steps back to 600 m if the screen gets slow), on top of the map's
    plain buildings further away. A building cut in pieces by the map tiles is styled as the whole building:
    - houses and small buildings get a pitched (hip) roof; larger buildings a flat roof with a low parapet
@@ -503,6 +503,7 @@ TN.Buildings.prototype.redoHide=function(h){
     const L=F.get(gx+','+gz);if(!L) continue;
     for(const e of L){if(hit.has(e)) continue;const r=e.r;let cx=0,cz=0;for(const p of r){cx+=p[0];cz+=p[1];}cx/=r.length;cz/=r.length;
       if(!TN.hideHit(h,cx,cz,r)) continue;hit.add(e);
+      if(h.rem&&TN.remCut(r,[h])) hit.delete(e);   /* (only cut back: it keeps its footprint) */
       for(const p of [r[0],[cx,cz]]){const ll=TN.fromLocal(p[0],p[1]);ks.add(Math.floor(ll[0]/C)+','+Math.floor(ll[1]/C));}}}
   for(const e of hit) for(let gx=Math.floor(e.x0/25);gx<=Math.floor(e.x1/25);gx++) for(let gz=Math.floor(e.z0/25);gz<=Math.floor(e.z1/25);gz++){
     const L=F.get(gx+','+gz);if(!L) continue;const i=L.indexOf(e);if(i>=0) L.splice(i,1);}
@@ -688,16 +689,41 @@ TN.inRing=TN.inRing||function(x,z,R){let c=false;for(let i=0,j=R.length-1;i<R.le
    side along h.ux,h.uz, 1 m margin). The circle alone was half the canopy's SHORT side: on a long canopy (11 x 34 m at the Esso, Place du Commerce)
    a block under one end was kept and the canopy stood on a brick building. Shared with the background builder and fuel.js / names.js. */
 TN.hideHit=function(h,cx,cz,ring){
+  if(h.rem) return !!ring&&TN.remCut(ring,[h])!==ring;
   const dx=cx-h.x,dz=cz-h.z,d=Math.hypot(dx,dz);if(d<h.r) return true;
   if(!h.inside||d>=40) return false;
   if(h.hl&&Math.abs(dx*h.ux+dz*h.uz)<=h.hl+1&&Math.abs(dz*h.ux-dx*h.uz)<=h.hw+1) return true;
   return !!(ring&&TN.inRing(h.x,h.z,ring));};
+/* (v77 Dec 29) the REM stations (data/montreal-rem.json, put in TN.remHide by rem.js; the background builder gets them in its hide list): no ordinary
+   building within TN.REM_CLEAR metres of one. Returns the ring untouched, false (left out), or a shorter ring. The block the station stands in or against
+   (10 m) goes whole; a neighbour that only reaches into the circle (the towers of McGill College, the university at Édouard-Montpetit) is cut back along
+   a straight line 28 m from the station, and goes too when less than half of it would be left */
+TN.REM_CLEAR=28;
+TN.remAreas=function(){return TN.remHide||(TN.landmarkHide||[]).filter(h=>h.rem);};
+/* is this spot within r metres of a REM station? */
+TN.nearRem=function(x,z,r){const S=TN.remHide;if(S) for(const h of S) if(Math.hypot(h.x-x,h.z-z)<r) return true;return false;};
+TN.remCut=function(ring,list){
+  const S=list||TN.remAreas();if(!S.length||!ring||ring.length<3) return ring;
+  const R=TN.REM_CLEAR,area=r=>{let a=0;for(let i=0;i<r.length;i++){const p=r[i],q=r[(i+1)%r.length];a+=p[0]*q[1]-q[0]*p[1];}return Math.abs(a)/2;};
+  let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of ring){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
+  let out=ring;
+  for(const h of S){if(h.x<x0-R||h.x>x1+R||h.z<z0-R||h.z>z1+R) continue;
+    let d=1e9,nx=0,nz=0;if(TN.inRing(h.x,h.z,out)) return false;
+    for(let i=0;i<out.length;i++){const a=out[i],b=out[(i+1)%out.length],dx=b[0]-a[0],dz=b[1]-a[1],u=Math.max(0,Math.min(1,((h.x-a[0])*dx+(h.z-a[1])*dz)/(dx*dx+dz*dz||1)));
+      const px=a[0]+dx*u-h.x,pz=a[1]+dz*u-h.z,q=Math.hypot(px,pz);if(q<d){d=q;nx=px;nz=pz;}}
+    if(d>=R-0.05) continue;if(d<=10) return false;
+    nx/=d;nz/=d;const side=p=>(p[0]-h.x)*nx+(p[1]-h.z)*nz-R,o=[];
+    for(let i=0;i<out.length;i++){const a=out[i],b=out[(i+1)%out.length],sa=side(a),sb=side(b);if(sa>=0) o.push(a);
+      if((sa>=0)!==(sb>=0)){const t=sa/(sa-sb);o.push([a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t]);}}
+    if(o.length<3||area(o)<area(ring)*0.5) return false;out=o;}
+  return out;};
 TN.hiddenRing=function(ring){
+  if(TN.remCut(ring)===false) return true;
   const H=TN.landmarkHide;if(!H||!H.length||!ring||ring.length<3) return false;
   let cx=0,cz=0;for(const p of ring){cx+=p[0];cz+=p[1];}cx/=ring.length;cz/=ring.length;
-  return H.some(h=>!h.shop&&!h.lite&&TN.hideHit(h,cx,cz,ring));};
+  return H.some(h=>!h.shop&&!h.lite&&!h.rem&&TN.hideHit(h,cx,cz,ring));};
 /* (the hide areas as they stand, to tell whether a building job finished in the background was made with the current ones) */
-TN.hideSig=function(){return (TN.landmarkHide||[]).map(h=>h.id+'@'+Math.round(h.x)+','+Math.round(h.z)).join('|');};
+TN.hideSig=function(){return (TN.landmarkHide||[]).map(h=>h.id+'@'+Math.round(h.x)+','+Math.round(h.z)).join('|')+'|rem'+(TN.remHide?TN.remHide.length:0);};
 /* (Dec 23) a believable height for a home whose data gives none (or a too-low placeholder: Overture's 6 m, a 2-storey guess on a
    condo block), from its footprint and type. Only homes (house, apartments or not classified) standing on the ground; anything at 30 m
    or more is taken as a real, tagged height and kept, so only tagged high-rises are towers. Measured on the whole footprint:
@@ -733,6 +759,7 @@ TN.Buildings.prototype.addBuilding=function(G,b,J){
   /* a building where one of our landmark models stands (the stadium's stands, for example), or under a gas station canopy: left out */
   /* (Nov 21: for a canopy, also any building the canopy's middle stands inside: the map's outline of a canopy is often a little off from OpenStreetMap's) */
   if(TN.hiddenRing(ring)){if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}return;}
+  {const rc=TN.remCut(ring);if(rc!==ring){ring=rc;n=rc.length;b=Object.assign({},b,{ring:rc});}}   /* (a REM station beside it) */
   /* a building standing in the river or a lake (like the house beside the Champlain Bridge): left out */
   if(this.inWater&&this.inWater(ring)){if(fs){try{map.setFeatureState(fs,{hide:true});if(J) J.ids.push(b.id);}catch(e){}}return;}
   /* a station roof over the REM tracks, mapped as a solid building: left out (the REM station is drawn instead) */
@@ -1561,7 +1588,7 @@ TN.Buildings.prototype.update=function(lng,lat,fps){
         const id=++RW.id,J={k:best.k,wait:true,t:now,tries:best.tries,hs:TN.hideSig(),lite:liteK,rd:this.roadsIn(best.k)};this.job=J;
         RW.pend.set(id,(R,err)=>{if(err||!R) J.fail=true;else{J.res=R;this.bgFails=0;}this.packKick=true;});
         /* (Nov 21: the areas to leave out (landmark models, gas station canopies) go along: the background builder has its own copy of everything and was building them anyway) */
-        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,gnd:(TN.env&&TN.env.ground)||null,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0})).concat(shopsIn(cx,cy).map(v=>({shop:1,x:v[0],z:v[1],r:0}))).concat(liteK?[{lite:1,x:0,z:0,r:0}]:[])});}catch(e){J.fail=true;}
+        try{RW.w.postMessage({t:'bld',k:best.k,id:id,o:P.o,gnd:(TN.env&&TN.env.ground)||null,recs:raw.recs,ms:raw.ms||null,shadows:!!TN.shadows,hide:(TN.landmarkHide||[]).map(h=>({x:h.x,z:h.z,r:h.r,inside:!!h.inside,hw:h.hw||0,hl:h.hl||0,ux:h.ux||0,uz:h.uz||0})).concat(shopsIn(cx,cy).map(v=>({shop:1,x:v[0],z:v[1],r:0}))).concat((TN.remHide||[]).map(h=>({rem:1,x:h.x,z:h.z,r:0}))).concat(liteK?[{lite:1,x:0,z:0,r:0}]:[])});}catch(e){J.fail=true;}
         return;}}}}
   if(lowBudget) return;
   const tl=this.tileList(best.k,lng,lat,(+best.k.split(',')[0]+0.5)*TN.CELL,(+best.k.split(',')[1]+0.5)*TN.CELL);

@@ -505,7 +505,8 @@ TN.Names.prototype.make0=function(c,y0){
   }else{
     /* no building of its own: a small sign on a pole, facing the screen */
     /* (Dec 8: signs of places with no building drawn showed up floating over roads and medians: only a gas station with no building keeps a pole sign, any other name is simply not put up) */
-    if(c.cls!=='fuel'){
+    /* (v44 Dec 29) nor a pole in or beside a REM station (the Couche-Tard inside Gare Centrale, whose building gives way to the station) */
+    if(c.cls!=='fuel'||(TN.nearRem&&TN.nearRem(c.x,c.z,70))){
       /* (Dec 21) a shop, restaurant or bank with no building wall of its own (see facade: inside a building, within 45 m of a plaza / big store, or 12 m of
       any other) is not put up at all: the free-standing sidewalk posts (blade) and posts at the pin floated over bus shelters and medians (Dollarama at
       Place du Commerce, right above the glass shelter). Only a gas station keeps its pole. The place is tried again later (the map's buildings may still arrive). */
