@@ -1,25 +1,31 @@
 #!/usr/bin/env node
-/* make-promo-videos.mjs: records MapKoon's 3 showcase videos and the campaign stills, straight from the live beta.
+/* make-promo-videos.mjs: films MapKoon's showcase videos and the campaign stills straight from the live beta, then edits the videos to post.
 
-     node scripts/make-promo-videos.mjs                      all 3 videos, vertical and wide, and the stills
-     node scripts/make-promo-videos.mjs --only=02            one scene (01, 02, 03, or 04: the snow-curb picture)
+     node scripts/make-promo-videos.mjs                      everything: film, edit, stills, and a copy of the vertical videos in MK Admin
+     node scripts/make-promo-videos.mjs --only=02            one scene (01, 02, 03, curbs: the snow-curb picture; 04: the feature tour, edit only)
      node scripts/make-promo-videos.mjs --size=tall          tall (1080x1920), wide (1280x800) or still (2560x1600 JPEGs)
+     node scripts/make-promo-videos.mjs --edit-only          only the edit, from the masters already filmed (new text, new timings)
+     node scripts/make-promo-videos.mjs --no-edit            only the filming
      node scripts/make-promo-videos.mjs --size=still --at=2,8    drafts at these seconds, to look at a scene quickly
-     node scripts/make-promo-videos.mjs --secs=3             a short draft
-     node scripts/make-promo-videos.mjs --url=http://localhost:8080/beta/
+     node scripts/make-promo-videos.mjs --url=http://localhost:8080/beta/   --site=../tessynav-site
 
-   Written to promo-videos/: NN-name.mp4 (vertical), NN-name-wide.mp4 and stills/*.jpg.
+   Written to promo-videos/: NN-name.mp4 (vertical, to post), NN-name-wide.mp4, 04-feature-tour-60fps.mp4, stills/*.jpg; the masters in
+   promo-videos/raw/ (not committed). The 4 vertical videos are copied to tessynav-site/admin/media/ (MK Admin → Campaign, Saturday cards).
 
-   Nothing to install: Google Chrome and the Playwright copy npx keeps (tools/pw.js) are enough, no ffmpeg.
-   - The page runs on a clock of our own. While recording it only moves 1/30 s per picture, however long the picture takes to draw, so the
-     film is perfectly smooth on any computer. (That is also why a recording takes longer than 15 s: allow about 2 minutes a film.)
-   - Chrome's own H.264 encoder makes the film; the MP4 file around it is written here (mp4()).
+   - The page runs on a clock of our own. While filming it only moves one picture's time (1/60 s on a vertical film) however long the picture
+     takes to draw, so the film is perfectly smooth on any computer (allow about 2 minutes a film).
+   - Chrome's own H.264 encoder makes the masters; the MP4 file around them is written here (mp4()).
+   - The edit (edit()): the opening hook, captions and the ending card mapkoon.com are drawn by Chrome and burned in by ffmpeg, 15 s, H.264 High,
+     a silent AAC track, under 15 MB, for TikTok, Reels, Shorts, X, iPhone and Android. ffmpeg is found on the PATH, in FFMPEG, or fetched
+     once (ffmpeg-static) into ~/.cache/mapkoon-ffmpeg.
    - The car is driven by made-up GPS positions along a real route. The app's own servers are never called (no trip, report or statistic is
-     saved from a filming run); the map, the traffic and the route are the live ones.
+     saved from a filming run); the map, the traffic and the route are the live ones. Scene 01 shows the app's example snow statuses (snowsim)
+     and says so in its credit line.
    - Late in the evening the roads are clear and the trip bar is all green. Scene 02 then paints a typical rush hour on the bar and says so
      in the console; film it on a weekday around 17:00 to have the real thing. */
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
+import {spawnSync} from 'node:child_process';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -28,20 +34,21 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const {chromium} = require(path.join(ROOT, 'tools', 'pw.js'));
 const ARG = Object.fromEntries(process.argv.slice(2).map(a => { const m = /^--([\w-]+)(?:=(.*))?$/.exec(a); return m ? [m[1], m[2] ?? true] : [a, true]; }));
 const BASE = String(ARG.url || 'https://app.mapkoon.com/beta/'), OUT = path.resolve(String(ARG.out || path.join(ROOT, 'promo-videos')));
-const FPS = 30, SECS = +(ARG.secs || 15);
+const SECS = +(ARG.secs || 15), RAW = path.join(OUT, 'raw'), SITE = path.resolve(String(ARG.site || path.join(ROOT, '..', 'tessynav-site')));
+let FPS = 30;   /* set for each film by its size: the vertical masters are filmed at 60 (the feature tour is 60 fps, the others are cut to 30) */
 const CREDIT = 'mapkoon.com  ·  © OpenStreetMap contributors, OpenMapTiles, Mapbox, TomTom, Ville de Montréal';
 
-/* css size x scale = the film's size; "low": how far up the phone apps' own buttons and captions reach on a vertical film */
+/* css size x scale = the film's size. The films are masters (promo-videos/raw/, not committed) at a high bitrate: edit() makes the files to post */
 const SIZES = {
-  tall: {w: 720, h: 1280, k: 1.5, rate: 6.5e6, suffix: ''},
-  wide: {w: 1280, h: 800, k: 1, rate: 4.5e6, suffix: '-wide'},
-  still: {w: 1280, h: 800, k: 2}
+  tall: {w: 720, h: 1280, k: 1.5, rate: 30e6, fps: 60, suffix: ''},
+  wide: {w: 1280, h: 800, k: 1, rate: 14e6, fps: 30, suffix: '-wide'},
+  still: {w: 1280, h: 800, k: 2, fps: 30}
 };
 
 /* ---------- the 3 scenes ----------
    cam: [second, lng, lat, zoom, pitch, bearing]: the camera glides through these. drive: the car follows a route, the app's own camera behind it. */
 const SCENES = [
-  {id: '01', name: '01-montreal-3d-winter', query: 'sunTime=14:30&weather=heavy_snow&ground=snow', at: [-73.55745, 45.49615],
+  {id: '01', name: '01-montreal-3d-winter', query: 'sunTime=14:30&weather=heavy_snow&ground=snow&snowsim=1', at: [-73.55745, 45.49615], snowSim: true, credit: 'Example snow statuses  ·  ' + CREDIT,
     cam: {
       wide: [[0, -73.5668, 45.5021, 15.6, 60, 122], [5, -73.5630, 45.4996, 16.0, 60, 138], [10, -73.5592, 45.4968, 16.9, 60, 130], [15, -73.5589, 45.4962, 17.9, 64, 112]],
       tall: [[0, -73.5668, 45.5021, 15.6, 58, 122], [5, -73.5630, 45.4996, 16.0, 58, 138], [10, -73.5592, 45.4968, 16.9, 58, 130], [15, -73.5589, 45.4962, 17.7, 61, 112]]
@@ -57,7 +64,7 @@ const SCENES = [
     stills: {'rocco-costco': 13}},
   /* a picture only: the snow-loading status on the curbs. The statuses are the app's own simulation (in summer, or on a quiet night, there is
      nothing to see), in the colours used for the City's real data, and the picture says it is an example. */
-  {id: '04', name: '04-snow-curbs', query: 'sunTime=13:00&weather=heavy_snow&ground=snow&snowsim=1', at: [-73.5745, 45.5195], stillOnly: true, credit: 'Example statuses  ·  ' + CREDIT, snowSim: true,
+  {id: 'curbs', name: 'snow-curbs', query: 'sunTime=13:00&weather=heavy_snow&ground=snow&snowsim=1', at: [-73.5745, 45.5195], stillOnly: true, credit: 'Example statuses  ·  ' + CREDIT, snowSim: true,
     cam: {wide: [[0, -73.57462, 45.5194, 19.5, 66, 305], [1, -73.57462, 45.5194, 19.5, 66, 305]]}, stills: {'snow-curbs': 1}}
 ];
 
@@ -229,16 +236,17 @@ async function encoder(browser, W, H, rate) {
       const b = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + s)).blob()), f = new VideoFrame(b, {timestamp: Math.round(E.n * 1e6 / fps), duration: Math.round(1e6 / fps)});
       E.enc.encode(f, {keyFrame: E.n % (fps * 2) === 0}); E.n++; f.close(); b.close(); while (E.enc.encodeQueueSize > 4) await new Promise(r => setTimeout(r, 5));
     };
+    E.take = () => { const o = E.out; E.out = []; return o; };   /* (handed to Node as it goes: a 60 fps vertical film does not fit in the page) */
     E.end = async () => { await E.enc.flush(); if (E.err) throw new Error(E.err); return {cfg: E.cfg, out: E.out}; };
   }, [W, H, rate, FPS]);
-  return {add: s => page.evaluate(s => E.add(s), s), end: async () => { const r = await page.evaluate(() => E.end()); await ctx.close(); return r; }};
+  return {add: s => page.evaluate(s => E.add(s), s), take: () => page.evaluate(() => E.take()), end: async () => { const r = await page.evaluate(() => E.end()); await ctx.close(); return r; }};
 }
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function waitFor(page, fn, ms, what) { const t = Date.now(); for (;;) { if (await page.evaluate(fn).catch(() => false)) return true; if (Date.now() - t > ms) { if (what) throw new Error(what + ' took too long'); return false; } await sleep(200); } }
 
 async function record(browser, sc, kind) {
-  const Z = SIZES[kind], t0 = Date.now(), tag = sc.name + ' ' + kind;
+  const Z = SIZES[kind], t0 = Date.now(), tag = sc.name + ' ' + kind; FPS = Z.fps;
   const ctx = await browser.newContext({viewport: {width: Z.w, height: Z.h}, deviceScaleFactor: Z.k, serviceWorkers: 'block', locale: 'en-CA', timezoneId: 'America/Toronto'});
   try {
     const page = await ctx.newPage(), errors = [];
@@ -304,23 +312,147 @@ async function record(browser, sc, kind) {
       for (let i = 0; i <= end; i++) { await step(i / FPS); for (const [n, f] of want) if (f === i) { fs.writeFileSync(path.join(OUT, 'stills', n + '.jpg'), Buffer.from(await shot(88), 'base64')); console.log('✓ stills/' + n + '.jpg'); } }
     } else {
       const W = Z.w * Z.k, H = Z.h * Z.k, n = Math.round(SECS * FPS), enc = await encoder(browser, W, H, Z.rate);
-      let wait = Promise.resolve();
-      for (let i = 0; i < n; i++) { await step(i / FPS); const s = await shot(95); await wait; wait = enc.add(s); wait.catch(() => {}); if (i && i % 90 === 0) console.log('  ' + tag + ': ' + Math.round(i / FPS) + ' s of ' + SECS); }
+      let wait = Promise.resolve(); const got = [];
+      for (let i = 0; i < n; i++) { await step(i / FPS); const s = await shot(95); await wait; if (i % 20 === 0) got.push(...await enc.take()); wait = enc.add(s); wait.catch(() => {}); if (i && i % (FPS * 3) === 0) console.log('  ' + tag + ': ' + Math.round(i / FPS) + ' s of ' + SECS); }
       await wait;
-      const r = await enc.end(), file = path.join(OUT, sc.name + Z.suffix + '.mp4');
+      const r = await enc.end(); r.out = got.concat(r.out); const file = path.join(RAW, sc.name + Z.suffix + '.mp4');
       if (r.out.length !== n || !r.cfg) throw new Error('the encoder returned ' + r.out.length + ' of ' + n + ' pictures');
       if (r.out.some((o, i) => i && o[2] <= r.out[i - 1][2])) throw new Error('the encoder reordered the pictures');
-      fs.mkdirSync(OUT, {recursive: true});
+      fs.mkdirSync(RAW, {recursive: true});
       fs.writeFileSync(file, mp4({w: W, h: H, fps: FPS, avcC: Buffer.from(r.cfg, 'base64'), frames: r.out.map(o => ({key: o[0], data: Buffer.from(o[1], 'base64')}))}));
-      console.log('✓ ' + path.basename(file) + '  ' + W + '×' + H + ', ' + SECS + ' s, ' + (fs.statSync(file).size / 1e6).toFixed(1) + ' MB (filmed in ' + Math.round((Date.now() - t0) / 1000) + ' s)');
+      console.log('✓ raw/' + path.basename(file) + '  ' + W + '×' + H + ', ' + SECS + ' s at ' + FPS + ' fps, ' + (fs.statSync(file).size / 1e6).toFixed(1) + ' MB (filmed in ' + Math.round((Date.now() - t0) / 1000) + ' s)');
     }
     if (errors.length) console.log('  page errors: ' + [...new Set(errors)].slice(0, 5).join(' | '));
   } finally { await ctx.close(); }
 }
 
+/* ---------- the edit: the opening hook, captions and the ending card, burned in with ffmpeg ----------
+   Each film: [from, to] seconds of each card. The cards are drawn by Chrome (sharp text, the brand's colours) as see-through pictures the size of
+   the film, then ffmpeg lays them over the master with a fade and a short slide, and makes an H.264 MP4 of 15 s that plays everywhere: High
+   profile, yuv420p, the index first (faststart), a silent AAC track (some apps refuse a video without sound), two passes to a bitrate that keeps
+   the file under 15 MB. On a vertical film the text stays inside the area the phone apps leave free (their bars, buttons and captions). */
+const HOOK = [0.15, 3.1], CTA = [12.2, 15];
+const EDITS = [
+  {name: '01-montreal-3d-winter', src: '01', fps: 30, hook: 'I replaced Tesla’s flat 2D map with a <em>live 3D cockpit</em>',
+    chips: [[3.7, 7.9, '❄️ Planif-Neige snow alerts, curb by curb'], [8.5, 11.9, '🚆 REM stations in 3D, live timetable']],
+    cta: {sub: 'Free in your Tesla browser'}},
+  {name: '02-night-drive-taillights', src: '02', fps: 30, hook: '3D Tesla cockpit with <em>live traffic</em> &amp; glowing night lights',
+    chips: [[3.7, 7.9, '🔴 Brake lights &amp; turn signals, like your car'], [8.5, 11.9, '🚦 Live traffic, all along your route']],
+    cta: {sub: 'Try it free in your Tesla browser'}},
+  {name: '03-rocco-costco-arrival', src: '03', fps: 30, hook: 'Watch what pops up on my Tesla screen when I arrive at <em>Costco</em>…',
+    chips: [[3.4, 5.9, '🛒 Pulling into Costco…']], cta: {sub: 'Try it free in your Tesla browser', top: true}},   /* (Rocco's card pops at 6.2 s; the end card stays clear of it) */
+  /* a fast cut of the 3 vertical masters, at 60 fps: [scene, from second, length]; 0.25 s cross-fades between the cuts */
+  {name: '04-feature-tour-60fps', fps: 60, tallOnly: true, hook: '<em>3 features</em> I built into my Tesla browser nav app',
+    cuts: [['01', 0.4, 3.5], ['01', 10.2, 2.4], ['02', 2.6, 2.6], ['02', 8.4, 2.2], ['03', 5.6, 5.3]], fade: 0.25,   /* (features change at 5.4 and 9.7 s) */
+    chips: [[3.2, 5.35, '1 · Live 3D Montréal, REM &amp; snow alerts'], [5.6, 9.6, '2 · Night drive with live traffic'], [9.8, 12.1, '3 · Rocco greets you when you arrive']],
+    cta: {kick: 'Try beta free →', sub: 'In your Tesla browser, nothing to install', top: true}}
+];
+const BITRATE = {tall30: 7.0e6, tall60: 7.3e6, wide30: 4.2e6};
+
+function ffmpegPath() {
+  const cands = [process.env.FFMPEG, 'ffmpeg'];
+  const home = path.join(process.env.USERPROFILE || process.env.HOME || '.', '.cache', 'mapkoon-ffmpeg');
+  const local = () => { try { return createRequire(path.join(home, 'x.js'))('ffmpeg-static'); } catch (e) { return null; } };
+  cands.push(local());
+  for (const c of cands) if (c && spawnSync(c, ['-hide_banner', '-version'], {stdio: 'ignore'}).status === 0) return c;
+  /* not on this computer: a self-contained copy (ffmpeg-static), once, in ~/.cache/mapkoon-ffmpeg */
+  console.log('  ffmpeg not found: fetching a copy into ' + home);
+  fs.mkdirSync(home, {recursive: true});
+  if (!fs.existsSync(path.join(home, 'package.json'))) fs.writeFileSync(path.join(home, 'package.json'), '{"name":"mapkoon-ffmpeg","private":true}');
+  spawnSync('npm', ['install', '--prefix', home, 'ffmpeg-static@5'], {stdio: 'inherit', shell: true});
+  const p = local(); if (p && fs.existsSync(p)) return p;
+  throw new Error('no ffmpeg: install it (winget install Gyan.FFmpeg) or set FFMPEG to its path');
+}
+function ff(bin, args) { const r = spawnSync(bin, ['-hide_banner', '-loglevel', 'error', '-y', ...args], {encoding: 'utf8', maxBuffer: 64e6}); if (r.status !== 0) throw new Error('ffmpeg: ' + (r.stderr || '').trim().split('\n').slice(-4).join(' | ')); return r; }
+
+/* the cards, as see-through PNGs the size of the film */
+async function cards(browser, e, kind, dir) {
+  const Z = SIZES[kind], s = kind === 'tall' ? 1 : 0.82, logo = (() => { try { return 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(SITE, 'img', 'rocco.svg')).toString('base64'); } catch (x) { return ''; } })();
+  const ctx = await browser.newContext({viewport: {width: Z.w, height: Z.h}, deviceScaleFactor: Z.k}), page = await ctx.newPage();
+  const css = `*{box-sizing:border-box;margin:0;padding:0}html,body{width:100%;height:100%;background:transparent;overflow:hidden}
+    body{--s:${s};--hy:${kind === 'tall' ? '196px' : '92px'};--cy:${kind === 'tall' ? '43%' : '50%'};font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
+    .o{position:absolute;display:none}.on{display:block}
+    .hook{left:50%;top:var(--hy);transform:translateX(-50%);width:min(88vw,calc(640px*var(--s)));padding:calc(20px*var(--s)) calc(26px*var(--s)) calc(24px*var(--s));border-radius:calc(28px*var(--s));
+      background:linear-gradient(160deg,rgba(15,22,36,.93),rgba(6,9,16,.88));border:1.5px solid rgba(103,232,249,.38);box-shadow:0 20px 60px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.1)}
+    .brand{display:flex;align-items:center;gap:calc(9px*var(--s));font-weight:700;font-size:calc(15px*var(--s));letter-spacing:.14em;text-transform:uppercase;color:#a5f3fc;margin-bottom:calc(10px*var(--s))}
+    .brand img{width:calc(26px*var(--s));height:calc(26px*var(--s));border-radius:calc(7px*var(--s))}
+    .hook p{font-weight:800;font-size:calc(39px*var(--s));line-height:1.13;letter-spacing:-.018em;text-wrap:balance;text-shadow:0 2px 10px rgba(0,0,0,.35)}
+    em{font-style:normal;background:linear-gradient(90deg,#22d3ee,#a5f3fc 48%,#f5c451);-webkit-background-clip:text;background-clip:text;color:transparent}
+    .chip{left:50%;top:var(--hy);transform:translateX(-50%);white-space:nowrap;padding:calc(13px*var(--s)) calc(22px*var(--s));border-radius:999px;background:rgba(8,12,21,.88);
+      border:1.5px solid rgba(255,255,255,.16);font-weight:700;font-size:calc(23px*var(--s));letter-spacing:-.005em;box-shadow:0 12px 34px rgba(0,0,0,.45)}
+    .dim{inset:0;background:radial-gradient(ellipse 95% 62% at 50% var(--cy),rgba(3,6,12,.30),rgba(3,6,12,.70))}.dim.top{background:linear-gradient(180deg,rgba(3,6,12,.62),rgba(3,6,12,.25) 45%,rgba(3,6,12,0) 62%)}
+    .cta.top{top:var(--hy);transform:translateX(-50%)}
+    .cta{left:50%;top:var(--cy);transform:translate(-50%,-50%);text-align:center;width:min(90vw,calc(600px*var(--s)));padding:calc(28px*var(--s)) calc(24px*var(--s)) calc(30px*var(--s));border-radius:calc(32px*var(--s));
+      background:linear-gradient(165deg,rgba(15,22,36,.95),rgba(6,9,16,.92));border:1.5px solid rgba(103,232,249,.45);box-shadow:0 24px 70px rgba(0,0,0,.55),0 0 0 6px rgba(34,211,238,.07)}
+    .cta img{width:calc(64px*var(--s));height:calc(64px*var(--s));border-radius:calc(16px*var(--s));display:block;margin:0 auto calc(12px*var(--s))}
+    .cta .kick{font-weight:700;font-size:calc(22px*var(--s));color:#e2e8f0;margin-bottom:calc(2px*var(--s))}
+    .cta .url{font-weight:800;font-size:calc(62px*var(--s));letter-spacing:-.025em;line-height:1.08}
+    .cta .sub{font-weight:600;font-size:calc(21px*var(--s));color:#cbd5e1;margin-top:calc(8px*var(--s))}
+    .cta .pill{display:inline-block;margin-top:calc(18px*var(--s));padding:calc(11px*var(--s)) calc(24px*var(--s));border-radius:999px;background:linear-gradient(180deg,#4a90ff,#3e6ae1);font-weight:800;font-size:calc(19px*var(--s));box-shadow:0 8px 22px rgba(62,106,225,.45)}`;
+  const img = logo ? `<img src="${logo}" alt="">` : '';
+  const items = [
+    {id: 'hook', at: HOOK, slide: 26, html: `<div class="o hook"><div class="brand">${img}MapKoon</div><p>${e.hook}</p></div>`},
+    ...(e.chips || []).map((c, i) => ({id: 'chip' + i, at: [c[0], c[1]], slide: 18, html: `<div class="o chip">${c[2]}</div>`})),
+    {id: 'cta', at: CTA, slide: 0, html: `<div class="o dim${e.cta.top ? ' top' : ''}"></div><div class="o cta${e.cta.top ? ' top' : ''}">${img}${e.cta.kick ? `<div class="kick">${e.cta.kick}</div>` : ''}<div class="url"><em>mapkoon.com</em></div><div class="sub">${e.cta.sub}</div><div class="pill">Open it in your car’s browser</div></div>`}
+  ];
+  await page.setContent(`<!doctype html><meta charset="utf-8"><style>${css}</style><body>${items.map(x => `<section id="${x.id}">${x.html}</section>`).join('')}</body>`);
+  await page.evaluate(() => document.fonts.ready);
+  const out = [];
+  for (const x of items) {
+    await page.evaluate(id => { for (const o of document.querySelectorAll('.o')) o.classList.toggle('on', !!o.closest('#' + id)); }, x.id);
+    const f = path.join(dir, e.name + '-' + kind + '-' + x.id + '.png'); await page.screenshot({path: f, omitBackground: true}); out.push({...x, f});
+  }
+  await ctx.close(); return out;
+}
+
+async function edit(browser, e, kind) {
+  const bin = ffmpegPath(), Z = SIZES[kind], fps = kind === 'tall' ? e.fps : 30, W = Z.w * Z.k, H = Z.h * Z.k, t0 = Date.now();
+  const dir = path.join(RAW, 'cards'); fs.mkdirSync(dir, {recursive: true});
+  const raw = id => { const f = path.join(RAW, SCENES.find(s => s.id === id).name + Z.suffix + '.mp4'); if (!fs.existsSync(f)) throw new Error('no master ' + path.relative(ROOT, f) + ': film it first'); return f; };
+  const C = await cards(browser, e, kind, dir), args = [], G = [];
+  /* the picture: one master, or the cuts of the tour */
+  if (e.cuts) {
+    e.cuts.forEach(([id, a, d]) => args.push('-ss', String(a), '-t', String(d), '-i', raw(id)));
+    e.cuts.forEach((c, i) => G.push(`[${i}:v]fps=${fps},settb=AVTB,setpts=PTS-STARTPTS,format=yuv420p[c${i}]`));
+    let last = 'c0', off = 0;
+    for (let i = 1; i < e.cuts.length; i++) { off += e.cuts[i - 1][2] - e.fade; G.push(`[${last}][c${i}]xfade=transition=fade:duration=${e.fade}:offset=${off.toFixed(3)}[x${i}]`); last = 'x' + i; }
+    G.push(`[${last}]trim=duration=${SECS},setpts=PTS-STARTPTS[v0]`);
+  } else { args.push('-i', raw(e.src)); G.push(`[0:v]fps=${fps},trim=duration=${SECS},setpts=PTS-STARTPTS[v0]`); }
+  const n0 = e.cuts ? e.cuts.length : 1;
+  C.forEach(c => args.push('-loop', '1', '-framerate', String(fps), '-t', String(SECS), '-i', c.f));
+  args.push('-f', 'lavfi', '-t', String(SECS), '-i', 'anullsrc=r=48000:cl=stereo');
+  let v = 'v0';
+  C.forEach((c, i) => {
+    const [a, b] = c.at, k = n0 + i, sl = Math.round(c.slide * Z.k), fin = 0.38, fout = 0.3;
+    G.push(`[${k}:v]format=rgba,fade=t=in:st=${a}:d=${fin}:alpha=1${b < SECS ? `,fade=t=out:st=${(b - fout).toFixed(2)}:d=${fout}:alpha=1` : ''}[p${i}]`);
+    G.push(`[${v}][p${i}]overlay=x=0:y='${sl}*pow(1-min(1,max(0,(t-${a})/0.5)),3)':eval=frame:enable='between(t,${a},${b})'[o${i}]`); v = 'o' + i;
+  });
+  G.push(`[${v}]format=yuv420p,setsar=1[vout]`);
+  const graph = path.join(dir, e.name + '-' + kind + '.txt'); fs.writeFileSync(graph, G.join(';\n'));
+  const file = path.join(OUT, e.name + Z.suffix + '.mp4'), log = path.join(dir, e.name + '-' + kind + '-2pass'), rate = BITRATE[kind + fps];
+  const enc = ['-filter_complex_script', graph, '-map', '[vout]', '-c:v', 'libx264', '-preset', 'slow', '-profile:v', 'high', '-level:v', fps > 30 ? '4.2' : '4.0', '-pix_fmt', 'yuv420p',
+    '-b:v', String(rate), '-maxrate', String(Math.round(rate * 1.45)), '-bufsize', String(Math.round(rate * 2)), '-g', String(fps * 2), '-keyint_min', String(fps), '-r', String(fps),
+    '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-passlogfile', log];
+  ff(bin, [...args, ...enc, '-pass', '1', '-an', '-f', 'mp4', process.platform === 'win32' ? 'NUL' : '/dev/null']);
+  ff(bin, [...args, ...enc, '-pass', '2', '-map', `${n0 + C.length}:a`, '-c:a', 'aac', '-b:a', '64k', '-shortest', '-movflags', '+faststart', '-metadata', 'title=MapKoon · mapkoon.com', file]);
+  for (const x of fs.readdirSync(dir)) if (x.startsWith(path.basename(log))) fs.rmSync(path.join(dir, x), {force: true});
+  const mb = fs.statSync(file).size / 1e6;
+  console.log('✓ ' + path.basename(file) + '  ' + W + '×' + H + ', ' + SECS + ' s at ' + fps + ' fps, ' + mb.toFixed(1) + ' MB (edited in ' + Math.round((Date.now() - t0) / 1000) + ' s)');
+  if (mb > 15) throw new Error(path.basename(file) + ' is over 15 MB');
+  return file;
+}
+
 const list = SCENES.filter(s => !ARG.only || String(ARG.only).split(',').includes(s.id)), kinds = ARG.size ? String(ARG.size).split(',') : ['tall', 'wide', 'still'];
-if (!list.length || kinds.some(k => !SIZES[k])) { console.error('--only=01,02,03,04  --size=tall,wide,still'); process.exit(2); }
+if ((!list.length && !ARG.only) || kinds.some(k => !SIZES[k])) { console.error('--only=01,02,03,04,curbs  --size=tall,wide,still  --edit-only  --no-edit'); process.exit(2); }
 let bad = 0;
 const browser = await chromium.launch({channel: 'chrome', headless: false, args: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--ignore-gpu-blocklist']});
-try { for (const sc of list) for (const k of kinds) { if (sc.stillOnly && k !== 'still') continue; try { await record(browser, sc, k); } catch (e) { bad++; console.error('✕ ' + sc.name + ' ' + k + ': ' + e.message); } } } finally { await browser.close(); }
+try {
+  if (!ARG['edit-only']) for (const sc of list) for (const k of kinds) { if (sc.stillOnly && k !== 'still') continue; try { await record(browser, sc, k); } catch (e) { bad++; console.error('✕ ' + sc.name + ' ' + k + ': ' + e.message); } }
+  /* the films to post, and a copy of the vertical ones in MK Admin (tessynav-site/admin/media/) */
+  if (!ARG['no-edit']) for (const e of EDITS.filter(e => !ARG.only || String(ARG.only).split(',').includes(e.name.slice(0, 2)))) for (const k of kinds) {
+    if (k === 'still' || (e.tallOnly && k !== 'tall')) continue;
+    try { const f = await edit(browser, e, k); if (k === 'tall' && fs.existsSync(path.join(SITE, 'admin'))) { fs.mkdirSync(path.join(SITE, 'admin', 'media'), {recursive: true}); fs.copyFileSync(f, path.join(SITE, 'admin', 'media', path.basename(f))); console.log('  → MK Admin: admin/media/' + path.basename(f)); } }
+    catch (x) { bad++; console.error('✕ ' + e.name + ' ' + k + ': ' + x.message); }
+  }
+} finally { await browser.close(); }
 process.exit(bad ? 1 : 0);
