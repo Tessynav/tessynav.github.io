@@ -1,4 +1,4 @@
-/* MapKoon v2 — i18n.js (v36: Rerouting card, speed radar; v1; v14: French as spoken in Québec, the default for French)
+/* MapKoon v2 — i18n.js (v40 Dec 30: the HELP & FEEDBACK rows in Settings; v36: Rerouting card, speed radar; v1; v14: French as spoken in Québec, the default for French)
    French for the whole app. The app is written in English; when the language setting is French, every text the app
    puts on screen is swapped for its French version as it appears (a watcher on the page), and spoken instructions go
    through the same translation with a French voice. Texts with numbers or names inside ("In 300 metres, turn right
@@ -81,7 +81,9 @@ const D={
   'App':'Application','Rocco theme':'Thème Rocco','Tesla theme':'Thème Tesla','Futuristic theme':'Thème futuriste','version, recording':'version, enregistrement',
   'LOOK':'APPARENCE','Theme':'Thème','Rocco':'Rocco','Tesla':'Tesla','Futuristic':'Futuriste','Tesla: light by day, dark at night':'Tesla : clair le jour, sombre la nuit',
   'APP':'APPLICATION','Opening animation':'Animation d’ouverture','Record and Trips buttons':'Boutons Enregistrer et Trajets',
-  'For test drives (hidden while navigating)':'Pour les essais (cachés pendant le guidage)','Version and updates':'Version et mises à jour','Check ›':'Vérifier ›',
+  'For test drives (hidden while navigating)':'Pour les essais (cachés pendant le guidage)','Version and updates':'Version et mises à jour',
+  'HELP & FEEDBACK':'AIDE ET COMMENTAIRES','Report an issue':'Signaler un problème','A map, route or alert problem, sent to the MapKoon team':'Un problème de carte, d’itinéraire ou d’alerte, envoyé à l’équipe MapKoon',
+  'Report ›':'Signaler ›','Suggest a feature':'Suggérer une fonction','An idea for MapKoon, sent to the team':'Une idée pour MapKoon, envoyée à l’équipe','Suggest ›':'Suggérer ›','Check ›':'Vérifier ›',
   'MAP':'CARTE','Falling, on the ground and on the car (autumn leaves; snow when there is some)':'Qui tombent, au sol et sur la voiture (feuilles d’automne; neige quand il y en a)',
   'Superchargers on the map':'Superchargeurs sur la carte','Tap one for its stalls and to go there':'Touchez-en un pour ses bornes et pour y aller',
   'Other fast chargers':'Autres bornes rapides','FLO, Circuit électrique, Electrify Canada… (adapter needed)':'FLO, Circuit électrique, Electrify Canada… (adaptateur requis)',

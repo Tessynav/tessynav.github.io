@@ -1,4 +1,7 @@
-/* MapKoon v2 — settings.js (v84 Dec 24: Account & System -> PIN LOCK: a new 4-digit PIN for this device and Lock App;
+/* MapKoon v2 — settings.js (v97 Dec 30: the public v2 shows the driver settings only: the low-level 3D rendering switches (TN.SETLAB) are
+   shown on beta/ and in Admin Mode, and on v2 they stay at their defaults; new HELP & FEEDBACK rows: Report an issue, Suggest a feature,
+   Version and updates. The channel goes by the address, so a promote (beta/ copied to v2/) keeps it, and tools/promote.js checks it is there;
+   v84 Dec 24: Account & System -> PIN LOCK: a new 4-digit PIN for this device and Lock App;
    v83 Dec 24: Rocco Voice in Navigation & Alerts -> Voice co-pilot: four neural voices or the device's own, with Test Voice;
    v68 Dec 23: four sections: Navigation & Alerts, Appearance & Map, 3D World & Seasons, Account & System;
    My Tesla vehicle (model cards + paint swatches, the 3D car follows), Units km/mi, Alert style, Charger filter 150 kW+; the route-glue,
@@ -12,6 +15,11 @@ TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',roccoVoice:
   carModel:'auto',carColor:'',units:'km',alertStyle:'voice'};
 /* (Dec 23) switches that left the menu: always at these values (an old saved choice is dropped, so nobody stays stuck on it) */
 TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'always',nightLook:'soft'};
+/* (v97 Dec 30) low-level 3D rendering switches: on the public v2 they are not in the menu and stay at their defaults (like TN.SETFIXED);
+   on beta/ (app.mapkoon.com/beta/) and in Admin Mode (the admin PIN) they are shown and kept. An address switch like ?trees=0 still works */
+TN.SETLAB=['glass','layout','buildings','trees','water','shadows','leaves','screenDrops','carMotion','rainbow'];
+TN.isPublic=function(){return !/\/beta\//.test(location.pathname);};   /* (the same test as TN.CHANNEL in release.js, which loads later) */
+TN.pubSettings=function(){return TN.isPublic()&&!TN.isAdmin();};
 /* (Dec 25) Admin Mode (index.html reads ?admin=1 / ?admin=0 before anything else): the developer and testing tools, for the team only */
 TN.isAdmin=function(){try{return localStorage.getItem('mk_admin')==='1';}catch(e){return false;}};
 TN.setAdmin=function(on){try{if(on) localStorage.setItem('mk_admin','1');else localStorage.removeItem('mk_admin');}catch(e){}
@@ -58,7 +66,9 @@ TN.loadSettings=function(){let s={};try{s=JSON.parse(localStorage.getItem('tn2_s
   let ch=false;for(const k of Object.keys(TN.SETFIXED).concat(['glueRoute','glueAll','smoothTurn'])) if(k in s){delete s[k];ch=true;}
   if(ch){try{localStorage.setItem('tn2_settings',JSON.stringify(s));}catch(e){}}
   if(s.holiday==null&&s.xmas===true) s.holiday='on';   /* (Dec 23: Christmas mode switched on before = Holiday vibe On) */
-  const r=Object.assign({},TN.SETDEF,s,TN.SETFIXED);r.xmas=TN.holidayOn(r);r.dev=TN.isAdmin();if(!r.dev) r.smoothTurn2=true;return r;};   /* (Developer mode is Admin Mode now) */
+  const r=Object.assign({},TN.SETDEF,s,TN.SETFIXED);r.xmas=TN.holidayOn(r);r.dev=TN.isAdmin();if(!r.dev) r.smoothTurn2=true;
+  if(TN.pubSettings()) for(const k of TN.SETLAB) r[k]=TN.SETDEF[k];   /* (v97: public v2, the rendering switches at their defaults) */
+  return r;};   /* (Developer mode is Admin Mode now) */
 /* (Dec 23) the Holiday vibe: Auto (Dec 15 to Jan 3), On or Off. It drives Christmas mode (ornaments, house lights, the Santa hat on the car)
    and Rocco's Santa hat; settings.xmas is worked out from it, never saved */
 TN.holidayOn=function(s){s=s||TN.settings||{};const h=s.holiday||'auto';if(h==='on') return true;if(h==='off') return false;
@@ -188,7 +198,8 @@ TN.Settings.prototype.build=function(){
   document.head.appendChild(st);
   const g=document.createElement('button');g.id='tn-gear';g.className='hud';g.setAttribute('aria-label','Settings');g.innerHTML='<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.1"/><path d="M10.3 3.2h3.4l.5 2.5 1.7 1 2.4-.9 1.7 2.9-1.9 1.7v2l1.9 1.7-1.7 2.9-2.4-.9-1.7 1-.5 2.5h-3.4l-.5-2.5-1.7-1-2.4.9L4 14.1l1.9-1.7v-2L4 8.7l1.7-2.9 2.4.9 1.7-1z"/></svg>';   /* (v91 Dec 27: a gear; Rocco is on the Voice button) */document.body.appendChild(g);
   const p=document.createElement('div');p.id='tn-set';document.body.appendChild(p);this.panel=p;
-  const tog=(k,label,sub)=>'<div class="r"><div>'+label+(sub?'<div class="sub">'+sub+'</div>':'')+'</div><div class="t'+(this.s[k]?'':' off')+'" data-k="'+k+'"></div></div>';
+  const LAB=k=>TN.pubSettings()&&TN.SETLAB.includes(k);   /* (v97: hidden on the public v2) */
+  const tog=(k,label,sub)=>LAB(k)?'':'<div class="r"><div>'+label+(sub?'<div class="sub">'+sub+'</div>':'')+'</div><div class="t'+(this.s[k]?'':' off')+'" data-k="'+k+'"></div></div>';
   /* (Dec 23) four sections, driver first: Navigation & Alerts, Appearance & Map, 3D World & Seasons, Account & System */
   const I=(d,c)=>'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="'+(c||'#7fd3c8')+'" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">'+d+'</svg>';
   const ICN={nav:I('<path d="M12 2l7 19-7-4-7 4z"/>'),map:I('<path d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3z"/><path d="M9 3v15M15 6v15"/>'),
@@ -196,7 +207,7 @@ TN.Settings.prototype.build=function(){
     reports:I('<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>')};
   const S=this.s;
   /* a choice row: label (and a line under it), then the choices; full: the choices on their own line, sharing the width */
-  const seg=(k,label,sub,opts,full)=>'<div class="r"'+(full?' style="flex-wrap:wrap;row-gap:8px"':'')+'><div'+(full?' style="flex:1 1 100%"':'')+'>'+label+(sub?'<div class="sub">'+sub+'</div>':'')+'</div>'+
+  const seg=(k,label,sub,opts,full)=>LAB(k)?'':'<div class="r"'+(full?' style="flex-wrap:wrap;row-gap:8px"':'')+'><div'+(full?' style="flex:1 1 100%"':'')+'>'+label+(sub?'<div class="sub">'+sub+'</div>':'')+'</div>'+
     '<div class="seg" data-k="'+k+'"'+(full?' style="flex:1 1 100%;display:flex"':'')+'>'+opts.map(([v,l])=>'<span data-v="'+v+'"'+(full?' style="flex:1;text-align:center"':'')+'>'+l+'</span>').join('')+'</div></div>';
   const CATS=[
     {id:'nav',t:'Navigation & Alerts',
@@ -241,7 +252,10 @@ TN.Settings.prototype.build=function(){
        '<div class="h">TESLA</div><div class="r"><div>Tesla account<div class="sub">'+(TN.tesla&&TN.tesla.connected()?'Connected'+((TN.tesla.load()||{}).name?' \u00b7 '+TN.esc((TN.tesla.load()||{}).name):'')+(TN.carInfo&&TN.carInfo.model?' \u00b7 '+TN.esc(TN.carInfo.model+(TN.carInfo.color?', '+TN.carInfo.color:'')):''):'Not connected')+'</div></div><div class="lnk" id="tn-tesla">'+(TN.tesla&&TN.tesla.connected()?'Disconnect':'Connect ›')+'</div></div>'+
        '<div class="h">PIN LOCK</div><div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">App PIN<div class="sub">Asked once on each new device or browser \u00b7 '+(TN.lock&&TN.lock.custom()?'Your own PIN on this device':'The default PIN, 2026')+'</div></div>'+
          '<div id="tn-pin" style="flex:1 1 100%;display:flex;gap:8px;align-items:center"><input type="password" inputmode="numeric" maxlength="4" placeholder="New PIN" autocomplete="off" style="flex:1;min-width:0;padding:9px 12px;border-radius:10px;border:1px solid var(--tn-line);background:rgba(255,255,255,.06);color:inherit;font:600 16px system-ui,sans-serif;letter-spacing:6px"><button class="mg sv" style="flex:none;border:1px solid var(--tn-off);background:transparent;color:var(--tn-text);border-radius:10px;padding:9px 14px;font:600 14px system-ui,sans-serif;cursor:pointer">Save PIN</button><button class="lk" style="flex:none;border:0;border-radius:10px;padding:9px 14px;font:600 14px system-ui,sans-serif;background:var(--tn-accent);color:var(--tn-on-accent);cursor:pointer">Lock App</button></div><div class="sub ms" style="flex:1 1 100%;min-height:16px"></div></div>'+
-       '<div class="h">APP</div>'+tog('intro','Opening animation')+'<div class="r"><div>Check for updates<div class="sub">Version and what\u2019s new</div></div><div class="lnk" id="tn-setver">Check \u203a</div></div>'+legal+
+       '<div class="h">HELP & FEEDBACK</div>'+(TN.fb?'<div class="r"><div>Report an issue<div class="sub">A map, route or alert problem, sent to the MapKoon team</div></div><div class="lnk" id="tn-fbrep">Report \u203a</div></div>'+
+         '<div class="r"><div>Suggest a feature<div class="sub">An idea for MapKoon, sent to the team</div></div><div class="lnk" id="tn-fbidea">Suggest \u203a</div></div>':'')+
+       '<div class="r"><div>Version and updates<div class="sub notr">MapKoon '+(TN.isPublic()?'v2':'beta')+' \u00b7 build '+TN.APPBUILD+'</div></div><div class="lnk" id="tn-setver">Check \u203a</div></div>'+
+       '<div class="h">APP</div>'+tog('intro','Opening animation')+legal+
        '<div id="tn-build" class="notr" style="margin:10px 0 4px;font-size:12px;opacity:.5;user-select:none;-webkit-user-select:none;cursor:default">MapKoon v2 \u00b7 build '+TN.APPBUILD+(S.dev?' \u00b7 admin':'')+'</div>'+
        (S.dev?'<div class="h">DEVELOPER & TESTING</div>'+tog('record','Record and Trips buttons','For test drives (hidden while navigating)')+
          '<div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Test arrival pose<div class="sub">Shows the arrival banner for a made-up trip, on any screen, without a route or GPS. Nothing is saved or sent</div></div>'+
@@ -269,7 +283,7 @@ TN.Settings.prototype.build=function(){
     const c=CATS.find(x=>x.id===id),ic=k=>ICN[k],sy=keep&&p.querySelector('.pane')?p.querySelector('.pane').scrollTop:0;
     p.innerHTML='<div class="rail"><div class="rh">'+(TN.roccoSVG?TN.roccoSVG(36):'')+'<span>Settings</span></div>'+
       CATS.map(x=>{const nw=x.id==='reports'&&TN.fb?TN.fb.unseen():0;return '<button class="tab'+(x.id===id?' on':'')+'" data-c="'+x.id+'">'+ic(x.id)+'<span>'+x.t+'</span>'+(nw?'<i class="bdg">'+nw+'</i>':'')+'</button>';}).join('')+'</div>'+
-      '<div class="pane"><div class="phd"><div class="pt">'+c.t+'</div><button class="x" aria-label="Close">✕</button></div>'+updHtml()+c.html()+'</div>';
+      '<div class="pane"><div class="phd"><div class="pt">'+c.t+'</div><button class="x" aria-label="Close">✕</button></div>'+updHtml()+c.html().replace(/<div class="h">[^<]*<\/div>(?=<div class="h">|$)/g,'')+'</div>';   /* (v97: a heading left with nothing under it goes) */
     const pane=p.querySelector('.pane');pane.scrollTop=sy;
     /* (v96) My Reports: the new statuses are shown once as New, then seen; the server is asked again (at most every 30 s) and the list redrawn if anything changed */
     if(id==='reports'&&TN.fb){TN.fb.seenMine();p.querySelectorAll('.tab .bdg').forEach(b=>b.remove());if(!keep) TN.fb.refreshMine().then(ch=>{if(ch&&this.tab==='reports'&&p.style.display==='flex') show('reports',true);}).catch(()=>{});}
@@ -299,6 +313,8 @@ TN.Settings.prototype.build=function(){
     const rg=p.querySelector('input[type=range]');if(rg) rg.oninput=()=>this.set('nightLevel',rg.value/100);
     const tb=p.querySelector('#tn-tesla');if(tb) tb.onclick=()=>{if(!TN.tesla) return;if(TN.tesla.connected()){TN.tesla.signOut();show(id);}else TN.tesla.signIn();};
     /* the version and update check */
+    /* (v97) Report an issue / Suggest a feature: the feedback form (feedback.js) on that category */
+    for(const [sel,kind] of [['#tn-fbrep','visual'],['#tn-fbidea','idea']]){const b=p.querySelector(sel);if(b) b.onclick=()=>{if(!TN.fb) return;p.style.display='none';TN.fb.kind=kind;TN.fb.open();};}
     const vb=p.querySelector('#tn-setver');if(vb) vb.onclick=()=>{p.style.display='none';const v=document.getElementById('ver');if(v) v.click();};
     /* (Dec 25) 5 taps on the build label within 3 s: Admin Mode on / off (kept in this browser) */
     const bl=p.querySelector('#tn-build');if(bl) bl.onclick=()=>{const now=Date.now();if(!this.bt||now-this.bt0>3000){this.bt=0;this.bt0=now;}

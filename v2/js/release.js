@@ -1,4 +1,4 @@
-/* MapKoon — release.js (v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
+/* MapKoon — release.js (v5 Dec 30: ?debug=1 only on beta/ or in Admin Mode, the public v2 ignores it; v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
    app.mapkoon.com/beta/ is where every change is tried first; app.mapkoon.com/v2/ is what the public drives. The same files run in both
    (the promote-beta-to-v2 workflow copies beta/ to v2/), so everything here goes by the address:
    - TN.CHANNEL: 'beta' or 'v2'. On beta: a small BETA mark at the top centre and "MapKoon β" as the page title.
@@ -172,6 +172,7 @@ function setup(){if(!BETA) return;try{document.title=document.title.replace(/Map
 
 /* ---------- ?debug=1 ---------- */
 function debug(){if(!/[?&]debug=1\b/.test(location.search)) return;
+  if(!BETA&&!(TN.isAdmin&&TN.isAdmin())) return;   /* (v5: the public v2 shows it only in Admin Mode) */
   var errs=[],fr=0,fps=0,t0=performance.now();
   window.addEventListener('error',function(e){errs.push(String(e.message||e).slice(0,90));});
   window.addEventListener('unhandledrejection',function(e){errs.push('promise: '+String(e.reason&&e.reason.message||e.reason).slice(0,80));});
