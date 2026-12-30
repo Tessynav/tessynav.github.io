@@ -1,0 +1,303 @@
+#!/usr/bin/env node
+/* make-promo-videos.mjs: records MapKoon's 3 showcase videos and the campaign stills, straight from the live beta.
+
+     node scripts/make-promo-videos.mjs                      all 3 videos, vertical and wide, and the stills
+     node scripts/make-promo-videos.mjs --only=02            one scene (01, 02, 03, or 04: the snow-curb picture)
+     node scripts/make-promo-videos.mjs --size=tall          tall (1080x1920), wide (1280x800) or still (2560x1600 JPEGs)
+     node scripts/make-promo-videos.mjs --size=still --at=2,8    drafts at these seconds, to look at a scene quickly
+     node scripts/make-promo-videos.mjs --secs=3             a short draft
+     node scripts/make-promo-videos.mjs --url=http://localhost:8080/beta/
+
+   Written to promo-videos/: NN-name.mp4 (vertical), NN-name-wide.mp4 and stills/*.jpg.
+
+   Nothing to install: Google Chrome and the Playwright copy npx keeps (tools/pw.js) are enough, no ffmpeg.
+   - The page runs on a clock of our own. While recording it only moves 1/30 s per picture, however long the picture takes to draw, so the
+     film is perfectly smooth on any computer. (That is also why a recording takes longer than 15 s: allow about 2 minutes a film.)
+   - Chrome's own H.264 encoder makes the film; the MP4 file around it is written here (mp4()).
+   - The car is driven by made-up GPS positions along a real route. The app's own servers are never called (no trip, report or statistic is
+     saved from a filming run); the map, the traffic and the route are the live ones.
+   - Late in the evening the roads are clear and the trip bar is all green. Scene 02 then paints a typical rush hour on the bar and says so
+     in the console; film it on a weekday around 17:00 to have the real thing. */
+import {createRequire} from 'node:module';
+import fs from 'node:fs';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const require = createRequire(import.meta.url);
+const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const {chromium} = require(path.join(ROOT, 'tools', 'pw.js'));
+const ARG = Object.fromEntries(process.argv.slice(2).map(a => { const m = /^--([\w-]+)(?:=(.*))?$/.exec(a); return m ? [m[1], m[2] ?? true] : [a, true]; }));
+const BASE = String(ARG.url || 'https://app.mapkoon.com/beta/'), OUT = path.resolve(String(ARG.out || path.join(ROOT, 'promo-videos')));
+const FPS = 30, SECS = +(ARG.secs || 15);
+const CREDIT = 'mapkoon.com  ·  © OpenStreetMap contributors, OpenMapTiles, Mapbox, TomTom, Ville de Montréal';
+
+/* css size x scale = the film's size; "low": how far up the phone apps' own buttons and captions reach on a vertical film */
+const SIZES = {
+  tall: {w: 720, h: 1280, k: 1.5, rate: 6.5e6, suffix: ''},
+  wide: {w: 1280, h: 800, k: 1, rate: 4.5e6, suffix: '-wide'},
+  still: {w: 1280, h: 800, k: 2}
+};
+
+/* ---------- the 3 scenes ----------
+   cam: [second, lng, lat, zoom, pitch, bearing]: the camera glides through these. drive: the car follows a route, the app's own camera behind it. */
+const SCENES = [
+  {id: '01', name: '01-montreal-3d-winter', query: 'sunTime=14:30&weather=heavy_snow&ground=snow', at: [-73.55745, 45.49615],
+    cam: {
+      wide: [[0, -73.5668, 45.5021, 15.6, 60, 122], [5, -73.5630, 45.4996, 16.0, 60, 138], [10, -73.5592, 45.4968, 16.9, 60, 130], [15, -73.5589, 45.4962, 17.9, 64, 112]],
+      tall: [[0, -73.5668, 45.5021, 15.6, 58, 122], [5, -73.5630, 45.4996, 16.0, 58, 138], [10, -73.5592, 45.4968, 16.9, 58, 130], [15, -73.5589, 45.4962, 17.7, 61, 112]]
+    },
+    show: ['.tn-rem'], train: {at: [-73.5600, 45.4967], t: 12.5},   /* a train of the REM's own timetable passes there at that second */
+    stills: {'montreal-winter': 9.6, 'rem-griffintown': 14.8}},
+  {id: '02', name: '02-night-drive-taillights', query: 'sunTime=21:30&weather=clear&ground=snow', at: [-73.5594, 45.4925], show: ['#tn-bar'],
+    drive: {from: [-73.5594, 45.4925], to: [-73.5601, 45.5008], name: 'Square Victoria', turn: 'Notre-Dame', before: 105, kmh: 46}, rushHour: true, chase: {wide: [1.15, 4], tall: [1.75, 5, 0.34]},
+    stills: {'night-drive': 6.6}},
+  {id: '03', name: '03-rocco-costco-arrival', query: 'sunTime=12:30&weather=sunny', at: [-73.5561, 45.4899], show: ['#tn-bar', '#tn-rarr'],
+    chase: {tall: [0, 0, 0.16]},
+    drive: {from: [-73.5561, 45.4899], to: [-73.55341, 45.48594], name: 'Costco Wholesale', sub: '300 Rue Bridge, Montréal', types: ['warehouse_store'], end: 95, kmh: 42},
+    stills: {'rocco-costco': 13}},
+  /* a picture only: the snow-loading status on the curbs. The statuses are the app's own simulation (in summer, or on a quiet night, there is
+     nothing to see), in the colours used for the City's real data, and the picture says it is an example. */
+  {id: '04', name: '04-snow-curbs', query: 'sunTime=13:00&weather=heavy_snow&ground=snow&snowsim=1', at: [-73.5745, 45.5195], stillOnly: true, credit: 'Example statuses  ·  ' + CREDIT, snowSim: true,
+    cam: {wide: [[0, -73.57462, 45.5194, 19.5, 66, 305], [1, -73.57462, 45.5194, 19.5, 66, 305]]}, stills: {'snow-curbs': 1}}
+];
+
+/* ---------- in the page, before anything else: a clock we can hold ---------- */
+function clockInit() {
+  const N = {now: performance.now.bind(performance), raf: window.requestAnimationFrame.bind(window), D: Date};
+  let T = N.now(), held = false, last = T, id = 1, F = [];
+  let base = N.D.now() - T; timers = new Map();
+  performance.now = () => held ? T : Math.max(T, N.now() + skew);
+  let skew = 0;
+  class D2 extends N.D { constructor(...a) { if (a.length) super(...a); else super(base + performance.now()); } static now() { return Math.floor(base + performance.now()); } }
+  window.Date = D2;
+  window.requestAnimationFrame = f => { F.push([++id, f]); return id; };
+  window.cancelAnimationFrame = i => { F = F.filter(x => x[0] !== i); };
+  const add = (f, ms, a, every) => { timers.set(++id, {f, a, at: performance.now() + Math.max(0, +ms || 0), every: every ? Math.max(4, +ms || 0) : 0}); return id; };
+  window.setTimeout = (f, ms, ...a) => add(f, ms, a, false);
+  window.setInterval = (f, ms, ...a) => add(f, ms, a, true);
+  window.clearTimeout = window.clearInterval = i => { timers.delete(i); };
+  const call = (f, a) => { try { typeof f === 'function' ? f(...a) : (0, eval)(f); } catch (e) { console.error(e); } };
+  const tick = () => {
+    for (const [i, t] of [...timers].filter(x => x[1].at <= T).sort((a, b) => a[1].at - b[1].at)) {
+      if (!timers.has(i)) continue;
+      if (t.every) t.at = Math.max(t.at + t.every, T - t.every); else timers.delete(i);
+      call(t.f, t.a);
+    }
+    const q = F; F = []; for (const [, f] of q) call(f, [T]);
+  };
+  const loop = () => { if (!held) { T = Math.max(T, N.now() + skew); tick(); } N.raf(loop); };
+  N.raf(loop);
+  window.__clock = {
+    hold() { held = true; },
+    shift(ms) { base += ms; },
+    /* one picture further: timers, the app's frame, then the CSS animations */
+    step(ms) {
+      T += ms; tick();
+      for (const a of document.getAnimations()) { try { if (a.playState === 'running') a.pause(); if (a.__k || a.playState === 'paused') { a.__k = 1; a.currentTime = (a.currentTime || 0) + ms; const e = a.effect && a.effect.getComputedTiming().endTime; if (isFinite(e) && a.currentTime >= e) a.finish(); } } catch (e) {} }
+    },
+    painted: () => new Promise(r => N.raf(() => N.raf(r)))
+  };
+}
+
+/* ---------- in the page: the director ---------- */
+function director() {
+  const D2R = Math.PI / 180, P = window.__promo = {};
+  { const u = TN.Rem.prototype.update; TN.Rem.prototype.update = function (...a) { P.rem = this; return u.apply(this, a); }; }
+  P.idle = () => { const S = TN.app.scene, n = TN.app.net; return !n.job && !n.inAdd && !S.job && !S.fin && TN.app.map.areTilesLoaded(); };
+  /* a smooth curve through the camera's points (cubic Hermite, so the speed never jumps), eased in and out */
+  P.cam = (K, t) => {
+    const end = K[K.length - 1][0];
+    t = Math.max(0, Math.min(end, t));
+    let i = 0; while (i < K.length - 2 && K[i + 1][0] <= t) i++;
+    const a = K[i], b = K[i + 1], h = b[0] - a[0], u = (t - a[0]) / h, m = (j, k) => j <= 0 || j >= K.length - 1 ? (j <= 0 ? (K[1][k] - K[0][k]) / (K[1][0] - K[0][0]) : 0) : (K[j + 1][k] - K[j - 1][k]) / (K[j + 1][0] - K[j - 1][0]);
+    const v = k => (2 * u ** 3 - 3 * u * u + 1) * a[k] + (u ** 3 - 2 * u * u + u) * h * m(i, k) + (-2 * u ** 3 + 3 * u * u) * b[k] + (u ** 3 - u * u) * h * m(i + 1, k);
+    TN.app.map.jumpTo({center: [v(1), v(2)], zoom: v(3), pitch: v(4), bearing: v(5), padding: {top: 0, bottom: 0, left: 0, right: 0}}); TN._draw = true;
+  };
+  /* the page's clock is moved so that, "t" seconds into the film, a train of the real timetable (between 16:30 and 18:30) is at that point */
+  P.train = async ({at, t}, lead) => {
+    for (let i = 0; i < 60 && !(P.rem && P.rem.sch); i++) await new Promise(r => setTimeout(r, 250));
+    const R = P.rem; if (!R || !R.sch) return null; const q = TN.toLocal(at[0], at[1]); let best = null;
+    for (const tr of R.sch.trips) for (let ts = 59400; ts < 66600; ts += 2) { const p = R.schedAt(tr, ts); if (!p || p.v < 4) continue; const w = TN.Rem.pathAt(tr.sh, p.d), d = Math.hypot(w.x - q[0], w.z - q[1]); if (!best || d < best.d) best = {d, ts}; }
+    if (!best || best.d > 80) return null;
+    const d = new Date(), now = d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds() + d.getMilliseconds() / 1000; __clock.shift((best.ts - t - lead - now) * 1000); R.scanT = 0; R.nearTrips = null;
+    return Math.floor(best.ts / 3600) + ':' + String(Math.floor(best.ts / 60) % 60).padStart(2, '0');
+  };
+  P.route = async d => {
+    const N = TN.nav; N.goNext = true; await N.pick({name: d.name, sub: d.sub, types: d.types, lng: d.to[0], lat: d.to[1]});
+    for (let i = 0; i < 80 && !(N.active && N.route); i++) await new Promise(r => setTimeout(r, 250));
+    const R = N.route; if (!N.active || !R) return null;
+    const T = R.steps.filter(s => s.type !== 'depart' && s.type !== 'arrive' && /left|right/.test(s.mod || '')), turns = T.map(s => s.at);
+    const t0 = (T.find(s => d.turn && (s.name || '').includes(d.turn)) || T.find(s => s.at > 60) || {}).at;
+    P.s0 = d.end ? Math.max(0, R.L - d.end) : Math.max(0, (t0 || 200) - d.before);
+    P.turns = turns; P.d = d; return {km: R.L / 1000, from: P.s0, steps: R.steps.map(s => [s.type, s.mod, Math.round(s.at), s.name || ''])};
+  };
+  const at = s => {
+    const R = TN.nav.route || P.R; P.R = R; s = Math.max(0, Math.min(R.L - 0.5, s)); let k = 0; while (k < R.cum.length - 2 && R.cum[k + 1] < s) k++;
+    const u = (s - R.cum[k]) / ((R.cum[k + 1] - R.cum[k]) || 1), a = R.pts[k], b = R.pts[k + 1], m = (R.sm && R.sm[k]) || [0, 0, 0], q = TN.fromLocal(a[0] + (b[0] - a[0]) * u + m[1], a[1] + (b[1] - a[1]) * u + m[2]);
+    return [q[0], q[1], (Math.atan2(b[0] - a[0], -(b[1] - a[1])) / D2R + 360) % 360];
+  };
+  /* the chase camera: the app's own, closer to the car and lower (the tail lights fill more of the picture);
+     up: where the car stands on a vertical film (0.3: 65 % of the way down), above the phone apps' captions and Rocco's card */
+  P.chase = ([dz, dp, up]) => { const m = TN.app.map, j = m.jumpTo.bind(m); m.jumpTo = v => j({...v, zoom: v.zoom + dz, pitch: Math.min(80, v.pitch + dp), padding: up == null ? v.padding : {top: Math.round(m.transform.height * up), bottom: 0, left: 0, right: 0}}); };
+  /* at night: a lamp or a traffic light passing right in front of the lens would flare over half the picture; its glow fades out there */
+  P.lens = () => {
+    const S = TN.sceneInst, g = S.mats && S.mats.glow; if (!g) return; const U = {value: 1}, old = g.onBeforeCompile, key = g.customProgramCacheKey ? g.customProgramCacheKey() : '';
+    g.onBeforeCompile = function (sh, r) { if (old) old.call(this, sh, r); sh.uniforms.pW = U;
+      sh.vertexShader = sh.vertexShader.replace('void main() {', 'varying float pD;\nvoid main() {').replace('#include <project_vertex>', '#include <project_vertex>\npD = gl_Position.w;');
+      sh.fragmentShader = sh.fragmentShader.replace('void main() {', 'uniform float pW;\nvarying float pD;\nvoid main() {').replace(/}\s*$/, 'gl_FragColor *= smoothstep(0.75, 1.25, pD / pW);\n}'); };
+    g.customProgramCacheKey = () => key + 'lens'; g.needsUpdate = true;
+    const v = new THREE.Vector4(); P.focus = () => { const c = S.car3d; if (c) { v.set(c.position.x, c.position.y, c.position.z, 1).applyMatrix4(S.three.camera.projectionMatrix); if (v.w > 0) U.value = v.w; } };
+  };
+  /* the driver: slows down for turns (brake lights), then for the destination */
+  P.v = 0;
+  const target = s => {
+    let v = P.d.kmh / 3.6; for (const t of P.turns) { const d = t - s; if (d > -9 && d < 60) v = Math.min(v, Math.sqrt(5.6 ** 2 + 2 * 1.9 * Math.max(0, d - 4))); }
+    if (P.d.end) v = Math.min(v, Math.sqrt(2 * 1.5 * Math.max(0, P.R.L - 4 - s))); return v;
+  };
+  P.park = () => { P.s = P.s0; P.v = 0; const q = at(P.s), N = TN.nav; let k = 0; while (N.route.cum[k + 1] < P.s) k++; N.idx = k; N.ps = null; N.pi = k; const f = () => window.__fix(q[0], q[1], 0, q[2]); f(); P.hold = setInterval(f, 1000); };
+  P.go = moving => { clearInterval(P.hold); if (moving) P.v = target(P.s); P.acc = 1000; };
+  P.drive = ms => {
+    if (P.focus) P.focus();
+    const dt = ms / 1000, w = target(P.s); P.v += Math.max(-3 * dt, Math.min(2.2 * dt, w - P.v)); P.s = Math.min(P.R.L - 1, P.s + P.v * dt); P.acc += ms;
+    if (P.acc >= 1000) { P.acc -= 1000; const q = at(P.s); window.__fix(q[0], q[1], P.v, q[2]); }
+  };
+  /* a clear evening: a typical rush hour on the trip bar */
+  P.rush = () => {
+    const R = TN.nav.route, seen = new Set((R.cong || []).map(c => /moderate|heavy|severe/.test(c) ? c : 'low')); if (seen.size > 1) return false;
+    const L = R.L, s = P.s0; R.cong = R.pts.map((p, i) => { const f = (R.cum[i] - s) / (L - s); return f > .3 && f < .48 ? 'moderate' : f >= .48 && f < .66 ? 'heavy' : f >= .66 && f < .8 ? 'moderate' : 'low'; });
+    TN.nav.pbRoute = null; return true;
+  };
+}
+
+/* ---------- MP4: one H.264 track, the index before the pictures so it plays while it loads ---------- */
+function mp4({w, h, fps, avcC, frames}) {
+  const u8 = (...a) => Buffer.from(a), u16 = n => { const b = Buffer.alloc(2); b.writeUInt16BE(n); return b; }, u32 = n => { const b = Buffer.alloc(4); b.writeUInt32BE(n >>> 0); return b; };
+  const box = (t, ...p) => { const d = Buffer.concat(p); return Buffer.concat([u32(d.length + 8), Buffer.from(t, 'latin1'), d]); }, full = (t, v, f, ...p) => box(t, u32((v << 24) | f), ...p);
+  const n = frames.length, TS = fps * 1000, dur = n * 1000, ms = Math.round(n * 1000 / fps), M = Buffer.concat([0x10000, 0, 0, 0, 0x10000, 0, 0, 0, 0x40000000].map(u32)), z = k => Buffer.alloc(k);
+  const ftyp = box('ftyp', Buffer.from('isom'), u32(512), Buffer.from('isomiso2avc1mp41'));
+  const moov = off => {
+    const avc1 = box('avc1', z(6), u16(1), z(16), u16(w), u16(h), u32(0x480000), u32(0x480000), z(4), u16(1), z(32), u16(24), u16(0xffff), box('avcC', avcC), box('colr', Buffer.from('nclx'), u16(1), u16(1), u16(1), u8(0)));
+    const keys = frames.map((f, i) => f.key ? i + 1 : 0).filter(Boolean);
+    const stbl = box('stbl', full('stsd', 0, 0, u32(1), avc1), full('stts', 0, 0, u32(1), u32(n), u32(1000)), full('stss', 0, 0, u32(keys.length), ...keys.map(u32)), full('stsc', 0, 0, u32(1), u32(1), u32(n), u32(1)), full('stsz', 0, 0, u32(0), u32(n), ...frames.map(f => u32(f.data.length))), full('stco', 0, 0, u32(1), u32(off)));
+    const minf = box('minf', full('vmhd', 0, 1, z(8)), box('dinf', full('dref', 0, 0, u32(1), full('url ', 0, 1))), stbl);
+    const mdia = box('mdia', full('mdhd', 0, 0, z(8), u32(TS), u32(dur), u16(0x55c4), u16(0)), full('hdlr', 0, 0, z(4), Buffer.from('vide'), z(12), Buffer.from('MapKoon\0')), minf);
+    return box('moov', full('mvhd', 0, 0, z(8), u32(1000), u32(ms), u32(0x10000), u16(0x100), z(10), M, z(24), u32(2)), box('trak', full('tkhd', 0, 3, z(8), u32(1), z(4), u32(ms), z(8), z(8), M, u32(w << 16), u32(h << 16)), mdia));
+  };
+  const data = Buffer.concat(frames.map(f => f.data)), size = moov(0).length;
+  return Buffer.concat([ftyp, moov(ftyp.length + size + 8), box('mdat', data)]);
+}
+
+/* the encoder lives in a small blank page of its own */
+async function encoder(browser, W, H, rate) {
+  const ctx = await browser.newContext({viewport: {width: 420, height: 160}}), page = await ctx.newPage();
+  await page.route('https://promo.local/', r => r.fulfill({contentType: 'text/html', body: '<title>MapKoon promo encoder</title><p style="font:16px sans-serif">Encoding…'}));
+  await page.goto('https://promo.local/');
+  await page.evaluate(async ([W, H, rate, fps]) => {
+    const E = window.E = {out: [], cfg: null, err: null, n: 0};
+    const b64 = u => { let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
+    let cfg = null; for (const hw of ['prefer-hardware', 'no-preference']) for (const codec of ['avc1.640032', 'avc1.4d0032', 'avc1.42e032']) {
+      const c = {codec, width: W, height: H, bitrate: rate, framerate: fps, hardwareAcceleration: hw, latencyMode: 'quality', bitrateMode: 'variable', avc: {format: 'avc'}};
+      if (!cfg && (await VideoEncoder.isConfigSupported(c).catch(() => ({}))).supported) cfg = c;
+    }
+    if (!cfg) throw new Error('this Chrome has no H.264 encoder');
+    E.enc = new VideoEncoder({output: (c, m) => { const u = new Uint8Array(c.byteLength); c.copyTo(u); const d = m && m.decoderConfig && m.decoderConfig.description; if (d) E.cfg = b64(new Uint8Array(d.buffer || d, d.byteOffset || 0, d.byteLength)); E.out.push([c.type === 'key', b64(u), c.timestamp]); }, error: e => { E.err = e.message; }});
+    E.enc.configure(cfg);
+    E.add = async s => {
+      if (E.err) throw new Error(E.err);
+      const b = await createImageBitmap(await (await fetch('data:image/jpeg;base64,' + s)).blob()), f = new VideoFrame(b, {timestamp: Math.round(E.n * 1e6 / fps), duration: Math.round(1e6 / fps)});
+      E.enc.encode(f, {keyFrame: E.n % (fps * 2) === 0}); E.n++; f.close(); b.close(); while (E.enc.encodeQueueSize > 4) await new Promise(r => setTimeout(r, 5));
+    };
+    E.end = async () => { await E.enc.flush(); if (E.err) throw new Error(E.err); return {cfg: E.cfg, out: E.out}; };
+  }, [W, H, rate, FPS]);
+  return {add: s => page.evaluate(s => E.add(s), s), end: async () => { const r = await page.evaluate(() => E.end()); await ctx.close(); return r; }};
+}
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function waitFor(page, fn, ms, what) { const t = Date.now(); for (;;) { if (await page.evaluate(fn).catch(() => false)) return true; if (Date.now() - t > ms) { if (what) throw new Error(what + ' took too long'); return false; } await sleep(200); } }
+
+async function record(browser, sc, kind) {
+  const Z = SIZES[kind], t0 = Date.now(), tag = sc.name + ' ' + kind;
+  const ctx = await browser.newContext({viewport: {width: Z.w, height: Z.h}, deviceScaleFactor: Z.k, serviceWorkers: 'block', locale: 'en-CA', timezoneId: 'America/Toronto'});
+  try {
+    const page = await ctx.newPage(), errors = [];
+    page.on('pageerror', e => errors.push(e.message)); 
+    await page.addInitScript(clockInit);
+    await page.addInitScript(([at]) => {
+      const set = (k, v) => localStorage.setItem(k, v);
+      set('mapkoon_unlocked', 'true'); set('tn2_gpsok', '1'); set('tn2_welcomed', '1'); set('lastPos', JSON.stringify(at));
+      set('tn2_settings', JSON.stringify({holiday: 'off', cameras: false, incidents: false, intro: false, record: false, lang: 'en', voice: false}));
+      const cbs = []; window.__fix = (lng, lat, speed, heading) => { const p = {timestamp: Date.now(), coords: {longitude: lng, latitude: lat, accuracy: 4, altitude: 20, altitudeAccuracy: 5, speed, heading}}; window.__last = p; for (const f of cbs) f && f(p); };
+      Object.defineProperty(navigator, 'geolocation', {configurable: true, value: {watchPosition: f => { cbs.push(f); if (window.__last) setTimeout(() => f(window.__last), 0); return cbs.length; }, clearWatch: i => { cbs[i - 1] = null; }, getCurrentPosition: f => window.__last && f(window.__last)}});
+    }, [sc.at]);
+    /* a filming run leaves no trace: the app's own servers are answered here */
+    const empty = b => r => r.fulfill({status: 200, contentType: 'application/json', headers: {'access-control-allow-origin': '*', 'access-control-allow-headers': '*'}, body: b});
+    await page.route(/workers\.dev/, empty('{}')); await page.route(/overpass/, empty('{"elements":[]}'));
+    await page.route(/firestore\.googleapis/, empty('{}')); await page.route(/identitytoolkit|securetoken/, empty('{"idToken":"t","refreshToken":"r","localId":"film","expiresIn":"3600"}'));
+
+    await page.goto(BASE + '?intro=0&' + sc.query);
+    await waitFor(page, () => !!(window.TN && TN.app && TN.app.map && TN.nav && TN.sceneInst && TN.sceneInst.body3d), 60000, 'the app');
+    await page.evaluate(director);
+    if (sc.snowSim) await page.evaluate(() => { TN.SNOW_SIMHEX = {...TN.SNOW_HEX}; });
+    await page.evaluate(() => { TN.Trees.prototype.xmasSetup = null; });   /* (no gift boxes under the trees in December: the films are for the whole winter) */
+    await page.addStyleTag({content:
+      'body>*:not(#map):not(#promo-credit)' + (sc.show || []).map(s => ':not(' + s + ')').join('') + '{display:none!important}.maplibregl-control-container,.maplibregl-marker{display:none!important}' +
+      '#promo-credit{position:fixed;left:0;right:0;bottom:9px;z-index:99;text-align:center;font:500 11px system-ui,"Segoe UI",sans-serif;color:rgba(255,255,255,.86);text-shadow:0 1px 3px rgba(0,0,0,.85);white-space:nowrap}' +
+      /* a vertical film: clear of the phone apps' own bars, at the top and at the bottom */
+      (kind === 'tall' ? '#tn-bar{translate:0 92px;width:calc(100vw - 24px)!important;max-width:none!important}#tn-bar .etabox{display:none!important}#tn-rarr{bottom:236px!important}' : '')});
+    await page.evaluate(([c, k, at]) => {
+      const e = document.createElement('div'); e.id = 'promo-credit'; e.textContent = c; document.body.appendChild(e); TN.app.map.setPixelRatio(k); if (TN.voice) TN.voice.say = () => {};
+      window.__h = setInterval(() => __fix(at[0], at[1], 0, 300), 1000); __fix(at[0], at[1], 0, 300); const b = document.getElementById('btn'); b && b.click();
+    }, [sc.credit || CREDIT, Z.k, sc.drive ? sc.drive.from : sc.at]);
+    await sleep(3500);
+
+    const K = sc.cam && (sc.cam[kind] || sc.cam.wide);
+    if (K) {
+      /* fly the way once to load the city, then back to the start */
+      await page.evaluate(() => { TN.nav.api.setFollow(false); if (TN.sceneInst.car3d) TN.sceneInst.car3d.visible = false; });
+      for (const p of [...K, K[0]]) { await page.evaluate(([K, t]) => __promo.cam(K, t), [K, p[0]]); await sleep(900); await waitFor(page, () => __promo.idle(), 12000); }
+      await sleep(1500);
+    } else {
+      const r = await page.evaluate(d => { clearInterval(window.__h); return __promo.route(d); }, sc.drive);
+      if (!r) throw new Error('no route (is the address allowed by the route service?)');
+      console.log('  ' + tag + ': route ' + r.km.toFixed(1) + ' km, starting at ' + Math.round(r.from) + ' m ' + (ARG.debug ? JSON.stringify(r.steps) : ''));
+      const ch = sc.chase && (sc.chase[kind] || (kind === 'still' && sc.chase.wide)); if (ch) await page.evaluate(c => __promo.chase(c), ch);
+      if (sc.rushHour) await page.evaluate(() => __promo.lens());
+      await page.evaluate(() => __promo.park()); await sleep(5000); await waitFor(page, () => __promo.idle(), 15000); await sleep(1500);
+      if (sc.rushHour && await page.evaluate(() => __promo.rush())) console.log('  ' + tag + ': the roads are clear right now, so the trip bar shows a typical rush hour');
+    }
+
+    if (sc.train) { const at = await page.evaluate(([a, l]) => __promo.train(a, l), [sc.train, 2.5]); console.log('  ' + tag + (at ? ': the ' + at + ' REM train crosses the picture' : ': no REM train found in today\'s timetable')); }
+    const step = async t => {
+      await page.evaluate(([K, t, ms]) => { if (K) __promo.cam(K, t); else __promo.drive(ms); __clock.step(ms); return __clock.painted(); }, [K || null, t, 1000 / FPS]);
+    };
+    await page.evaluate(() => { __clock.hold(); if (window.__promo.d) __promo.go(true); });
+    /* 2.5 s of driving before the first picture, so the car is already rolling */
+    for (let i = 0; i < FPS * 2.5; i++) await step(0);
+    const cdp = await ctx.newCDPSession(page), shot = async q => (await cdp.send('Page.captureScreenshot', {format: 'jpeg', quality: q})).data;
+
+    if (kind === 'still') {
+      const want = (ARG.at ? String(ARG.at).split(',').map(t => ['draft-' + sc.id + '-' + t, +t]) : Object.entries(sc.stills)).map(([n, t]) => [n, Math.round(t * FPS)]), end = Math.max(...want.map(w => w[1]));
+      fs.mkdirSync(path.join(OUT, 'stills'), {recursive: true});
+      for (let i = 0; i <= end; i++) { await step(i / FPS); for (const [n, f] of want) if (f === i) { fs.writeFileSync(path.join(OUT, 'stills', n + '.jpg'), Buffer.from(await shot(88), 'base64')); console.log('✓ stills/' + n + '.jpg'); } }
+    } else {
+      const W = Z.w * Z.k, H = Z.h * Z.k, n = Math.round(SECS * FPS), enc = await encoder(browser, W, H, Z.rate);
+      let wait = Promise.resolve();
+      for (let i = 0; i < n; i++) { await step(i / FPS); const s = await shot(95); await wait; wait = enc.add(s); wait.catch(() => {}); if (i && i % 90 === 0) console.log('  ' + tag + ': ' + Math.round(i / FPS) + ' s of ' + SECS); }
+      await wait;
+      const r = await enc.end(), file = path.join(OUT, sc.name + Z.suffix + '.mp4');
+      if (r.out.length !== n || !r.cfg) throw new Error('the encoder returned ' + r.out.length + ' of ' + n + ' pictures');
+      if (r.out.some((o, i) => i && o[2] <= r.out[i - 1][2])) throw new Error('the encoder reordered the pictures');
+      fs.mkdirSync(OUT, {recursive: true});
+      fs.writeFileSync(file, mp4({w: W, h: H, fps: FPS, avcC: Buffer.from(r.cfg, 'base64'), frames: r.out.map(o => ({key: o[0], data: Buffer.from(o[1], 'base64')}))}));
+      console.log('✓ ' + path.basename(file) + '  ' + W + '×' + H + ', ' + SECS + ' s, ' + (fs.statSync(file).size / 1e6).toFixed(1) + ' MB (filmed in ' + Math.round((Date.now() - t0) / 1000) + ' s)');
+    }
+    if (errors.length) console.log('  page errors: ' + [...new Set(errors)].slice(0, 5).join(' | '));
+  } finally { await ctx.close(); }
+}
+
+const list = SCENES.filter(s => !ARG.only || String(ARG.only).split(',').includes(s.id)), kinds = ARG.size ? String(ARG.size).split(',') : ['tall', 'wide', 'still'];
+if (!list.length || kinds.some(k => !SIZES[k])) { console.error('--only=01,02,03,04  --size=tall,wide,still'); process.exit(2); }
+let bad = 0;
+const browser = await chromium.launch({channel: 'chrome', headless: false, args: ['--disable-backgrounding-occluded-windows', '--disable-renderer-backgrounding', '--disable-background-timer-throttling', '--ignore-gpu-blocklist']});
+try { for (const sc of list) for (const k of kinds) { if (sc.stillOnly && k !== 'still') continue; try { await record(browser, sc, k); } catch (e) { bad++; console.error('✕ ' + sc.name + ' ' + k + ': ' + e.message); } } } finally { await browser.close(); }
+process.exit(bad ? 1 : 0);
