@@ -139,6 +139,28 @@ function director() {
   /* the chase camera: the app's own, closer to the car and lower (the tail lights fill more of the picture);
      up: where the car stands on a vertical film (0.3: 65 % of the way down), above the phone apps' captions and Rocco's card */
   P.chase = ([dz, dp, up]) => { const m = TN.app.map, j = m.jumpTo.bind(m); m.jumpTo = v => j({...v, zoom: v.zoom + dz, pitch: Math.min(80, v.pitch + dp), padding: up == null ? v.padding : {top: Math.round(m.transform.height * up), bottom: 0, left: 0, right: 0}}); };
+  /* from the air: the app paints the live traffic flat over the picture, so it showed through the towers. The same lines are laid on the roads
+     as strips of the 3D scene instead, and the buildings hide them */
+  P.traffic = done => {
+    const map = TN.app.map, net = TN.app.net, seen = P.tf = P.tf || new Map();
+    for (const f of map.querySourceFeatures('tn-traffic', {sourceLayer: 'traffic', filter: ['in', ['get', 'congestion'], ['literal', ['moderate', 'heavy', 'severe']]]})) {
+      const g = f.geometry, L = g.type === 'LineString' ? [g.coordinates] : g.type === 'MultiLineString' ? g.coordinates : [];
+      for (const l of L) seen.set(l[0].concat(l[l.length - 1]).map(v => v.toFixed(5)).join() + l.length, [f.properties.congestion, l]);
+    }
+    if (!done) return;
+    const G = TN.geo();
+    for (const [c, l] of seen.values()) {
+      const col = new THREE.Color(TN.TRAFFIC_COL[c]), q = [], pts = l.map(p => TN.toLocal(p[0], p[1]));
+      for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 6)); for (let k = i ? 1 : 0; k <= n; k++) q.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); }
+      if (q.length < 2) continue;
+      const N = TN.normals(q), y = q.map((p, i) => { let h = 0, bd = 1e9; net.near(p[0], p[1], 12, (w, j) => { if (w.tun) return; const r = TN.seg(w, j, p[0], p[1]); if (r.d > 9 || Math.abs(r.tx * N[i][1] - r.tz * N[i][0]) < 0.9 || r.d >= bd) return; bd = r.d; h = w.hs ? w.hs[j] + (w.hs[j + 1] - w.hs[j]) * r.u : (w.br && w.H) || 0; }); return bd < 1e9 ? h + 0.35 : null; });   /* (null: a street underground, nothing to paint) */
+      const at = (i, o) => [q[i][0] + N[i][0] * o, y[i], q[i][1] + N[i][1] * o];
+      for (let i = 0; i < q.length - 1; i++) if (y[i] != null && y[i + 1] != null) TN.quad(G, at(i, -1.8), at(i + 1, -1.8), at(i + 1, 1.8), at(i, 1.8), [col.r, col.g, col.b]);
+    }
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(G.p, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(G.c, 3)); g.setIndex(G.i);
+    const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({vertexColors: true, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -8})); m.frustumCulled = false;
+    TN.sceneInst.three.scene.add(m); map.setLayoutProperty('tn-traffic', 'visibility', 'none'); return seen.size;
+  };
   /* at night: a lamp or a traffic light passing right in front of the lens would flare over half the picture; its glow fades out there */
   P.lens = () => {
     const S = TN.sceneInst, g = S.mats && S.mats.glow; if (!g) return; const U = {value: 1}, old = g.onBeforeCompile, key = g.customProgramCacheKey ? g.customProgramCacheKey() : '';
@@ -254,7 +276,8 @@ async function record(browser, sc, kind) {
     if (K) {
       /* fly the way once to load the city, then back to the start */
       await page.evaluate(() => { TN.nav.api.setFollow(false); if (TN.sceneInst.car3d) TN.sceneInst.car3d.visible = false; });
-      for (const p of [...K, K[0]]) { await page.evaluate(([K, t]) => __promo.cam(K, t), [K, p[0]]); await sleep(900); await waitFor(page, () => __promo.idle(), 12000); }
+      for (const p of [...K, K[0]]) { await page.evaluate(([K, t]) => __promo.cam(K, t), [K, p[0]]); await sleep(900); await waitFor(page, () => __promo.idle(), 12000); await page.evaluate(() => __promo.traffic()); }
+      console.log('  ' + tag + ': ' + await page.evaluate(() => __promo.traffic(true)) + ' live slowdowns on the roads');
       await sleep(1500);
     } else {
       const r = await page.evaluate(d => { clearInterval(window.__h); return __promo.route(d); }, sc.drive);
