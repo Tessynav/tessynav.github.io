@@ -1,10 +1,13 @@
-/* MapKoon — release.js (v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
+/* MapKoon — release.js (v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
    app.mapkoon.com/beta/ is where every change is tried first; app.mapkoon.com/v2/ is what the public drives. The same files run in both
    (the promote-beta-to-v2 workflow copies beta/ to v2/), so everything here goes by the address:
    - TN.CHANNEL: 'beta' or 'v2'. On beta: a small BETA mark at the top centre and "MapKoon β" as the page title.
    - In Admin Mode on beta the mark is a button, 🚀 Promote: a dialog with what is live, the beta changes waiting and the last run, then
      "Promote Beta → Live v2". The MapKoon server checks the GitHub token (it must be allowed to push to Tessynav/tessynav.github.io; typed
      once, kept in this browser only) and starts the workflow; the status is followed until the run ends.
+   - (v3) In Admin Mode on beta, while beta has changes live v2 does not (the same "Beta ahead" status), a pill under the mark,
+     ⚡ Unpromoted Beta changes — Push to Live v2, opens that dialog in one tap; its × hides it for this drive (until a newer beta change).
+     Hidden when Live v2 = beta. Live v2 is read from /v2/build.json on this site (what drivers really get), not from GitHub.
    - ?debug=1 (MK Admin's Jump to Spot): a small panel with the spot, heading, zoom, frames a second and the errors caught since the start. */
 (function(){
 'use strict';
@@ -30,7 +33,10 @@ var tok=function(){try{return localStorage.getItem('mk_promote_gh')||'';}catch(e
 function api(path,body){var h={'Content-Type':'application/json'},k=tok();if(k) h.Authorization='Bearer '+k;
   return fetch(SERVER+path,{method:body?'POST':'GET',headers:h,body:body?JSON.stringify(body):undefined})
     .then(function(r){return r.json().catch(function(){return {};}).then(function(j){j._s=r.status;return j;});});}
-var S={st:null,poll:0,started:0};
+/* (v3) a server without the promote route is remembered for a day, so it is not asked (one 404) at every start */
+var noSrv=function(){try{return Date.now()-(+localStorage.getItem('mk_promote_direct')||0)<864e5;}catch(e){return false;}};
+var setNoSrv=function(){S.direct=true;try{localStorage.setItem('mk_promote_direct',String(Date.now()));}catch(e){}};
+var S={st:null,poll:0,started:0,direct:noSrv()};
 /* (v2 Dec 30) straight to GitHub when the MapKoon server has no promote route (404 "not found": the server was not updated yet) or cannot be
    reached: the same calls the server makes, with the token kept in this browser */
 var GH_APP='Tessynav/tessynav.github.io',GH_WF='promote-beta-to-v2.yml',BUSY=/queued|in_progress|waiting|requested|pending/;
@@ -38,9 +44,10 @@ function gh(path,method,body){var h={Accept:'application/vnd.github+json','X-Git
   return fetch('https://api.github.com'+path,{method:method||'GET',headers:h,body:body?JSON.stringify(body):undefined,cache:'no-store'});}
 function ghJ(p){return gh(p).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}
 function ghStatus(){var R='/repos/'+GH_APP;
-  return Promise.all([ghJ(R+'/commits?sha=main&path=v2/build.json&per_page=1').then(function(c){return c&&c.length?ghJ(R+'/contents/v2/build.json?ref=main'):null;}),ghJ(R+'/actions/workflows/'+GH_WF+'/runs?per_page=1')]).then(function(a){
+  var site=function(){return fetch(new URL('../v2/build.json',location.href).href+'?b='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(o){return o&&o.build?{_o:o}:null;}).catch(function(){return null;});};
+  return Promise.all([site().then(function(x){return x||ghJ(R+'/commits?sha=main&path=v2/build.json&per_page=1').then(function(c){return c&&c.length?ghJ(R+'/contents/v2/build.json?ref=main'):null;});}),ghJ(R+'/actions/workflows/'+GH_WF+'/runs?per_page=1')]).then(function(a){
     if(!a[0]&&!a[1]) return {ok:false};
-    var live=null;try{if(a[0]&&a[0].content){var o=JSON.parse(atob(a[0].content.replace(/\s/g,'')));live={build:o.build,at:o.at,from:o.from,by:o.by};}}catch(e){}
+    var live=null;try{if(a[0]&&(a[0]._o||a[0].content)){var o=a[0]._o||JSON.parse(atob(a[0].content.replace(/\s/g,'')));live={build:o.build,at:o.at,from:o.from,by:o.by};}}catch(e){}
     return ghJ(R+'/commits?sha=main&path=beta&per_page=40'+(live&&live.at?'&since='+encodeURIComponent(live.at):'')).then(function(cm){
       var w=(Array.isArray(cm)?cm:[]).map(function(c){return {sha:c.sha,msg:String(c.commit&&c.commit.message||'').split('\n')[0].slice(0,140)};}).filter(function(c){return !/^(promote|data):/.test(c.msg);});
       var r0=a[1]&&a[1].workflow_runs&&a[1].workflow_runs[0];
@@ -54,10 +61,10 @@ function ghPromote(){var R='/repos/'+GH_APP,no=function(w,c){var e=new Error(w);
   .then(function(r){if(r.status===204) return {ok:true,direct:true};
     return r.text().then(function(t){no(r.status===403||r.status===404?T('GitHub would not start the workflow (','GitHub refuse de lancer la tâche (')+r.status+T('): the token needs Actions: Read and write on ','): le jeton doit avoir Actions: Read and write sur ')+GH_APP+'.':'GitHub '+r.status+' '+t.slice(0,120),r.status);});})
   .catch(function(e){return {ok:false,why:e.why||T('GitHub could not be reached.','GitHub est injoignable.'),_s:e._s||0};});}
-function status(){return (S.direct?Promise.reject(0):api('/admin/promote/status').then(function(j){if(j._s===404) S.direct=true;if(j._s!==200) throw 0;return j;}))
+function status(){return (S.direct?Promise.reject(0):api('/admin/promote/status').then(function(j){if(j._s===404) setNoSrv();if(j._s!==200) throw 0;return j;}))
   .catch(function(){return ghStatus();})
   .then(function(j){S.st=j;paint();return j;}).catch(function(){S.st={ok:false};paint();return S.st;});}
-function promote(){return S.direct?ghPromote():api('/admin/promote',{from:'beta-app'}).then(function(j){if(j._s===404&&!j.why){S.direct=true;return ghPromote();}return j;},ghPromote);}
+function promote(){return S.direct?ghPromote():api('/admin/promote',{from:'beta-app'}).then(function(j){if(j._s===404&&!j.why){setNoSrv();return ghPromote();}return j;},ghPromote);}
 
 /* ---------- the BETA mark / Promote button ---------- */
 var css=document.createElement('style');css.textContent=
@@ -75,11 +82,20 @@ var css=document.createElement('style');css.textContent=
   '#mk-prom .row{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}#mk-prom button{min-height:48px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer}'+
   '#mk-prom button.go{border:0;background:linear-gradient(135deg,#c084fc,#7c3aed);box-shadow:0 6px 20px rgba(124,58,237,.4)}#mk-prom button[disabled]{opacity:.5;cursor:default}'+
   '#mk-prom .msg{margin-top:12px;font-size:13px;color:#fcd34d;min-height:18px}#mk-prom .msg.bad{color:#fda4af}#mk-prom .msg.good{color:#6ee7b7}#mk-prom a{color:#c4b5fd}'+
+  '#mk-up{position:absolute;left:50%;top:58px;transform:translateX(-50%);z-index:7;display:none;align-items:center;gap:2px;padding:0 4px 0 0;border-radius:99px;border:1px solid rgba(251,191,36,.55);background:rgba(36,24,6,.9);box-shadow:0 4px 16px rgba(0,0,0,.35);font:600 14px/1.2 system-ui,sans-serif;color:#fde68a;white-space:nowrap}'+
+  '#mk-up.on{display:flex;animation:mkIn .25s ease-out}@keyframes mkIn{from{opacity:0;transform:translate(-50%,-6px)}}'+
+  '#mk-up .go{min-height:44px;padding:0 6px 0 16px;border:0;background:none;color:inherit;font:inherit;cursor:pointer}#mk-up .go b{color:#fff}'+
+  '#mk-up .x{width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:#fde68a;font:400 20px/1 system-ui,sans-serif;cursor:pointer}'+
   '#mk-dbg{position:absolute;left:16px;bottom:166px;z-index:7;padding:8px 11px;border-radius:12px;background:rgba(6,10,18,.86);color:#d1fae5;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre;pointer-events:none;border:1px solid rgba(52,211,153,.35);max-width:440px;overflow:hidden}';
 document.head.appendChild(css);
 
-var mark=null;
-function paint(){if(!mark) return;var adm=TN.isAdmin&&TN.isAdmin(),b=TN.promoteBadge(S.st);
+var mark=null,pill=null;
+/* the ⚡ pill: Admin Mode, beta ahead of live v2 (and nothing running), not snoozed for this newest beta change */
+var newest=function(){var w=S.st&&S.st.waiting;return w&&w[0]&&w[0].sha||'x';};
+var snoozed=function(){try{return sessionStorage.getItem('mk_up_snooze')===newest();}catch(e){return false;}};
+function paintPill(adm,b){if(!pill) return;var on=adm&&b[0]==='ahead'&&!snoozed()&&!document.getElementById('mk-prom');
+  pill.classList.toggle('on',on);if(on) pill.querySelector('.go').title=b[1];}
+function paint(){if(!mark) return;var adm=TN.isAdmin&&TN.isAdmin(),b=TN.promoteBadge(S.st);paintPill(adm,b);
   mark.className=adm?'adm':'';mark.innerHTML='<i class="'+(adm&&S.st?b[0]:'')+'"></i>'+(adm?'BETA · 🚀 '+T('Promote','Publier'):'BETA');
   mark.title=adm?b[1]:T('MapKoon beta: changes are tried here before every driver gets them','Bêta de MapKoon : les changements sont essayés ici avant d’arriver à tous');
   var m=document.getElementById('mk-prom');if(m) fill(m);}
@@ -98,8 +114,8 @@ function openPromote(){if(document.getElementById('mk-prom')) return;
     '<div class="st"></div><p class="sub live" style="margin:10px 0 0"></p><ul></ul><p class="sub run" style="margin:8px 0 0"></p>'+
     (tok()?'':'<label>'+T('GitHub token allowed to push to Tessynav/tessynav.github.io (kept in this browser only)','Jeton GitHub autorisé à publier dans Tessynav/tessynav.github.io (gardé dans ce navigateur seulement)')+'<input type="password" class="tk" autocomplete="off" spellcheck="false" placeholder="github_pat_… / ghp_…"></label>')+
     '<div class="msg"></div><div class="row"><button class="no">'+T('Cancel','Annuler')+'</button><button class="go">🚀 '+T('Promote to every driver','Publier pour tous')+'</button></div></div>';
-  document.body.appendChild(m);var tk=m.querySelector('.tk');if(tk) stop(tk);
-  var close=function(){m.remove();};
+  document.body.appendChild(m);paintPill(false,[]);var tk=m.querySelector('.tk');if(tk) stop(tk);
+  var close=function(){m.remove();paint();};
   m.onclick=function(e){if(e.target===m) close();};m.querySelector('.no').onclick=close;
   m.querySelector('.go').onclick=function(){var msg=m.querySelector('.msg');msg.className='msg';
     if(tk){var v=tk.value.trim();if(!/^(github_pat_|ghp_|gho_|ghu_)[A-Za-z0-9_]{20,}$/.test(v)){msg.className='msg bad';msg.textContent=T('Paste a GitHub token first.','Collez d’abord un jeton GitHub.');tk.focus();return;}
@@ -124,10 +140,14 @@ function follow(){clearTimeout(S.poll);if(Date.now()-S.started>480000) return;
 function setup(){if(!BETA) return;try{document.title=document.title.replace(/MapKoon(?! β)/,'MapKoon β');}catch(e){}
   mark=document.createElement('div');mark.id='mk-beta';mark.setAttribute('role','button');document.body.appendChild(mark);
   mark.onclick=function(){if(TN.isAdmin&&TN.isAdmin()) openPromote();};
+  pill=document.createElement('div');pill.id='mk-up';pill.innerHTML='<button class="go">⚡ '+T('Unpromoted Beta changes — <b>Push to Live v2</b>','Changements bêta non publiés — <b>Publier en v2</b>')+'</button><button class="x" aria-label="'+T('Hide for this drive','Masquer pour ce trajet')+'">×</button>';
+  document.body.appendChild(pill);pill.querySelector('.go').onclick=openPromote;
+  pill.querySelector('.x').onclick=function(){try{sessionStorage.setItem('mk_up_snooze',newest());}catch(e){}paint();};
   paint();
   /* the live badge: asked now and every 2 minutes, while Admin Mode is on and the page is in view */
   var tick=function(){if(TN.isAdmin&&TN.isAdmin()&&!document.hidden) status();else paint();};
-  setTimeout(tick,4000);setInterval(tick,120000);}
+  var last=0,every=function(){var n=Date.now();if(n-last>=(S.direct&&!tok()?300000:120000)-1000){last=n;tick();}else paint();};
+  setTimeout(function(){last=Date.now();tick();},4000);setInterval(every,60000);}
 
 /* ---------- ?debug=1 ---------- */
 function debug(){if(!/[?&]debug=1\b/.test(location.search)) return;

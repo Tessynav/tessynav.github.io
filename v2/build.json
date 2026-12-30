@@ -1,24 +1,12 @@
 {
- "build": 1,
- "at": "2026-12-30T16:05:26.964Z",
- "from": "388e9a26d9be78d3bf26c1b02544ed8608e4c195",
+ "build": 2,
+ "at": "2026-12-30T16:17:54.148Z",
+ "from": "1f5c9d0425d655bd1dcc25437307d65c336bfd61",
  "by": "Tessynav (beta app)",
- "changed": 14,
+ "changed": 2,
  "removed": 0,
  "files": [
   "index.html",
-  "js/app.js",
-  "js/buildings.js",
-  "js/feedback.js",
-  "js/layout.js",
-  "js/names.js",
-  "js/nav.js",
-  "js/rec.js",
-  "js/release.js",
-  "js/rem.js",
-  "js/roads.js",
-  "js/roadworker.js",
-  "js/trees.js",
-  "sw.js"
+  "js/release.js"
  ]
 }
