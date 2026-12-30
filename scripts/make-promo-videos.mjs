@@ -16,7 +16,7 @@
      takes to draw, so the film is perfectly smooth on any computer (allow about 2 minutes a film).
    - Chrome's own H.264 encoder makes the masters; the MP4 file around them is written here (mp4()).
    - The edit (edit()): the opening hook, captions and the ending card mapkoon.com are drawn by Chrome and burned in by ffmpeg, 15 s, H.264 High,
-     a silent AAC track, under 15 MB, for TikTok, Reels, Shorts, X, iPhone and Android. ffmpeg is found on the PATH, in FFMPEG, or fetched
+     MapKoon's song (assets/mapkoon-custom-music.mp3, AAC 128 kb/s; a silent track without it), under 15 MB, for TikTok, Reels, Shorts, X, iPhone and Android. ffmpeg is found on the PATH, in FFMPEG, or fetched
      once (ffmpeg-static) into ~/.cache/mapkoon-ffmpeg.
    - The car is driven by made-up GPS positions along a real route. The app's own servers are never called (no trip, report or statistic is
      saved from a filming run); the map, the traffic and the route are the live ones. Scene 01 shows the app's example snow statuses (snowsim)
@@ -423,7 +423,9 @@ async function edit(browser, e, kind) {
   } else { args.push('-i', raw(e.src)); G.push(`[0:v]fps=${fps},trim=duration=${SECS},setpts=PTS-STARTPTS[v0]`); }
   const n0 = e.cuts ? e.cuts.length : 1;
   C.forEach(c => args.push('-loop', '1', '-framerate', String(fps), '-t', String(SECS), '-i', c.f));
-  args.push('-f', 'lavfi', '-t', String(SECS), '-i', 'anullsrc=r=48000:cl=stereo');
+  /* the sound: MapKoon's song (assets/mapkoon-custom-music.mp3, cut by add-promo-music.mjs), or silence without it */
+  const MUSIC = path.join(ROOT, 'assets', 'mapkoon-custom-music.mp3');
+  if (fs.existsSync(MUSIC)) args.push('-t', String(SECS), '-i', MUSIC); else args.push('-f', 'lavfi', '-t', String(SECS), '-i', 'anullsrc=r=48000:cl=stereo');
   let v = 'v0';
   C.forEach((c, i) => {
     const [a, b] = c.at, k = n0 + i, sl = Math.round(c.slide * Z.k), fin = 0.38, fout = 0.3;
@@ -437,7 +439,7 @@ async function edit(browser, e, kind) {
     '-b:v', String(rate), '-maxrate', String(Math.round(rate * 1.45)), '-bufsize', String(Math.round(rate * 2)), '-g', String(fps * 2), '-keyint_min', String(fps), '-r', String(fps),
     '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-passlogfile', log];
   ff(bin, [...args, ...enc, '-pass', '1', '-an', '-f', 'mp4', process.platform === 'win32' ? 'NUL' : '/dev/null']);
-  ff(bin, [...args, ...enc, '-pass', '2', '-map', `${n0 + C.length}:a`, '-c:a', 'aac', '-b:a', '64k', '-shortest', '-movflags', '+faststart', '-metadata', 'title=MapKoon · mapkoon.com', file]);
+  ff(bin, [...args, ...enc, '-pass', '2', '-map', `${n0 + C.length}:a`, '-c:a', 'aac', '-b:a', '128k', '-ar', '48000', '-ac', '2', '-shortest', '-movflags', '+faststart', '-metadata', 'title=MapKoon · mapkoon.com', file]);
   for (const x of fs.readdirSync(dir)) if (x.startsWith(path.basename(log))) fs.rmSync(path.join(dir, x), {force: true});
   const mb = fs.statSync(file).size / 1e6;
   console.log('✓ ' + path.basename(file) + '  ' + W + '×' + H + ', ' + SECS + ' s at ' + fps + ' fps, ' + mb.toFixed(1) + ' MB (edited in ' + Math.round((Date.now() - t0) / 1000) + ' s)');
