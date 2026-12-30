@@ -1,12 +1,6 @@
 {
- "build": 2,
- "at": "2026-12-30T16:17:54.148Z",
- "from": "1f5c9d0425d655bd1dcc25437307d65c336bfd61",
- "by": "Tessynav (beta app)",
- "changed": 2,
- "removed": 0,
- "files": [
-  "index.html",
-  "js/release.js"
- ]
+ "commit": "3a1b8d1",
+ "timestamp": "2026-12-30T16:40:10.000Z",
+ "displayDate": "Dec 30, 2026 · 11:40 AM EST",
+ "summary": "release v4: the ⚡ pill goes by beta/build.json vs v2/build.json and shows the change and its time. Each beta change gets a stamp, beta/build.json {commit, timestamp, displayDate, summary}…"
 }

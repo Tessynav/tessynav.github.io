@@ -1,4 +1,4 @@
-/* MapKoon — release.js (v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
+/* MapKoon — release.js (v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
    app.mapkoon.com/beta/ is where every change is tried first; app.mapkoon.com/v2/ is what the public drives. The same files run in both
    (the promote-beta-to-v2 workflow copies beta/ to v2/), so everything here goes by the address:
    - TN.CHANNEL: 'beta' or 'v2'. On beta: a small BETA mark at the top centre and "MapKoon β" as the page title.
@@ -8,6 +8,10 @@
    - (v3) In Admin Mode on beta, while beta has changes live v2 does not (the same "Beta ahead" status), a pill under the mark,
      ⚡ Unpromoted Beta changes — Push to Live v2, opens that dialog in one tap; its × hides it for this drive (until a newer beta change).
      Hidden when Live v2 = beta. Live v2 is read from /v2/build.json on this site (what drivers really get), not from GitHub.
+   - (v4) The pill goes only by the two stamps on this site, beta/build.json and v2/build.json ({commit, timestamp, displayDate, summary},
+     written by tools/stamp-beta.js; a promote copies the beta one into v2 byte for byte), fetched with no-store: the same commit = hidden
+     (and the mark says Live v2 = beta), a different one = ⚡ Beta update (Dec 30 · 11:35 AM): "summary" — Push to Live v2. The promote
+     record (build number, when, by) is v2/promote.json (v2/build.json before Dec 30).
    - ?debug=1 (MK Admin's Jump to Spot): a small panel with the spot, heading, zoom, frames a second and the errors caught since the start. */
 (function(){
 'use strict';
@@ -44,12 +48,13 @@ function gh(path,method,body){var h={Accept:'application/vnd.github+json','X-Git
   return fetch('https://api.github.com'+path,{method:method||'GET',headers:h,body:body?JSON.stringify(body):undefined,cache:'no-store'});}
 function ghJ(p){return gh(p).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}
 function ghStatus(){var R='/repos/'+GH_APP;
-  var site=function(){return fetch(new URL('../v2/build.json',location.href).href+'?b='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).then(function(o){return o&&o.build?{_o:o}:null;}).catch(function(){return null;});};
+  var get=function(p){return fetch(new URL(p,location.href).href+'?b='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});};
+  var site=function(){return (S.bj&&S.bj.v&&S.bj.v.commit?Promise.resolve(null):get('../v2/build.json')).then(function(o){return o&&o.build?o:get('../v2/promote.json');}).then(function(o){return o&&o.build?{_o:o}:null;});};
   return Promise.all([site().then(function(x){return x||ghJ(R+'/commits?sha=main&path=v2/build.json&per_page=1').then(function(c){return c&&c.length?ghJ(R+'/contents/v2/build.json?ref=main'):null;});}),ghJ(R+'/actions/workflows/'+GH_WF+'/runs?per_page=1')]).then(function(a){
     if(!a[0]&&!a[1]) return {ok:false};
     var live=null;try{if(a[0]&&(a[0]._o||a[0].content)){var o=a[0]._o||JSON.parse(atob(a[0].content.replace(/\s/g,'')));live={build:o.build,at:o.at,from:o.from,by:o.by};}}catch(e){}
     return ghJ(R+'/commits?sha=main&path=beta&per_page=40'+(live&&live.at?'&since='+encodeURIComponent(live.at):'')).then(function(cm){
-      var w=(Array.isArray(cm)?cm:[]).map(function(c){return {sha:c.sha,msg:String(c.commit&&c.commit.message||'').split('\n')[0].slice(0,140)};}).filter(function(c){return !/^(promote|data):/.test(c.msg);});
+      var w=(Array.isArray(cm)?cm:[]).map(function(c){return {sha:c.sha,msg:String(c.commit&&c.commit.message||'').split('\n')[0].slice(0,140)};}).filter(function(c){return !/^(promote|data|beta build):/.test(c.msg);});
       var r0=a[1]&&a[1].workflow_runs&&a[1].workflow_runs[0];
       return {ok:true,direct:true,live:live,ahead:w.length,waiting:w.slice(0,12),run:r0?{id:r0.id,status:r0.status,conclusion:r0.conclusion,at:r0.created_at,url:r0.html_url}:null};});});}
 function ghPromote(){var R='/repos/'+GH_APP,no=function(w,c){var e=new Error(w);e.why=w;e._s=c;throw e;};
@@ -61,7 +66,16 @@ function ghPromote(){var R='/repos/'+GH_APP,no=function(w,c){var e=new Error(w);
   .then(function(r){if(r.status===204) return {ok:true,direct:true};
     return r.text().then(function(t){no(r.status===403||r.status===404?T('GitHub would not start the workflow (','GitHub refuse de lancer la tâche (')+r.status+T('): the token needs Actions: Read and write on ','): le jeton doit avoir Actions: Read and write sur ')+GH_APP+'.':'GitHub '+r.status+' '+t.slice(0,120),r.status);});})
   .catch(function(e){return {ok:false,why:e.why||T('GitHub could not be reached.','GitHub est injoignable.'),_s:e._s||0};});}
-function status(){return (S.direct?Promise.reject(0):api('/admin/promote/status').then(function(j){if(j._s===404) setNoSrv();if(j._s!==200) throw 0;return j;}))
+/* (v4) the two stamps, beta/build.json and v2/build.json, always from the network (no-store; ?b= also makes sw.js skip its saved copy) */
+function builds(){var get=function(p){return fetch(new URL(p,location.href).href+'?b='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});};
+  return Promise.all([get('build.json'),get('../v2/build.json')]).then(function(a){S.bj={b:a[0],v:a[1]};paint();return S.bj;});}
+/* true: beta has a change v2 does not; false: the same commit; null: not known (no beta stamp) */
+function aheadB(){var j=S.bj,b=j&&j.b;if(!b||!b.commit) return null;return !(j.v&&j.v.commit===b.commit);}
+function badge(){var b=TN.promoteBadge(S.st),a=aheadB();
+  if(a===false&&(b[0]==='ahead'||b[0]==='err')) return ['ok','✓ '+T('Live v2 = beta','v2 publique = bêta')];
+  if(a===true&&(b[0]==='ok'||b[0]==='err')) return ['ahead','● '+T('Beta ahead','Bêta en avance')];
+  return b;}
+function status(){builds();return (S.direct?Promise.reject(0):api('/admin/promote/status').then(function(j){if(j._s===404) setNoSrv();if(j._s!==200) throw 0;return j;}))
   .catch(function(){return ghStatus();})
   .then(function(j){S.st=j;paint();return j;}).catch(function(){S.st={ok:false};paint();return S.st;});}
 function promote(){return S.direct?ghPromote():api('/admin/promote',{from:'beta-app'}).then(function(j){if(j._s===404&&!j.why){setNoSrv();return ghPromote();}return j;},ghPromote);}
@@ -82,29 +96,36 @@ var css=document.createElement('style');css.textContent=
   '#mk-prom .row{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}#mk-prom button{min-height:48px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer}'+
   '#mk-prom button.go{border:0;background:linear-gradient(135deg,#c084fc,#7c3aed);box-shadow:0 6px 20px rgba(124,58,237,.4)}#mk-prom button[disabled]{opacity:.5;cursor:default}'+
   '#mk-prom .msg{margin-top:12px;font-size:13px;color:#fcd34d;min-height:18px}#mk-prom .msg.bad{color:#fda4af}#mk-prom .msg.good{color:#6ee7b7}#mk-prom a{color:#c4b5fd}'+
-  '#mk-up{position:absolute;left:50%;top:58px;transform:translateX(-50%);z-index:7;display:none;align-items:center;gap:2px;padding:0 4px 0 0;border-radius:99px;border:1px solid rgba(251,191,36,.55);background:rgba(36,24,6,.9);box-shadow:0 4px 16px rgba(0,0,0,.35);font:600 14px/1.2 system-ui,sans-serif;color:#fde68a;white-space:nowrap}'+
+  '#mk-up{position:absolute;left:50%;top:58px;transform:translateX(-50%);z-index:7;display:none;align-items:center;gap:2px;padding:0 4px 0 0;border-radius:99px;border:1px solid rgba(251,191,36,.55);background:rgba(36,24,6,.9);box-shadow:0 4px 16px rgba(0,0,0,.35);font:600 14px/1.2 system-ui,sans-serif;color:#fde68a;white-space:nowrap;box-sizing:border-box;max-width:min(560px,calc(100vw - 730px))}'+
   '#mk-up.on{display:flex;animation:mkIn .25s ease-out}@keyframes mkIn{from{opacity:0;transform:translate(-50%,-6px)}}'+
-  '#mk-up .go{min-height:44px;padding:0 6px 0 16px;border:0;background:none;color:inherit;font:inherit;cursor:pointer}#mk-up .go b{color:#fff}'+
+  '#mk-up .go{display:flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;min-height:44px;padding:0 6px 0 16px;border:0;background:none;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}#mk-up .go b{color:#fff;flex:none}'+
+  '#mk-up .h{flex:none}#mk-up .d{color:#fcd34d;font-weight:500}#mk-up .q{flex:0 1 auto;min-width:40px;overflow:hidden;text-overflow:ellipsis;color:#fef3c7;font-weight:500}#mk-up .x{flex:none}'+
   '#mk-up .x{width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:#fde68a;font:400 20px/1 system-ui,sans-serif;cursor:pointer}'+
   '#mk-dbg{position:absolute;left:16px;bottom:166px;z-index:7;padding:8px 11px;border-radius:12px;background:rgba(6,10,18,.86);color:#d1fae5;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre;pointer-events:none;border:1px solid rgba(52,211,153,.35);max-width:440px;overflow:hidden}';
 document.head.appendChild(css);
 
 var mark=null,pill=null;
 /* the ⚡ pill: Admin Mode, beta ahead of live v2 (and nothing running), not snoozed for this newest beta change */
-var newest=function(){var w=S.st&&S.st.waiting;return w&&w[0]&&w[0].sha||'x';};
+var newest=function(){var b=S.bj&&S.bj.b;return b&&b.commit||'x';};
 var snoozed=function(){try{return sessionStorage.getItem('mk_up_snooze')===newest();}catch(e){return false;}};
-function paintPill(adm,b){if(!pill) return;var on=adm&&b[0]==='ahead'&&!snoozed()&&!document.getElementById('mk-prom');
-  pill.classList.toggle('on',on);if(on) pill.querySelector('.go').title=b[1];}
-function paint(){if(!mark) return;var adm=TN.isAdmin&&TN.isAdmin(),b=TN.promoteBadge(S.st);paintPill(adm,b);
-  mark.className=adm?'adm':'';mark.innerHTML='<i class="'+(adm&&S.st?b[0]:'')+'"></i>'+(adm?'BETA · 🚀 '+T('Promote','Publier'):'BETA');
+/* "Dec 30 · 11:35 AM" in Montreal time (fr: "30 déc. · 11 h 35") */
+function when(t){var d=new Date(t);if(!isFinite(d)) return '';try{var o={timeZone:'America/Toronto'};
+  return d.toLocaleDateString(FR?'fr-CA':'en-US',Object.assign({month:'short',day:'numeric'},o))+' · '+d.toLocaleTimeString(FR?'fr-CA':'en-US',Object.assign({hour:'numeric',minute:'2-digit'},o));}catch(e){return '';}}
+function paintPill(adm,b){if(!pill) return;var on=adm&&aheadB()===true&&b[0]!=='busy'&&!snoozed()&&!document.getElementById('mk-prom');
+  pill.classList.toggle('on',on);if(!on) return;var x=S.bj.b,w=when(x.timestamp)||String(x.displayDate||'').replace(/, \d{4}/,'');
+  var k=x.commit+'|'+FR;if(pill._k===k) return;pill._k=k;
+  pill.querySelector('.go').innerHTML='<span class="h">⚡ '+T('Beta update','Mise à jour bêta')+(w?' <span class="d">('+esc(w)+')</span>':'')+':</span><span class="q">“'+esc(x.summary||x.commit)+'”</span><b>— '+T('Push to Live v2','Publier en v2')+'</b>';
+  pill.querySelector('.go').title=x.commit+' · '+(x.displayDate||'')+'\n'+(x.summary||'');}
+function paint(){if(!mark) return;var adm=TN.isAdmin&&TN.isAdmin(),b=badge();paintPill(adm,b);
+  mark.className=adm?'adm':'';mark.innerHTML='<i class="'+(adm&&(S.st||S.bj)?b[0]:'')+'"></i>'+(adm?'BETA · 🚀 '+T('Promote','Publier'):'BETA');
   mark.title=adm?b[1]:T('MapKoon beta: changes are tried here before every driver gets them','Bêta de MapKoon : les changements sont essayés ici avant d’arriver à tous');
   var m=document.getElementById('mk-prom');if(m) fill(m);}
-function fill(m){var s=S.st,b=TN.promoteBadge(s),live=s&&s.live,run=s&&s.run;
+function fill(m){var s=S.st,b=badge(),live=s&&s.live,run=s&&s.run;
   m.querySelector('.st').innerHTML='<span class="bdg '+b[0]+'">'+esc(b[1])+'</span>';
   m.querySelector('.live').innerHTML=live&&live.build?T('Live v2: build ','v2 publique : version ')+esc(live.build)+(live.at?' · '+T('promoted ','publiée il y a ')+esc(agoS(live.at)):'')+(live.from?' · <code>'+esc(String(live.from).slice(0,7))+'</code>':''):
     T('Live v2 has not been promoted from beta yet.','La v2 publique n’a pas encore été publiée depuis la bêta.');
-  var w=(s&&s.waiting)||[];
-  m.querySelector('ul').innerHTML=w.length?w.slice(0,8).map(function(c){return '<li><code>'+esc(String(c.sha).slice(0,7))+'</code>'+esc(c.msg)+'</li>';}).join('')+(s.ahead>w.length?'<li>… +'+(s.ahead-w.length)+'</li>':''):'<li>'+T('No beta changes waiting.','Aucun changement bêta en attente.')+'</li>';
+  var A=aheadB(),w=A===false?[]:(s&&s.waiting)||[];if(A&&!w.length&&S.bj.b) w=[{sha:S.bj.b.commit,msg:S.bj.b.summary||''}];
+  m.querySelector('ul').innerHTML=w.length?w.slice(0,8).map(function(c){return '<li><code>'+esc(String(c.sha).slice(0,7))+'</code>'+esc(c.msg)+'</li>';}).join('')+(s&&s.ahead>w.length?'<li>… +'+(s.ahead-w.length)+'</li>':''):'<li>'+T('No beta changes waiting.','Aucun changement bêta en attente.')+'</li>';
   var r=m.querySelector('.run');r.innerHTML=run&&run.at?T('Last run: ','Dernière publication : ')+esc(run.conclusion||run.status)+' · '+esc(agoS(run.at))+(run.url?' · <a href="'+esc(run.url)+'" target="_blank" rel="noopener">GitHub ↗</a>':''):'';
   var go=m.querySelector('.go');go.disabled=b[0]==='busy'||S.sending;}
 function openPromote(){if(document.getElementById('mk-prom')) return;
@@ -140,7 +161,7 @@ function follow(){clearTimeout(S.poll);if(Date.now()-S.started>480000) return;
 function setup(){if(!BETA) return;try{document.title=document.title.replace(/MapKoon(?! β)/,'MapKoon β');}catch(e){}
   mark=document.createElement('div');mark.id='mk-beta';mark.setAttribute('role','button');document.body.appendChild(mark);
   mark.onclick=function(){if(TN.isAdmin&&TN.isAdmin()) openPromote();};
-  pill=document.createElement('div');pill.id='mk-up';pill.innerHTML='<button class="go">⚡ '+T('Unpromoted Beta changes — <b>Push to Live v2</b>','Changements bêta non publiés — <b>Publier en v2</b>')+'</button><button class="x" aria-label="'+T('Hide for this drive','Masquer pour ce trajet')+'">×</button>';
+  pill=document.createElement('div');pill.id='mk-up';pill.innerHTML='<button class="go"></button><button class="x" aria-label="'+T('Hide for this drive','Masquer pour ce trajet')+'">×</button>';
   document.body.appendChild(pill);pill.querySelector('.go').onclick=openPromote;
   pill.querySelector('.x').onclick=function(){try{sessionStorage.setItem('mk_up_snooze',newest());}catch(e){}paint();};
   paint();
