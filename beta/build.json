@@ -1,6 +1,6 @@
 {
- "commit": "3a1b8d1",
- "timestamp": "2026-12-30T16:40:10.000Z",
- "displayDate": "Dec 30, 2026 · 11:40 AM EST",
- "summary": "release v4: the ⚡ pill goes by beta/build.json vs v2/build.json and shows the change and its time. Each beta change gets a stamp, beta/build.json {commit, timestamp, displayDate, summary}…"
+ "commit": "e9a131c",
+ "timestamp": "2026-12-30T21:55:41.000Z",
+ "displayDate": "Dec 30, 2026 · 4:55 PM EST",
+ "summary": "settings v97, release v5, i18n v40: the public v2 Settings shows driver settings only. The low-level 3D rendering switches (see-through panels, layout, detailed buildings, trees, water, shadows,…"
 }
