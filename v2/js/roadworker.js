@@ -17,7 +17,7 @@ const indexOnly=()=>{const keys=new Map(),idx=new Map();
     for(let gx=Math.floor(w.bb[0]/100);gx<=Math.floor(w.bb[1]/100);gx++)
       for(let gz=Math.floor(w.bb[2]/100);gz<=Math.floor(w.bb[3]/100);gz++){const k=gx*1e6+gz;let l=idx.get(k);if(!l){l=[];idx.set(k,l);}l.push(w);}
   }
-  net.keys=keys;net.idx=idx;};
+  net.keys=keys;net.idx=idx;const g=net.smoothKnees();while(!g.next().done);};   /* (v16: the streets' bends, as in the app) */
 /* (v15) one number for everything in an area, to see whether it changed (FNV over the raw arrays) */
 const hashOf=(h,a)=>{const q=a.byteLength%4?new Uint16Array(a.buffer,a.byteOffset,a.length):new Uint32Array(a.buffer,a.byteOffset,a.byteLength>>2);h=Math.imul(h^q.length,16777619);for(let i=0;i<q.length;i++) h=Math.imul(h^q[i],16777619);return h;};
 const typed=G=>{const big=G.p.length/3>65535;return {n:G.n,p:new Float32Array(G.p),c:new Float32Array(G.c),i:big?new Uint32Array(G.i):new Uint16Array(G.i)};};

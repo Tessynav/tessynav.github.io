@@ -604,13 +604,34 @@ TN.Layout.prototype.radarPos=function(){
   p.style.left=(r?r.left/k:16)+'px';p.style.top=Math.max(r?r.bottom/k+12:76,yb?yb+10:0)+'px';
 };
 
-/* ---------- (Dec 22) the dropped pin: tap anywhere on the map, like CoDriver or Apple Maps ----------
-   A tap (not a drag, not on a button) drops a 3D pin (scene.js buildPin) where it lands: on the roof of the building you tapped, or on
+/* ---------- (v46 Dec 29) press and hold to drop a pin ----------
+   A single tap no longer drops one (it kept happening while panning or driving). A thin ring fills round the finger while it is held; at 550 ms the pin drops. Moving more than
+   10 px, a second finger or letting go early cancels it. onHold(x,y): map pixels. Returns {held()}: true right after a hold, so the click that ends it does nothing more */
+TN.HOLD_MS=550;TN.HOLD_PX=10;
+TN.holdToDrop=function(map,can,onHold){
+  const box=map.getCanvasContainer(),cv=map.getCanvas(),C=2*Math.PI*30;let p=null,heldAt=-1e9;
+  const st=document.createElement('style');st.textContent='#tn-hold{position:absolute;width:72px;height:72px;margin:-36px 0 0 -36px;pointer-events:none;z-index:6;opacity:0;transition:opacity .12s}#tn-hold.on{opacity:1}'+
+    '#tn-hold circle{fill:rgba(47,111,228,.10);stroke:rgba(255,255,255,.55);stroke-width:4}#tn-hold .f{fill:none;stroke:#2f6fe4;stroke-width:4.5;stroke-linecap:round;stroke-dasharray:'+C+';stroke-dashoffset:'+C+'}#tn-hold.on .f{animation:tnhold '+(TN.HOLD_MS-120)+'ms linear forwards}@keyframes tnhold{to{stroke-dashoffset:0}}';
+  document.head.appendChild(st);
+  const ring=document.createElement('div');ring.id='tn-hold';ring.innerHTML='<svg width="72" height="72" viewBox="0 0 72 72" style="transform:rotate(-90deg);display:block"><circle cx="36" cy="36" r="30"/><circle class="f" cx="36" cy="36" r="30"/></svg>';box.appendChild(ring);
+  const stop=()=>{if(p){clearTimeout(p.t);clearTimeout(p.r);p=null;}ring.classList.remove('on');};
+  const down=e=>{stop();if(e.touches?e.touches.length>1:e.button) return;if(e.target!==cv||!can()) return;
+    const q=e.touches?e.touches[0]:e,r=box.getBoundingClientRect(),x=q.clientX-r.left,y=q.clientY-r.top;
+    p={x:x,y:y,r:setTimeout(()=>{ring.style.left=x+'px';ring.style.top=y+'px';ring.classList.add('on');},120),
+      t:setTimeout(()=>{stop();heldAt=performance.now();try{navigator.vibrate&&navigator.vibrate(12);}catch(e){}onHold(x,y);},TN.HOLD_MS)};};
+  const move=e=>{if(!p) return;if(e.touches&&e.touches.length>1) return stop();const q=e.touches?e.touches[0]:e,r=box.getBoundingClientRect();if(Math.hypot(q.clientX-r.left-p.x,q.clientY-r.top-p.y)>TN.HOLD_PX) stop();};
+  const up=()=>{if(performance.now()-heldAt<4000&&heldAt>0&&!p) heldAt=performance.now();stop();};
+  box.addEventListener('touchstart',down,{passive:true});box.addEventListener('touchmove',move,{passive:true});box.addEventListener('touchend',up);box.addEventListener('touchcancel',stop);
+  box.addEventListener('mousedown',down);window.addEventListener('mousemove',move);window.addEventListener('mouseup',up);window.addEventListener('blur',stop);
+  return {held:()=>performance.now()-heldAt<400};
+};
+/* ---------- (Dec 22) the dropped pin: press and hold the map, like CoDriver or Apple Maps ----------
+   A press and hold (v46; before, a tap) drops a 3D pin (scene.js buildPin) where it lands: on the roof of the building you tapped, or on
    the ground, snapped to the nearest street within 15 m. A card floats above the pin (on phones, under 760 px, it docks above the
    bottom of the screen so it never covers the car or the search bar): "Dropped pin", the place's name (a map label right there, then
    the street from a reverse lookup), the coordinates and the distance, and three actions: Navigate (the route is worked out and
    turn-by-turn starts at once), Report here (the report menu, for that spot) and Save (into your favorites, so it shows in search).
-   Tapping elsewhere moves the pin there smoothly; the x, Escape or starting a route clears it. Not while driving a route. */
+   Holding elsewhere moves the pin there smoothly; the x, Escape or starting a route clears it. Not while driving a route. */
 TN.DropPin=function(o){
   this.map=o.map;this.scene=o.scene;this.net=o.net;this.at=null;this.n=0;
   const st=document.createElement('style');st.id='tn-dropcss';
@@ -655,12 +676,13 @@ TN.DropPin.prototype.allowed=function(){
 };
 TN.DropPin.overRoute=function(){const N=TN.nav;return !!(N&&N.route&&N.dest&&!N.active&&!N.addingStop&&N.ov&&N.ov.querySelector('.btns .stop')&&N.ov.querySelector('.btns .go'));};
 /* a tap at map point (px,py) */
-TN.DropPin.prototype.tap=function(px,py){
+TN.DropPin.prototype.tap=function(px,py,noPin){   /* (v46: noPin: a single tap: only the cards of what stands there, never a pin) */
   /* (Dec 23) a licence plate reader's pole or badge: its card instead of a pin (also while driving a route) */
   try{if(TN.alpr&&TN.alpr.tap(px,py)) return true;}catch(e){}
   if(!this.allowed()) return false;
   /* (Dec 23) a red curb line (Montreal snow loading): that street side's notice from Rocco, no pin */
   try{if(TN.snow&&TN.snow.tap(px,py)) return true;}catch(e){}
+  if(noPin) return false;
   try{if(this.map.getLayer('tn-alts')&&this.map.queryRenderedFeatures([[px-8,py-8],[px+8,py+8]],{layers:['tn-alts']}).length) return false;}catch(e){}   /* (a tap on another way: that way, not a pin) */
   const S=this.scene;let p=null;try{p=S.pickAt(px,py);}catch(e){}
   if(!p){const ll=this.map.unproject([px,py]),q=TN.toLocal(ll.lng,ll.lat);p={x:q[0],y:0,z:q[1],bld:false};}
@@ -713,6 +735,8 @@ TN.DropPin.prototype.place=function(){
   c.classList.toggle('below',below);
   c.style.setProperty('--ax',Math.max(22,Math.min(cw/k-22,(pt.x-left)/k))+'px');
   c.style.left=(left/k)+'px';c.style.top=(top/k)+'px';
+  /* (v46) the snow-removal card keeps clear of this one, also when only this one moved */
+  const s=TN.snow&&TN.snow.shown,q=Math.round(left)+','+Math.round(top)+','+Math.round(ch);if(s&&(s!==this.snS||q!==this.snQ)){this.snS=s;this.snQ=q;try{TN.snow.placeCard();}catch(e){}}
 };
 /* docked on a phone: the map buttons it would half cover are hidden while it is open (like a sheet in Apple Maps), and come back after */
 TN.DropPin.prototype.hideUnder=function(){

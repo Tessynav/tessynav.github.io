@@ -10,9 +10,12 @@
      store.js) can be found offline
    Not kept (they need internet anyway): searching places, routes, traffic, roadwork, weather, Spotify, uploads. */
 /* (the map's own copies keep their name: a new version of the app doesn't throw away the areas saved on the car) */
-const V='tn-v2-first-dev-4',KEEP='tn-v2-first-dev-3',APP=V+'-app',MAP=KEEP+'-map',IDX=KEEP+'-idx',MAPMAX=1500,APPMAX=250;
+/* (Dec 29) /beta/ and /v2/ share one site, so one set of saved copies: the beta keeps its own copy of the app (mkbeta-…, which the v2 cleanup below
+   never touches, and the beta cleanup touches nothing but its own); the map tiles (MAP, IDX) are shared */
+const BETA=/\/beta\/$/.test(self.registration.scope),PFX=BETA?'mkbeta-':'tn-';
+const V=PFX+'v2-first-dev-4',KEEP='tn-v2-first-dev-3',APP=V+'-app',MAP=KEEP+'-map',IDX=KEEP+'-idx',MAPMAX=1500,APPMAX=250;
 const LIBS=['maplibre-gl.js','maplibre-gl.css','three.min.js'].map(f=>new URL('../vendor/'+f,self.registration.scope).href);
-const SCOPE=self.registration.scope;   /* (…/v2/) */
+const SCOPE=self.registration.scope;   /* (…/v2/ or …/beta/) */
 /* (Dec 23) the 3D model of every Tesla in Settings -> My Tesla, so switching works offline too (Tessy's ../model3.glb is the fallback) */
 const CARS=['../model3.glb','assets/model3.glb','assets/model3-highland.glb','assets/modely.glb','assets/modely-juniper.glb','assets/models.glb','assets/modelx.glb','assets/cybertruck.glb'];
 
@@ -26,7 +29,7 @@ const filesOf=html=>[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(m=>
 async function saveApp(html,changed){
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
   const assets=CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',...POSES,
-    'js/roadworker.js?v=15&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+    'js/roadworker.js?v=16&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10',
     'js/record-snapshot-worker.js?v=1']);
   const c=await caches.open(APP),want=filesOf(html).concat(LIBS,assets.map(path=>new URL(path,SCOPE).href));
@@ -40,7 +43,7 @@ async function saveApp(html,changed){
    saved again). Anything else (trees, other own files) is trimmed oldest first above APPMAX. */
 async function wantedApp(){try{const r=await (await caches.open(APP)).match(SCOPE);if(!r) return null;const html=await r.text();
   const version=name=>html.match(new RegExp('js/'+name+'\\.js\\?v=(\\d+)'))?.[1]||'1';
-  return new Set(filesOf(html).concat(LIBS,CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',...POSES,'js/roadworker.js?v=15&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
+  return new Set(filesOf(html).concat(LIBS,CARS.concat(['assets/rocco.png','assets/rocco-santa.png','assets/rocco-reports.png',...POSES,'js/roadworker.js?v=16&r='+version('roads')+'&b='+version('buildings')+'&s='+version('shadows'),
     'js/track-hybrid-worker.js?v='+version('track-hybrid')+'&engine=10','js/record-snapshot-worker.js?v=1']).map(p=>new URL(p,SCOPE).href),[SCOPE]));}catch(e){return null;}}
 async function pruneApp(keep){try{keep=keep||await wantedApp();if(!keep) return;const c=await caches.open(APP),ks=await c.keys(),js=new URL('js/',SCOPE).href,rest=[];
   for(const k of ks){if(keep.has(k.url)) continue;if(k.url.startsWith(js)) await c.delete(k);else rest.push(k);}
@@ -80,7 +83,7 @@ async function stage(running,installing){
   const rev=html.match(/<meta name="mapkoon-revision" content="([a-f0-9]{40})">/);return names.concat(rev?['revision:'+rev[1]]:[]);
 }
 /* our caches of older versions, except the map, the pack lists and the road and building packs (store.js looks after those) */
-async function sweep(){for(const k of await caches.keys()) if(k.startsWith('tn-')&&k!==APP&&k!==MAP&&k!==IDX&&!/^tn-(roads|bld)-/.test(k)) await caches.delete(k);}
+async function sweep(){for(const k of await caches.keys()) if(k.startsWith(PFX)&&k!==APP&&k!==MAP&&k!==IDX&&!/^tn-(roads|bld)-/.test(k)) await caches.delete(k);}
 self.addEventListener('message',e=>{const d=e.data||{},p=e.ports&&e.ports[0];if(d.t!=='tn-update') return;
   e.waitUntil(stage(d.running||[]).catch(()=>false).then(got=>{if(p) p.postMessage({ok:!!got,files:got||null});}));});
 const timeout=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),ms))]);

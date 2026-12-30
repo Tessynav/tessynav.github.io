@@ -254,7 +254,7 @@ TN.Trees.prototype.treesG=function*(ck){
       // Keep non-conflicting mapped vegetation in its source position.
       // Occupied pavement is omitted visually; source data is kept intact.
     }
-    if(!conflict&&!this.elevClose(x,z)&&!this.wetNear(x,z,clearance+0.6)){keep.push(x,z,scale,seed);if(this._wp) this._wp.push(x,z,clearance+0.6);}   /* (Dec 23: none in the water) */
+    if(!conflict&&!(TN.nearRem&&TN.nearRem(x,z,29))&&!this.elevClose(x,z)&&!this.wetNear(x,z,clearance+0.6)){keep.push(x,z,scale,seed);if(this._wp) this._wp.push(x,z,clearance+0.6);}   /* (Dec 23: none in the water) */
   }
   const n=keep.length/4;if(!n) return null;
   yield;
@@ -515,6 +515,7 @@ TN.Trees.prototype.xmasPropsG=function*(ck){
 /* (Dec 20) is a sidewalk cluster (centre mx,mz, along the street tx,tz, outward nx,nz) in a building's footprint? Its centre, its two
    ends (1.7 m either way) and a point 0.7 m further out are checked against the buildings drawn so far */
 TN.Trees.prototype.xInBuilding=function(mx,mz,tx,tz,nx,nz){
+  if(TN.nearRem&&TN.nearRem(mx,mz,30)) return true;   /* (v34 Dec 29: no tree or decoration under a REM station's canopy) */
   if(typeof TN.outOfBuilding!=='function') return false;
   for(const [a,o] of [[0,0],[1.7,0],[-1.7,0],[0,0.7]]) if(TN.outOfBuilding(mx+tx*a+nx*o,mz+tz*a+nz*o)) return true;
   return false;

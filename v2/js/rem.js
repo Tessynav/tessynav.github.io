@@ -1,8 +1,8 @@
-/* TessyNav v2 — rem.js (v18 Dec 28: YUL at the terminal; v17 Dec 28: stations from data/montreal-rem.json instead of Overpass)
+/* TessyNav v2 — rem.js (v19 Dec 29: teal glass canopies at every station, the underground ones too, and no ordinary building over them; v18 Dec 28: YUL at the terminal; v17 Dec 28: stations from data/montreal-rem.json instead of Overpass)
    REM trains on the elevated guideway (drawn by roads.js): white two-car trains with a teal stripe that glide
    along the line, stop now and then like at a station, and continue; lit windows and headlights at night.
-   Stations: found from the map's railway stations that sit right beside the REM line: platforms, a white canopy on
-   columns, a stair tower, and a floating name label (always facing you, readable from about 1.5 km).
+   Stations: every one of data/montreal-rem.json, on the REM track beside it (or on its own spot where the line is underground): a teal glass canopy
+   on slim columns, platforms, a lift tower, and a floating REM name badge (always on top, readable from about 1.5 km).
    Trains run on the REM's real timetable (Nov 25: rem_schedule.py in tessynav-transit), at their real speed between
    stations; without that file, on a made-up rhythm near you (stopping 10 seconds at each station).
    Built to stay light: at most 3 trains, only within about 2 km. ?rem=0 switches the trains off.
@@ -13,7 +13,8 @@ TN.Rem=function(scene,net){
   this.scene=scene;this.net=net;this.trains=[];this.spawnT=0;
   this.on=!(typeof location!=='undefined'&&/[?&]rem=0/.test(location.search));
   this.geo=null;this.matBody=null;this.matWin=null;this.night=0;
-  this.stations=new Map();this.stT=0;this.labels=null;
+  this.stations=new Map();this.stT=0;this.labels=null;TN.rem=this;
+  if(this.on&&typeof fetch==='function') this.stationList();   /* (right away: the buildings and trees keep clear of the stations) */
 };
 TN.Rem.prototype.build=function(){
   if(this.geo) return;
@@ -39,7 +40,7 @@ TN.Rem.prototype.setNight=function(nt){
   this.night=nt;
   if(this.matWin) this.matWin.color.set(TN.mix('#2c3a48','#ffe2a6',Math.max(0,Math.min(1,(nt-0.45)/0.35))));
   if(this.matBody) this.matBody.color.set(TN.mix('#ffffff','#8e97aa',nt));
-  if(this.stMat) this.stMat.color.set(TN.mix('#ffffff','#7d8494',nt));
+  if(this.stMat){this.stMat.color.set(TN.mix('#ffffff','#7d8494',nt));this.glMat.color.set(TN.mix('#ffffff','#c8fff6',nt));this.glMat.opacity=0.62+0.08*nt;this.ledMat.color.set(TN.mix('#1fa596','#8ffcec',nt));}   /* (at night the glass and its light line stay lit) */
 };
 TN.Rem.prototype.spawn=function(cx,cz){
   const net=this.net,c=[];
@@ -73,60 +74,99 @@ TN.Rem.prototype.stationList=function(){
   try{localStorage.removeItem('tn2_remst');}catch(e){}
   fetch('data/montreal-rem.json?v=2').then(r=>r.ok?r.json():null).then(j=>{
     this.stLoading=false;if(!j||!j.stations) return;
-    /* the same shape the rest of this file reads (like a map feature) */
-    const list=j.stations.filter(s=>s.n&&s.c).map(s=>({properties:{class:'railway',name:s.n},geometry:{type:'Point',coordinates:s.c}}));
-    if(list.length){this.stList=list;this.stT=0;}
+    this.stList=j.stations.filter(s=>s.n&&s.c).map(s=>{const q=TN.toLocal(s.c[0],s.c[1]);return {name:s.n,c:s.c,x:q[0],z:q[1]};});this.stT=0;
+    /* ordinary buildings keep 28 m away from them (buildings.js, TN.remCut); the areas already drawn there are built again */
+    TN.remHide=this.stList.map(s=>({rem:1,x:s.x,z:s.z,r:0}));
+    const B=TN.buildings;if(B&&B.redoHide) for(const h of TN.remHide) try{B.redoHide(h);}catch(e){}
   }).catch(()=>{this.stLoading=false;});
   return null;
 };
+/* the map's own plain copy (seen from far away) of a building a station stands in is flattened too */
+TN.Rem.prototype.hideMap=function(cx,cz){
+  const map=this.scene.map,N=(TN.remHide||[]).filter(h=>Math.abs(h.x-cx)<3000&&Math.abs(h.z-cz)<3000);if(!map||!N.length||!TN.srcFeat||!TN.remCut) return;
+  this.mapHid=this.mapHid||new Set();
+  for(const f of TN.srcFeat(map,'building')){if(f.id==null||this.mapHid.has(f.id)) continue;const g=f.geometry,P=g&&(g.type==='Polygon'?[g.coordinates]:g.type==='MultiPolygon'?g.coordinates:null);if(!P) continue;
+    for(const r of P){const p=r[0]&&r[0][0];if(!p) continue;const q=TN.toLocal(p[0],p[1]);if(!N.some(h=>Math.abs(h.x-q[0])<250&&Math.abs(h.z-q[1])<250)) continue;
+      if(TN.remCut(r[0].slice(0,-1).map(v=>TN.toLocal(v[0],v[1])),N)!==false) continue;
+      try{map.setFeatureState({source:'openmaptiles',sourceLayer:'building',id:f.id},{landmarkHide:true});this.mapHid.add(f.id);}catch(e){}break;}}
+};
 TN.Rem.prototype.findStations=function(cx,cz){
-  const map=this.scene.map,net=this.net;if(!map||typeof map.querySourceFeatures!=='function'||!net.rem) return;
-  /* the REM stations come from a small list asked from OpenStreetMap once and kept for a week (no map scanning
-     while driving, which was slow); until that list arrives, nothing is scanned */
-  const fs=this.stationList();if(!fs) return;
-  for(const f of fs){
-    const pr=f.properties||{};if(pr.class!=='railway'||!f.geometry||f.geometry.type!=='Point') continue;
-    const name=pr['name:latin']||pr.name||'';if(!name) continue;
-    const g=f.geometry.coordinates,q=TN.toLocal(g[0],g[1]);if(Math.abs(q[0]-cx)>3000||Math.abs(q[1]-cz)>3000) continue;
-    const key=name+'@'+Math.round(q[0]/150)+','+Math.round(q[1]/150);if(this.stations.has(key)) continue;
-    /* only stations right beside the REM line */
+  const net=this.net,list=this.stationList();if(!list) return;
+  for(const s of list){
+    if(Math.abs(s.x-cx)>3000||Math.abs(s.z-cz)>3000) continue;
+    const have=this.stations.get(s.name);
+    /* (built again as the streets and tracks around it arrive: its columns keep off the asphalt) */
+    if(have&&(have.ver===net.ver||Math.hypot(s.x-cx,s.z-cz)>900)) continue;
+    /* its streets and tracks first: built before them it stood askew, across a road, for a few seconds (a place with no street at all is drawn after 8 s nearby) */
+    if(!have){let any=false;net.near(s.x,s.z,60,()=>{any=true;});const now=performance.now();if(any) s.t0=0;else{if(Math.hypot(s.x-cx,s.z-cz)>900) continue;s.t0=s.t0||now;if(now-s.t0<8000) continue;}}
     let best=null;
-    for(const w of net.rem.values()){const b=w.bb;if(q[0]<b[0]-80||q[0]>b[1]+80||q[1]<b[2]-80||q[1]>b[3]+80) continue;
+    if(net.rem) for(const w of net.rem.values()){const b=w.bb;if(s.x<b[0]-20||s.x>b[1]+20||s.z<b[2]-20||s.z>b[3]+20) continue;
       for(let i=0;i<w.pts.length-1;i++){const a=w.pts[i],c=w.pts[i+1],dx=c[0]-a[0],dz=c[1]-a[1],L2=dx*dx+dz*dz||1;
-        const t=Math.max(0,Math.min(1,((q[0]-a[0])*dx+(q[1]-a[1])*dz)/L2)),px=a[0]+dx*t,pz=a[1]+dz*t,d=Math.hypot(q[0]-px,q[1]-pz);
-        if(d<70&&(!best||d<best.d)) best={w:w,i:i,t:t,d:d,x:px,z:pz};}}
-    if(!best) continue;
-    /* skip if another station with this name is already close (the map can have several points per station) */
-    let dup=false;for(const st of this.stations.values()) if(st.name===name&&Math.hypot(st.x-best.x,st.z-best.z)<250) dup=true;
-    if(dup) continue;
-    this.stations.set(key,this.buildStation(name,best));
+        const t=Math.max(0,Math.min(1,((s.x-a[0])*dx+(s.z-a[1])*dz)/L2)),px=a[0]+dx*t,pz=a[1]+dz*t,d=Math.hypot(s.x-px,s.z-pz);
+        if(d<20&&(!best||d<best.d)) best={w:w,i:i,t:t,d:d,x:px,z:pz};}}
+    if(have&&have.mesh){this.scene.three.scene.remove(have.mesh);have.mesh.traverse(o=>{if(o.geometry) o.geometry.dispose();});}
+    this.stations.set(s.name,this.buildStation(s,best));
   }
 };
-TN.Rem.prototype.buildStation=function(name,b){
-  const net=this.net,w=b.w,a=w.pts[b.i],c=w.pts[b.i+1];let ux=c[0]-a[0],uz=c[1]-a[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
-  const nx=-uz,nz=ux,s0=w.cum[b.i]+b.t*(w.cum[b.i+1]-w.cum[b.i]),h=net.remHeights(w)[b.i]||0;
+TN.Rem.prototype.buildStation=function(s,b){
+  const net=this.net,road=(x,z,pad)=>{try{return net.isPointOnRoad(x,z,pad);}catch(e){return false;}};
+  let ux=0.6,uz=-0.8,h=0,s0=0,w=null,x=s.x,z=s.z,lo=0,hi=0;
+  if(b){w=b.w;const a=w.pts[b.i],c=w.pts[b.i+1],hs=net.remHeights(w);ux=c[0]-a[0];uz=c[1]-a[1];s0=w.cum[b.i]+b.t*(w.cum[b.i+1]-w.cum[b.i]);
+    h=(hs[b.i]||0)+((hs[b.i+1]||0)-(hs[b.i]||0))*b.t;x=b.x;z=b.z;}
+  else{   /* underground: along the nearest street */
+    let bd=1e9;net.near(s.x,s.z,60,(v,i)=>{if(v.tun) return;const r=TN.seg(v,i,s.x,s.z);if(r.d<bd){bd=r.d;ux=r.tx;uz=r.tz;}});}
+  {const l=Math.hypot(ux,uz)||1;ux/=l;uz/=l;}
+  const nx=-uz,nz=ux;
   /* the tracks at the station: their sideways spread decides side platforms or an island platform */
-  let lo=0,hi=0;
-  for(const v of net.rem.values()){const bb=v.bb;if(b.x<bb[0]-25||b.x>bb[1]+25||b.z<bb[2]-25||b.z>bb[3]+25) continue;
-    for(let i=0;i<v.pts.length-1;i++){const p=v.pts[i],q=v.pts[i+1],mx=(p[0]+q[0])/2-b.x,mz=(p[1]+q[1])/2-b.z;
-      if(Math.abs(mx*ux+mz*uz)>40) continue;const o=mx*nx+mz*nz;if(Math.abs(o)<20){lo=Math.min(lo,o);hi=Math.max(hi,o);}}}
-  const G=TN.geo(),cx=b.x+nx*(lo+hi)/2,cz=b.z+nz*(lo+hi)/2,half=(hi-lo)/2,Lh=40,yp=h+1.0,yc=h+5.2;
-  const P=(along,off,y)=>[cx+ux*along+nx*off,y,cz+uz*along+nz*off];
-  const slab=(o0,o1,y0,y1,col)=>{TN.quad(G,P(-Lh,o0,y1),P(Lh,o0,y1),P(Lh,o1,y1),P(-Lh,o1,y1),col);
-    TN.quad(G,P(-Lh,o0,y0),P(Lh,o0,y0),P(Lh,o0,y1),P(-Lh,o0,y1),col);TN.quad(G,P(-Lh,o1,y0),P(Lh,o1,y0),P(Lh,o1,y1),P(-Lh,o1,y1),col);};
-  const plat=TN.hex('#e6e8ea'),edge=TN.hex('#f2c94c'),canopy=TN.hex('#f4f5f6'),col=TN.hex('#9aa3ab'),tower=TN.hex('#d8dbde');
-  if(half>4.5){slab(-half+3.2,half-3.2,h,yp,plat);}           /* island platform between the tracks */
-  else{slab(-half-4.2,-half-1.8,h,yp,plat);slab(half+1.8,half+4.2,h,yp,plat);}   /* side platforms (Dec 7: 3 m closer in: they lay across the highway lanes beside the REM at Île-des-Sœurs) */
-  const outer=half>4.5?half+1:half+4.8;
-  /* white canopy on columns over the platforms and tracks */
-  slab(-outer-1,outer+1,yc,yc+0.35,canopy);
-  for(let al=-Lh+4;al<=Lh-4;al+=10) for(const o of [-outer,outer]){const p=P(al,o,0);TN.box(G,p[0],p[2],ux,uz,0.3,0.3,yp,yc,col);}
-  /* stair and elevator tower down to the street at one end */
-  {const p=P(Lh-4,outer-1.5,0);TN.box(G,p[0],p[2],ux,uz,4,3,0,yc+1.5,tower);}   /* (Dec 7: it stood 43 m along and 11 m to the side, in the highway lanes: now inside the station's own footprint) */
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(G.p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(G.c,3));g.setIndex(G.i);
-  if(!this.stMat){this.stMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});this.stMat.color.set(TN.mix('#ffffff','#7d8494',this.night));}
-  const mesh=new THREE.Mesh(g,this.stMat);mesh.frustumCulled=false;this.scene.three.scene.add(mesh);
-  return {name:name,x:cx,z:cz,y:yc,mesh:mesh,w:w,s:s0,ux:ux,uz:uz};
+  if(b) for(const v of net.rem.values()){const bb=v.bb;if(x<bb[0]-25||x>bb[1]+25||z<bb[2]-25||z>bb[3]+25) continue;
+    for(let i=0;i<v.pts.length-1;i++){const p=v.pts[i],q=v.pts[i+1],dx=q[0]-p[0],dz=q[1]-p[1],al=dx*ux+dz*uz;if(Math.abs(al)<0.1) continue;
+      const t=((x-p[0])*ux+(z-p[1])*uz)/al;if(t<0||t>1) continue;const o=(p[0]+dx*t-x)*nx+(p[1]+dz*t-z)*nz;if(Math.abs(o)<14){lo=Math.min(lo,o);hi=Math.max(hi,o);}}}
+  /* Lh, outer: the canopy stays inside the 28 m kept clear of buildings. Its roof is at about 9 m, or above the trains where the deck is that high */
+  const half=(hi-lo)/2,cx=x+nx*(lo+hi)/2,cz=z+nz*(lo+hi)/2,Lh=25,outer=b?Math.min(11,half>4.5?half+2:half+4.8):6,yp=b?h+1:0.12,yc=Math.max(9,h+5.2),rise=1.3;
+  const O=TN.geo(),T=TN.geo(),D=TN.geo(),P=(al,o,y)=>[cx+ux*al+nx*o,y,cz+uz*al+nz*o];
+  const C=k=>TN.hex(k),plat=C('#e6e8ea'),side=C('#b9c0c7'),edge=C('#f2c94c'),frame=C('#f2f6f7'),col=C('#c3ccd3'),teal=C('#1fa596');
+  const free=(al,o,pad)=>{const p=P(al,o,0);return !road(p[0],p[2],pad);};
+  /* platforms, 5 m at a time, never over a street when they are near the ground */
+  const slab=(o0,o1,e)=>{for(let a=-Lh;a<Lh;a+=5){if(h<4&&!(free(a+2.5,o0,0.3)&&free(a+2.5,o1,0.3))) continue;const c=a+5,y0=Math.max(0,h-0.2);
+    TN.quad(O,P(a,o0,yp),P(c,o0,yp),P(c,o1,yp),P(a,o1,yp),plat);
+    for(const o of [o0,o1]) TN.quad(O,P(a,o,y0),P(c,o,y0),P(c,o,yp),P(a,o,yp),side);
+    for(const q of [a,c]) TN.quad(O,P(q,o0,y0),P(q,o1,y0),P(q,o1,yp),P(q,o0,yp),side);
+    for(const o of e) TN.quad(O,P(a,o-0.15,yp+0.03),P(c,o-0.15,yp+0.03),P(c,o+0.15,yp+0.03),P(a,o+0.15,yp+0.03),edge);}};
+  if(!b) slab(-outer+1,outer-1,[]);
+  else if(half>4.5) slab(-half+1.8,half-1.8,[-half+2.1,half-2.1]);
+  else{slab(-half-4.2,-half-1.8,[-half-2.1]);slab(half+1.8,half+4.2,[half+2.1]);}
+  /* the roof: a shallow glass vault on white ribs, teal beams and a light line along both edges */
+  const N=8,W=outer+1,arc=k=>{const o=-W+2*W*k/N;return [o,yc+rise*(1-(o/W)*(o/W))];};
+  for(let k=0;k<N;k++){const p=arc(k),q=arc(k+1),t=0.86+0.14*Math.sin((k+0.5)/N*Math.PI),g=[0.07*t,0.60*t,0.58*t];
+    TN.quad(T,P(-Lh,p[0],p[1]),P(Lh,p[0],p[1]),P(Lh,q[0],q[1]),P(-Lh,q[0],q[1]),g);
+    for(let a=-Lh;a<=Lh;a+=6.25){const a0=Math.max(-Lh,a-0.14),a1=Math.min(Lh,a+0.14);
+      TN.quad(O,P(a0,p[0],p[1]+0.05),P(a1,p[0],p[1]+0.05),P(a1,q[0],q[1]+0.05),P(a0,q[0],q[1]+0.05),frame);
+      TN.quad(O,P(a0,p[0],p[1]-0.3),P(a0,q[0],q[1]-0.3),P(a0,q[0],q[1]+0.05),P(a0,p[0],p[1]+0.05),col);
+      TN.quad(O,P(a1,p[0],p[1]-0.3),P(a1,q[0],q[1]-0.3),P(a1,q[0],q[1]+0.05),P(a1,p[0],p[1]+0.05),col);}}
+  for(const o of [-W,W]){const p=P(0,o,0);TN.box(O,p[0],p[2],ux,uz,Lh*2+0.4,0.3,yc-0.35,yc+0.2,teal);
+    const q=P(0,o*1.02,0);TN.box(D,q[0],q[2],ux,uz,Lh*2,0.12,yc-0.12,yc+0.02,[1,1,1]);}
+  /* columns: on the deck, or on the ground clear of asphalt and bike paths (moved out up to 5 m with a beam, else left out) */
+  const deck=h>=4;
+  for(let a=-Lh+3.125;a<Lh;a+=6.25*1.75) for(const sg of [-1,1]){let o=outer,ok=deck;
+    for(;!ok&&o<=outer+5;o+=1) if(free(a,sg*o,0.8)){ok=true;break;}
+    if(!ok) continue;
+    const p=P(a,sg*o,0);TN.box(O,p[0],p[2],ux,uz,0.34,0.34,deck?h-0.2:0,yc,col);
+    if(o>W){const m=P(a,sg*(o+W)/2,0);TN.box(O,m[0],m[2],nx,nz,o-W+0.3,0.28,yc-0.3,yc,col);}
+    /* wind screens of glass between the columns' feet and 2.6 m, where nothing drives through */
+    if(o===outer&&(deck||free(a+3,sg*o,0.8))) TN.quad(T,P(a,sg*o,yp),P(Math.min(Lh,a+6),sg*o,yp),P(Math.min(Lh,a+6),sg*o,yp+2.6),P(a,sg*o,yp+2.6),[0.2,0.72,0.70]);}
+  /* the glass lift tower down to the street, at the first corner that is clear */
+  for(const [ea,eo] of [[Lh-3,outer-1.5],[-Lh+3,outer-1.5],[Lh-3,1.5-outer],[-Lh+3,1.5-outer]]){const p=P(ea,eo,0);if(road(p[0],p[2],2.8)) continue;
+    const y1=b?yc-0.4:3.6;TN.box(T,p[0],p[2],ux,uz,3.6,2.6,0,y1,[0.2,0.70,0.68]);
+    for(const i of [-1,1]) for(const j of [-1,1]){const q=P(ea+i*1.8,eo+j*1.3,0);TN.box(O,q[0],q[2],ux,uz,0.18,0.18,0,y1,frame);}
+    TN.box(O,p[0],p[2],ux,uz,3.9,2.9,y1,y1+0.25,teal);break;}
+  if(!this.stMat){this.stMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+    this.glMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,transparent:true,opacity:0.62,depthWrite:false});
+    this.ledMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});this.setNight(this.night);}
+  const grp=new THREE.Group();
+  [[O,this.stMat],[D,this.ledMat],[T,this.glMat]].forEach(([G,m],i)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(G.p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(G.c,3));g.setIndex(G.i);
+    const o=new THREE.Mesh(g,m);o.frustumCulled=false;if(i===2) o.renderOrder=2;grp.add(o);});
+  this.scene.three.scene.add(grp);
+  return {name:s.name,x:cx,z:cz,y:yc+rise,mesh:grp,w:w,s:s0,ux:ux,uz:uz,ver:net.ver,Lh:Lh,W:W};
 };
 /* floating name labels: always facing you, readable from about 1.5 km */
 TN.Rem.prototype.updateLabels=function(cx,cz){
@@ -140,7 +180,7 @@ TN.Rem.prototype.updateLabels=function(cx,cz){
   if(this.labels&&this.stations.size){let near=false;for(const st of this.stations.values()) if(Math.abs(st.x-cx)<1700&&Math.abs(st.z-cz)<1700){near=true;break;}
     if(!near){if(!this.lblHid){this.lblHid=true;for(const el of this.labels.values()) if(el._k!=='h'){el.style.display='none';el._k='h';}}return;}this.lblHid=false;}
   if(!this.labels){this.labels=new Map();
-    const st=document.createElement('style');st.textContent='.tn-rem{position:absolute;left:0;top:0;z-index:3;pointer-events:none;will-change:transform;display:flex;align-items:center;gap:8px;padding:6px 14px 6px 6px;border-radius:999px;background:rgba(255,255,255,.95);color:#1c2430;font:600 18px sans-serif;white-space:nowrap;transform-origin:50% 100%}.tn-rem b{background:#1fa596;color:#fff;font:700 11px sans-serif;padding:4px 7px;border-radius:7px}.tn-rem.n{background:rgba(16,24,38,.92);color:#e8f1fa}';
+    const st=document.createElement('style');st.textContent='.tn-rem{position:absolute;left:0;top:0;z-index:3;pointer-events:none;will-change:transform;display:flex;align-items:center;gap:9px;padding:6px 15px 6px 7px;border-radius:999px;border:2px solid #1fa596;background:#fff;color:#1c2430;font:600 18px sans-serif;white-space:nowrap;transform-origin:50% 100%;box-shadow:0 3px 12px rgba(6,40,44,.35)}.tn-rem::after{content:"";position:absolute;left:50%;top:100%;margin-left:-7px;border:7px solid transparent;border-top-color:#1fa596;border-bottom:0}.tn-rem b{background:#12857a;color:#fff;font:800 13px sans-serif;letter-spacing:.5px;padding:4px 8px;border-radius:999px}.tn-rem.n{background:#101826;color:#e8f1fa;border-color:#2dd4bf}';
     document.head.appendChild(st);}
   const M=this.scene.three&&this.scene.three.camera?this.scene.three.camera.projectionMatrix:null;if(!M) return;
   const cv=this.scene.map.getCanvas(),W=cv.clientWidth,H=cv.clientHeight,v=new THREE.Vector4();
@@ -148,7 +188,7 @@ TN.Rem.prototype.updateLabels=function(cx,cz){
     let el=this.labels.get(k);
     if(!el){el=document.createElement('div');el.className='tn-rem';el.innerHTML='<b>REM</b>'+st.name.replace(/[<>&]/g,'');document.body.appendChild(el);this.labels.set(k,el);}
     const d=Math.hypot(st.x-cx,st.z-cz);
-    v.set(st.x,st.y+7,st.z,1).applyMatrix4(M);
+    v.set(st.x,st.y+5,st.z,1).applyMatrix4(M);
     if(d>1500||v.w<=0){if(el._k!=='h'){el.style.display='none';el._k='h';}continue;}
     const x=(v.x/v.w*0.5+0.5)*W,y=(-v.y/v.w*0.5+0.5)*H;
     if(x<-100||x>W+100||y<-60||y>H+60){if(el._k!=='h'){el.style.display='none';el._k='h';}continue;}
@@ -238,9 +278,10 @@ TN.Rem.prototype.update=function(dt,cx,cz){
   /* looking for stations scans all the map's points of interest (slow): only every 15 s, and only after moving
      at least 300 m or when new map data has arrived */
   this.stT-=dt;
-  if(this.stT<=0&&this.scene.three&&this.net.rem&&this.net.rem.size){this.stT=15;
+  if(this.stT<=0&&this.scene.three){this.stT=this.stList?1.5:1;
     const moved=this.stPos?Math.hypot(cx-this.stPos[0],cz-this.stPos[1]):1e9;
-    if(moved>300||this.net.ver!==this.stVer){this.stPos=[cx,cz];this.stVer=this.net.ver;const t0=performance.now();try{this.findStations(cx,cz);}catch(e){}TN.prof&&TN.prof('rem:stations',performance.now()-t0);}}
+    if(!this.stList) this.stationList();
+    else if(moved>300||performance.now()-(this.stAll||0)>8000||this.net.ver!==this.stVer){this.stPos=[cx,cz];this.stVer=this.net.ver;const t0=performance.now();this.stAll=t0;try{this.findStations(cx,cz);if(t0-(this.hidT||0)>5000){this.hidT=t0;this.hideMap(cx,cz);}}catch(e){}TN.prof&&TN.prof('rem:stations',performance.now()-t0);}}
   {const t0=performance.now();try{this.updateLabels(cx,cz);}catch(e){}TN.prof&&TN.prof('rem:labels',performance.now()-t0);}
   const net=this.net;
   if(!this.on||!this.scene.three||!net.rem||!net.rem.size){for(const t of this.trains) this.free(t);this.trains=[];return;}

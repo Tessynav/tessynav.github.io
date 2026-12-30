@@ -1,4 +1,4 @@
-/* MapKoon v2 — feedback.js (v13: the beta report: 5 category pills, a note with dictation, "Notify me when fixed"; each report is a ticket #MK-num kept in
+/* MapKoon v2 — feedback.js (v14 Dec 29: the car's heading and the channel, beta or v2, go with the report; v13: the beta report: 5 category pills, a note with dictation, "Notify me when fixed"; each report is a ticket #MK-num kept in
    localStorage.mk_my_reports, whose status (Open / Investigating / Fixed) and the team's reply, set in MK Admin, show in Settings → My Reports)
    (v8: the tester's name, and details for sorting reports by type: garage, Spotify)
    While driving (a route, or moving): one tap on the button SENDS the moment right away (screenshot, time, street,
@@ -155,7 +155,10 @@ TN.Feedback.prototype.report=function(withLoc){
     route:r?{active:!!nav.active,dest:fbAdmin()?nav.dest&&nav.dest.name:undefined,km:+(r.L/1000).toFixed(2),at:nav.ps!=null?Math.round(nav.ps):null}:null,
     gps:g?{acc:g.acc!=null?Math.round(g.acc):null,speed:Math.round((g.v||0)*3.6)}:null,snapped:!!(c&&c.snapped),
     tester:this.tester(),garage:!!TN.inGarage,spotify:(()=>{try{return !!localStorage.getItem('tn_sp_tok');}catch(e){return false;}})()};
-  if(withLoc&&c&&c.x!=null&&TN.fromLocal){const ll=TN.fromLocal(c.x,c.z);info.position=[+ll[1].toFixed(5),+ll[0].toFixed(5)];}
+  if(withLoc&&c&&c.x!=null&&TN.fromLocal){const ll=TN.fromLocal(c.x,c.z);info.position=[+ll[1].toFixed(5),+ll[0].toFixed(5)];
+    /* (v14 Dec 29) the way the car points (degrees from north), so MK Admin's Jump to Spot looks down the same road */
+    if(isFinite(c.hd)) info.heading=Math.round(((c.hd%360)+360)%360);}
+  info.channel=TN.CHANNEL||'v2';   /* (v14) beta (app.mapkoon.com/beta/) or the public v2 */
   return {info:info,errors:this.errs.slice(),events:this.log.slice(-400),seconds:this.sec.slice(-1800),gps:withLoc&&fbAdmin()?this.gps.slice(-600):[],
     auto:this.auto.map(a=>({t:a.t,why:a.why,place:a.place}))};
 };
