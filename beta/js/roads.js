@@ -109,6 +109,7 @@ TN.Net.prototype.makeWay=function(r,isBridge){
     }
     pts.length=0;keys.length=0;for(let i=0;i<P2.length;i++){pts.push(P2[i]);keys.push(K2[i]);}
   }
+  const kn=!isBridge&&!sunk&&!r[9]&&!r[10]&&TN.CAPCLS.test(r[1]||'')?TN.kneePts(pts,keys,r[0]):null;
   const cum=[0];for(let i=1;i<pts.length;i++) cum.push(cum[i-1]+Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1]));
   const w={id:r[0],cls:r[1],ow:r[2]||0,w:r[3]||7,lanes:r[7]||0,name:r[4]||'',pts:pts,keys:keys,cum:cum,L:cum[cum.length-1],
     br:false,tun:false,layer:0,H:0,hs:null};
@@ -117,7 +118,143 @@ TN.Net.prototype.makeWay=function(r,isBridge){
   w.tl=(isBridge?r[14]:r[12])||'';   /* lane arrows (tiles v11+): see TN.Net.prototype.laneArrows */   /* lim: posted speed limit in km/h (0 = not recorded; tiles v6+) */
   let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const p of pts){if(p[0]<x0)x0=p[0];if(p[0]>x1)x1=p[0];if(p[1]<z0)z0=p[1];if(p[1]>z1)z1=p[1];}
   const pad=w.w/2+3;w.bb=[x0-pad,x1+pad,z0-pad,z1+pad];
+  if(kn) w.kn=kn;
   return w;
+};
+/* (v130 Dec 29, real drive) streets bend smoothly, also where one mapped piece ends and the next begins (Boulevard de la Forêt, 45.46069, -73.55172: a 15 m connector
+   between two pieces, a hard kink at each end). Every bend of 10 to 80 degrees gets a helper point on each side here, and one near each end of the piece, all of them ON the
+   mapped line, so the number of points never changes later; Net.smoothKnees then pulls the bend itself in between its two helpers. Returns the bends' own places. */
+TN.kneePts=function(pts,keys,id){
+  const n=pts.length,P=[],K=[],list=[],d=i=>Math.hypot(pts[i+1][0]-pts[i][0],pts[i+1][1]-pts[i][1]);
+  const at=(i,s)=>{const l=d(i)||1;return [pts[i][0]+(pts[i+1][0]-pts[i][0])*s/l,pts[i][1]+(pts[i+1][1]-pts[i][1])*s/l];};
+  let e0=false,e1=false;
+  for(let i=0;i<n;i++){
+    if(i===0){P.push(pts[0]);K.push(keys[0]);const c=Math.min(6,d(0)*0.3);if(c>=1){P.push(at(0,c));K.push(id+':e0');e0=true;}continue;}
+    if(i===n-1){const l=d(n-2),c=Math.min(6,l*0.3);if(c>=1){P.push(at(n-2,l-c));K.push(id+':e1');e1=true;}P.push(pts[n-1]);K.push(keys[n-1]);continue;}
+    const l1=d(i-1),l2=d(i),dot=l1>0.01&&l2>0.01?((pts[i][0]-pts[i-1][0])*(pts[i+1][0]-pts[i][0])+(pts[i][1]-pts[i-1][1])*(pts[i+1][1]-pts[i][1]))/(l1*l2):1,c=Math.min(6,l1*0.3,l2*0.3);
+    if(dot<0.985&&dot>0.17&&c>=1){P.push(at(i-1,l1-c));K.push(id+':k'+i+'a');list.push([P.length,pts[i][0],pts[i][1]]);P.push(pts[i]);K.push(keys[i]);P.push(at(i,c));K.push(id+':k'+i+'b');}
+    else{P.push(pts[i]);K.push(keys[i]);}
+  }
+  pts.length=0;keys.length=0;for(let i=0;i<P.length;i++){pts.push(P[i]);keys.push(K[i]);}
+  return {l:list,e0:e0,e1:e1,a:[P[0][0],P[0][1]],b:[P[P.length-1][0],P[P.length-1][1]]};
+};
+/* the bends pulled in, after the index is made (which roads meet where): a bend other roads join stays where it is, and so does an end where three roads meet;
+   where exactly two pieces carry on into each other both ends move to the same place. The same packs always give the same result (app and background builder). */
+TN.Net.prototype.smoothKnees=function*(){
+  let n=0;
+  for(const w of this.ways.values()){const k=w.kn;if(!k) continue;if(++n%300===0) yield;
+    const P=w.pts,m=P.length;let ch=false;
+    const put=(i,x,z)=>{const q=P[i];if(Math.abs(q[0]-x)>1e-9||Math.abs(q[1]-z)>1e-9){P[i]=[x,z];ch=true;}};
+    for(const [i,x,z] of k.l){const l=this.keys.get(w.keys[i]);
+      if(l&&l.length>1) put(i,x,z);else put(i,x*0.5+(P[i-1][0]+P[i+1][0])*0.25,z*0.5+(P[i-1][1]+P[i+1][1])*0.25);}
+    for(const j of [0,m-1]){const o=j?k.b:k.a;let x=o[0],z=o[1];const l=this.keys.get(w.keys[j]);
+      if(l&&l.length===2&&(j?k.e1:k.e0)){const e=l[0][0]===w&&l[0][1]===j?l[1]:l[0],v=e[0],vi=e[1],vk=v.kn;
+        if(vk&&(vi===0?vk.e0:vi===v.pts.length-1&&vk.e1)){const a=P[j?m-2:1],b=v.pts[vi===0?1:v.pts.length-2],ax=x-a[0],az=z-a[1],bx=b[0]-x,bz=b[1]-z,dot=(ax*bx+az*bz)/((Math.hypot(ax,az)*Math.hypot(bx,bz))||1);
+          if(dot<0.995&&dot>0.17){x=x*0.5+(a[0]+b[0])*0.25;z=z*0.5+(a[1]+b[1])*0.25;}}}
+      put(j,x,z);}
+    if(ch){const c=[0];for(let i=1;i<m;i++) c.push(c[i-1]+Math.hypot(P[i][0]-P[i-1][0],P[i][1]-P[i-1][1]));w.cum=c;w.L=c[m-1];w.cb=null;}
+  }
+};
+/* ---------- (v130) joins: where roads meet at a node ----------
+   Each road is a flat strip that ends square at the node, so two strips at an angle left a wedge open on the outside of the bend, and hard notches at the inside corners.
+   nodeJoin(key) lists what closes them, worked out once per map revision:
+   - sec: a round sector of asphalt on the outside of every bend (radius: half of each road's own width there), at every node, highways and decks included;
+   - fil: at street level, an inside corner rounded like a real curb (4 m; 2 m by narrow roads), sharp forks get a short round nose. walk: with the curb and sidewalk round it.
+   A fillet also says from which station on each road's own sidewalk starts again (walkTrims). */
+TN.Net.prototype.wayProfile=function(w){this.pavementQuad(w,0);return this._clearanceProfiles.get(w);};
+TN.Net.prototype.nodeJoin=function(key){
+  const epoch=this.ver+':'+(this.hVer||0);if(this._njE!==epoch){this._njE=epoch;this._nj=new Map();this._wt=new WeakMap();}
+  let J=this._nj.get(key);if(J!==undefined) return J;
+  J=null;const l=this.keys.get(key);
+  if(l&&l.length>1){
+    const lev=[],hAt=(v,i)=>v.hs?v.hs[i]:(v.br?v.H:0);
+    for(const e of l){const v=e[0];if(v.tun||v.pts.length<2) continue;const h=hAt(v,e[1]);let g=lev.find(q=>Math.abs(q.h-h)<0.6);if(!g){g={h:h,arms:[]};lev.push(g);}
+      const P=v.pts,i=e[1],hw=this.wayProfile(v).widths[i]/2,hwy=!!(v.ramp||/motorway|trunk|_link/.test(v.cls||''));
+      for(const dr of [1,-1]){let k=i+dr;while(k>=0&&k<P.length&&Math.hypot(P[k][0]-P[i][0],P[k][1]-P[i][1])<0.5) k+=dr;if(k<0||k>=P.length) continue;
+        const dx=P[k][0]-P[i][0],dz=P[k][1]-P[i][1],dl=Math.hypot(dx,dz),ux=dx/dl,uz=dz/dl;
+        g.arms.push({w:v,i:i,dr:dr,ux:ux,uz:uz,a:Math.atan2(uz,ux),hw:hw,y:TN.asphaltLift(v),st:!hwy&&!v.br&&!v.pa&&!v.dw&&h<=0.3&&h>=-0.3,wk:!!TN.WALK[v.cls]});}}
+    for(const g of lev){const A=g.arms;if(A.length<2) continue;A.sort((p,q)=>p.a-q.a);const y=g.h+Math.max(...A.map(q=>q.y))+0.002;
+      for(let m=0;m<A.length;m++){const p=A[m],q=A[(m+1)%A.length];let f=q.a-p.a;if(m===A.length-1) f+=Math.PI*2;
+        if(f>Math.PI+0.015){(J=J||{sec:[],fil:[]}).sec.push({y:y,a0:p.a+Math.PI/2,a1:p.a+f-Math.PI/2,h0:p.hw,h1:q.hw});continue;}
+        if(f>2.95||f<0.26||!p.st||!q.st) continue;
+        const Fl=this.fillet(p,q,p.wk&&q.wk);if(Fl){Fl.y=y;(J=J||{sec:[],fil:[]}).fil.push(Fl);}}}
+  }
+  this._nj.set(key,J);return J;
+};
+/* one side (+1, -1: along the normals) of a road as it is drawn, tapering width included, from vertex i outwards: [x, z, station], at most 26 m and 80 % of what is left of the road */
+TN.Net.prototype.edgeLine=function(w,i,dr,sd){
+  const R=this.wayProfile(w),P=w.pts,o=[],pt=k=>[P[k][0]+R.normals[k][0]*R.widths[k]/2*sd,P[k][1]+R.normals[k][1]*R.widths[k]/2*sd,w.cum[k]];
+  const max=Math.min(26,(dr>0?w.L-w.cum[i]:w.cum[i])*0.8);
+  for(let k=i;k>=0&&k<P.length;k+=dr){const q=pt(k),d=Math.abs(w.cum[k]-w.cum[i]);
+    if(d>max){const a=o[o.length-1],d0=Math.abs(a[2]-w.cum[i]),u=(max-d0)/((d-d0)||1);if(u>0.001) o.push([a[0]+(q[0]-a[0])*u,a[1]+(q[1]-a[1])*u,a[2]+(q[2]-a[2])*u]);break;}
+    o.push(q);}
+  return o;};
+/* the rounded inside corner between two neighbouring arms: from where their two drawn edges cross, a few metres along each, joined by a round curve. null: no room for one */
+TN.Net.prototype.fillet=function(p,q,walk){
+  const A=this.edgeLine(p.w,p.i,p.dr,-p.dr),B=this.edgeLine(q.w,q.i,q.dr,q.dr);if(A.length<2||B.length<2) return null;
+  /* the crossing farthest from the node; edges that never cross (a wide road's end beside a narrow one) meet where the first segments' lines do */
+  let X=null;
+  for(let a=A.length-2;a>=0&&!X;a--) for(let b=B.length-2;b>=0;b--){
+    const ux=A[a+1][0]-A[a][0],uz=A[a+1][1]-A[a][1],vx=B[b+1][0]-B[b][0],vz=B[b+1][1]-B[b][1],D=ux*vz-uz*vx;if(Math.abs(D)<1e-6) continue;
+    const wx=B[b][0]-A[a][0],wz=B[b][1]-A[a][1],s=(wx*vz-wz*vx)/D,e=(wx*uz-wz*ux)/D;
+    if(s>=-0.001&&s<=1.001&&e>=-0.001&&e<=1.001){X={a:a,s:s,b:b,e:e};break;}}
+  if(!X) return null;
+  const lp=(E,k,u)=>[E[k][0]+(E[k+1][0]-E[k][0])*u,E[k][1]+(E[k+1][1]-E[k][1])*u,E[k][2]+(E[k+1][2]-E[k][2])*u],I=lp(A,X.a,X.s);
+  const rest=(E,k,u)=>{const o=[lp(E,k,u)];for(let i=k+1;i<E.length;i++) if(Math.hypot(E[i][0]-o[o.length-1][0],E[i][1]-o[o.length-1][1])>0.01) o.push(E[i]);return o;};
+  const EA=rest(A,X.a,X.s),EB=rest(B,X.b,X.e),len=E=>{let l=0;for(let i=1;i<E.length;i++) l+=Math.hypot(E[i][0]-E[i-1][0],E[i][1]-E[i-1][1]);return l;};
+  /* the walk along an edge: the points up to T metres, and the direction there */
+  const go=(E,T)=>{const o=[E[0]];let l=0;for(let i=1;i<E.length;i++){const d=Math.hypot(E[i][0]-E[i-1][0],E[i][1]-E[i-1][1]);
+      if(l+d>=T-1e-6||i===E.length-1){const u=Math.min(1,(T-l)/d);o.push(lp(E,i-1,u));return {o:o,ux:(E[i][0]-E[i-1][0])/d,uz:(E[i][1]-E[i-1][1])/d};}l+=d;o.push(E[i]);}return null;};
+  const LA=len(EA),LB=len(EB);if(LA<0.4||LB<0.4) return null;
+  const g0=go(EA,Math.min(LA,3)),h0=go(EB,Math.min(LB,3)),ca=g0.o[g0.o.length-1],cb=h0.o[h0.o.length-1];
+  const f=Math.acos(Math.max(-1,Math.min(1,((ca[0]-I[0])*(cb[0]-I[0])+(ca[1]-I[1])*(cb[1]-I[1]))/((Math.hypot(ca[0]-I[0],ca[1]-I[1])*Math.hypot(cb[0]-I[0],cb[1]-I[1]))||1))));
+  if(f>2.95||f<0.12) return null;
+  const T=Math.min((walk?4:2)/Math.tan(f/2),5,LA*0.9,LB*0.9);if(!(T>=0.4)) return null;
+  const a=go(EA,T),b=go(EB,T),P=a.o[a.o.length-1],Q=b.o[b.o.length-1];
+  /* the curve leaves each edge along the edge's own direction there */
+  let C=I;{const D=a.ux*b.uz-a.uz*b.ux;if(Math.abs(D)>0.1){const wx=Q[0]-P[0],wz=Q[1]-P[1],s=(wx*b.uz-wz*b.ux)/D,e=(wx*a.uz-wz*a.ux)/D;if(s<0&&e<0&&s>-2*T&&e>-2*T) C=[P[0]+a.ux*s,P[1]+a.uz*s];}}
+  const n=Math.max(5,Math.ceil((Math.PI-f)/0.2)),cv=[],nr=[],K=0.56,c1=[P[0]+(C[0]-P[0])*K,P[1]+(C[1]-P[1])*K],c2=[Q[0]+(C[0]-Q[0])*K,Q[1]+(C[1]-Q[1])*K];
+  for(let k=0;k<=n;k++){const u=k/n,v=1-u,w0=v*v*v,w1=3*v*v*u,w2=3*v*u*u,w3=u*u*u;cv.push([P[0]*w0+c1[0]*w1+c2[0]*w2+Q[0]*w3,P[1]*w0+c1[1]*w1+c2[1]*w2+Q[1]*w3]);
+    let dx=3*v*v*(c1[0]-P[0])+6*v*u*(c2[0]-c1[0])+3*u*u*(Q[0]-c2[0]),dz=3*v*v*(c1[1]-P[1])+6*v*u*(c2[1]-c1[1])+3*u*u*(Q[1]-c2[1]);const l=Math.hypot(dx,dz)||1;nr.push([-dz/l,dx/l]);}
+  /* (the normals point away from the crossing) */
+  {const m=n>>1;if((cv[m][0]-I[0])*nr[m][0]+(cv[m][1]-I[1])*nr[m][1]<0) for(const q2 of nr){q2[0]=-q2[0];q2[1]=-q2[1];}}
+  let bx=(ca[0]-I[0])/(Math.hypot(ca[0]-I[0],ca[1]-I[1])||1)+(cb[0]-I[0])/(Math.hypot(cb[0]-I[0],cb[1]-I[1])||1),bz=(ca[1]-I[1])/(Math.hypot(ca[0]-I[0],ca[1]-I[1])||1)+(cb[1]-I[1])/(Math.hypot(cb[0]-I[0],cb[1]-I[1])||1);const bl=Math.hypot(bx,bz)||1;
+  return {x:I[0],z:I[1],c:[I[0]-bx/bl*0.4,I[1]-bz/bl*0.4],ea:a.o,eb:b.o,cv:cv,nr:nr,walk:walk,p:p,q:q,sp:Math.abs(P[2]-p.w.cum[p.i]),sq:Math.abs(Q[2]-q.w.cum[q.i])};
+};
+/* is (x,z) on (or within pad of) a rounded corner's asphalt */
+TN.inFillet=function(F,x,z,pad){pad=pad||0;if(Math.hypot(x-F.x,z-F.z)>14+pad) return false;
+  for(const q of F.cv) if(Math.hypot(x-q[0],z-q[1])<=pad) return true;
+  return TN.pip(x,z,F.ea.concat(F.cv,F.eb.slice().reverse()));};
+/* is (x,z) on (or within pad of) the asphalt of any rounded corner (sign posts stay clear of it) */
+TN.Net.prototype.onCorner=function(x,z,pad){let hit=false;const seen=new Set();
+  this.near(x,z,8,(w,i)=>{for(const k of [w.keys[i],w.keys[i+1]]){if(seen.has(k)) continue;seen.add(k);const J=this.nodeJoin(k);if(J&&J.fil.some(F=>TN.inFillet(F,x,z,pad))){hit=true;return true;}}});
+  return hit;};
+/* the stretches of a road's two edges (+1, -1) its sidewalk leaves out: [from, to] in metres along it */
+TN.Net.prototype.walkTrims=function(w){
+  if(!this.keys||!w.keys) return null;const n=w.pts.length,out={1:[],'-1':[]};let any=false;
+  {const l=this.keys.get(w.keys[0]);if(l) this.nodeJoin(w.keys[0]);}   /* (starts a new revision's lists) */
+  const c=this._wt&&this._wt.get(w);if(c!==undefined&&c!==null) return c||null;
+  for(let i=0;i<n;i++){const J=this.nodeJoin(w.keys[i]);if(!J) continue;
+    for(const F of J.fil) for(const [m,s,sg] of [[F.p,F.sp,-1],[F.q,F.sq,1]]){if(m.w!==w||m.i!==i) continue;any=true;
+      const c0=w.cum[i];out[sg*m.dr].push(m.dr>0?[c0,c0+s]:[c0-s,c0]);}}
+  if(this._wt) this._wt.set(w,any?out:false);return any?out:null;
+};
+TN.Net.prototype.drawJoin=function(L,key,x,z){
+  const J=this.nodeJoin(key);if(!J) return;const C=TN.C;
+  for(const S of J.sec){const n=Math.max(1,Math.ceil((S.a1-S.a0)/0.2));if(!(S.a1>S.a0)) continue;
+    const p=k=>{const t=k/n,a=S.a0+(S.a1-S.a0)*t,r=S.h0+(S.h1-S.h0)*t;return [x+Math.cos(a)*r,S.y,z+Math.sin(a)*r];},c=[x,S.y,z];
+    for(let k=0;k<n;k++) TN.quad(L.road,c,p(k),p(k+1),c,C.road);}
+  for(const F of J.fil){
+    /* the asphalt: a fan from a point 0.4 m inside the crossing over the first edge, the curve and the second edge back, so no hairline stays open beside a tapering edge */
+    const y=F.y,ring=F.ea.concat(F.cv,F.eb.slice().reverse()),c=[F.c[0],y,F.c[1]];
+    for(let k=0;k+1<ring.length;k++) TN.quad(L.road,c,[ring[k][0],y,ring[k][1]],[ring[k+1][0],y,ring[k+1][1]],c,C.road);
+    if(!F.walk) continue;
+    const at=(k,d,h)=>[F.cv[k][0]+F.nr[k][0]*d,h,F.cv[k][1]+F.nr[k][1]*d];
+    for(let k=0;k+1<F.cv.length;k++){const m=at(k,1.3,0),m2=at(k+1,1.3,0);if(this.nearOther(null,(m[0]+m2[0])/2,(m[2]+m2[2])/2,0.6)) continue;
+      TN.quad(L.curb,at(k,0.3,0.15),at(k+1,0.3,0.15),at(k+1,2.3,0.15),at(k,2.3,0.15),C.walk);
+      TN.quad(L.curb,at(k,0,0.152),at(k+1,0,0.152),at(k+1,0.3,0.152),at(k,0.3,0.152),C.curbtop);
+      TN.quad(L.curb,at(k,0,0.03),at(k+1,0,0.03),at(k+1,0,0.15),at(k,0,0.15),C.post);}
+  }
 };
 /* add one road pack (returns true if something new was added) */
 TN.Net.prototype.addPack=function(key,P,later){
@@ -227,7 +364,7 @@ TN.Net.prototype.rebuildJob=function*(){
       }
     if(++n%15===0) yield;
   }
-  this.keys=keys;this.idx=idx;
+  this.keys=keys;this.idx=idx;yield* this.smoothKnees();
   /* (heights worked out by the background road builder: here only the index; the heights arrive from it) */
   if(this.remoteHeights){this.ver++;return;}
   yield* this.heights();
@@ -1277,6 +1414,8 @@ TN.normals=function(pts){
   for(let i=0;i<pts.length;i++){
     const a=pts[Math.max(0,i-1)],b=pts[Math.min(pts.length-1,i+1)];
     let tx=b[0]-a[0],tz=b[1]-a[1];const l=Math.hypot(tx,tz)||1;tx/=l;tz/=l;
+    /* (v130) at a bend the edge goes along the true half angle, whatever the lengths of the two pieces (a short piece beside a long one pinched the strip) */
+    if(i>0&&i<pts.length-1){const c=pts[i],l1=Math.hypot(c[0]-a[0],c[1]-a[1]),l2=Math.hypot(b[0]-c[0],b[1]-c[1]);if(l1>0.01&&l2>0.01){const hx=(c[0]-a[0])/l1+(b[0]-c[0])/l2,hz=(c[1]-a[1])/l1+(b[1]-c[1])/l2,h=Math.hypot(hx,hz);if(h>0.2){tx=hx/h;tz=hz/h;}}}
     let sc=1;
     if(i>0&&i<pts.length-1){const ax=pts[i][0]-pts[i-1][0],az=pts[i][1]-pts[i-1][1],al=Math.hypot(ax,az)||1;sc=1/Math.max(0.6,Math.abs((ax/al)*tx+(az/al)*tz));}
     /* left of the drawing direction */
@@ -1687,6 +1826,7 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
       this.drawLights(L,w,one);try{this.drawRoadSigns(L,w,one);this.drawBlades(L,w,one,inCell);}catch(e){}yield* pause();}
   }
   /* Draw mapped driveways without adding them to the legacy road graph. */
+  const dwN=new Map();for(const w of this.visualDriveways.values()) if(!(w.bb[1]<cb[0]||w.bb[0]>cb[1]||w.bb[3]<cb[2]||w.bb[2]>cb[3])) for(const k of w.keys) dwN.set(k,(dwN.get(k)||0)+1);
   for(const w of this.visualDriveways.values()){
     if(++nsc%400===0) yield* pause();
     if(w.bb[1]<cb[0]||w.bb[0]>cb[1]||w.bb[3]<cb[2]||w.bb[2]>cb[3]) continue;
@@ -1695,6 +1835,8 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
     const pt=(j,side)=>[P[j][0]+N[j][0]*hw*side,y,P[j][1]+N[j][1]*hw*side];
     for(let i=0;i<P.length-1;i++) if(inCell((P[i][0]+P[i+1][0])/2,(P[i][1]+P[i+1][1])/2))
       TN.quad(L.road,pt(i,1),pt(i+1,1),pt(i+1,-1),pt(i,-1),TN.C.road);
+    /* (v130) round where two of them meet, no square steps */
+    for(let i=0;i<P.length;i++) if(dwN.get(w.keys[i])>1&&inCell(P[i][0],P[i][1])) TN.capFan(L.road,P[i][0],P[i][1],y,0,hw,1,0,0,Math.PI*2,TN.C.road);
     yield* pause();
   }
   {const T=TN.toLocal(TN.CHAMPLAIN.lng,TN.CHAMPLAIN.lat);if(inCell(T[0],T[1])) this.champlainTower(L);}
@@ -1709,6 +1851,12 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
   /* (Dec 21) green bike crossings where a cycle track crosses a street */
   if(this.foots&&this.foots.size){try{this.drawFootways(L,cb,inCell);}catch(e){}yield* pause();}   /* (Dec 23) footways and park paths */
   if(this.cycles&&this.cycles.size){try{this.drawBikePaths(L,cb,inCell);}catch(e){}try{this.drawBikeCrossings(L,cb,inCell);}catch(e){}yield* pause();}
+  /* (v130) the joins at the nodes of this area (see nodeJoin) */
+  {const done=new Set();let nj=0;
+   for(const w of this.ways.values()){
+     if(w.tun||w.bb[1]<cb[0]||w.bb[0]>cb[1]||w.bb[3]<cb[2]||w.bb[2]>cb[3]) continue;
+     for(let i=0;i<w.pts.length;i++){const k=w.keys[i],l=this.keys.get(k);if(!l||l.length<2||done.has(k)||!inCell(w.pts[i][0],w.pts[i][1])) continue;done.add(k);
+       try{this.drawJoin(L,k,w.pts[i][0],w.pts[i][1]);}catch(e){}if(++nj%25===0) yield* pause();}}}
   const sigDone=new Set();let nmk=0;
   if(this.marks) for(const m of this.marks.values()){
     if(++nmk%2000===0) yield* pause();
@@ -1814,7 +1962,7 @@ TN.Net.prototype.drawCaps=function(L,w,runs){
     const all=(this.keys.get(w.keys[j])||[]).filter(([v])=>v!==w&&!v.tun&&!v.br&&!(v.hs&&Math.abs(v.hs[0]-H)>0.6));
     if(!all.length) continue;
     /* a junction (drawn once, by the road with the lowest id there) */
-    if(all.some(([v])=>String(v.id)<String(w.id)||/motorway|trunk|_link/.test(v.cls||'')||v.ramp||v.pa||v.dw)) continue;
+    if(all.some(([v])=>(String(v.id)<String(w.id)&&TN.CAPCLS.test(v.cls||''))||/motorway|trunk|_link/.test(v.cls||'')||v.ramp||v.pa||v.dw)) continue;
     this.junctionDisc(L,w,j,all,H);
   }
 };
@@ -1848,7 +1996,7 @@ TN.Net.prototype.capsTouching=function(w){
 };
 TN.Net.prototype.drawWalks=function(L,w,runs){
   if(!TN.WALK[w.cls]||w.ramp||w.br||w.pa||(w.hs&&w.hs.some(h=>h>0.3))) return;
-  const P=w.pts,N=this.wayNormals(w),WJ=this.widthsAlong(w),y=0.15,ww=2.0,caps=this.capsTouching(w);
+  const P=w.pts,N=this.wayNormals(w),WJ=this.widthsAlong(w),y=0.15,ww=2.0,caps=this.capsTouching(w),trims=this.walkTrims(w);
   for(const [a,b] of runs) for(let i=a;i<b;i++){
     const A=P[i],B=P[i+1],len=Math.hypot(B[0]-A[0],B[1]-A[1]);if(len<0.2) continue;
     const n=Math.max(1,Math.ceil(len/5));
@@ -1859,8 +2007,9 @@ TN.Net.prototype.drawWalks=function(L,w,runs){
       const hw=u=>(WJ[i]+(WJ[i+1]-WJ[i])*u)/2+0.3;
       for(const sd of [1,-1]){
         const m=pt(um),q=nn(um),o=sd*(hw(um)+ww/2);
+        const T=trims&&trims[sd],S0=w.cum[i]+len*u0,S1=w.cum[i]+len*u1,byF=!!(T&&T.some(t=>S1>t[0]-5&&S0<t[1]+5));   /* (v130: beside a rounded corner) */
         const nearCap=caps.length?caps.filter(c=>Math.hypot(m[0]+q[0]*o-c.x,m[1]+q[1]*o-c.z)<c.hw+ww+len/n+1):null;
-        if(!(nearCap&&nearCap.length)&&this.nearOther(w,m[0]+q[0]*o,m[1]+q[1]*o,1.3)) continue;
+        if(!byF&&!(nearCap&&nearCap.length)&&this.nearOther(w,m[0]+q[0]*o,m[1]+q[1]*o,1.3)) continue;
         const v=(u,off,h)=>{const p=pt(u),c=nn(u);return [p[0]+c[0]*sd*off,h,p[1]+c[1]*sd*off];};
         const piece=(s0,s1)=>{
           TN.quad(L.curb,v(s0,hw(s0),y),v(s1,hw(s1),y),v(s1,hw(s1)+ww,y),v(s0,hw(s0)+ww,y),TN.C.walk);
@@ -1868,6 +2017,12 @@ TN.Net.prototype.drawWalks=function(L,w,runs){
           TN.quad(L.curb,v(s0,hw(s0)-0.3,0.03),v(s1,hw(s1)-0.3,0.03),v(s1,hw(s1)-0.3,y),v(s0,hw(s0)-0.3,y),TN.C.post);};
         /* (Dec 22) by another road's round end: cut in 0.5 m steps, only what stays off its asphalt disc is kept (the flat ring under it shows
            the rest), so an island's nose follows the round end instead of stopping square */
+        if(byF){let P0=[[S0,S1]];for(const t of T){const nx=[];for(const q of P0){if(t[0]-q[0]>0.05) nx.push([q[0],Math.min(q[1],t[0])]);if(q[1]-t[1]>0.05) nx.push([Math.max(q[0],t[1]),q[1]]);}P0=nx.filter(q=>q[1]>q[0]);}
+          for(const [s0,s1] of P0){const st=Math.max(1,Math.ceil((s1-s0)/0.6)),U=s=>(s-w.cum[i])/len;let from=null;
+            for(let s=0;s<=st;s++){let ok=s<st;
+              if(ok){const um2=U(s0+(s1-s0)*(s+0.5)/st),h=hw(um2),e1=v(um2,h+ww,0),e2=v(um2,h+ww/2,0);ok=!this.nearOther(w,e1[0],e1[2],0)&&!this.nearOther(w,e2[0],e2[2],0.4)&&(!nearCap||nearCap.every(c=>Math.hypot(e2[0]-c.x,e2[2]-c.z)>c.hw+0.3));}
+              if(ok&&from==null) from=s;else if(!ok&&from!=null){piece(U(s0+(s1-s0)*from/st),U(s0+(s1-s0)*s/st));from=null;}}}
+          continue;}
         if(nearCap&&nearCap.length){const off=(s,k)=>v(s,k,0),outs=(s)=>[off(s,hw(s)-0.3),off(s,hw(s)+ww)].every(p=>nearCap.every(c=>Math.hypot(p[0]-c.x,p[2]-c.z)>c.hw+0.05));
           const st=Math.max(1,Math.ceil(len/n/0.5));
           for(let s=0;s<st;s++){const s0=u0+(u1-u0)*s/st,s1=u0+(u1-u0)*(s+1)/st;if(!(outs(s0)&&outs(s1))) continue;
@@ -2768,8 +2923,8 @@ TN.Net.prototype.approachPlace=function(w,j,dir,sig){
   let ow=0;for(const h of this.keys.get(w.keys[j])||[]) if(h[0]!==w&&!h[0].tun) ow=Math.max(ow,TN.width(h[0])/2);
   const back=ow+2.6,hw=TN.width(w)/2;
   const rx=-dz,rz=dx;                              /* right of the driving direction */
-  const inRoad=(x,z)=>this.nearOther(null,x,z,0.4);
-  for(const [db,ds] of [[0,0],[2,0],[0,1],[4,0],[2,1],[6,0.5],[-1.5,0.8]]){
+  const inRoad=(x,z)=>this.nearOther(null,x,z,0.4)||this.onCorner(x,z,0.5);
+  for(const [db,ds] of [[0,0],[2,0],[0,1],[4,0],[2,1],[6,0.5],[-1.5,0.8],[7,0],[9,0]]){
     const bk=back+db,sd=hw+1.2+ds,x=P[j][0]-dx*bk+rx*sd,z=P[j][1]-dz*bk+rz*sd;
     if(inRoad(x,z)) continue;
     return {x:x,z:z,dx:dx,dz:dz,rx:rx,rz:rz,lx:P[j][0]-dx*(bk-0.8),lz:P[j][1]-dz*(bk-0.8),jx:P[j][0],jz:P[j][1],hw:hw,ow:w.ow,way:w,h:(w.hs&&w.hs[j])||0};
@@ -2790,7 +2945,8 @@ TN.Net.prototype.isPointOnRoad=function(x,z,pad){
     if(r.d<hw+0.3+pad){hit=true;return true;}
     for(const k of [i,i+1]){const l=this.keys.get(w.keys[k]);if(!l||l.length<2) continue;
       let R=0;for(const [v] of l) if(!v.tun&&!v.br) R=Math.max(R,TN.width(v)/2);
-      if(Math.hypot(x-w.pts[k][0],z-w.pts[k][1])<R+0.3+pad){hit=true;return true;}}
+      if(Math.hypot(x-w.pts[k][0],z-w.pts[k][1])<R+0.3+pad){hit=true;return true;}
+      const J=this.nodeJoin(w.keys[k]);if(J&&J.fil.some(F=>TN.inFillet(F,x,z,0.3+pad))){hit=true;return true;}}   /* (v130: a rounded corner's asphalt too) */
   });
   return hit;
 };
@@ -3222,9 +3378,9 @@ TN.Net.prototype.drawBlades=function(L,w,runs,inCell){
     const v=B[0],vj=B[1],hwA=TN.width(w)/2,hwB=TN.width(v)/2,uA=dirAt(w,j),uB=dirAt(v,vj);
     if(Math.abs(uA[0]*uB[1]-uA[1]*uB[0])<0.45) continue;
     let spot=null;
-    for(const [sA,sB] of [[1,1],[-1,1],[-1,-1],[1,-1]]){
-      const x=J[0]+uA[0]*sA*(hwB+1.5)+uB[0]*sB*(hwA+1.5),z=J[1]+uA[1]*sA*(hwB+1.5)+uB[1]*sB*(hwA+1.5);
-      if(this.nearOther(null,x,z,0.6)) continue;
+    for(const e of [1.5,2.3,3.1]) for(const [sA,sB] of [[1,1],[-1,1],[-1,-1],[1,-1]]){if(spot) break;
+      const x=J[0]+uA[0]*sA*(hwB+e)+uB[0]*sB*(hwA+e),z=J[1]+uA[1]*sA*(hwB+e)+uB[1]*sB*(hwA+e);
+      if(this.nearOther(null,x,z,0.6)||this.onCorner(x,z,0.4)) continue;
       if(typeof TN.outOfBuilding==='function'&&TN.outOfBuilding(x,z)) continue;
       if(this.pavementConflict&&this.pavementConflict(x,z,.6,-.25,.4)) continue;
       spot=[x,z,sA,sB];break;}

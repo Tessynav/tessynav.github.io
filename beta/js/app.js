@@ -2,7 +2,7 @@
 var TN=globalThis.TN||{};globalThis.TN=TN;
 TN.VERSION='v2 step 1';
 /* the build number written inside this file: the Version button shows it, so a wrong upload is easy to spot */
-TN.APPBUILD=176;
+TN.APPBUILD=177;
 TN.stageUpdate=async function(running){
   /* (v243) before the reload of an update: the newest sw.js is asked for and, if there is one, has taken over (skipWaiting, clients.claim); then it downloads
      the new version and swaps it for the old one in one go. 
@@ -65,7 +65,7 @@ return qrcode;})();
   TN.RW=null;
   if(typeof Worker!=='undefined'&&!/[?&]rw=0/.test(location.search)){try{
     const sv=n=>{const e=document.querySelector('script[src*="'+n+'.js"]');return e&&(e.getAttribute('src').match(/v=(\d+)/)||[])[1]||'1';},rv=sv('roads');
-    const W=new Worker('js/roadworker.js?v=15&r='+rv+'&b='+sv('buildings')+'&s='+sv('shadows')),RW={w:W,ready:false,ver:-1,syncVer:-1,sj:null,pend:new Map(),id:0,failed:false,t0:performance.now()};
+    const W=new Worker('js/roadworker.js?v=16&r='+rv+'&b='+sv('buildings')+'&s='+sv('shadows')),RW={w:W,ready:false,ver:-1,syncVer:-1,sj:null,pend:new Map(),id:0,failed:false,t0:performance.now()};
     /* if it stops: everything is done here again as before, heights included (a full rebuild) */
     const failAll=()=>{if(RW.failed&&!net.remoteHeights) return;RW.failed=true;net.mirror=false;
       if(net.remoteHeights){net.remoteHeights=false;if(!net.job) net.startRebuild();else net._dirty=true;}
@@ -125,22 +125,16 @@ return qrcode;})();
   if(TN.ScreenDrops&&!TN.screenDrops){try{TN.screenDrops=new TN.ScreenDrops();}catch(e){}}   /* (drops on the screen when it rains or snows) */
   if(weather&&TN.settings&&TN.settings.weather===false) weather.setOn(false);
   if(settings) settings.m.weather=weather;
-  /* (Dec 22) tap anywhere on the map (a tap, not a drag, and on the map itself, not a button or a pin): a 3D dropped pin there
-     with its card (layout.js TN.DropPin); a long-press does the same */
-  const dropTap=(x,y)=>{if(TN.fly&&TN.fly.on) return true;   /* (3D replay: a tap only looks around) */
-    try{if(!TN.DropPin) return false;if(!TN.dropPin) TN.dropPin=new TN.DropPin({map:map,scene:scene,net:net});return TN.dropPin.tap(x,y);}catch(e){console.warn('pin',e);return false;}};
-  {let tq=0;   /* (a double-tap zooms, it doesn't drop a pin: the drop waits 260 ms for a second tap) */
-   map.on('click',e=>{const t=e.originalEvent&&e.originalEvent.target;if(t&&t!==map.getCanvas()) return;const x=e.point.x,y=e.point.y;
-     if(tq){clearTimeout(tq);tq=0;return;}tq=setTimeout(()=>{tq=0;dropTap(x,y);},260);});
+  /* (v260) press and hold the map 550 ms: a 3D dropped pin there with its card (layout.js TN.holdToDrop, TN.DropPin). A single tap never drops one: it only opens the card
+     of a plate reader or a snow-loading street right there. */
+  const dropTap=(x,y,noPin)=>{if(TN.fly&&TN.fly.on) return true;   /* (3D replay: a tap only looks around) */
+    try{if(!TN.DropPin) return false;if(!TN.dropPin) TN.dropPin=new TN.DropPin({map:map,scene:scene,net:net});return TN.dropPin.tap(x,y,noPin);}catch(e){console.warn('pin',e);return false;}};
+  {let tq=0,hold=null;   /* (a double-tap zooms: the tap waits 260 ms for a second one) */
+   const attach=n=>{if(!TN.holdToDrop){if(n<100) setTimeout(()=>attach(n+1),100);return;}   /* (layout.js loads after this file) */
+    try{hold=TN.holdToDrop(map,()=>!(nav&&nav.active),(x,y)=>{if(!dropTap(x,y)){const ll=map.unproject([x,y]);if(nav) nav.dropAt(ll.lng,ll.lat);}});}catch(e){console.warn('hold',e);}};attach(0);
+   map.on('click',e=>{const t=e.originalEvent&&e.originalEvent.target;if(t&&t!==map.getCanvas()) return;if(hold&&hold.held()) return;const x=e.point.x,y=e.point.y;
+     if(tq){clearTimeout(tq);tq=0;return;}tq=setTimeout(()=>{tq=0;dropTap(x,y,true);},260);});
    map.on('dblclick',()=>{if(tq){clearTimeout(tq);tq=0;}});}
-  try{let lp=null;const cv=map.getCanvasContainer();
-   const down=e=>{if(nav&&nav.active) return;const pt=e.touches?e.touches[0]:e;if(e.touches&&e.touches.length>1){lp&&clearTimeout(lp.t);lp=null;return;}
-     const r=cv.getBoundingClientRect(),x=pt.clientX-r.left,y=pt.clientY-r.top;
-     lp&&clearTimeout(lp.t);lp={x:x,y:y,t:setTimeout(()=>{if(!dropTap(x,y)){const ll=map.unproject([x,y]);if(nav) nav.dropAt(ll.lng,ll.lat);}lp=null;},650)};};
-   const move=e=>{if(!lp) return;const pt=e.touches?e.touches[0]:e,r=cv.getBoundingClientRect();if(Math.hypot(pt.clientX-r.left-lp.x,pt.clientY-r.top-lp.y)>12){clearTimeout(lp.t);lp=null;}};
-   const up=()=>{if(lp){clearTimeout(lp.t);lp=null;}};
-   cv.addEventListener('touchstart',down,{passive:true});cv.addEventListener('touchmove',move,{passive:true});cv.addEventListener('touchend',up);
-   cv.addEventListener('mousedown',down);cv.addEventListener('mousemove',move);cv.addEventListener('mouseup',up);}catch(e){}
   TN.app={map:map,net:net,track:track,scene:scene,rec:rec};
   const brk={t:0,v:0,d:0,k:0};let lastFollowT=null,incT=0,dispHd=null,dispX=null,dispZ=null,mvX=null,mvZ=null,mvHd=null,dX=null,dZ=null,dH=null,dV=0;
   let watchId=null,ready=false,camHd=null,lastFollowView=null,gZoom=20.5,gPitch=55,camY=0,sKmh=0,autoZoom=20.5,zMaxNow=24;

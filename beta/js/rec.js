@@ -48,7 +48,7 @@ TN.Rec.prototype.start=function(){
   });
   this.t0=Date.now();this.monotonicStart=performance.now();this.displayKey=null;this.displayAt=-Infinity;
   if(typeof TN.PROF==='object') TN.PROF={};   /* (timings start from zero: the first second used to include everything since the app opened) */
-  this.rec={v:1,start:this.t0,app:'v2',info:{ua:navigator.userAgent,w:innerWidth,h:innerHeight,dpr:devicePixelRatio,view:'street',date:new Date().toISOString()},
+  this.rec={v:1,start:this.t0,app:TN.CHANNEL||'v2',info:{ua:navigator.userAgent,w:innerWidth,h:innerHeight,dpr:devicePixelRatio,view:'street',date:new Date().toISOString()},
     g:[],f:[],p:[],e:[],x:[],dur:0,
     diag:{v:1,session:crypto.randomUUID?.()??String(this.t0),build:TN.APPBUILD??null,
       revision:document.querySelector('meta[name="mapkoon-revision"]')?.content??null,

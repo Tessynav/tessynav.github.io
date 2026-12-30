@@ -1218,6 +1218,32 @@ TN.Nav.prototype.plan=async function(reroute){
 };
 /* keeps only the points that shape the line (Douglas-Peucker, tolerance in metres); the first and last stay */
 TN.LINE_TOL=1.8;
+/* (v210 Dec 29, real drive, 45.46058, -73.55171) a divided street's half runs into the middle of a crossing over a short slanted connector, so a right turn there went left first
+   and then right. A corner (over 35 degrees) with a bend the other way less than 25 m before it (or after it) is taken directly: the straight street before the connector is
+   carried on to meet the other street, when that point is within 8 m of the corner. zones gets {x, z, a, b}: the metres before and after it that belong to the new corner.
+   Two small opposite bends less than 25 m apart (a lane shift) stay, marked soft */
+TN.unjog=function(P,zones){
+  const ang=(A,B,D)=>{const ax=B[0]-A[0],az=B[1]-A[1],bx=D[0]-B[0],bz=D[1]-B[1];return Math.atan2(ax*bz-az*bx,ax*bx+az*bz);},ds=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+  const pass=(Q,rev)=>{const out=Q.slice();
+    for(let i=2;i<out.length-1;i++){const A=out[i-2],K=out[i-1],B=out[i],c=ds(K,B);if(c>=25||c<1) continue;
+      const k=ang(A,K,B);let t=ang(K,B,out[i+1]);if(k*t>=0||Math.abs(k)<0.1||Math.abs(k)>0.75) continue;
+      /* (the corner itself may come in two or three steps) */
+      let j=i,len=c;while(j+2<out.length){const t2=ang(out[j],out[j+1],out[j+2]);len+=ds(out[j],out[j+1]);if(len>=25||t2*t<=0||Math.abs(t2)<0.1) break;t+=t2;j++;}
+      if(Math.abs(t)<0.6){if(!rev&&Math.abs(t)>0.1) zones.push({x:(K[0]+B[0])/2,z:(K[1]+B[1])/2,a:c/2+12,b:c/2+12,soft:true});continue;}
+      if(ds(A,K)<8||Math.abs(t)>2.4) continue;
+      const E=out[j],D=out[j+1];const ux=(K[0]-A[0])/ds(A,K),uz=(K[1]-A[1])/ds(A,K),l=ds(E,D),vx=(D[0]-E[0])/l,vz=(D[1]-E[1])/l,X=ux*vz-uz*vx;if(Math.abs(X)<0.5) continue;
+      const s=((E[0]-K[0])*vz-(E[1]-K[1])*vx)/X,e=((E[0]-K[0])*uz-(E[1]-K[1])*ux)/X;
+      if(!(s>0.5&&s<30&&e>0&&e<8&&e<l*0.6)) continue;
+      const N=[K[0]+ux*s,K[1]+uz*s];out.splice(i-1,j-i+2,N);const a=s+3,b=e+10;zones.push({x:N[0],z:N[1],a:rev?b:a,b:rev?a:b,soft:false});i--;}
+    return out;};
+  return pass(pass(P,false).reverse(),true).reverse();
+};
+/* how much the way really turns at a step close to other turns: from midway to the turn before it to midway to the one after it (25 m at most) */
+TN.Nav.prototype.jogBend=function(at,a,b){
+  const R=this.route,C=R.cum,P=R.pts,n=C.length-1,pt=s=>{s=Math.max(0,Math.min(C[n],s));let lo=0,hi=n;while(hi-lo>1){const m=(lo+hi)>>1;if(C[m]<=s) lo=m;else hi=m;}const u=(s-C[lo])/((C[hi]-C[lo])||1);return [P[lo][0]+(P[hi][0]-P[lo][0])*u,P[lo][1]+(P[hi][1]-P[lo][1])*u];};
+  const hd=(s,t)=>{const p=pt(s),q=pt(t);return Math.atan2(q[0]-p[0],-(q[1]-p[1]))*180/Math.PI;},f=Math.min(25,(at-a)/2),g=Math.min(25,(b-at)/2);
+  return ((hd(at+g*0.5,at+g)-hd(at-f,at-f*0.5)+540)%360)-180;
+};
 TN.simplifyPts=function(P,tol){
   if(P.length<3) return P.slice();const keep=new Uint8Array(P.length);keep[0]=keep[P.length-1]=1;const st=[[0,P.length-1]];
   while(st.length){const [a,b]=st.pop();const A=P[a],B=P[b],dx=B[0]-A[0],dz=B[1]-A[1],L=Math.hypot(dx,dz)||1e-9;let md=-1,mi=-1;
@@ -1241,7 +1267,7 @@ TN.Nav.prototype.setRoute=function(rt){
   /* (v209 Dec 29, real drive: the line wiggled all along the road) TomTom gives a point every 2 to 3 m, each a little beside the last. The route is simplified once,
      here (Ramer-Douglas-Peucker, 1.8 m), and every bend left becomes one round arc: 12 m (8 m for sharp corners), wider for gentle bends, as long as the arc
      stays within 0.8 m of the bend's own point */
-  const own=TN.simplifyPts(C.map(c=>TN.toLocal(c[0],c[1])),0.3),raw=TN.simplifyPts(own,TN.LINE_TOL),rnd=[raw[0]];
+  const own=TN.simplifyPts(C.map(c=>TN.toLocal(c[0],c[1])),0.3),jz=[],raw=TN.unjog(TN.simplifyPts(own,TN.LINE_TOL),jz),rnd=[raw[0]];
   for(let i=1;i<raw.length-1;i++){const A=rnd[rnd.length-1],B=raw[i],D=raw[i+1];
     const ax=B[0]-A[0],az=B[1]-A[1],bx=D[0]-B[0],bz=D[1]-B[1],la=Math.hypot(ax,az),lb=Math.hypot(bx,bz);
     if(la<0.5||lb<0.5){continue;}
@@ -1279,8 +1305,19 @@ TN.Nav.prototype.setRoute=function(rt){
     steps.push({at:cum[bi],type:s.maneuver.type,mod:s.maneuver.modifier||'',exit:s.maneuver.exit,name:s.name||'',ref:s.ref||'',dest:s.destinations||'',exits:s.exits||'',lanes:(s.intersections&&s.intersections[0]&&s.intersections[0].lanes)||null,stop:s.maneuver.type==='arrive'&&legN<legCount?Math.max(0,legN-gone):0,
       ann:annPrev});
     annPrev=(s.voiceInstructions||[]).map(v=>({d:v.distanceAlongGeometry,text:v.announcement})).sort((a,b)=>b.d-a.d);}}
+  /* (v210) false little turns: a "slight right" where the line runs straight on (its real bend is under 20 degrees), when another turn is less than 25 m away or the street
+     keeps its name, is neither shown nor said */
+  {const keep=this.route;this.route={pts:pts,cum:cum};
+   for(let i=steps.length-1;i>0;i--){const s=steps[i];if(!/^(turn|end of road|continue)$/.test(s.type)||!/^slight /.test(s.mod)||s.stop) continue;
+     const a=steps[i-1],b=steps[i+1],nm=x=>x&&x.name&&s.name&&x.name===s.name,real=x=>x&&!/^(depart|arrive)$/.test(x.type);
+     if(!((real(a)&&s.at-a.at<25)||(real(b)&&b.at-s.at<25)||nm(a))) continue;
+     let bend=90;try{const near=(real(b)&&b.at-s.at<45)||(real(a)&&s.at-a.at<45);bend=near?this.jogBend(s.at,real(a)?a.at:-1e9,real(b)?b.at:1e9):this.arBend(s.at,false);}catch(e){}
+     if(Math.abs(bend)<20){if(b) b.ann=null;steps.splice(i,1);}}
+   this.route=keep;}
+  /* where a jog was taken out (unjog) the line isn't pulled back onto the short connector; a plain lane shift is smoothed over a longer way */
+  const jog=[];for(const q of jz){let bi=0,bd=1e18;for(let i=0;i<pts.length;i++){const d=(pts[i][0]-q.x)**2+(pts[i][1]-q.z)**2;if(d<bd){bd=d;bi=i;}}if(bd<225) jog.push([cum[bi]-q.a,cum[bi]+q.b,q.soft]);}
   this.said=new Set();
-  this.route={pts:pts,cum:cum,sp:sp,L:cum[cum.length-1],dur:rt.duration,dist:rt.distance,steps:steps,hy:null,traffic:!!rt.traffic,typ:rt.duration_typical||null,src:rt.src||''};
+  this.route={jog:jog,pts:pts,cum:cum,sp:sp,L:cum[cum.length-1],dur:rt.duration,dist:rt.distance,steps:steps,hy:null,traffic:!!rt.traffic,typ:rt.duration_typical||null,src:rt.src||''};
   /* traffic per stretch (from the route's congestion levels), placed along the line by distance */
   {const cong=[];for(const lg of rt.legs||[]) if(lg.annotation&&lg.annotation.congestion) cong.push(...lg.annotation.congestion);
    const C=rt.geometry.coordinates,D=[0];for(let i=1;i<C.length;i++) D.push(D[i-1]+TN.distLL(C[i-1],C[i]));
@@ -1438,8 +1475,9 @@ TN.Nav.prototype.fitRange=function(i0,i1){
   const nrm=i=>{const a=R.pts[Math.max(0,i-1)],b=R.pts[Math.min(R.pts.length-1,i+1)],x=b[0]-a[0],z=b[1]-a[1],l=Math.hypot(x,z)||1;return [-z/l,x/l];};
   let a0=i0,a1=i1;while(a0>0&&R.cum[i0]-R.cum[a0-1]<SW) a0--;while(a1<R.pts.length-1&&R.cum[a1+1]-R.cum[i1]<SW) a1++;
   let b0=a0,b1=a1;while(b0>0&&R.cum[a0]-R.cum[b0-1]<SW) b0--;while(b1<R.pts.length-1&&R.cum[b1+1]-R.cum[a1]<SW) b1++;
+  const jogs=R.jog||[],inJ=k=>jogs.some(j=>!j[2]&&R.cum[k]>j[0]&&R.cum[k]<j[1]),soft=k=>jogs.some(j=>j[2]&&R.cum[k]>j[0]&&R.cum[k]<j[1]);
   const lat=[],S1=R.s1||(R.s1=[]),ds=k=>(R.cum[Math.min(R.pts.length-1,k+1)]-R.cum[Math.max(0,k-1)])/2+1e-3;   /* (each point counts for its length of road: corners have many more points) */
-  for(let k=b0;k<=b1;k++){const f=R.fit[k];if(!f){lat.push(null);continue;}const n=nrm(k);lat.push({v:f.dx*n[0]+f.dz*n[1],ok:!f.miss&&!f.tj,ln:f.lane,end:f.rg||f.tj,n:n,s:null});}
+  for(let k=b0;k<=b1;k++){const f=R.fit[k];if(!f){lat.push(null);continue;}const n=nrm(k);lat.push({v:f.dx*n[0]+f.dz*n[1],ok:!f.miss&&!f.tj&&!inJ(k),ln:f.lane,end:f.rg||f.tj||inJ(k),n:n,s:null});}
   /* along each street: not past its corner or its roundabout */
   for(let i=b0;i<=b1;i++){const o=lat[i-b0];if(!o||!o.ok) continue;let W=SW;
     for(let k=i;k>=b0&&R.cum[i]-R.cum[k]<SW;k--) if(lat[k-b0]&&lat[k-b0].end){W=Math.min(W,Math.max(10,R.cum[i]-R.cum[k]));break;}
@@ -1454,7 +1492,7 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     o.mid=true;o.s=P!=null&&Q!=null?P+(Q-P)*(R.cum[i]-R.cum[p])/((R.cum[q]-R.cum[p])||1):P!=null?P:Q!=null?Q:o.v;}
   for(let i=a0;i<=a1;i++){const o=lat[i-b0];if(o) S1[i]=[R.pts[i][0]+o.n[0]*o.s,R.pts[i][1]+o.n[1]*o.s];}
   /* one light smoothing of the finished line (12 m each way): no kink is left where one piece meets the next */
-  for(let i=a0;i<=a1;i++){if(!R.fit[i]||!S1[i]) continue;const H=Math.min(12,R.cum[i]-R.cum[0],R.L-R.cum[i])+1e-3;let x=0,z=0,wt=0;
+  for(let i=a0;i<=a1;i++){if(!R.fit[i]||!S1[i]) continue;const H=Math.min(soft(i)?20:12,R.cum[i]-R.cum[0],R.L-R.cum[i])+1e-3;let x=0,z=0,wt=0;
     const add=k=>{if(!S1[k]) return false;const q=(1-(Math.abs(R.cum[k]-R.cum[i])/H)**2)**2*ds(k);x+=S1[k][0]*q;z+=S1[k][1]*q;wt+=q;return true;};
     for(let k=i;k>=0&&R.cum[i]-R.cum[k]<H;k--) if(!add(k)) break;
     for(let k=i+1;k<R.pts.length&&R.cum[k]-R.cum[i]<H;k++) if(!add(k)) break;
