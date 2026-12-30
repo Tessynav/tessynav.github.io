@@ -367,15 +367,16 @@ function ff(bin, args) { const r = spawnSync(bin, ['-hide_banner', '-loglevel', 
 
 /* the cards, as see-through PNGs the size of the film */
 async function cards(browser, e, kind, dir) {
-  const Z = SIZES[kind], s = kind === 'tall' ? 1 : 0.82, logo = (() => { try { return 'data:image/svg+xml;base64,' + fs.readFileSync(path.join(SITE, 'img', 'rocco.svg')).toString('base64'); } catch (x) { return ''; } })();
+  const Z = SIZES[kind], s = kind === 'tall' ? 1 : 0.82, logo = 'data:image/jpeg;base64,' + fs.readFileSync(path.join(ROOT, 'beta', 'assets', 'rocco.png')).toString('base64');  /* the 3D Rocco, 1024 px (a JPEG despite its name), his round portrait 920 px across in the middle */
   const ctx = await browser.newContext({viewport: {width: Z.w, height: Z.h}, deviceScaleFactor: Z.k}), page = await ctx.newPage();
   const css = `*{box-sizing:border-box;margin:0;padding:0}html,body{width:100%;height:100%;background:transparent;overflow:hidden}
-    body{--s:${s};--hy:${kind === 'tall' ? '196px' : '92px'};--cy:${kind === 'tall' ? '43%' : '50%'};font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
+    body{--rocco:url(${logo});--s:${s};--hy:${kind === 'tall' ? '196px' : '92px'};--cy:${kind === 'tall' ? '43%' : '50%'};font-family:"Segoe UI Variable Display","Segoe UI",system-ui,sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
     .o{position:absolute;display:none}.on{display:block}
     .hook{left:50%;top:var(--hy);transform:translateX(-50%);width:min(88vw,calc(640px*var(--s)));padding:calc(20px*var(--s)) calc(26px*var(--s)) calc(24px*var(--s));border-radius:calc(28px*var(--s));
       background:linear-gradient(160deg,rgba(15,22,36,.93),rgba(6,9,16,.88));border:1.5px solid rgba(103,232,249,.38);box-shadow:0 20px 60px rgba(0,0,0,.5),inset 0 1px 0 rgba(255,255,255,.1)}
     .brand{display:flex;align-items:center;gap:calc(9px*var(--s));font-weight:700;font-size:calc(15px*var(--s));letter-spacing:.14em;text-transform:uppercase;color:#a5f3fc;margin-bottom:calc(10px*var(--s))}
-    .brand img{width:calc(26px*var(--s));height:calc(26px*var(--s));border-radius:calc(7px*var(--s))}
+    .face{display:block;border-radius:50%;background:#0b1730 var(--rocco) center/111.3% no-repeat}
+    .brand .face{width:calc(30px*var(--s));height:calc(30px*var(--s));box-shadow:0 0 0 1.5px rgba(103,232,249,.55)}
     .hook p{font-weight:800;font-size:calc(39px*var(--s));line-height:1.13;letter-spacing:-.018em;text-wrap:balance;text-shadow:0 2px 10px rgba(0,0,0,.35)}
     em{font-style:normal;background:linear-gradient(90deg,#22d3ee,#a5f3fc 48%,#f5c451);-webkit-background-clip:text;background-clip:text;color:transparent}
     .chip{left:50%;top:var(--hy);transform:translateX(-50%);white-space:nowrap;padding:calc(13px*var(--s)) calc(22px*var(--s));border-radius:999px;background:rgba(8,12,21,.88);
@@ -383,17 +384,19 @@ async function cards(browser, e, kind, dir) {
     .dim{inset:0;background:radial-gradient(ellipse 95% 62% at 50% var(--cy),rgba(3,6,12,.30),rgba(3,6,12,.70))}.dim.top{background:linear-gradient(180deg,rgba(3,6,12,.62),rgba(3,6,12,.25) 45%,rgba(3,6,12,0) 62%)}
     .cta.top{top:var(--hy);transform:translateX(-50%)}
     .cta{left:50%;top:var(--cy);transform:translate(-50%,-50%);text-align:center;width:min(90vw,calc(600px*var(--s)));padding:calc(28px*var(--s)) calc(24px*var(--s)) calc(30px*var(--s));border-radius:calc(32px*var(--s));
-      background:linear-gradient(165deg,rgba(15,22,36,.95),rgba(6,9,16,.92));border:1.5px solid rgba(103,232,249,.45);box-shadow:0 24px 70px rgba(0,0,0,.55),0 0 0 6px rgba(34,211,238,.07)}
-    .cta img{width:calc(64px*var(--s));height:calc(64px*var(--s));border-radius:calc(16px*var(--s));display:block;margin:0 auto calc(12px*var(--s))}
+      background:linear-gradient(165deg,rgba(15,22,36,.985),rgba(6,9,16,.975));border:1.5px solid rgba(103,232,249,.45);box-shadow:0 24px 70px rgba(0,0,0,.55),0 0 0 6px rgba(34,211,238,.07)}
+    .medal{width:calc(160px*var(--s));height:calc(160px*var(--s));margin:0 auto calc(14px*var(--s));padding:calc(5px*var(--s));border-radius:50%;background:linear-gradient(135deg,#22d3ee,#a5f3fc 45%,#f5c451);
+      box-shadow:0 0 calc(22px*var(--s)) rgba(34,211,238,.45),0 0 calc(34px*var(--s)) rgba(245,196,81,.22),0 10px 30px rgba(0,0,0,.5)}
+    .medal .face{width:100%;height:100%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.35)}
     .cta .kick{font-weight:700;font-size:calc(22px*var(--s));color:#e2e8f0;margin-bottom:calc(2px*var(--s))}
     .cta .url{font-weight:800;font-size:calc(62px*var(--s));letter-spacing:-.025em;line-height:1.08}
     .cta .sub{font-weight:600;font-size:calc(21px*var(--s));color:#cbd5e1;margin-top:calc(8px*var(--s))}
     .cta .pill{display:inline-block;margin-top:calc(18px*var(--s));padding:calc(11px*var(--s)) calc(24px*var(--s));border-radius:999px;background:linear-gradient(180deg,#4a90ff,#3e6ae1);font-weight:800;font-size:calc(19px*var(--s));box-shadow:0 8px 22px rgba(62,106,225,.45)}`;
-  const img = logo ? `<img src="${logo}" alt="">` : '';
+  const img = '<i class="face"></i>', medal = '<div class="medal"><i class="face"></i></div>';
   const items = [
     {id: 'hook', at: HOOK, slide: 26, html: `<div class="o hook"><div class="brand">${img}MapKoon</div><p>${e.hook}</p></div>`},
     ...(e.chips || []).map((c, i) => ({id: 'chip' + i, at: [c[0], c[1]], slide: 18, html: `<div class="o chip">${c[2]}</div>`})),
-    {id: 'cta', at: CTA, slide: 0, html: `<div class="o dim${e.cta.top ? ' top' : ''}"></div><div class="o cta${e.cta.top ? ' top' : ''}">${img}${e.cta.kick ? `<div class="kick">${e.cta.kick}</div>` : ''}<div class="url"><em>mapkoon.com</em></div><div class="sub">${e.cta.sub}</div><div class="pill">Open it in your car’s browser</div></div>`}
+    {id: 'cta', at: CTA, slide: 0, html: `<div class="o dim${e.cta.top ? ' top' : ''}"></div><div class="o cta${e.cta.top ? ' top' : ''}">${medal}${e.cta.kick ? `<div class="kick">${e.cta.kick}</div>` : ''}<div class="url"><em>mapkoon.com</em></div><div class="sub">${e.cta.sub}</div><div class="pill">Open it in your car’s browser</div></div>`}
   ];
   await page.setContent(`<!doctype html><meta charset="utf-8"><style>${css}</style><body>${items.map(x => `<section id="${x.id}">${x.html}</section>`).join('')}</body>`);
   await page.evaluate(() => document.fonts.ready);
