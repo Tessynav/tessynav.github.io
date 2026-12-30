@@ -3,6 +3,8 @@ name: Promote beta to v2
 # of the files that changed go above the public ones, v2/promote.json records the promote, and the result is pushed to main (Pages publishes it).
 # beta/build.json (the stamp of the newest beta change: commit, timestamp, displayDate, summary) is stamped first and copied byte for byte
 # into v2/build.json: the beta's ⚡ pill fetches both (no-store) and stays hidden while their commits are equal.
+# The public v2 keeps driver-only Settings on its own: the code goes by the address (beta/ shows the testing and 3D rendering switches,
+# v2/ only with the Admin PIN). tools/promote.js checks that guard in beta/ before it copies anything and stops (exit 4) if it is gone.
 # Started by MK Admin or the beta's Admin Mode (🚀 Promote Beta -> Live v2), through the MapKoon server, or by hand from the Actions tab.
 on:
   workflow_dispatch:
