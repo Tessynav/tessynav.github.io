@@ -1,0 +1,40 @@
+#!/usr/bin/env node
+/* Stamp beta/build.json with the latest beta change (run after every commit that changes beta/; also run by promote.js and by the
+   stamp-beta-build workflow, so it is never left behind).
+     node tools/stamp-beta.js           write beta/build.json (nothing written when it already matches)
+     node tools/stamp-beta.js --commit  also commit it on its own: "beta build: <sha> <summary>"
+     node tools/stamp-beta.js --check   print it, write nothing
+   beta/build.json = {commit, timestamp, displayDate, summary}: the short sha, the commit time (ISO-8601), the same time written out in
+   Montreal time (America/Toronto, "Dec 30, 2026 · 11:35 AM EST") and the first line of the message of the newest commit that changed beta/.
+   Not counted as a beta change: beta/build.json itself, beta/data/ (the data bots write the same file to v2/data/), and the commits made
+   by a promote ("promote:"), a data bot ("data:") or this tool ("beta build:").
+   A promote copies beta/build.json into v2/build.json byte for byte, so the beta's ⚡ pill compares the two `commit` values: equal = Live v2
+   is this beta, different = beta has a change v2 does not. Deterministic: the same git history always gives the same file. */
+'use strict';
+const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');
+const ROOT=path.resolve(__dirname,'..'),F=path.join(ROOT,'beta','build.json');
+const args=process.argv.slice(2),COMMIT=args.includes('--commit'),CHECK=args.includes('--check');
+const git=(...a)=>execFileSync('git',a,{cwd:ROOT,encoding:'utf8',maxBuffer:64<<20}).trim();
+
+function stamp(){
+  const out=git('log','-1','--format=%h%x00%H%x00%cI%x00%s','--abbrev=7','--invert-grep','--grep=^promote:','--grep=^data:','--grep=^beta build:',
+    '--','beta',':(exclude)beta/build.json',':(exclude)beta/data');
+  if(!out) return null;
+  const [commit,,iso,subj]=out.split('\0');
+  const d=new Date(iso),tz='America/Toronto';
+  const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz,month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true,timeZoneName:'short'})
+    .formatToParts(d).map(x=>[x.type,x.value]));
+  const summary=subj.length>200?subj.slice(0,199).replace(/\s+\S*$/,'')+'…':subj;
+  return {commit,timestamp:d.toISOString(),displayDate:p.month+' '+p.day+', '+p.year+' · '+p.hour+':'+p.minute+' '+p.dayPeriod+' '+p.timeZoneName,summary};
+}
+module.exports={stamp,write:function(){const b=stamp();if(!b) return null;const t=JSON.stringify(b,null,1)+'\n';
+  let old='';try{old=fs.readFileSync(F,'utf8').replace(/\r\n/g,'\n');}catch(e){}
+  if(old!==t) fs.writeFileSync(F,t);return {b,changed:old!==t};}};
+
+if(require.main===module){
+  if(CHECK){console.log(JSON.stringify(stamp(),null,1));process.exit(0);}
+  const r=module.exports.write();
+  if(!r){console.error('no beta commit found');process.exit(1);}
+  console.log((r.changed?'beta/build.json → ':'beta/build.json already at ')+r.b.commit+' · '+r.b.displayDate+' · '+r.b.summary.slice(0,90));
+  if(COMMIT&&r.changed){git('add','beta/build.json');execFileSync('git',['commit','-q','-m','beta build: '+r.b.commit+' '+r.b.summary.slice(0,120)],{cwd:ROOT,stdio:'inherit'});}
+}

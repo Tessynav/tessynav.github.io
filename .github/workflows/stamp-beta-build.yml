@@ -1,0 +1,34 @@
+name: Stamp beta build
+# After a push that changes beta/ (not beta/build.json, not the bots' beta/data/), beta/build.json gets the stamp of the newest beta change
+# (tools/stamp-beta.js: short sha, ISO time, Montreal time, summary) when the session that pushed did not stamp it already. The beta's ⚡ pill
+# compares it with v2/build.json (a promote copies it there byte for byte), so a missed stamp would hide a real unpromoted change.
+on:
+  push:
+    branches: [main]
+    paths: ['beta/**', '!beta/build.json', '!beta/data/**']
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: stamp-beta
+  cancel-in-progress: false
+jobs:
+  stamp:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with: {fetch-depth: 200}
+      - uses: actions/setup-node@v4
+        with: {node-version: '20'}
+      - name: Stamp and push if it changed
+        run: |
+          git config user.name "stamp-bot"; git config user.email "stamp-bot@users.noreply.github.com"
+          for i in 1 2 3; do
+            git pull -q --rebase origin main
+            node tools/stamp-beta.js --commit
+            git diff --quiet HEAD origin/main && { echo "beta/build.json already stamped"; exit 0; }
+            git push origin HEAD:main && exit 0
+            git reset -q --hard origin/main; sleep 5
+          done
+          exit 1

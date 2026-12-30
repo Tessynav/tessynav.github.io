@@ -1,6 +1,8 @@
 name: Promote beta to v2
 # Copies the tested app.mapkoon.com/beta/ to the public app.mapkoon.com/v2/ (tools/promote.js): v2/ becomes beta/, the cache-bust ?v= numbers
-# of the files that changed go above the public ones, v2/build.json records the promote, and the result is pushed to main (Pages publishes it).
+# of the files that changed go above the public ones, v2/promote.json records the promote, and the result is pushed to main (Pages publishes it).
+# beta/build.json (the stamp of the newest beta change: commit, timestamp, displayDate, summary) is stamped first and copied byte for byte
+# into v2/build.json: the beta's ⚡ pill fetches both (no-store) and stays hidden while their commits are equal.
 # Started by MK Admin or the beta's Admin Mode (🚀 Promote Beta -> Live v2), through the MapKoon server, or by hand from the Actions tab.
 on:
   workflow_dispatch:
@@ -34,11 +36,15 @@ jobs:
           PROMOTE_MSG: ${{ runner.temp }}/promote-msg.txt
         run: |
           if [ "$PROMOTE_FORCE" = "true" ]; then node tools/promote.js --force; else node tools/promote.js; fi
+      - name: v2/build.json must be beta/build.json
+        run: |
+          cp beta/build.json v2/build.json
+          cmp beta/build.json v2/build.json && cat v2/build.json
       - name: Commit and push
         env:
           PROMOTE_MSG: ${{ runner.temp }}/promote-msg.txt
         run: |
-          git add -A v2 beta/index.html
+          git add -A v2 beta/index.html beta/build.json
           if git diff --cached --quiet; then echo "v2/ already matches beta/"; exit 0; fi
           git config user.name "promote-bot"; git config user.email "promote-bot@users.noreply.github.com"
           git commit -F "$PROMOTE_MSG"
