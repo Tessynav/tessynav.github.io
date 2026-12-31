@@ -4,7 +4,7 @@
      node tools/stamp-beta.js           write beta/build.json and the build meta in beta/index.html (nothing written when they already match)
      node tools/stamp-beta.js --commit  also commit it on its own: "beta build: <sha> <summary>"
      node tools/stamp-beta.js --check   print it, write nothing
-   beta/build.json = {commit, timestamp, displayDate, summary}: the short sha, the commit time (ISO-8601), the same time written out in
+   beta/build.json = {build, commit, timestamp, displayDate, summary} (build: the integer promote build, see live() below): the short sha, the commit time (ISO-8601), the same time written out in
    Montreal time (America/Toronto, "Dec 30, 2026 · 11:35 AM EST") and the first line of the message of the newest commit that changed beta/.
    Not counted as a beta change: beta/build.json itself, beta/data/ (the data bots write the same file to v2/data/), and the commits made
    by a promote ("promote:"), a data bot ("data:") or this tool ("beta build:").
@@ -13,6 +13,10 @@
 'use strict';
 const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');
 const ROOT=path.resolve(__dirname,'..'),F=path.join(ROOT,'beta','build.json'),IDX=path.join(ROOT,'beta','index.html');
+/* (Dec 31) the integer promote build: v2/promote.json {build, commit} is the last promote. The beta stamp carries that number while it is
+   the commit live v2 has, and the next one (build + 1) as soon as beta has a newer change; the promote gives v2 that same number, so
+   the beta app compares Number(beta.build) > Number(v2.build) and is equal the moment the promote lands */
+const live=()=>{try{const o=JSON.parse(fs.readFileSync(path.join(ROOT,'v2','promote.json'),'utf8'));return {build:Number(o.build)||0,commit:String(o.commit||'')};}catch(e){return {build:0,commit:''};}};
 const args=process.argv.slice(2),COMMIT=args.includes('--commit'),CHECK=args.includes('--check');
 const git=(...a)=>execFileSync('git',a,{cwd:ROOT,encoding:'utf8',maxBuffer:64<<20}).trim();
 
@@ -25,7 +29,8 @@ function stamp(){
   const p=Object.fromEntries(new Intl.DateTimeFormat('en-US',{timeZone:tz,month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',hour12:true,timeZoneName:'short'})
     .formatToParts(d).map(x=>[x.type,x.value]));
   const summary=subj.length>200?subj.slice(0,199).replace(/\s+\S*$/,'')+'…':subj;
-  return {commit,timestamp:d.toISOString(),displayDate:p.month+' '+p.day+', '+p.year+' · '+p.hour+':'+p.minute+' '+p.dayPeriod+' '+p.timeZoneName,summary};
+  const v=live(),build=v.commit&&v.commit===commit?v.build:v.build+1;
+  return {build,commit,timestamp:d.toISOString(),displayDate:p.month+' '+p.day+', '+p.year+' · '+p.hour+':'+p.minute+' '+p.dayPeriod+' '+p.timeZoneName,summary};
 }
 /* (Dec 31) the same commit in beta/index.html, <meta name="mapkoon-build" content="<sha>">: each page knows the build it is, and app.js
    updates by itself when build.json on the site says another one (a promote copies both to v2). Not a beta change itself: it is written

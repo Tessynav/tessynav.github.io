@@ -88,7 +88,11 @@ const betaIdx=fs.readFileSync(path.join(B,'index.html'),'utf8').replace(RE,(all,
 
 const prev=(()=>{for(const n of ['promote.json','build.json']) try{const o=JSON.parse(read(path.join(V,n)));if(o&&o.build) return o;}catch(e){}return {};})();
 const head=(()=>{try{return git('rev-parse','HEAD');}catch(e){return '';}})();
-const build={build:(prev.build||0)+1,at:new Date().toISOString(),from:head,commit:stamped&&stamped.b?stamped.b.commit:'',by:String(process.env.PROMOTE_BY||'').slice(0,40),changed:changed.length,removed:removed.length,
+/* (Dec 31) the promote build is the number the beta stamp carries (prev + 1): v2/build.json (= beta/build.json) and v2/promote.json say the same N */
+const bn=(prev.build||0)+1;
+/* (a beta whose newest change is already live but whose files still differ, e.g. a forced promote: the stamp takes this number too) */
+if(stamped&&stamped.b&&Number(stamped.b.build)!==bn){stamped.b.build=bn;if(!CHECK) fs.writeFileSync(path.join(B,'build.json'),JSON.stringify(Object.assign({build:bn},stamped.b),null,1)+'\n');}
+const build={build:bn,at:new Date().toISOString(),from:head,commit:stamped&&stamped.b?stamped.b.commit:'',by:String(process.env.PROMOTE_BY||'').slice(0,40),changed:changed.length,removed:removed.length,
   files:changed.concat(removed.map(f=>'-'+f)).slice(0,200)};
 const summary='promote: beta → v2 (build '+build.build+'): '+changed.length+' file'+(changed.length===1?'':'s')+' changed'+(removed.length?', '+removed.length+' removed':'')+
   (bumps.length?'; cache-bust '+bumps.join(', '):'')+(build.by?' (by '+build.by+')':'');
@@ -103,6 +107,7 @@ for(const f of bf){const s=path.join(B,f),d=path.join(V,f);if(f==='index.html'||
 for(const f of removed) fs.rmSync(path.join(V,f));
 fs.writeFileSync(path.join(V,'promote.json'),JSON.stringify(build,null,1)+'\n');
 if(!same(read(path.join(B,'build.json')),read(path.join(V,'build.json')))){console.error('v2/build.json is not beta/build.json');process.exit(3);}
+if(Number(JSON.parse(read(path.join(V,'build.json'))).build)!==build.build){console.error('v2/build.json build is not '+build.build);process.exit(3);}
 const msg=summary+'\n\nFiles:\n'+build.files.slice(0,80).map(f=>'  '+f).join('\n')+'\n';
 fs.writeFileSync(process.env.PROMOTE_MSG||path.join(ROOT,'.promote-msg'),msg);
 if(process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'### '+summary+'\n```\n'+build.files.join('\n')+'\n```\n');

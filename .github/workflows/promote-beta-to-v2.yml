@@ -2,7 +2,8 @@ name: Promote beta to v2
 # Copies the tested app.mapkoon.com/beta/ to the public app.mapkoon.com/v2/ (tools/promote.js): v2/ becomes beta/, the cache-bust ?v= numbers
 # of the files that changed go above the public ones, v2/promote.json records the promote, and the result is pushed to main (Pages publishes it).
 # beta/build.json (the stamp of the newest beta change: commit, timestamp, displayDate, summary) is stamped first and copied byte for byte
-# into v2/build.json: the beta's ⚡ pill fetches both (no-store) and stays hidden while their commits are equal.
+# into v2/build.json: the beta's ⚡ pill fetches both (no-store) and compares their integer build (Number(beta.build) > Number(v2.build)); the
+# promote build in v2/promote.json is that same N, so beta says "Live v2 is up to date (build N)" as soon as Pages publishes it.
 # The public v2 keeps driver-only Settings on its own: the code goes by the address (beta/ shows the testing and 3D rendering switches,
 # v2/ only with the Admin PIN). The testing tools (ENVIRONMENT PREVIEW (TESTING), Simulate Snow Removal, ?snowsim=1, ?sunTime=, ?weather=, ?ground=,
 # ?snow=sim, ?parkdemo, ?debug=1 and the other testing switches) go through TN_LAB() in index.html: beta/, or v2/ in Admin Mode, never a v2 driver.
@@ -44,6 +45,8 @@ jobs:
         run: |
           cp beta/build.json v2/build.json
           cmp beta/build.json v2/build.json && cat v2/build.json
+          # the integer build: v2/build.json and v2/promote.json say the same N (the beta app compares Number(beta.build) > Number(v2.build))
+          node -e "const f=require('fs'),b=JSON.parse(f.readFileSync('v2/build.json')).build,p=JSON.parse(f.readFileSync('v2/promote.json')).build;console.log('build',b,'promote',p);if(!(Number(b)>0&&Number(b)===Number(p)))process.exit(1)"
       - name: Commit and push
         env:
           PROMOTE_MSG: ${{ runner.temp }}/promote-msg.txt
