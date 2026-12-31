@@ -61,6 +61,8 @@ if(conflicts.length){
     ['index.html',/window\.TN_LAB=function\(\)\{if\(\/\\\/beta\\\/\/\.test\(location\.pathname\)\) return true;try\{return localStorage\.getItem\('mk_admin'\)==='1';\}catch\(e\)\{return false;\}\};/,'TN_LAB(): testing tools on beta or in Admin Mode only'],
     ['js/settings.js',/\(TN\.labOn\(\)\?TN\.envHtml\(\):''\)/,'ENVIRONMENT PREVIEW (TESTING) only with TN.labOn()'],
     ['js/settings.js',/TN\.envHtml=function\(\)\{if\(!TN\.labOn\(\)\) return '';/,'envHtml() empty for v2 drivers'],
+    /* (Dec 31) 👁️ Preview as Live v2 works only on beta (the public v2 never reads mk_preview_v2) */
+    ['index.html',/window\.TN_PV2=false;if\(\/\\\/beta\\\/\/\.test\(location\.pathname\)\)/,'the v2 preview only on beta'],
     ['js/scene.js',/try\{if\(!\(globalThis\.TN_LAB&&TN_LAB\(\)\)\) return o;/,'?sunTime= ?weather= ?ground= ignored for v2 drivers'],
     ['js/incidents.js',/\/\[\?&\]snowsim=1\\b\/\.test\([^;]*\)&&!!\(globalThis\.TN_LAB&&TN_LAB\(\)\);/,'?snowsim=1 (Simulate Snow Removal) ignored for v2 drivers'],
     ['js/incidents.js',/TN\.SNOW_SIM=[^;]*&&!!\(globalThis\.TN_LAB&&TN_LAB\(\)\);/,'?snow=sim ignored for v2 drivers'],

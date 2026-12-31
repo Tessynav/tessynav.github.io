@@ -28,6 +28,8 @@ TN.setAdmin=function(on){try{if(on) localStorage.setItem('mk_admin','1');else lo
   if(!on){if(TN.settings) TN.settings.smoothTurn2=true;   /* (Dec 27: smooth turning is always on, its switch is for Admin Mode) */
     try{if(TN.recorder&&TN.recorder.rec){const b=document.getElementById('rec');if(b&&b.onclick) b.onclick(null,true);}}catch(e){}   /* (a recording in progress is stopped) */
     try{if(TN.fb){TN.fb.clip.length=0;TN.fb.auto=[];TN.fb.gps=[];}}catch(e){}}};
+/* (v100) 👁️ Preview as Live v2 (beta only, see index.html): this page answers as the public v2 does for a driver, Admin Mode off */
+if(globalThis.TN_PV2){TN.isPublic=function(){return true;};TN.isAdmin=function(){return false;};}
 /* (Dec 25) the admin PIN: turning Admin Mode on (5 taps or ?admin=1) needs it; turning it off doesn't. Only its SHA-256 is here.
    5 wrong PINs in a row: 30 s wait. (A curtain for the public beta, like the app lock: the page itself is public.) */
 TN.ADMIN_PIN_SHA='ed946f65d2c785d90e827c5ffd879ce3b49c68d4c88013074176a7e73bc58bcf';

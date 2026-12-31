@@ -1346,7 +1346,7 @@ TN.Nav.prototype.setRoute=function(rt){
   const steps=[],gone=rt.passed||0;let legN=0;rt.via_=this.stops.slice();rt.to_=this.dest;const legCount=rt.legs.length;let annPrev=null;for(const lg of rt.legs){legN++;for(const s of lg.steps){const q=TN.toLocal(s.maneuver.location[0],s.maneuver.location[1]);
     let bi=0,bd=1e18;for(let i=0;i<pts.length;i++){const d=(pts[i][0]-q[0])**2+(pts[i][1]-q[1])**2;if(d<bd){bd=d;bi=i;}}
     steps.push({at:cum[bi],type:s.maneuver.type,mod:s.maneuver.modifier||'',exit:s.maneuver.exit,name:s.name||'',ref:s.ref||'',dest:s.destinations||'',exits:s.exits||'',lanes:(s.intersections&&s.intersections[0]&&s.intersections[0].lanes)||null,stop:s.maneuver.type==='arrive'&&legN<legCount?Math.max(0,legN-gone):0,
-      ann:annPrev});
+      ann:annPrev,ll:s.maneuver.location});
     annPrev=(s.voiceInstructions||[]).map(v=>({d:v.distanceAlongGeometry,text:v.announcement})).sort((a,b)=>b.d-a.d);}}
   /* (v210) false little turns: a "slight right" where the line runs straight on (its real bend is under 20 degrees), when another turn is less than 25 m away or the street
      keeps its name, is neither shown nor said */
@@ -1359,7 +1359,7 @@ TN.Nav.prototype.setRoute=function(rt){
    this.route=keep;}
   /* where a jog was taken out (unjog) the line isn't pulled back onto the short connector; a plain lane shift is smoothed over a longer way */
   const jog=[];for(const q of jz){let bi=0,bd=1e18;for(let i=0;i<pts.length;i++){const d=(pts[i][0]-q.x)**2+(pts[i][1]-q.z)**2;if(d<bd){bd=d;bi=i;}}if(bd<225) jog.push([cum[bi]-q.a,cum[bi]+q.b,q.soft]);}
-  this.said=new Set();
+  {const dk=this.dest?this.dest.name+'|'+(+this.dest.lng).toFixed(5)+','+(+this.dest.lat).toFixed(5):'';if(!this.said||this.saidDk!==dk){this.said=new Set();this.saidDk=dk;}}
   this.route={jog:jog,pts:pts,cum:cum,sp:sp,L:cum[cum.length-1],dur:rt.duration,dist:rt.distance,steps:steps,hy:null,traffic:!!rt.traffic,typ:rt.duration_typical||null,src:rt.src||''};
   /* traffic per stretch (from the route's congestion levels), placed along the line by distance */
   {const cong=[];for(const lg of rt.legs||[]) if(lg.annotation&&lg.annotation.congestion) cong.push(...lg.annotation.congestion);
@@ -1949,10 +1949,8 @@ TN.Nav.prototype.laneGlow=function(nx,dNext,spd){
     try{this.note('lane arrows',{n:n,valid:val.map(v=>v?1:0).join(''),rows:rows,pick:A.pick.join('|')});}catch(e){}}
   const op=Math.min(1,(TN.LANE_GLOW_M-dNext)/40)*Math.min(1,(dNext-4)/16),tm=performance.now()/1000,nt=(S&&S.night)||0;
   for(const [m,M] of [[this.lg,this.lgMat],[this.lgH,this.lgHMat]]) if(m){m.visible=op>0.01;m.position.y=this.lineDy||0;M.uniforms.tm.value=tm;M.uniforms.night.value=nt;M.uniforms.op.value=op;}
-  /* spoken once, about 350 m before (sooner at highway speed), unless the instructions already speak of lanes */
+  /* (v212) not spoken here any more: the lane advice is part of the one announcement for the turn (turnLine) */
   if(!this.lgSaid&&dNext<(spd&&spd>20?400:330)){this.lgSaid=true;
-    const said=((nx.ann||[]).map(a=>a.text||'').join(' ')).toLowerCase();
-    if(A.say&&!/lane|voie/.test(said)) try{if(TN.voice&&TN.voice.say) TN.voice.say(A.say);}catch(e){}
     try{this.note('lane glow',{n:n,valid:val.map(v=>v?1:0).join(''),said:A.say});}catch(e){}}
 };
 TN.Nav.prototype.drawArrows=function(CL){
@@ -2882,6 +2880,21 @@ TN.Nav.prototype.showLimit=function(lim,kmh){
 /* (Dec 22) a turn in the last 35 m of the route (a cul-de-sac loop, a parking entrance, the map's address point just off the street)
    is never shown or said: the card goes straight to the arrival. Stops in the middle of a trip keep their turns. */
 TN.Nav.prototype.endTurn=function(st,R){R=R||this.route;return !!(R&&st&&st.type!=='arrive'&&st.type!=='depart'&&!st.stop&&st.at>R.L-35);};
+/* (v212) when a turn is spoken: about 90 m before in town (60-110), about 250 m before at highway speed (200-280) */
+TN.turnSayAt=kmh=>kmh>=70?250:90;
+/* one key per maneuver: its kind and where it is (the same turn keeps it after a reroute) */
+TN.turnKey=nx=>nx.ll?nx.type+'@'+(+nx.ll[0]).toFixed(4)+','+(+nx.ll[1]).toFixed(4):nx.type+'#'+Math.round(nx.at/20);
+/* the one sentence for a turn: Mapbox's own words when it has a line for about that distance, else ours;
+   the lane advice and a turn right after it added */
+TN.Nav.prototype.turnLine=function(nx,d,hw){
+  const fr=TN.LANG==='fr',I2=this.instr(nx),w=I2.where?' onto '+I2.where:'',t=I2.t.charAt(0).toLowerCase()+I2.t.slice(1);
+  const A=(nx.ann||[]).filter(a=>a&&a.text);let tx='';
+  if(hw){const m=A.filter(a=>Math.abs(a.d-250)<=90).sort((x,y)=>Math.abs(x.d-250)-Math.abs(y.d-250))[0];tx=m&&d>=150?m.text:d>=150?'In '+TN.sayDist(Math.round(d/50)*50)+', '+t+w:I2.t+w;}   /* (closer than 150 m, e.g. right after a reroute: no distance) */
+  else{const m=A.filter(a=>a.d<=130).sort((x,y)=>x.d-y.d)[0];tx=m&&!/^\s*(in|dans)\s/i.test(m.text)?m.text:I2.t+w;}
+  let L=null;try{L=nx.lanes&&nx.lanes.length&&TN.laneAdvice(nx);}catch(e){}
+  if(L&&L.say&&!/lane|voie/i.test(tx)) tx=tx.replace(/[.\s]+$/,'')+'. '+L.say;
+  const tn=this.thenStep(nx);if(tn&&!/\b(then|puis)\b/i.test(tx)) tx=tx.replace(/[.\s]+$/,'')+(fr?', puis ':', then ')+tn.t;
+  return tx;};
 TN.Nav.prototype.thenStep=function(nx){
   const R=this.route;if(!R||!nx||nx.type==='arrive') return null;
   const k=R.steps.indexOf(nx),n2=k>=0?R.steps[k+1]:null;
@@ -3114,18 +3127,16 @@ TN.Nav.prototype.update=function(dt,renderedCar){
    if(near&&!birdOn){if(this.jvStep!==k){this.jvStep=k;let svg='';try{svg=this.junctionSvg(nx);}catch(e){}
        if(svg){this.bar.querySelector('.a').innerHTML=svg;this.bar.classList.add('jvon');this.lastIcon=null;}}}
    else if(this.jvStep!=null){this.jvStep=null;this.bar.classList.remove('jvon');this.lastIcon=null;}}
-  /* spoken instructions: Mapbox's own (timed by distance before the turn), or our own at about 400 m, 150 m and
-     just before the turn; each said once */
-  if(TN.voice&&nx){const k=R.steps.indexOf(nx);
-    let anns=nx.ann&&nx.ann.length?nx.ann:null;
-    if(!anns){const I2=this.instr(nx),w=I2.where?' onto '+I2.where:'',t=I2.t.charAt(0).toLowerCase()+I2.t.slice(1);
-      anns=nx.type==='arrive'?[{d:300,text:'In '+TN.sayDist(300)+', '+t}]:
-        [{d:400,text:'In '+TN.sayDist(400)+', '+t+w},{d:120,text:'In '+TN.sayDist(120)+', '+t+w},{d:30,text:I2.t+w}];}
-    let due=null;for(const an of anns){const key=k+':'+an.d;if(this.said.has(key)) continue;if(dNext<=an.d+5){this.said.add(key);due=an;}}
-    /* (only the latest one due is spoken, so nothing piles up after a pause) */
-    if(due&&dNext>-10&&!(due.d>dNext+250)){const lastD=Math.min(...anns.map(x=>x.d));let tx=due.text;
-      const tn=this.thenStep(nx);if(tn&&!/\b(then|puis)\b/i.test(tx)) tx=tx.replace(/[.\s]+$/,'')+(TN.LANG==='fr'?', puis ':', then ')+tn.t;
-      TN.voice.say(tx,true,due.d===lastD&&nx.type!=='arrive');}}   /* (the last one for a turn, at the turn, may get the chime) */
+  /* (v212) spoken instructions: once per turn, as the driver reaches it, nothing at 400 m or in between:
+     about 90 m before in town (under 70 km/h), about 250 m before at highway speed (exits, merges, forks), with the
+     lane advice in the same sentence. Said once per maneuver, by where it is on the map (TN.turnKey), so a reroute
+     or a pause never repeats it. A stop on the way: a short line within 25 m (the destination's own is below). */
+  if(TN.voice&&nx){const Gv=this.api.gps?this.api.gps():null,kmh=(Gv&&Gv.v||0)*3.6,hw=kmh>=70,T=TN.turnSayAt(kmh),key=TN.turnKey(nx);
+    if(nx.type==='arrive'){if(nx.stop&&dNext<25&&dNext>-15&&!this.said.has(key)){this.said.add(key);TN.voice.say(TN.LANG==='fr'?'Vous \u00eates \u00e0 votre arr\u00eat.':'You have reached your stop.',true,true);this.note('voice',{key:key,d:Math.round(dNext),kmh:Math.round(kmh),stop:1});}}
+    else if(!this.said.has(key)&&dNext<=T&&dNext>-10){this.said.add(key);
+      /* (when the car only learns of the turn closer than that, after a reroute, it is still said once, if there is time) */
+      if(dNext>=12){const tx=this.turnLine(nx,dNext,hw);TN.voice.say(tx,true,true);
+        this.note('voice',{key:key,d:Math.round(dNext),kmh:Math.round(kmh),hw:hw?1:0,text:tx});}}}
   /* the following turn ("Then: ...") */
   {const k=R.steps.indexOf(nx);let n2=k>=0?R.steps[k+1]:null;if(n2&&this.endTurn(n2,R)) n2=R.steps[R.steps.length-1];
    let th='';if(n2&&nx.type!=='arrive'){const I2=this.instr(n2);th='Then: '+(n2.type==='arrive'?'arrive':I2.t.charAt(0).toLowerCase()+I2.t.slice(1))+(I2.where&&n2.type!=='arrive'?' onto '+I2.where:'');}
@@ -3158,7 +3169,7 @@ TN.Nav.prototype.update=function(dt,renderedCar){
     this.parkNeed=main?120:15;}
   if(left<30||(nx.type==='arrive'&&dNext<25)||this.parkT>(this.parkNeed||15)){this.arriveT+=dt;
     /* (Dec 22) within 25 m (or parked near it): the arrival card at once, not "30 m Turn left" for 3 more seconds; the voice still waits 3 s */
-    if(left<25||this.arriveT>3||this.parkT>(this.parkNeed||15)) this.arrivedCard();if(this.arriveT>3&&!this.saidArrive){this.saidArrive=true;try{this.roccoArrive();}catch(e){}if(TN.voice) TN.voice.say('You have arrived at '+(this.dest?this.dest.name:'your destination'),true);}
+    if(left<25||this.arriveT>3||this.parkT>(this.parkNeed||15)) this.arrivedCard();if((left<25||(nx.type==='arrive'&&dNext<25)||this.arriveT>3)&&!this.saidArrive){this.saidArrive=true;try{this.roccoArrive();}catch(e){}if(TN.voice) TN.voice.say('You have arrived at '+(this.dest?this.dest.name:'your destination'),true,true);}
     if(this.arriveT>12) this.end('arrived');return;}
   /* left the route: find a new one (at most every 15 s) */
   const v=c.v!=null?c.v:5;

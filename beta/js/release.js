@@ -1,4 +1,4 @@
-/* MapKoon — release.js (v5 Dec 30: ?debug=1 only on beta/ or in Admin Mode, the public v2 ignores it; v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
+/* MapKoon — release.js (v6 Dec 31: 👁️ Preview as Live v2; v5 Dec 30: ?debug=1 only on beta/ or in Admin Mode, the public v2 ignores it; v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
    app.mapkoon.com/beta/ is where every change is tried first; app.mapkoon.com/v2/ is what the public drives. The same files run in both
    (the promote-beta-to-v2 workflow copies beta/ to v2/), so everything here goes by the address:
    - TN.CHANNEL: 'beta' or 'v2'. On beta: a small BETA mark at the top centre and "MapKoon β" as the page title.
@@ -12,12 +12,15 @@
      written by tools/stamp-beta.js; a promote copies the beta one into v2 byte for byte), fetched with no-store: the same commit = hidden
      (and the mark says Live v2 = beta), a different one = ⚡ Beta update (Dec 30 · 11:35 AM): "summary" — Push to Live v2. The promote
      record (build number, when, by) is v2/promote.json (v2/build.json before Dec 30).
+   - (v6) 👁️ Preview as Live v2, beside the BETA mark and in the Promote dialog (beta only): the page reloads as the public v2 shows to a
+     driver (index.html TN_PV2, kept in localStorage.mk_preview_v2, also ?preview=v2): no BETA mark or ⚡ pill, no Admin Mode, no testing
+     tools, the plain title; only a small Exit v2 Preview pill at the top centre (where the BETA mark was), which reloads beta as it was (?preview=off too).
    - ?debug=1 (MK Admin's Jump to Spot): a small panel with the spot, heading, zoom, frames a second and the errors caught since the start. */
 (function(){
 'use strict';
 var TN=globalThis.TN||(globalThis.TN={});
 TN.CHANNEL=/\/beta\//.test(location.pathname)?'beta':'v2';
-var SERVER=TN.TESLA_SERVER||'https://tessynav.mznwattar.workers.dev',FR=TN.LANG==='fr',BETA=TN.CHANNEL==='beta';
+var SERVER=TN.TESLA_SERVER||'https://tessynav.mznwattar.workers.dev',FR=TN.LANG==='fr',BETA=TN.CHANNEL==='beta',PV2=BETA&&!!globalThis.TN_PV2;
 var T=function(en,fr){return FR?fr:en;};
 var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
 var ago=function(t){var s=(Date.now()-Date.parse(t))/1000;if(!isFinite(s)) return '';return s<90?T('just now','à l’instant'):s<5400?Math.round(s/60)+' min':s<129600?Math.round(s/3600)+' h':Math.round(s/86400)+(FR?' j':' d');};
@@ -101,6 +104,10 @@ var css=document.createElement('style');css.textContent=
   '#mk-up .go{display:flex;align-items:center;gap:5px;flex:1 1 auto;min-width:0;min-height:44px;padding:0 6px 0 16px;border:0;background:none;color:inherit;font:inherit;cursor:pointer;white-space:nowrap}#mk-up .go b{color:#fff;flex:none}'+
   '#mk-up .h{flex:none}#mk-up .d{color:#fcd34d;font-weight:500}#mk-up .q{flex:0 1 auto;min-width:40px;overflow:hidden;text-overflow:ellipsis;color:#fef3c7;font-weight:500}#mk-up .x{flex:none}'+
   '#mk-up .x{width:40px;height:40px;border:0;border-radius:50%;background:rgba(255,255,255,.08);color:#fde68a;font:400 20px/1 system-ui,sans-serif;cursor:pointer}'+
+  '#mk-bar{position:absolute;left:50%;top:18px;transform:translateX(-50%);z-index:7;display:flex;align-items:center;gap:8px}#mk-bar #mk-beta{position:static;transform:none}'+
+  '#mk-pvb{display:flex;align-items:center;gap:6px;min-height:34px;padding:0 13px;border-radius:99px;border:1px solid rgba(148,163,184,.45);background:rgba(15,23,42,.86);color:#e2e8f0;font:600 13px/1 system-ui,sans-serif;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;white-space:nowrap}'+
+  '#mk-prom button.pv{margin-right:auto;font-size:14px}'+
+  '#mk-pvx{position:absolute;left:50%;top:18px;transform:translateX(-50%);z-index:7;min-height:30px;padding:0 11px;border-radius:99px;border:1px solid rgba(148,163,184,.35);background:rgba(15,23,42,.72);color:#cbd5e1;font:600 11px/1 system-ui,sans-serif;letter-spacing:.02em;cursor:pointer;opacity:.75}'+
   '#mk-dbg{position:absolute;left:16px;bottom:166px;z-index:7;padding:8px 11px;border-radius:12px;background:rgba(6,10,18,.86);color:#d1fae5;font:12px/1.5 ui-monospace,Consolas,monospace;white-space:pre;pointer-events:none;border:1px solid rgba(52,211,153,.35);max-width:440px;overflow:hidden}';
 document.head.appendChild(css);
 
@@ -134,10 +141,10 @@ function openPromote(){if(document.getElementById('mk-prom')) return;
     '<p class="sub">'+T('Copies app.mapkoon.com/beta/ to app.mapkoon.com/v2/ for every driver, with new cache-bust versions for the files that changed. Pages takes about a minute to publish it.','Copie app.mapkoon.com/beta/ vers app.mapkoon.com/v2/ pour tous les conducteurs, avec de nouvelles versions pour les fichiers changés. Comptez environ une minute.')+'</p>'+
     '<div class="st"></div><p class="sub live" style="margin:10px 0 0"></p><ul></ul><p class="sub run" style="margin:8px 0 0"></p>'+
     (tok()?'':'<label>'+T('GitHub token allowed to push to Tessynav/tessynav.github.io (kept in this browser only)','Jeton GitHub autorisé à publier dans Tessynav/tessynav.github.io (gardé dans ce navigateur seulement)')+'<input type="password" class="tk" autocomplete="off" spellcheck="false" placeholder="github_pat_… / ghp_…"></label>')+
-    '<div class="msg"></div><div class="row"><button class="no">'+T('Cancel','Annuler')+'</button><button class="go">🚀 '+T('Promote to every driver','Publier pour tous')+'</button></div></div>';
+    '<div class="msg"></div><div class="row"><button class="pv">👁️ '+T('Preview as Live v2','Aperçu v2 publique')+'</button><button class="no">'+T('Cancel','Annuler')+'</button><button class="go">🚀 '+T('Promote to every driver','Publier pour tous')+'</button></div></div>';
   document.body.appendChild(m);paintPill(false,[]);var tk=m.querySelector('.tk');if(tk) stop(tk);
   var close=function(){m.remove();paint();};
-  m.onclick=function(e){if(e.target===m) close();};m.querySelector('.no').onclick=close;
+  m.onclick=function(e){if(e.target===m) close();};m.querySelector('.no').onclick=close;m.querySelector('.pv').onclick=function(){pvSet(true);};
   m.querySelector('.go').onclick=function(){var msg=m.querySelector('.msg');msg.className='msg';
     if(tk){var v=tk.value.trim();if(!/^(github_pat_|ghp_|gho_|ghu_)[A-Za-z0-9_]{20,}$/.test(v)){msg.className='msg bad';msg.textContent=T('Paste a GitHub token first.','Collez d’abord un jeton GitHub.');tk.focus();return;}
       try{localStorage.setItem('mk_promote_gh',v);}catch(e){}}
@@ -158,8 +165,18 @@ function follow(){clearTimeout(S.poll);if(Date.now()-S.started>480000) return;
     if(msg){msg.className='msg'+(ok?' good':' bad');msg.textContent=t;}
     try{TN.adminToast&&TN.adminToast(t);}catch(e){}});},5000);}
 
-function setup(){if(!BETA) return;try{document.title=document.title.replace(/MapKoon(?! β)/,'MapKoon β');}catch(e){}
-  mark=document.createElement('div');mark.id='mk-beta';mark.setAttribute('role','button');document.body.appendChild(mark);
+/* (v6) 👁️ Preview as Live v2: on, the page reloads as a v2 driver sees it; the Exit pill reloads beta as it was */
+function pvSet(on){try{if(on) localStorage.setItem('mk_preview_v2','1');else localStorage.removeItem('mk_preview_v2');}catch(e){}
+  var u=new URL(location.href);u.searchParams.delete('preview');location.replace(u.pathname+u.search);}
+function pvExit(){var b=document.createElement('button');b.id='mk-pvx';b.className='notr';b.textContent=T('Exit v2 Preview','Quitter l’aperçu v2');
+  b.title=T('You are seeing beta exactly as drivers see Live v2. Tap to go back to beta.','Vous voyez la bêta comme les conducteurs voient la v2. Touchez pour revenir à la bêta.');
+  b.onclick=function(){pvSet(false);};document.body.appendChild(b);}
+function setup(){if(!BETA) return;if(PV2){pvExit();return;}try{document.title=document.title.replace(/MapKoon(?! β)/,'MapKoon β');}catch(e){}
+  var bar=document.createElement('div');bar.id='mk-bar';document.body.appendChild(bar);
+  mark=document.createElement('div');mark.id='mk-beta';mark.setAttribute('role','button');bar.appendChild(mark);
+  var pv=document.createElement('button');pv.id='mk-pvb';pv.className='notr';pv.innerHTML='👁️ '+T('Preview as Live v2','Aperçu v2 publique');
+  pv.title=T('See this beta exactly as drivers see Live v2, before promoting','Voir cette bêta comme les conducteurs voient la v2, avant de publier');
+  pv.onclick=function(e){e.stopPropagation();pvSet(true);};bar.appendChild(pv);
   mark.onclick=function(){if(TN.isAdmin&&TN.isAdmin()) openPromote();};
   pill=document.createElement('div');pill.id='mk-up';pill.innerHTML='<button class="go"></button><button class="x" aria-label="'+T('Hide for this drive','Masquer pour ce trajet')+'">×</button>';
   document.body.appendChild(pill);pill.querySelector('.go').onclick=openPromote;
@@ -171,7 +188,7 @@ function setup(){if(!BETA) return;try{document.title=document.title.replace(/Map
   setTimeout(function(){last=Date.now();tick();},4000);setInterval(every,60000);}
 
 /* ---------- ?debug=1 ---------- */
-function debug(){if(!/[?&]debug=1\b/.test(location.search)) return;
+function debug(){if(!/[?&]debug=1\b/.test(location.search)||PV2) return;
   if(!BETA&&!(TN.isAdmin&&TN.isAdmin())) return;   /* (v5: the public v2 shows it only in Admin Mode) */
   var errs=[],fr=0,fps=0,t0=performance.now();
   window.addEventListener('error',function(e){errs.push(String(e.message||e).slice(0,90));});
