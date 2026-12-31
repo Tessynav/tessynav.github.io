@@ -1,6 +1,6 @@
 {
- "commit": "ca0a307",
- "timestamp": "2026-12-31T16:21:52.000Z",
- "displayDate": "Dec 31, 2026 · 11:21 AM EST",
- "summary": "nav v212, release v6, settings v100: one voice line per turn, said as you reach it, and 👁️ Preview as Live v2 on beta. Turns are spoken once, about 90 m before under 70 km/h and about 250 m before…"
+ "commit": "f9f8e6a",
+ "timestamp": "2026-12-31T16:37:56.000Z",
+ "displayDate": "Dec 31, 2026 · 11:37 AM EST",
+ "summary": "settings v101, app v263, release v7: Admin Mode and testing tools only on beta, never on v2. beta/ and v2/ share one origin and one localStorage, so unlocking the admin PIN on beta also turned on…"
 }
