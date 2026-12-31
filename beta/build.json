@@ -1,7 +1,7 @@
 {
- "build": 8,
- "commit": "3375b05",
- "timestamp": "2026-12-31T18:22:47.000Z",
- "displayDate": "Dec 31, 2026 · 1:22 PM EST",
- "summary": "release v8: the beta compares the integer promote build, Number(beta.build) > Number(v2.build), not the commit: beta/build.json carries the build (v2's while it is the commit live v2 has, v2 + 1…"
+ "build": 9,
+ "commit": "2d664e4",
+ "timestamp": "2026-12-31T19:11:38.000Z",
+ "displayDate": "Dec 31, 2026 · 2:11 PM EST",
+ "summary": "release v9: a privacy-friendly launch traffic ping on /v2/ only (one per visit: referrer bucket, ?src= tag, Tesla browser; no cookie or identifier) for MK Admin's Live v2 Launch Traffic card"
 }
