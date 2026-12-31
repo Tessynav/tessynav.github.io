@@ -1,6 +1,6 @@
 {
- "commit": "f9f8e6a",
- "timestamp": "2026-12-31T16:37:56.000Z",
- "displayDate": "Dec 31, 2026 · 11:37 AM EST",
- "summary": "settings v101, app v263, release v7: Admin Mode and testing tools only on beta, never on v2. beta/ and v2/ share one origin and one localStorage, so unlocking the admin PIN on beta also turned on…"
+ "commit": "eec3a8c",
+ "timestamp": "2026-12-31T16:46:26.000Z",
+ "displayDate": "Dec 31, 2026 · 11:46 AM EST",
+ "summary": "settings v102: the Admin Mode key kept apart for beta and v2 (mk_admin_unlocked_beta / mk_admin_unlocked_v2), so unlocking or locking Admin in one never changes the other; Admin Mode, ?admin=, the…"
 }
