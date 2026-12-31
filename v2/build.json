@@ -1,6 +1,7 @@
 {
- "commit": "eec3a8c",
- "timestamp": "2026-12-31T16:46:26.000Z",
- "displayDate": "Dec 31, 2026 · 11:46 AM EST",
- "summary": "settings v102: the Admin Mode key kept apart for beta and v2 (mk_admin_unlocked_beta / mk_admin_unlocked_v2), so unlocking or locking Admin in one never changes the other; Admin Mode, ?admin=, the…"
+ "build": 8,
+ "commit": "3375b05",
+ "timestamp": "2026-12-31T18:22:47.000Z",
+ "displayDate": "Dec 31, 2026 · 1:22 PM EST",
+ "summary": "release v8: the beta compares the integer promote build, Number(beta.build) > Number(v2.build), not the commit: beta/build.json carries the build (v2's while it is the commit live v2 has, v2 + 1…"
 }

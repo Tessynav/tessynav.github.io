@@ -1,4 +1,4 @@
-/* MapKoon — release.js (v6 Dec 31: 👁️ Preview as Live v2; v5 Dec 30: ?debug=1 only on beta/ or in Admin Mode, the public v2 ignores it; v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
+/* MapKoon — release.js (v8 Dec 31: the pill and the dialog compare the integer build, Number(beta.build) > Number(v2.build), and after a promote wait for Pages to publish it: "✅ Live v2 is up to date (build N)"; v6 Dec 31: 👁️ Preview as Live v2; v5 Dec 30: ?debug=1 only on beta/ or in Admin Mode, the public v2 ignores it; v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
    app.mapkoon.com/beta/ is where every change is tried first; app.mapkoon.com/v2/ is what the public drives. The same files run in both
    (the promote-beta-to-v2 workflow copies beta/ to v2/), so everything here goes by the address:
    - TN.CHANNEL: 'beta' or 'v2'. On beta: a small BETA mark at the top centre and "MapKoon β" as the page title.
@@ -52,7 +52,8 @@ function gh(path,method,body){var h={Accept:'application/vnd.github+json','X-Git
 function ghJ(p){return gh(p).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}
 function ghStatus(){var R='/repos/'+GH_APP;
   var get=function(p){return fetch(new URL(p,location.href).href+'?b='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});};
-  var site=function(){return (S.bj&&S.bj.v&&S.bj.v.commit?Promise.resolve(null):get('../v2/build.json')).then(function(o){return o&&o.build?o:get('../v2/promote.json');}).then(function(o){return o&&o.build?{_o:o}:null;});};
+  /* (v8) the promote record (build, at, from, by) is v2/promote.json; v2/build.json is the beta stamp (its build has no at) */
+  var site=function(){return get('../v2/promote.json').then(function(o){return o&&o.build?{_o:o}:null;});};
   return Promise.all([site().then(function(x){return x||ghJ(R+'/commits?sha=main&path=v2/build.json&per_page=1').then(function(c){return c&&c.length?ghJ(R+'/contents/v2/build.json?ref=main'):null;});}),ghJ(R+'/actions/workflows/'+GH_WF+'/runs?per_page=1')]).then(function(a){
     if(!a[0]&&!a[1]) return {ok:false};
     var live=null;try{if(a[0]&&(a[0]._o||a[0].content)){var o=a[0]._o||JSON.parse(atob(a[0].content.replace(/\s/g,'')));live={build:o.build,at:o.at,from:o.from,by:o.by};}}catch(e){}
@@ -69,13 +70,18 @@ function ghPromote(){var R='/repos/'+GH_APP,no=function(w,c){var e=new Error(w);
   .then(function(r){if(r.status===204) return {ok:true,direct:true};
     return r.text().then(function(t){no(r.status===403||r.status===404?T('GitHub would not start the workflow (','GitHub refuse de lancer la tâche (')+r.status+T('): the token needs Actions: Read and write on ','): le jeton doit avoir Actions: Read and write sur ')+GH_APP+'.':'GitHub '+r.status+' '+t.slice(0,120),r.status);});})
   .catch(function(e){return {ok:false,why:e.why||T('GitHub could not be reached.','GitHub est injoignable.'),_s:e._s||0};});}
-/* (v4) the two stamps, beta/build.json and v2/build.json, always from the network (no-store; ?b= also makes sw.js skip its saved copy) */
+/* (v4) the two stamps, beta/build.json and v2/build.json, always from the network (no-store; the ?b=<time> cache-bust is the one sw.js knows:
+   it skips its saved copy and keeps no copy for each time) */
 function builds(){var get=function(p){return fetch(new URL(p,location.href).href+'?b='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});};
   return Promise.all([get('build.json'),get('../v2/build.json')]).then(function(a){S.bj={b:a[0],v:a[1]};paint();return S.bj;});}
-/* true: beta has a change v2 does not; false: the same commit; null: not known (no beta stamp) */
-function aheadB(){var j=S.bj,b=j&&j.b;if(!b||!b.commit) return null;return !(j.v&&j.v.commit===b.commit);}
+/* true: beta has a change v2 does not; false: v2 is this beta; null: not known (no beta stamp).
+   (v8) By the integer build when both have one (Number(beta.build) > Number(v2.build)); the commit only for a stamp from before builds */
+var bnum=function(o){var n=o&&Number(o.build);return n>0?n:0;};
+function aheadB(){var j=S.bj,b=j&&j.b;if(!b||!(b.commit||bnum(b))) return null;var v=j.v;
+  if(bnum(b)&&bnum(v)) return bnum(b)>bnum(v);return !(v&&v.commit&&v.commit===b.commit);}
+var upToDate=function(){var n=bnum(S.bj&&S.bj.v);return '✅ '+T('Live v2 is up to date','La v2 publique est à jour')+(n?' ('+T('build ','version ')+n+')':'');};
 function badge(){var b=TN.promoteBadge(S.st),a=aheadB();
-  if(a===false&&(b[0]==='ahead'||b[0]==='err')) return ['ok','✓ '+T('Live v2 = beta','v2 publique = bêta')];
+  if(a===false&&b[0]!=='busy'&&b[0]!=='bad') return ['ok',upToDate()];
   if(a===true&&(b[0]==='ok'||b[0]==='err')) return ['ahead','● '+T('Beta ahead','Bêta en avance')];
   return b;}
 function status(){builds();return (S.direct?Promise.reject(0):api('/admin/promote/status').then(function(j){if(j._s===404) setNoSrv();if(j._s!==200) throw 0;return j;}))
@@ -118,9 +124,9 @@ var snoozed=function(){try{return sessionStorage.getItem('mk_up_snooze')===newes
 /* "Dec 30 · 11:35 AM" in Montreal time (fr: "30 déc. · 11 h 35") */
 function when(t){var d=new Date(t);if(!isFinite(d)) return '';try{var o={timeZone:'America/Toronto'};
   return d.toLocaleDateString(FR?'fr-CA':'en-US',Object.assign({month:'short',day:'numeric'},o))+' · '+d.toLocaleTimeString(FR?'fr-CA':'en-US',Object.assign({hour:'numeric',minute:'2-digit'},o));}catch(e){return '';}}
-function paintPill(adm,b){if(!pill) return;var on=adm&&aheadB()===true&&b[0]!=='busy'&&!snoozed()&&!document.getElementById('mk-prom');
+function paintPill(adm,b){if(!pill) return;var on=adm&&aheadB()===true&&b[0]!=='busy'&&!S.landing&&!snoozed()&&!document.getElementById('mk-prom');
   pill.classList.toggle('on',on);if(!on) return;var x=S.bj.b,w=when(x.timestamp)||String(x.displayDate||'').replace(/, \d{4}/,'');
-  var k=x.commit+'|'+FR;if(pill._k===k) return;pill._k=k;
+  var k=x.commit+'|'+bnum(x)+'|'+FR;if(pill._k===k) return;pill._k=k;
   pill.querySelector('.go').innerHTML='<span class="h">⚡ '+T('Beta update','Mise à jour bêta')+(w?' <span class="d">('+esc(w)+')</span>':'')+':</span><span class="q">“'+esc(x.summary||x.commit)+'”</span><b>— '+T('Push to Live v2','Publier en v2')+'</b>';
   pill.querySelector('.go').title=x.commit+' · '+(x.displayDate||'')+'\n'+(x.summary||'');}
 function paint(){if(!mark) return;var adm=TN.isAdmin&&TN.isAdmin(),b=badge();paintPill(adm,b);
@@ -163,7 +169,14 @@ function follow(){clearTimeout(S.poll);if(Date.now()-S.started>480000) return;
     var m=document.getElementById('mk-prom'),msg=m&&m.querySelector('.msg');
     var ok=r.conclusion==='success',t=ok?T('✓ Promoted. Every driver gets it at their next update check.','✓ Publié. Chaque conducteur l’aura à sa prochaine vérification.'):T('✕ The promote failed: open the run on GitHub.','✕ La publication a échoué : voyez la tâche sur GitHub.');
     if(msg){msg.className='msg'+(ok?' good':' bad');msg.textContent=t;}
-    try{TN.adminToast&&TN.adminToast(t);}catch(e){}});},5000);}
+    try{TN.adminToast&&TN.adminToast(t);}catch(e){}if(ok) landed();});},5000);}
+/* (v8) the run is done but Pages takes about a minute to publish v2/build.json: no ⚡ pill meanwhile, the two stamps again every 10 s
+   (at most 5 minutes) until v2 has the beta build, then "✅ Live v2 is up to date (build N)" */
+function landed(){S.landing=Date.now();(function again(){builds().then(function(){var m=document.getElementById('mk-prom'),msg=m&&m.querySelector('.msg');
+    if(aheadB()===false){S.landing=0;paint();if(msg){msg.className='msg good';msg.textContent=upToDate();}return;}
+    if(Date.now()-S.landing>300000){S.landing=0;paint();return;}
+    if(msg){msg.className='msg';msg.textContent=T('✓ Promoted. GitHub Pages is publishing it (about a minute)…','✓ Publié. GitHub Pages le met en ligne (environ une minute)…');}
+    setTimeout(again,10000);});})();}
 
 /* (v6) 👁️ Preview as Live v2: on, the page reloads as a v2 driver sees it; the Exit pill reloads beta as it was */
 function pvSet(on){try{if(on) localStorage.setItem('mk_preview_v2','1');else localStorage.removeItem('mk_preview_v2');}catch(e){}

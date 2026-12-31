@@ -1,16 +1,14 @@
 {
- "build": 7,
- "at": "2026-12-31T16:48:26.828Z",
- "from": "5a42a9ee87f7151c42944255bb8ed5d8c5751f90",
- "commit": "eec3a8c",
+ "build": 8,
+ "at": "2026-12-31T18:48:15.972Z",
+ "from": "c41f17f54fdf25912c31c82052e61055d5fbe70c",
+ "commit": "3375b05",
  "by": "Tessynav (beta app)",
- "changed": 5,
+ "changed": 3,
  "removed": 0,
  "files": [
   "build.json",
   "index.html",
-  "js/app.js",
-  "js/release.js",
-  "js/settings.js"
+  "js/release.js"
  ]
 }
