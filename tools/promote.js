@@ -89,17 +89,20 @@ const betaIdx=fs.readFileSync(path.join(B,'index.html'),'utf8').replace(RE,(all,
 const prev=(()=>{for(const n of ['promote.json','build.json']) try{const o=JSON.parse(read(path.join(V,n)));if(o&&o.build) return o;}catch(e){}return {};})();
 const head=(()=>{try{return git('rev-parse','HEAD');}catch(e){return '';}})();
 /* (Dec 31) the promote build is the number the beta stamp carries (prev + 1): v2/build.json (= beta/build.json) and v2/promote.json say the same N */
-const bn=(prev.build||0)+1;
+/* (Dec 31) nothing to promote: stop before the stamp is renumbered (a re-run used to write build N+1 into beta/build.json, then the
+   workflow copied it to v2/build.json while v2/promote.json kept N, and the build check failed even with force) */
+const noop=!changed.length&&!removed.length&&!bumps.length;
+const bn=noop?Number(prev.build||0):(prev.build||0)+1;
 /* (a beta whose newest change is already live but whose files still differ, e.g. a forced promote: the stamp takes this number too) */
-if(stamped&&stamped.b&&Number(stamped.b.build)!==bn){stamped.b.build=bn;if(!CHECK) fs.writeFileSync(path.join(B,'build.json'),JSON.stringify(Object.assign({build:bn},stamped.b),null,1)+'\n');}
+if(!noop&&stamped&&stamped.b&&Number(stamped.b.build)!==bn){stamped.b.build=bn;if(!CHECK) fs.writeFileSync(path.join(B,'build.json'),JSON.stringify(Object.assign({build:bn},stamped.b),null,1)+'\n');}
 const build={build:bn,at:new Date().toISOString(),from:head,commit:stamped&&stamped.b?stamped.b.commit:'',by:String(process.env.PROMOTE_BY||'').slice(0,40),changed:changed.length,removed:removed.length,
   files:changed.concat(removed.map(f=>'-'+f)).slice(0,200)};
-const summary='promote: beta → v2 (build '+build.build+'): '+changed.length+' file'+(changed.length===1?'':'s')+' changed'+(removed.length?', '+removed.length+' removed':'')+
+const summary=noop?'v2/ already matches beta/ (build '+bn+'): nothing to promote':'promote: beta → v2 (build '+build.build+'): '+changed.length+' file'+(changed.length===1?'':'s')+' changed'+(removed.length?', '+removed.length+' removed':'')+
   (bumps.length?'; cache-bust '+bumps.join(', '):'')+(build.by?' (by '+build.by+')':'');
 console.log(summary);
 for(const f of changed.slice(0,60)) console.log('  ~ '+f);for(const f of removed.slice(0,60)) console.log('  - '+f);
 if(CHECK) process.exit(0);
-if(!changed.length&&!removed.length&&!bumps.length){console.log('v2/ already matches beta/: nothing to promote');process.exit(0);}
+if(noop){if(process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'### '+summary+'\n');process.exit(0);}
 
 /* the copy */
 if(bumps.length) fs.writeFileSync(path.join(B,'index.html'),betaIdx);
