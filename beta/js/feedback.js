@@ -1,4 +1,7 @@
-/* MapKoon v2 — feedback.js (v14 Dec 29: the car's heading and the channel, beta or v2, go with the report; v13: the beta report: 5 category pills, a note with dictation, "Notify me when fixed"; each report is a ticket #MK-num kept in
+/* MapKoon v2 — feedback.js (v15 Dec 31: "Suggest a feature" (Settings → Help & Feedback) opens its own mode, open('idea'): 💡 Suggest a feature,
+   no category pills, an idea box with dictation, the name and "Notify me if built"; nothing is attached (no screenshot, replay clip, telemetry
+   or position), the button says Send Suggestion and the payload says type "feature_suggestion" (kind idea, so MK Admin lists it under
+   Suggestions). Report an issue keeps 4 categories (Suggestion moved out) and its attachments. v14 Dec 29: the car's heading and the channel, beta or v2, go with the report; v13: the beta report: 5 category pills, a note with dictation, "Notify me when fixed"; each report is a ticket #MK-num kept in
    localStorage.mk_my_reports, whose status (Open / Investigating / Fixed) and the team's reply, set in MK Admin, show in Settings → My Reports)
    (v8: the tester's name, and details for sorting reports by type: garage, Spotify)
    While driving (a route, or moving): one tap on the button SENDS the moment right away (screenshot, time, street,
@@ -89,17 +92,19 @@ TN.Feedback.prototype.button=function(){
 };
 /* the beta tester's name (typed once in the form, kept in this browser; shown on their reports) */
 TN.Feedback.prototype.tester=function(){try{return localStorage.getItem('tn2_tester')||'';}catch(e){return '';}};
-TN.Feedback.prototype.open=function(){
+TN.Feedback.prototype.open=function(mode){
   let P=document.getElementById('tn-fb');if(!P){P=document.createElement('div');P.id='tn-fb';document.body.appendChild(P);}
   /* (the screenshot is taken now, before the form covers the map) */
-  this.shot=null;this.capture().then(s=>{this.shot=s;});
+  const idea=this.idea=mode==='idea';
+  this.shot=null;if(!idea) this.capture().then(s=>{this.shot=s;});
   /* (v13) one tap on a category; it becomes the report's type (the issue's label in MK Admin) */
-  const fr=TN.LANG==='fr';this.kind=this.kind&&TN.FB_CATS.some(c=>c[0]===this.kind)?this.kind:'visual';
+  const fr=TN.LANG==='fr';this.kind=idea?'idea':this.kind&&this.kind!=='idea'&&TN.FB_CATS.some(c=>c[0]===this.kind)?this.kind:'visual';
   const mine=this.mine(),open=mine.filter(m=>m.status!=='fixed').length;
-  P.className='v13';
+  P.className='v13'+(idea?' idea':'');
+  if(idea){P.innerHTML=this.ideaHtml(fr);this.wire(P);return;}
   P.innerHTML='<h3>'+(fr?'Signaler un problème':'Report an issue')+'</h3><div class="s">'+(fr?'Choisissez une catégorie et touchez Envoyer : les détails sont ajoutés pour vous.':'Pick a category and tap Send: the details are added for you.')+
       (mine.length?' <span class="lnk myr" style="cursor:pointer;color:var(--tn-link,#7fd3c8);white-space:nowrap">'+(fr?'Mes signalements':'My Reports')+' ('+mine.length+(open?', '+open+(fr?' en cours':' open'):'')+') \u203a</span>':'')+'</div>'+
-    '<div class="pills">'+TN.FB_CATS.map(c=>'<button data-k="'+c[0]+'" class="'+(c[0]===this.kind?'on':'')+'"><span aria-hidden="true">'+c[2]+'</span>'+(fr?c[3]:c[1])+'</button>').join('')+'</div>'+
+    '<div class="pills">'+TN.FB_CATS.filter(c=>c[0]!=='idea').map(c=>'<button data-k="'+c[0]+'" class="'+(c[0]===this.kind?'on':'')+'"><span aria-hidden="true">'+c[2]+'</span>'+(fr?c[3]:c[1])+'</button>').join('')+'</div>'+
     '<div class="note"><textarea placeholder="'+(fr?'Une note rapide (facultatif)':'A quick note (optional)')+'"></textarea>'+
       (fbSR()?'<button class="mic" aria-label="'+(fr?'Dicter':'Dictate')+'" title="'+(fr?'Dicter':'Dictate')+'"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>':'')+'</div>'+
     '<div class="two"><input class="tst" maxlength="24" placeholder="'+(fr?'Votre nom (facultatif)':'Your name (optional)')+'" value="'+fbEsc(this.tester())+'">'+
@@ -111,6 +116,19 @@ TN.Feedback.prototype.open=function(){
     '<label><input type="checkbox" class="sh"> '+(fr?'Joindre une capture d’écran':'Attach a screenshot (one still picture)')+'</label>'+
     '<label><input type="checkbox" class="lo"> '+(fr?'Joindre ma position GPS exacte':'Attach my exact GPS position')+'</label>')+
     '<div class="row"><button class="cancel">'+(fr?'Annuler':'Cancel')+'</button><button class="send">'+(fr?'Envoyer':'Send')+'</button></div>';
+  this.wire(P);
+};
+/* (v15) the feature-suggestion mode: no categories and nothing attached */
+TN.Feedback.prototype.ideaHtml=function(fr){
+  return '<h3>💡 '+(fr?'Suggérer une fonction':'Suggest a feature')+'</h3><div class="s">'+(fr?'Qu’est-ce qui rendrait MapKoon meilleur sur l’écran de ta Tesla?':'What would make MapKoon better on your Tesla screen?')+'</div>'+
+    '<div class="note"><textarea placeholder="'+(fr?'Décris ton idée (ex. alertes policières façon Waze, widget Apple Music, couleurs d’auto personnalisées...)':'Describe your idea (e.g., Waze police alerts, Apple Music widget, custom car colors...)')+'"></textarea>'+
+      (fbSR()?'<button class="mic" aria-label="'+(fr?'Dicter':'Dictate')+'" title="'+(fr?'Dicter':'Dictate')+'"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></svg></button>':'')+'</div>'+
+    '<div class="two"><input class="tst" maxlength="24" placeholder="'+(fr?'Votre nom (facultatif)':'Your name (optional)')+'" value="'+fbEsc(this.tester())+'">'+
+      '<input class="ntf" maxlength="80" autocomplete="email" placeholder="'+(fr?'M’aviser si c’est fait (courriel ou @Telegram)':'Notify me if built (Email or @Telegram)')+'" value="'+fbEsc(this.contact())+'"></div>'+
+    '<input type="checkbox" class="sh" hidden><input type="checkbox" class="lo" hidden>'+
+    '<div class="row"><button class="cancel">'+(fr?'Annuler':'Cancel')+'</button><button class="send">'+(fr?'Envoyer la suggestion':'Send Suggestion')+'</button></div>';
+};
+TN.Feedback.prototype.wire=function(P){
   P.style.display='block';
   /* (typing here must not reach the map's keyboard shortcuts) */
   P.querySelectorAll('textarea,input').forEach(i=>{for(const t of ['keydown','keyup','keypress']) i.addEventListener(t,ev=>ev.stopPropagation());});
@@ -162,30 +180,34 @@ TN.Feedback.prototype.report=function(withLoc){
   return {info:info,errors:this.errs.slice(),events:this.log.slice(-400),seconds:this.sec.slice(-1800),gps:withLoc&&fbAdmin()?this.gps.slice(-600):[],
     auto:this.auto.map(a=>({t:a.t,why:a.why,place:a.place}))};
 };
+/* (v15) what goes with a suggestion: the build, language, channel and screen, so the team knows which app it was about */
+TN.Feedback.prototype.ideaInfo=function(){return {type:'feature_suggestion',build:TN.APPBUILD,lang:TN.LANG,channel:TN.CHANNEL||'v2',screen:[window.innerWidth,window.innerHeight,window.devicePixelRatio],tester:this.tester(),time:new Date().toString()};};
 TN.Feedback.prototype.send=async function(P){
   const btn=P.querySelector('.send'),say=m=>{if(TN.toast) TN.toast(m);else if(this.api.nav&&this.api.nav.toast) this.api.nav.toast(m);};
   btn.disabled=true;btn.textContent='Sending…';
   if(!this.shot&&P.querySelector('.sh').checked) await new Promise(r=>setTimeout(r,600));
   {const tv=P.querySelector('.tst');if(tv){try{localStorage.setItem('tn2_tester',tv.value.trim().slice(0,24));}catch(e){}}}
   const adm=fbAdmin(),lo=P.querySelector('.lo').checked;if(adm){this.loc=lo;try{localStorage.setItem('tn2_fbloc',JSON.stringify(lo));}catch(e){}}
-  const fr=TN.LANG==='fr',nf=P.querySelector('.ntf'),ntf=nf?fbContact(nf.value):'';
-  if(nf&&nf.value.trim()&&!ntf){btn.disabled=false;btn.textContent=fr?'Envoyer':'Send';nf.focus();this.notice(fr?'Contact non valide':'Contact not valid',fr?'Entrez un courriel ou un @nom Telegram, ou laissez vide.':'Type an email or a Telegram @handle, or leave it empty.');return;}
+  const fr=TN.LANG==='fr',idea=!!this.idea,lbl=idea?(fr?'Envoyer la suggestion':'Send Suggestion'):(fr?'Envoyer':'Send'),nf=P.querySelector('.ntf'),ntf=nf?fbContact(nf.value):'';
+  if(nf&&nf.value.trim()&&!ntf){btn.disabled=false;btn.textContent=lbl;nf.focus();this.notice(fr?'Contact non valide':'Contact not valid',fr?'Entrez un courriel ou un @nom Telegram, ou laissez vide.':'Type an email or a Telegram @handle, or leave it empty.');return;}
   try{localStorage.setItem('mk_notify',ntf);}catch(e){}
-  const cl=P.querySelector('.sh').checked?await this.clipData():{img:[],t:[]};
+  const cl=!idea&&P.querySelector('.sh').checked?await this.clipData():{img:[],t:[]};
   const text=P.querySelector('textarea').value.slice(0,2000);
-  const body={kind:this.kind,cat:this.kind,text:text,notify:ntf||undefined,report:Object.assign(this.report(lo),{clipT:cl.t}),
+  /* (v15) a suggestion carries the idea and the app build only: no screenshot, clip, telemetry, errors or position */
+  const body=idea?{type:'feature_suggestion',kind:'idea',cat:'idea',text:text,notify:ntf||undefined,report:{info:this.ideaInfo()},screenshot:null,shots:[],clip:[]}:
+    {type:'bug_report',kind:this.kind,cat:this.kind,text:text,notify:ntf||undefined,report:Object.assign(this.report(lo),{clipT:cl.t}),
     screenshot:P.querySelector('.sh').checked?this.shot:null,shots:adm?this.auto.map(a=>a.img):[],clip:cl.img};this.shot=null;
   try{
     const r=await fetch((TN.TESLA_SERVER||'https://tessynav.mznwattar.workers.dev')+'/feedback',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const j=await r.json().catch(()=>({}));
-    if(r.ok){P.style.display='none';this.auto=[];btn.disabled=false;btn.textContent=fr?'Envoyer':'Send';
+    if(r.ok){P.style.display='none';if(!idea) this.auto=[];btn.disabled=false;btn.textContent=lbl;
       /* (v13) a ticket the driver can follow in My Reports: #MK- and the issue number */
       if(j.num){this.addMine({num:j.num,key:j.key,cat:this.kind,text:text,t:Date.now(),notify:!!ntf});
-        this.notice(fr?'Merci!':'Thanks!',fr?'Billet #MK-'+j.num+' envoyé à l’équipe MapKoon.':'Ticket #MK-'+j.num+' sent to the MapKoon team.');}
+        this.notice(fr?'Merci!':'Thanks!',idea?(fr?'Suggestion #MK-'+j.num+' envoyée à l’équipe MapKoon.':'Suggestion #MK-'+j.num+' sent to the MapKoon team.'):(fr?'Billet #MK-'+j.num+' envoyé à l’équipe MapKoon.':'Ticket #MK-'+j.num+' sent to the MapKoon team.'));}
       else this.notice(fr?'Merci!':'Thanks!',fr?'Envoyé à l’équipe MapKoon.':'Sent to the MapKoon team.');
       return;}
-    btn.disabled=false;btn.textContent=fr?'Envoyer':'Send';say((fr?'Envoi impossible pour l’instant':'Could not send right now')+(j.error?' ('+j.error+')':''));
-  }catch(e){btn.disabled=false;btn.textContent=fr?'Envoyer':'Send';say(fr?'Envoi impossible pour l’instant':'Could not send right now');}
+    btn.disabled=false;btn.textContent=lbl;say((fr?'Envoi impossible pour l’instant':'Could not send right now')+(j.error?' ('+j.error+')':''));
+  }catch(e){btn.disabled=false;btn.textContent=lbl;say(fr?'Envoi impossible pour l’instant':'Could not send right now');}
 };
 
 /* ---------- (v13) My Reports: the driver's tickets, kept in localStorage.mk_my_reports (newest first, 40 at most), their status asked from the server
