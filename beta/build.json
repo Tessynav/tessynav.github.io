@@ -1,6 +1,6 @@
 {
- "commit": "517801a",
- "timestamp": "2026-12-31T15:21:03.000Z",
- "displayDate": "Dec 31, 2026 · 10:21 AM EST",
- "summary": "settings v99, scene v134, incidents v50, app v261, weather v13, season v9, parking v7, names v45: testing tools only on beta or in Admin Mode (TN_LAB). The ENVIRONMENT PREVIEW (TESTING) section and…"
+ "commit": "6da818b",
+ "timestamp": "2026-12-31T15:46:29.000Z",
+ "displayDate": "Dec 31, 2026 · 10:46 AM EST",
+ "summary": "nav v211, app v262: the car stops at the street entrance and updates install by themselves. A place without a car access point (Google, the Quebec places file) gets one before routing: Mapbox Search…"
 }
