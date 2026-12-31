@@ -71,10 +71,12 @@ let puts=0;
    The new page and every one of its files are downloaded first. Only when all of them are here (and are code, not an error page) is the old copy of the app
    deleted and the new one written in its place: an old file can't run next to a new one, and with the connection lost halfway the old version still opens
    offline. The page asks for it just before reloading ({t:'tn-update', running}) and is answered {ok, files}; without ok it stays on the version it has. The road and building packs and the map stay. */
-async function stage(running,installing){
+async function stage(running,installing,build){
   const r=await fetch(SCOPE+'?check='+Date.now(),{cache:'no-store'});if(!r.ok) return false;
   const html=await r.text(),list=filesOf(html);if(!list.length||!/window\.TN_CHANNEL=/.test(html)) return false;
-  const names=list.map(u=>u.slice(SCOPE.length));if(running&&names.join('|')===running.join('|')) return false;   /* (still the page that is running: the new one isn't delivered here yet) */
+  const names=list.map(u=>u.slice(SCOPE.length));/* (still the page that is running: the new one isn't delivered here yet; Dec 31: unless its build stamp is another one, a change in the page itself) */
+  const bm=html.match(/<meta name="mapkoon-build" content="([0-9a-f]+)">/);
+  if(running&&names.join('|')===running.join('|')&&!(build&&bm&&bm[1]!==build)) return false;
   const got=await Promise.all(list.map(async u=>{const q=await fetch(u+(u.includes('?')?'&':'?')+'b='+Date.now(),{cache:'no-store'});
     if(!q.ok||/text\/html/.test(q.headers.get('content-type')||'')) throw new Error(u);return [u,await q.blob()];}));
   await caches.delete(APP);if(!installing) await sweep();const c=await caches.open(APP);
@@ -85,7 +87,7 @@ async function stage(running,installing){
 /* our caches of older versions, except the map, the pack lists and the road and building packs (store.js looks after those) */
 async function sweep(){for(const k of await caches.keys()) if(k.startsWith(PFX)&&k!==APP&&k!==MAP&&k!==IDX&&!/^tn-(roads|bld)-/.test(k)) await caches.delete(k);}
 self.addEventListener('message',e=>{const d=e.data||{},p=e.ports&&e.ports[0];if(d.t!=='tn-update') return;
-  e.waitUntil(stage(d.running||[]).catch(()=>false).then(got=>{if(p) p.postMessage({ok:!!got,files:got||null});}));});
+  e.waitUntil(stage(d.running||[],false,d.build||'').catch(()=>false).then(got=>{if(p) p.postMessage({ok:!!got,files:got||null});}));});
 const timeout=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),ms))]);
 
 self.addEventListener('fetch',e=>{

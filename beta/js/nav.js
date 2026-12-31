@@ -194,7 +194,7 @@ TN.esc=t=>String(t==null?'':t).replace(/[<>&"]/g,c=>({'<':'&lt;','>':'&gt;','&':
 TN.distLL=(a,b)=>{const R=6371000,p=Math.PI/180,dLa=(b[1]-a[1])*p,dLo=(b[0]-a[0])*p,s=Math.sin(dLa/2)**2+Math.cos(a[1]*p)*Math.cos(b[1]*p)*Math.sin(dLo/2)**2;return 2*R*Math.asin(Math.sqrt(s));};
 TN.Nav.prototype.showRecent=function(){this.showStart();};
 TN.Nav.prototype.savePlaces=function(){try{localStorage.setItem('tn2_places',JSON.stringify(this.places));}catch(e){}};
-TN.Nav.prototype.slim=it=>({name:it.name,sub:it.sub||'',lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,ub:it.ub,gid:it.gid,gt:it.gt,ex:it.ex});
+TN.Nav.prototype.slim=it=>({name:it.name,sub:it.sub||'',lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,rsrc:it.rsrc,rq:it.rq,ub:it.ub,gid:it.gid,gt:it.gt,ex:it.ex});
 /* the list before typing: Home and Work (with the time to get there now), Favorites, Recent */
 TN.Nav.prototype.showStart=function(){
   const R=this.res,P=this.places,h=this.here(),items=[];let html='';
@@ -410,7 +410,7 @@ TN.Nav.prototype.exactAddr=async function(it){
     const j=await TN.gFetch(':autocomplete','suggestions.placePrediction.placeId,suggestions.placePrediction.structuredFormat,suggestions.placePrediction.types',
       {input:q,locationBias:{circle:{center:c,radius:c0?5000:G.radius}},includedRegionCodes:['ca','us'],languageCode:TN.LANG==='fr'?'fr':'en',sessionToken:this.gSess},new AbortController());
     const L=(j.suggestions||[]).map(s=>s.placePrediction).filter(p=>p&&p.placeId&&p.structuredFormat&&p.structuredFormat.mainText&&!(p.types||[]).includes('route')&&TN.sameAddr(p.structuredFormat.mainText.text,it.name)&&town(((p.structuredFormat.secondaryText||{}).text||'').split(',')[0]));
-    for(const p of L.slice(0,2)){const t={gid:p.placeId,name:it.name};if(await this.gDetails(t)&&t.ex&&near(t.lng,t.lat)){Object.assign(it,{lng:t.lng,lat:t.lat,gid:t.gid,gt:t.gt,types:t.types,sub:t.sub||it.sub,ex:1});delete it.rlng;delete it.rlat;return true;}}
+    for(const p of L.slice(0,2)){const t={gid:p.placeId,name:it.name};if(await this.gDetails(t)&&t.ex&&near(t.lng,t.lat)){Object.assign(it,{lng:t.lng,lat:t.lat,gid:t.gid,gt:t.gt,types:t.types,sub:t.sub||it.sub,ex:1});delete it.rlng;delete it.rlat;delete it.rsrc;delete it.rq;return true;}}
   }catch(e){this.note('google address',{err:String(e&&e.message||e).slice(0,60)});}
   if(TN.MBX&&navigator.onLine!==false) try{
     const ctl=new AbortController(),tm=setTimeout(()=>ctl.abort(),4000);
@@ -418,7 +418,7 @@ TN.Nav.prototype.exactAddr=async function(it){
     if(r.ok) for(const f of (await r.json()).features||[]){const P=f.properties||{},C=P.coordinates||{};
       if(!town(P.context&&P.context.place&&P.context.place.name)) continue;
       if(!/^(rooftop|parcel|point)$/.test(C.accuracy||'')||!TN.sameAddr(P.name,it.name)||!near(C.longitude,C.latitude)) continue;
-      const d=(C.routable_points||[]).find(p=>p.latitude!=null);it.lng=C.longitude;it.lat=C.latitude;it.ex=1;if(d){it.rlng=d.longitude;it.rlat=d.latitude;}else{delete it.rlng;delete it.rlat;}return true;}
+      const d=(C.routable_points||[]).find(p=>p.latitude!=null);it.lng=C.longitude;it.lat=C.latitude;it.ex=1;delete it.rsrc;delete it.rq;if(d){it.rlng=d.longitude;it.rlat=d.latitude;it.rsrc='mbx';}else{delete it.rlng;delete it.rlat;}return true;}
   }catch(e){}
   return false;
 };
@@ -519,8 +519,11 @@ TN.Nav.prototype.pick=async function(it){
     this.sess=null;   /* a new search session next time */
     if(it.lng==null){this.ov.style.display='flex';this.ov.innerHTML='<div>Could not open that place</div><button class="cancel">Close</button>';this.ov.querySelector('.cancel').onclick=()=>{this.ov.style.display='none';};return;}
   }
+  /* (Dec 31) no car access point yet (Google, the Quebec places file, a pin): the street entrance, before routing or saving */
+  if(it.rlng==null&&!it.rq&&it.lng!=null){const t0=Date.now();try{await this.entrance(it);}catch(e){}if(my!==this.pickN) return;
+    this.note('street entrance',{name:it.name,src:it.rsrc||null,m:it.rlng!=null?Math.round(TN.distLL([it.lng,it.lat],[it.rlng,it.rlat])):null,ms:Date.now()-t0});}
   {const old=this.recent.find(r=>r.name===it.name&&Math.abs(r.lat-it.lat)<1e-4);if(old&&old.ub&&it.ub==null) it.ub=true;}   /* (your choice for this place, remembered) */
-  this.recent=[{name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,ub:it.ub,gid:it.gid,gt:it.gt,ex:it.ex,types:it.types,biz:this.keepBiz(it.biz)}].concat(this.recent.filter(r=>r.name!==it.name||Math.abs(r.lat-it.lat)>1e-4)).slice(0,6);
+  this.recent=[{name:it.name,sub:it.sub,lng:it.lng,lat:it.lat,rlng:it.rlng,rlat:it.rlat,rsrc:it.rsrc,rq:it.rq,ub:it.ub,gid:it.gid,gt:it.gt,ex:it.ex,types:it.types,biz:this.keepBiz(it.biz)}].concat(this.recent.filter(r=>r.name!==it.name||Math.abs(r.lat-it.lat)>1e-4)).slice(0,6);
   try{localStorage.setItem('tn2_recent',JSON.stringify(this.recent));}catch(e){}
   if(TN.snow&&!setK) TN.snow.noticeAt(it.lng,it.lat,'search');   /* (Dec 23) Montreal snow loading on that street: Rocco's notice */
   if(setK){this.setMode(null);
@@ -1006,14 +1009,54 @@ TN.badEnding=function(rt,to){
   const loop=first>=0&&after>600;
   return hwy||loop?{hwy:hwy,loop:loop,after:Math.round(after)}:null;
 };
+/* (Dec 31) where the car stops for a place, like Google Maps and Waze: the street entrance, not the middle of the building.
+   1. TomTom Search: the place, or the address, near its position, with its entryPoints, the "main" one first; only a result within
+      120 m (an address: 60 m) of the place, with an entrance within 250 m of it, is taken. (Dec 31: the TomTom key doesn't include
+      Search, it answers 403: so it is off, TN.TT_SEARCH_OFF; set it to 0 once the key has Search. A 403 turns it off again until the app reloads.)
+   2. Mapbox Search, the same way: the place or address near its position, with its routable_points (where cars reach it).
+   3. Otherwise the nearest drivable street around it (no highway or ramp, no lane or driveway behind the buildings), when the place
+      itself is more than 20 m from it: a big store's middle is often closest to a back lane or a highway's median, where the route
+      used to end.
+   The route goes to that point (TN.routeTo, rlng/rlat); the pin stays on the building, with a dashed line from where the route ends
+   (mapLine). rq: asked already, so a place kept on this device isn't asked again. 3 s at most for TomTom, 3.5 s for the street. */
+if(TN.TT_SEARCH_OFF===undefined) TN.TT_SEARCH_OFF=1;
+TN.Nav.prototype.entrance=async function(it){
+  it.rq=1;const at=[it.lng,it.lat],addr=TN.isAddr(it),fr=TN.LANG==='fr',on=navigator.onLine!==false;
+  const q=addr?(it.name+(it.sub&&!TN.sameAddr(it.sub,it.name)?', '+String(it.sub).replace(/ \u00b7 /g,', '):'')):it.name;
+  const get=async(u,ms)=>{const c=new AbortController(),t=setTimeout(()=>c.abort(),ms);try{const r=await fetch(u,{signal:c.signal});clearTimeout(t);return r;}catch(e){clearTimeout(t);return null;}};
+  const pickBest=(L,pos,eps)=>{let best=null;
+    for(const x of L){const p=pos(x),E=eps(x);if(!p||!E.length) continue;const d=TN.distLL(at,p);if(d>(addr?60:120)) continue;
+      const ep=E[0];if(TN.distLL(at,ep)>250) continue;if(!best||d<best.d) best={d:d,ep:ep};}
+    return best;};
+  if(TN.TT&&on&&!TN.TT_SEARCH_OFF) try{
+    const u='https://api.tomtom.com/search/2/'+(addr?'geocode':'poiSearch')+'/'+encodeURIComponent(q.slice(0,120))+'.json?key='+TN.TT+'&lat='+at[1].toFixed(6)+'&lon='+at[0].toFixed(6)+
+      '&radius='+(addr?1000:500)+'&limit=8&countrySet=CA,US&language='+(fr?'fr-CA':'en-US');
+    const r=await get(u,3000);
+    if(r&&(r.status===403||r.status===401)) TN.TT_SEARCH_OFF=1;
+    if(r&&r.ok){const best=pickBest((await r.json()).results||[],x=>x.position&&[x.position.lon,x.position.lat],
+        x=>(x.entryPoints||[]).filter(e=>e.position).sort((a,b)=>(b.type==='main')-(a.type==='main')).map(e=>[e.position.lon,e.position.lat]));
+      if(best){it.rlng=best.ep[0];it.rlat=best.ep[1];it.rsrc='tomtom';return true;}}
+  }catch(e){}
+  if(TN.MBX&&on) try{
+    const u='https://api.mapbox.com/search/searchbox/v1/forward?q='+encodeURIComponent(q.slice(0,120))+'&types='+(addr?'address':'poi')+'&limit=8&country=ca,us&proximity='+at[0].toFixed(5)+','+at[1].toFixed(5)+
+      '&language='+(fr?'fr':'en')+'&access_token='+TN.MBX;
+    const r=await get(u,3000);
+    if(r&&r.ok){const best=pickBest((await r.json()).features||[],f=>f.geometry&&f.geometry.coordinates,
+        f=>{const R=(f.properties&&f.properties.coordinates&&f.properties.coordinates.routable_points)||[];return R.filter(p=>p.latitude!=null).sort((a,b)=>(b.name==='default')-(a.name==='default')).map(p=>[p.longitude,p.latitude]);});
+      if(best&&TN.distLL(at,best.ep)>3){it.rlng=best.ep[0];it.rlat=best.ep[1];it.rsrc='mbx';return true;}}
+  }catch(e){}
+  try{const s=await this.localStreet(at,true);
+    if(s){const d=TN.distLL(at,s);if(d>20&&d<200){it.rlng=s[0];it.rlat=s[1];it.rsrc='street';return true;}}}catch(e){}
+  return false;
+};
 /* the nearest point on a local street (not a highway or its ramps) around a place: from our road data if that
    area is loaded, otherwise asked from OpenStreetMap */
-TN.Nav.prototype.localStreet=async function(to){
-  const bad=/^(motorway|trunk)(_link)?$/,net=this.api.net,q=TN.toLocal(to[0],to[1]);let best=null;
-  if(net&&net.near) net.near(q[0],q[1],250,(w,k)=>{if(bad.test(w.cls||'')||w.br||k>=w.pts.length-1) return;
+TN.Nav.prototype.localStreet=async function(to,front){   /* (front: a street a building faces: no back lane, driveway or path either) */
+  const bad=/^(motorway|trunk)(_link)?$/,lane=/alley|driveway|drive-through|track|path|footway|cycleway|pedestrian|steps|bridleway|construction|proposed/,net=this.api.net,q=TN.toLocal(to[0],to[1]);let best=null;
+  if(net&&net.near) net.near(q[0],q[1],250,(w,k)=>{if(bad.test(w.cls||'')||(front&&lane.test(w.cls||''))||w.br||k>=w.pts.length-1) return;
     const r=TN.seg(w,k,q[0],q[1]);if(!best||r.d<best.d) best={d:r.d,x:r.qx,z:r.qz};});
   if(best) return TN.fromLocal(best.x,best.z);
-  try{const oq='[out:json][timeout:10];way(around:250,'+to[1]+','+to[0]+')[highway~"^(primary|secondary|tertiary|residential|unclassified|living_street|service|primary_link|secondary_link|tertiary_link)$"];out geom;';
+  try{const oq='[out:json][timeout:10];way(around:250,'+to[1]+','+to[0]+')[highway~"^(primary|secondary|tertiary|residential|unclassified|living_street|service|primary_link|secondary_link|tertiary_link)$"]'+(front?'[service!~"^(alley|driveway|drive-through|emergency_access)$"][access!~"^(private|no)$"]':'')+';out geom;';
     const j=await TN.overpass(oq,3500,{now:1});if(!j) return null;   /* (3.5 s at most) */
     let b=null;for(const e of j.elements||[]) for(const g of e.geometry||[]){const d=TN.llDist([g.lon,g.lat],to);if(!b||d<b.d) b={d:d,p:[g.lon,g.lat]};}
     return b?b.p:null;}catch(e){return null;}
@@ -1031,7 +1074,7 @@ TN.Nav.prototype.fetchRoute=async function(from,to){
      the place (which ends on the nearest drivable road, often the parking lot in front) is tried too, and kept when
      it's clearly quicker and still ends close to the place */
   try{const d=this.dest,stopsNone=!(this.stops&&this.stops.length);
-    if(rt&&d&&!d.ub&&stopsNone&&d.rlng!=null&&Math.abs(to[0]-d.rlng)<1e-7&&Math.abs(to[1]-d.rlat)<1e-7&&TN.distLL([d.lng,d.lat],[d.rlng,d.rlat])>40){
+    if(rt&&d&&!d.ub&&stopsNone&&d.rlng!=null&&d.rsrc!=='tomtom'&&d.rsrc!=='street'&&Math.abs(to[0]-d.rlng)<1e-7&&Math.abs(to[1]-d.rlat)<1e-7&&TN.distLL([d.lng,d.lat],[d.rlng,d.rlat])>40){
       const keep=this.alts;const rt2=await this.fetchRouteOnce(from,[d.lng,d.lat]);
       if(rt2){const C=rt2.geometry.coordinates,e=C[C.length-1],near=TN.distLL(e,[d.lng,d.lat]);
         const quicker=rt2.duration<rt.duration-60||rt2.duration<rt.duration*0.85;
@@ -2004,14 +2047,25 @@ TN.Nav.prototype.mapLine=function(coords){
     else{map.addSource('tn-route',{type:'geojson',data:data});
       map.addLayer({id:'tn-route-casing',type:'line',source:'tn-route',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],10,6,16,12],'line-opacity':0.9}});
       map.addLayer({id:'tn-route-line',type:'line',source:'tn-route',layout:{'line-join':'round','line-cap':'round'},paint:{'line-color':['match',['get','c'],'moderate',TN.TRAFFIC_COL.moderate,'heavy',TN.TRAFFIC_COL.heavy,'severe',TN.TRAFFIC_COL.severe,TN.TRAFFIC_COL.low],'line-width':['interpolate',['linear'],['zoom'],10,4,16,8]}});}
-    const end=coords[coords.length-1];
+    let end=coords[coords.length-1];
+    /* (Dec 31) the pin on the place itself (the building or storefront), not where the route ends at the street; between the two, a dashed
+       line (like Google Maps and Waze), when they are 6 to 400 m apart */
+    {const last=this.dest;let walk=null;
+      if(last&&last.lng!=null&&!last.ub){const gap=TN.distLL(end,[last.lng,last.lat]);if(gap>6&&gap<400){walk=[end,[last.lng,last.lat]];end=[last.lng,last.lat];}}
+      const wd=walk?{type:'Feature',properties:{},geometry:{type:'LineString',coordinates:walk}}:{type:'FeatureCollection',features:[]};
+      if(map.getSource('tn-walk')) map.getSource('tn-walk').setData(wd);
+      else{map.addSource('tn-walk',{type:'geojson',data:wd});
+        map.addLayer({id:'tn-walk-casing',type:'line',source:'tn-walk',layout:{'line-cap':'round'},paint:{'line-color':'#0b1622','line-opacity':0.35,'line-width':['interpolate',['linear'],['zoom'],12,4,18,9]}});
+        map.addLayer({id:'tn-walk',type:'line',source:'tn-walk',layout:{'line-cap':'butt'},paint:{'line-color':'#ffffff','line-width':['interpolate',['linear'],['zoom'],12,2,18,5],'line-dasharray':[1.6,1.3]}});}
+      this.walkLL=walk;}
     if(!this.pinEl){this.pinEl=document.createElement('div');this.pinEl.innerHTML=TN.ICON('pin',40);this.pinEl.style.transform='translateY(-18px)';}
     if(!this.pin&&typeof maplibregl!=='undefined') this.pin=new maplibregl.Marker({element:this.pinEl,anchor:'bottom'}).setLngLat(end).addTo(map);
     else if(this.pin) this.pin.setLngLat(end);
   }catch(e){}
 };
 TN.Nav.prototype.clearMapLine=function(){
-  const map=this.api.map;try{if(map.getLayer('tn-route-line')) map.removeLayer('tn-route-line');if(map.getLayer('tn-route-casing')) map.removeLayer('tn-route-casing');if(map.getSource('tn-route')) map.removeSource('tn-route');}catch(e){}
+  const map=this.api.map;try{for(const id of ['tn-walk','tn-walk-casing']) if(map.getLayer(id)) map.removeLayer(id);if(map.getSource('tn-walk')) map.removeSource('tn-walk');this.walkLL=null;}catch(e){}
+  try{if(map.getLayer('tn-route-line')) map.removeLayer('tn-route-line');if(map.getLayer('tn-route-casing')) map.removeLayer('tn-route-casing');if(map.getSource('tn-route')) map.removeSource('tn-route');}catch(e){}
   if(this.pin){try{this.pin.remove();}catch(e){}this.pin=null;}
 };
 /* business details (from Mapbox, when the place is a business): photo, rating, hours, phone, website */

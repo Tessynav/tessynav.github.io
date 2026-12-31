@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /* Stamp beta/build.json with the latest beta change (run after every commit that changes beta/; also run by promote.js and by the
    stamp-beta-build workflow, so it is never left behind).
-     node tools/stamp-beta.js           write beta/build.json (nothing written when it already matches)
+     node tools/stamp-beta.js           write beta/build.json and the build meta in beta/index.html (nothing written when they already match)
      node tools/stamp-beta.js --commit  also commit it on its own: "beta build: <sha> <summary>"
      node tools/stamp-beta.js --check   print it, write nothing
    beta/build.json = {commit, timestamp, displayDate, summary}: the short sha, the commit time (ISO-8601), the same time written out in
@@ -12,7 +12,7 @@
    is this beta, different = beta has a change v2 does not. Deterministic: the same git history always gives the same file. */
 'use strict';
 const fs=require('fs'),path=require('path'),{execFileSync}=require('child_process');
-const ROOT=path.resolve(__dirname,'..'),F=path.join(ROOT,'beta','build.json');
+const ROOT=path.resolve(__dirname,'..'),F=path.join(ROOT,'beta','build.json'),IDX=path.join(ROOT,'beta','index.html');
 const args=process.argv.slice(2),COMMIT=args.includes('--commit'),CHECK=args.includes('--check');
 const git=(...a)=>execFileSync('git',a,{cwd:ROOT,encoding:'utf8',maxBuffer:64<<20}).trim();
 
@@ -27,14 +27,21 @@ function stamp(){
   const summary=subj.length>200?subj.slice(0,199).replace(/\s+\S*$/,'')+'…':subj;
   return {commit,timestamp:d.toISOString(),displayDate:p.month+' '+p.day+', '+p.year+' · '+p.hour+':'+p.minute+' '+p.dayPeriod+' '+p.timeZoneName,summary};
 }
+/* (Dec 31) the same commit in beta/index.html, <meta name="mapkoon-build" content="<sha>">: each page knows the build it is, and app.js
+   updates by itself when build.json on the site says another one (a promote copies both to v2). Not a beta change itself: it is written
+   in the "beta build:" commit, which the stamp skips */
+function meta(sha){let h;try{h=fs.readFileSync(IDX,'utf8');}catch(e){return false;}
+  const tag='<meta name="mapkoon-build" content="'+sha+'">',re=/<meta name="mapkoon-build" content="[0-9a-f]*">/;
+  const n=re.test(h)?h.replace(re,tag):h.replace(/(<meta charset="utf-8">)(\r?\n)/,'$1$2'+tag+'$2');
+  if(n===h) return false;fs.writeFileSync(IDX,n);return true;}
 module.exports={stamp,write:function(){const b=stamp();if(!b) return null;const t=JSON.stringify(b,null,1)+'\n';
   let old='';try{old=fs.readFileSync(F,'utf8').replace(/\r\n/g,'\n');}catch(e){}
-  if(old!==t) fs.writeFileSync(F,t);return {b,changed:old!==t};}};
+  if(old!==t) fs.writeFileSync(F,t);const m=meta(b.commit);return {b,changed:old!==t||m};}};
 
 if(require.main===module){
   if(CHECK){console.log(JSON.stringify(stamp(),null,1));process.exit(0);}
   const r=module.exports.write();
   if(!r){console.error('no beta commit found');process.exit(1);}
   console.log((r.changed?'beta/build.json → ':'beta/build.json already at ')+r.b.commit+' · '+r.b.displayDate+' · '+r.b.summary.slice(0,90));
-  if(COMMIT&&r.changed){git('add','beta/build.json');execFileSync('git',['commit','-q','-m','beta build: '+r.b.commit+' '+r.b.summary.slice(0,120)],{cwd:ROOT,stdio:'inherit'});}
+  if(COMMIT&&r.changed){git('add','beta/build.json','beta/index.html');execFileSync('git',['commit','-q','-m','beta build: '+r.b.commit+' '+r.b.summary.slice(0,120)],{cwd:ROOT,stdio:'inherit'});}
 }
