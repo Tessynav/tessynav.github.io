@@ -7,7 +7,7 @@ var TN=globalThis.TN||{};globalThis.TN=TN;
 
 TN.Season=function(scene,trees){
   this.scene=scene;this.trees=trees||null;this.mesh=null;this.parts=[];this.dens=1;this.densT=0;this.slowT=0;this.max=360;
-  const q=typeof location!=='undefined'?location.search:'';
+  const q=typeof location!=='undefined'&&(globalThis.TN_LAB&&TN_LAB())?location.search:'';   /* (?leaves=: testing, beta or Admin Mode) */
   const m=new Date().getMonth()+1,d=new Date().getDate();
   this.mode=/[?&]leaves=0/.test(q)?null:/[?&]leaves=snow/.test(q)?'snow':/[?&]leaves=autumn/.test(q)?'leaves':
     ((m===9&&d>=15)||m===10||m===11)?'leaves':null;   /* (Dec 7: winter no longer snows by the calendar; the real weather switches the snow on, see weather.js: it rained at 9 degrees and the flakes kept falling) */

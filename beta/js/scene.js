@@ -1599,7 +1599,7 @@ TN.Scene.prototype.tintRails=function(nt){
 /* (Dec 21) the city ground: lush light green in summer, off-white (snow-white) in winter, instead of the grey-beige; the grass (also the medians) a crisp #7CB368 all year */
 TN.GSEASON={'#c8c7bb':['#CBE2B8','#DDE6D0','#F2F5F8'],'#6cc24a':['#7CB368','#7CB368','#EAF0F6'],'#5dbb44':['#7fa463','#949a68','#EAF0F6'],'#3f9a3a':['#4f7d43','#5d6e3e','#DCE5E6']};
 TN.groundSeason=function(dt){
-  const q=typeof location!=='undefined'?location.search:'',m=q.match(/[?&]ground=(\w+)/),o=m&&m[1];
+  const q=typeof location!=='undefined'&&(globalThis.TN_LAB&&TN_LAB())?location.search:'',m=q.match(/[?&]ground=(\w+)/),o=m&&m[1];   /* (testing: beta or Admin Mode) */
   const eg=TN.env&&TN.env.ground;if(eg==='dry') return [0,0];if(eg==='snow') return [1,1];
   if(o==='bright') return null;if(o==='summer') return [0,0];if(o==='fall') return [1,0];if(o==='winter') return [1,1];
   dt=dt||new Date();const y=new Date(dt.getFullYear(),0,1),d=Math.floor((dt-y)/864e5)+1;
@@ -1774,7 +1774,8 @@ TN.farRoofColor=function(nt){
    (also rain, fog) replaces the live weather; ?ground=snow|dry snow cover or a snow-free summer ground (green grass and trees). With none of them:
    the real weather and the real sun, as always. Settings -> 3D world -> Environment preview sets them live (TN.Settings.envSet). */
 TN.env=(function(){const o={sunTime:null,weather:null,ground:null};
-  try{const q=new URLSearchParams(location.search),t=q.get('sunTime'),w=q.get('weather'),g=q.get('ground');
+  try{if(!(globalThis.TN_LAB&&TN_LAB())) return o;   /* (Dec 31: testing, beta or Admin Mode only: the public v2 always shows the real sun and weather) */
+    const q=new URLSearchParams(location.search),t=q.get('sunTime'),w=q.get('weather'),g=q.get('ground');
     if(t&&/^\d{1,2}:\d{2}$/.test(t)) o.sunTime=t;if(w&&/^\w+$/.test(w)) o.weather=w;if(g==='snow'||g==='dry') o.ground=g;}catch(e){}
   return o;})();
 /* today at HH:MM in Montreal (whatever the browser's own time zone) */

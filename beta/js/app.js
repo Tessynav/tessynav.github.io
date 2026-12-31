@@ -327,7 +327,7 @@ return qrcode;})();
   TN.ORBITS.orange=TN.ORBITS.julep;TN.ORBITS.cartier=TN.ORBITS.jacquescartier;TN.ORBITS.stadium=TN.ORBITS.olympic;
   TN.ORBIT=null;
   (function orbitMode(){
-    const q=location.search,m=q.match(/[?&]orbit=([a-z]+)/i);if(!m) return;
+    const q=location.search,m=q.match(/[?&]orbit=([a-z]+)/i);if(!m||!(globalThis.TN_LAB&&TN_LAB())) return;   /* (filming: beta or Admin Mode) */
     const S=TN.ORBITS[m[1].toLowerCase()];if(!S) return;
     const num=(k,d)=>{const r=q.match(new RegExp('[?&]'+k+'=(-?[0-9.]+)'));const v=r?parseFloat(r[1]):NaN;return isFinite(v)?v:d;};
     const O=TN.ORBIT={c:S.c,z:num('zoom',S.z),p:Math.min(80,num('pitch',S.p)),spin:num('spin',6),b:num('bearing',0),paused:false};
@@ -349,7 +349,7 @@ return qrcode;})();
   })();
   /* ---- blinker test (?blinktest=1): for filming. The 3D car signals left for 4 s, pauses, then right for 4 s, over and
      over, without navigation. Works parked, and during a trip replay (the car drives with its blinkers going). */
-  if(/[?&]blinktest=1/.test(location.search)){
+  if(/[?&]blinktest=1/.test(location.search)&&(globalThis.TN_LAB&&TN_LAB())){
     const seq=[[-1,4000],[0,1200],[1,4000],[0,1200]];let si=0;
     const nextB=()=>{if(!(TN.navActive)){TN.blink=seq[si][0];}const d=seq[si][1];si=(si+1)%seq.length;setTimeout(nextB,d);};
     setTimeout(nextB,2000);
@@ -999,7 +999,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   function night(){
     const c=map.getCenter(),alt=TN.sunAlt(TN.clock(),c.lat,c.lng);
     let nt=Math.min(1,Math.max(0,(6-alt)/12));
-    const mm=typeof location!=='undefined'&&location.search.match(/[?&]night=([0-9.]+)/);
+    const mm=typeof location!=='undefined'&&(globalThis.TN_LAB&&TN_LAB())&&location.search.match(/[?&]night=([0-9.]+)/);
     if(mm){nt=Math.min(1,Math.max(0,parseFloat(mm[1])));scene.extraDark=0;}
     else if(TN.nightFrom){const nf=TN.nightFrom(nt);nt=nf.nt;scene.extraDark=nf.extra;}
     lastNt=nt;

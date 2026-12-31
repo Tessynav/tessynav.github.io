@@ -20,6 +20,7 @@ TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:
 TN.SETLAB=['glass','layout','buildings','trees','water','shadows','leaves','screenDrops','carMotion','rainbow'];
 TN.isPublic=function(){return !/\/beta\//.test(location.pathname);};   /* (the same test as TN.CHANNEL in release.js, which loads later) */
 TN.pubSettings=function(){return TN.isPublic()&&!TN.isAdmin();};
+TN.labOn=function(){return globalThis.TN_LAB?TN_LAB():!TN.pubSettings();};   /* (Dec 31: the testing tools, beta or Admin Mode; see index.html) */
 /* (Dec 25) Admin Mode (index.html reads ?admin=1 / ?admin=0 before anything else): the developer and testing tools, for the team only */
 TN.isAdmin=function(){try{return localStorage.getItem('mk_admin')==='1';}catch(e){return false;}};
 TN.setAdmin=function(on){try{if(on) localStorage.setItem('mk_admin','1');else localStorage.removeItem('mk_admin');}catch(e){}
@@ -260,7 +261,7 @@ TN.Settings.prototype.build=function(){
        (S.dev?'<div class="h">DEVELOPER & TESTING</div>'+tog('record','Record and Trips buttons','For test drives (hidden while navigating)')+
          '<div class="r" style="flex-wrap:wrap;row-gap:8px"><div style="flex:1 1 100%">Test arrival pose<div class="sub">Shows the arrival banner for a made-up trip, on any screen, without a route or GPS. Nothing is saved or sent</div></div>'+
          '<div class="vsel notr"><select id="tn-arrsel" aria-label="Test arrival pose">'+[['costco','Costco'],['home','Saved Home'],['supercharger','Tesla Supercharger'],['coffee','Coffee'],['default','Default']].map(([v,l])=>'<option value="'+v+'">'+l+'</option>').join('')+'</select><button id="tn-arrtest">Preview</button></div></div>'+
-         tog('smoothTurn2','Smooth map turning','In turns the map turns gently after the car (off: it turns with the car, like Tesla)')+TN.envHtml():'')}];   /* (Dec 25: the developer tools and the Environment preview only in Admin Mode) */
+         tog('smoothTurn2','Smooth map turning','In turns the map turns gently after the car (off: it turns with the car, like Tesla)'):'')+(TN.labOn()?TN.envHtml():'')}];   /* (Dec 25: the developer tools only in Admin Mode; Dec 31: the Environment preview on beta and in Admin Mode, never for v2 drivers) */
   /* (Nov 22, option B: two panes like the car's own settings: the sections on the left, their switches on the right;
      opens on the last section used. Your account card, the update notice and the links sit in Account) */
   /* (v92 Dec 28) Home and Work: the address, a pencil and a bin; not set yet: Set */
@@ -373,14 +374,14 @@ TN.carPickHtml=function(){const s=TN.settings||{},sel=TN.CAR_MODELS.some(x=>x[0]
    Live (no parameter) = the real sun and the real weather, as always. */
 TN.ENVOPT={sunTime:[['','Live'],['12:30','Noon 12:30'],['15:30','Golden 15:30'],['22:00','Night 22:00']],
   weather:[['','Live'],['sunny','Sunny'],['cloudy','Cloudy'],['heavy_snow','Heavy Snow']],ground:[['','Live'],['snow','Snow'],['dry','No Snow / Summer']]};
-TN.envHtml=function(){const E=TN.env||{},row=(k,label)=>{const o=TN.ENVOPT[k].slice(),cur=E[k]||'';if(cur&&!o.some(x=>x[0]===cur)) o.push([cur,cur]);
+TN.envHtml=function(){if(!TN.labOn()) return '';const E=TN.env||{},row=(k,label)=>{const o=TN.ENVOPT[k].slice(),cur=E[k]||'';if(cur&&!o.some(x=>x[0]===cur)) o.push([cur,cur]);
     return '<div class="envr"><div>'+label+'</div><div class="chips" data-env="'+k+'">'+o.map(([v,l])=>'<span class="ech'+(v===cur?' on':'')+'" data-v="'+v+'">'+l+'</span>').join('')+'</div></div>';};
   return '<div class="h">ENVIRONMENT PREVIEW (TESTING)</div><div class="sub">Shows the map at another time, weather or ground. Live: the real sun and weather.</div>'+
     row('sunTime','Time')+row('weather','Weather')+row('ground','Ground')+
     '<div class="r"><div>Simulate Snow Removal (Testing)<div class="sub">Made-up curbs around the Montreal streets on screen, not city data \u00b7 red: No parking, amber: Scheduled loading, green: Snow cleared</div></div><div class="t'+(TN.snow&&TN.snow.sim?'':' off')+'" id="tn-snowsim"></div></div>'+
     '<div id="tn-envurl"><div class="sub" style="margin-bottom:6px">Test URL</div><input readonly value="'+TN.esc(location.href)+'"><div class="eb"><button class="cp">Copy URL</button><button class="rs">Reset to Live</button></div></div>';};
 /* k: sunTime, weather or ground ('' or null = live); no k: everything back to live */
-TN.Settings.prototype.envSet=function(k,v){
+TN.Settings.prototype.envSet=function(k,v){if(!TN.labOn()) return;
   if(!k&&TN.snow) TN.snow.setSim(false);   /* (Reset to Live: the simulated snow removal too) */
   const E=TN.env||(TN.env={sunTime:null,weather:null,ground:null}),keys=k?[k]:['sunTime','weather','ground'];
   const was={};for(const n of keys){was[n]=E[n]||null;E[n]=k?(v||null):null;}

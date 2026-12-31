@@ -9,7 +9,8 @@
       which is what the beta's ⚡ pill compares (the same commit = Live v2 is this beta).
    3. Cache-bust: in index.html, each js/NAME.js?v=N whose file changed gets a number above the one the public had (N stays when beta already
       bumped it); the same numbers are written back to beta/index.html so the two stay identical.
-   1b. The v2 production guard: beta/ must still have the address-based channel and the driver-only Settings for v2 (else exit 4).
+   1b. The v2 production guard: beta/ must still have the address-based channel, the driver-only Settings for v2 and the TN_LAB() gate of
+       the testing tools (Environment preview, ?snowsim=1, ?sunTime= and the other testing switches: beta or Admin Mode only) (else exit 4).
    4. v2/promote.json: the promote build number, when, from which commit, who asked and the files that changed (in v2/build.json before Dec 30).
    Writes the commit message to $PROMOTE_MSG (default .promote-msg) and a summary to $GITHUB_STEP_SUMMARY when set. */
 'use strict';
@@ -55,7 +56,15 @@ if(conflicts.length){
     ['js/settings.js',/TN\.SETLAB=\[/,'TN.SETLAB (the rendering switches hidden on v2)'],
     ['js/settings.js',/TN\.isPublic=function\(\)\{return !\/\\\/beta\\\/\/\.test\(location\.pathname\);\};/,'TN.isPublic from the address'],
     ['js/settings.js',/TN\.pubSettings\(\)\) for\(const k of TN\.SETLAB\)/,'v2 keeps the rendering switches at their defaults'],
-    ['js/settings.js',/\(S\.dev\?'<div class="h">DEVELOPER & TESTING<\/div>'/,'the developer tools only in Admin Mode']];
+    ['js/settings.js',/\(S\.dev\?'<div class="h">DEVELOPER & TESTING<\/div>'/,'the developer tools only in Admin Mode'],
+    /* (Dec 31) the testing tools: TN_LAB() (beta, or Admin Mode on v2) gates the Environment preview and every testing address switch */
+    ['index.html',/window\.TN_LAB=function\(\)\{if\(\/\\\/beta\\\/\/\.test\(location\.pathname\)\) return true;try\{return localStorage\.getItem\('mk_admin'\)==='1';\}catch\(e\)\{return false;\}\};/,'TN_LAB(): testing tools on beta or in Admin Mode only'],
+    ['js/settings.js',/\(TN\.labOn\(\)\?TN\.envHtml\(\):''\)/,'ENVIRONMENT PREVIEW (TESTING) only with TN.labOn()'],
+    ['js/settings.js',/TN\.envHtml=function\(\)\{if\(!TN\.labOn\(\)\) return '';/,'envHtml() empty for v2 drivers'],
+    ['js/scene.js',/try\{if\(!\(globalThis\.TN_LAB&&TN_LAB\(\)\)\) return o;/,'?sunTime= ?weather= ?ground= ignored for v2 drivers'],
+    ['js/incidents.js',/\/\[\?&\]snowsim=1\\b\/\.test\([^;]*\)&&!!\(globalThis\.TN_LAB&&TN_LAB\(\)\);/,'?snowsim=1 (Simulate Snow Removal) ignored for v2 drivers'],
+    ['js/incidents.js',/TN\.SNOW_SIM=[^;]*&&!!\(globalThis\.TN_LAB&&TN_LAB\(\)\);/,'?snow=sim ignored for v2 drivers'],
+    ['js/parking.js',/\/\[\?&\]parkdemo\/\.test\(location\.search\)&&\(globalThis\.TN_LAB&&TN_LAB\(\)\)/,'?parkdemo ignored for v2 drivers']];
   const miss=need.filter(([f2,re])=>!re.test(String(read(path.join(B,f2))||''))).map(([f2,,w])=>'  beta/'+f2+': '+w);
   if(miss.length){const t='The v2 production Settings guard is missing in beta/:\n'+miss.join('\n')+'\nPut it back in beta/ first (then promote).';
     console.error(t);if(process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY,'### Promote stopped\n```\n'+t+'\n```\n');process.exit(4);}

@@ -18,6 +18,9 @@
      Off (every public driver): no Record / Trips, no background clip or quiet screenshots, no developer tools */
   try{var am=/[?&]admin=([01])(?:&|$)/.exec(location.search);if(am){if(am[1]==='1'){if(localStorage.getItem('mk_admin')!=='1') window.TN_ADMIN_ASK=1;}else localStorage.removeItem('mk_admin');}
     if(localStorage.getItem('mk_admin')==='1') document.documentElement.classList.add('mk-admin');}catch(e){}
+  /* (Dec 31) TN_LAB(): the testing tools (Settings' Environment preview, ?sunTime= ?weather= ?ground= ?leaves= ?snowsim=1 ?snow=sim ?parkdemo
+     ?schooltest=1 ?blinktest=1 ?orbit= ?night= ?names=debug) work on beta, and on the public v2 only in Admin Mode; regular v2 drivers never see them */
+  window.TN_LAB=function(){if(/\/beta\//.test(location.pathname)) return true;try{return localStorage.getItem('mk_admin')==='1';}catch(e){return false;}};
   if(k>1.02) document.write('<style>body>*:not(#map){zoom:'+k.toFixed(3)+'}</style>');}catch(e){}})();</script>
 <title>MapKoon</title>
 <!-- the map (MapLibre) and 3D (three.js) libraries: from jsDelivr, with unpkg as a backup if jsDelivr doesn't answer
@@ -184,7 +187,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/track.js?v=63"></script>
 <script src="js/lanes-v3.js?v=10"></script>
 <script src="js/track-hybrid.js?v=37"></script>
-<script src="js/scene.js?v=133"></script>
+<script src="js/scene.js?v=134"></script>
 <script src="js/shadows.js?v=10"></script>
 <script src="js/trees.js?v=34"></script>
 <script src="js/buildings.js?v=77"></script>
@@ -197,28 +200,28 @@ window.TN_PROGRESS=function(){};
 <script src="js/buses.js?v=9"></script>
 <script src="js/fuel.js?v=7"></script>
 <script src="js/chg3d.js?v=3"></script>
-<script src="js/parking.js?v=6"></script>
-<script src="js/season.js?v=8"></script>
+<script src="js/parking.js?v=7"></script>
+<script src="js/season.js?v=9"></script>
 <script src="js/ground.js?v=11"></script>
 <script src="js/water.js?v=5"></script>
-<script src="js/weather.js?v=12"></script>
-<script src="js/settings.js?v=98"></script>
+<script src="js/weather.js?v=13"></script>
+<script src="js/settings.js?v=99"></script>
 <script src="js/voice.js?v=9"></script>
 <script src="js/nav.js?v=210"></script>
-<script src="js/incidents.js?v=49"></script>
+<script src="js/incidents.js?v=50"></script>
 <script src="js/chargers.js?v=5"></script>
 <script src="js/tesla.js?v=10"></script>
 <script src="js/bridges.js?v=6"></script>
 <script src="js/signs.js?v=9"></script>
 <script src="js/floatsigns.js?v=3"></script>
-<script src="js/names.js?v=44"></script>
+<script src="js/names.js?v=45"></script>
 <script src="js/tunnel.js?v=6"></script>
 <script src="js/feedback.js?v=15"></script>
 <script src="js/video-queue.js?v=1"></script>
 <script src="js/rec.js?v=15"></script>
 <script src="js/trips.js?v=1"></script>
 <script src="js/trip3d.js?v=5"></script>
-<script src="js/app.js?v=260"></script>
+<script src="js/app.js?v=261"></script>
 <script src="js/layout.js?v=46"></script>
 <script src="js/copilot.js?v=15"></script>
 <script src="js/music.js?v=15"></script>

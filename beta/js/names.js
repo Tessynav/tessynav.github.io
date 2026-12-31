@@ -365,7 +365,7 @@ TN.Names.prototype.fuelNear=function(x,z,r){
 };
 TN.Names.prototype.dbg=function(msg){
   /* ?names=debug: a small line at the bottom centre of the screen saying what the names are doing */
-  if(!(typeof location!=='undefined'&&/[?&]names=debug/.test(location.search))) return;
+  if(!(typeof location!=='undefined'&&/[?&]names=debug/.test(location.search)&&(globalThis.TN_LAB&&TN_LAB()))) return;
   let e=document.getElementById('namesDbg');if(!e){e=document.createElement('div');e.id='namesDbg';e.style.cssText='position:fixed;left:50%;bottom:4px;transform:translateX(-50%);z-index:99999;background:rgba(0,0,0,.7);color:#9f9;font:12px monospace;padding:3px 8px;border-radius:6px;pointer-events:none;max-width:90vw';document.body.appendChild(e);}
   e.textContent=msg;
 };

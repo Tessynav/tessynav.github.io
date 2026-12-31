@@ -26,7 +26,7 @@ TN.Parking.prototype.load=async function(){
   this.loaded=this.grid.size>0;
   /* a preview from anywhere (?parkdemo): Rocco reads a real sign in Griffintown / Saint-Henri as if you were
      parked beside it, so the feature can be seen without driving there */
-  if(this.loaded&&typeof location!=='undefined'&&/[?&]parkdemo/.test(location.search)) setTimeout(()=>this.demo(),3000);
+  if(this.loaded&&typeof location!=='undefined'&&/[?&]parkdemo/.test(location.search)&&(globalThis.TN_LAB&&TN_LAB())) setTimeout(()=>this.demo(),3000);
 };
 TN.Parking.prototype.demo=function(){
   const all=[];for(const l of this.grid.values()) for(const s of l) all.push(s);

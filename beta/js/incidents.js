@@ -246,7 +246,7 @@ TN.Incidents.prototype.loadMtq=function(car){
 };
 TN.schoolTime=function(d){
   /* (test switch: ?schooltest=1 in the address treats any moment as school hours) */
-  if(typeof location!=='undefined'&&/[?&]schooltest=1/.test(location.search)) return true;
+  if(typeof location!=='undefined'&&/[?&]schooltest=1/.test(location.search)&&(globalThis.TN_LAB&&TN_LAB())) return true;
   d=d||new Date();const m=d.getMonth(),wd=d.getDay(),h=d.getHours()+d.getMinutes()/60;return m!==6&&m!==7&&wd>=1&&wd<=5&&h>=7&&h<17;};
 /* schools within about 1.5 km (school hours only): their grounds' outline, as points every ~15 m */
 TN.Incidents.prototype.findSchools=function(car){
@@ -838,7 +838,7 @@ TN.Alpr.prototype.close=function(){this.open=null;if(this.card) this.card.style.
      city's status, the side, the hours and "Posted street signs always prevail". Information only: no parking advice.
    - Data from the city's test system ("src":"sim") or a sample ("sample") is shown only with ?snow=sim (testing). */
 TN.SNOW_BOX=[-74.05,45.38,-73.45,45.72];TN.SNOW_ZOOM=15.5;TN.SNOW_FLAT=13;TN.SNOW_R=700;
-TN.SNOW_SIM=typeof location!=='undefined'&&/[?&]snow=sim\b/.test(location.search);
+TN.SNOW_SIM=typeof location!=='undefined'&&/[?&]snow=sim\b/.test(location.search)&&!!(globalThis.TN_LAB&&TN_LAB());   /* (Dec 31: beta or Admin Mode only) */
 TN.SNOW_RED=[0.937,0.267,0.267];TN.SNOW_GREEN=[0.133,0.773,0.369];   /* #EF4444, #22C55E */
 /* (Dec 23, v36) the colour of each status: red while loading is scheduled or under way (towing), amber when it is being rescheduled,
    a quiet slate blue where nothing is planned (snow covered, or done): never green, so the curbs never look like the emerald bike paths */
@@ -851,7 +851,7 @@ TN.snowRGB=function(h){return [1,3,5].map(i=>parseInt(h.substr(i,2),16)/255);};
 TN.Snow=function(api){
   this.api=api;this.rows=[];this.src=null;this.loadedAt=0;this.busy=null;this.sig='';this.mesh=null;
   this.seen=new Map();this.arr=null;   /* (streets already noticed this trip; the arrival watch) */
-  this.sim=/[?&]snowsim=1\b/.test(typeof location!=='undefined'?location.search:'');this.simC=null;this.ok=false;
+  this.sim=/[?&]snowsim=1\b/.test(typeof location!=='undefined'?location.search:'')&&!!(globalThis.TN_LAB&&TN_LAB());this.simC=null;this.ok=false;
   this.tickT=setInterval(()=>{try{this.tick();}catch(e){if(!this.err){this.err=1;console.warn('snow',e);}}},1000);
 };
 /* (Dec 23) the notice is never shown while driving or waiting in traffic mid-route: only for a tap, a chosen address
@@ -1029,7 +1029,7 @@ TN.revGeo=function(lng,lat){const M=TN.revGeo.m=TN.revGeo.m||new Map(),k=lat.toF
 /* ---------- (v38) Simulate Snow Removal (Testing): made-up red, amber and green curbs on the named streets around the view ----------
    Never saved: it lives in the page's address (?snowsim=1) like the rest of the Environment preview, a tag on the map says it is on (a tap
    turns it off), and its notices are marked SIMULATION. Outside Montreal the view goes to 350 Rue Peel (not during a trip). */
-TN.Snow.prototype.setSim=function(on){
+TN.Snow.prototype.setSim=function(on){if(on&&!(globalThis.TN_LAB&&TN_LAB())) return;
   on=!!on;if(on===this.sim) return;this.sim=on;this.simC=null;this.rows=[];this.sig='';this.flatSig='';this.loadedAt=0;this.ok=false;this.src=null;this.seen.clear();this.hideCard();
   try{const u=new URLSearchParams(location.search);if(on) u.set('snowsim','1');else u.delete('snowsim');const q=u.toString().replace(/%3A/gi,':');history.replaceState(null,'',location.pathname+(q?'?'+q:'')+location.hash);}catch(e){}
   const m=this.api.map;
