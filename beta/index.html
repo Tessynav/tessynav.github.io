@@ -23,11 +23,12 @@
   try{window.TN_PV2=false;if(/\/beta\//.test(location.pathname)){var pv=/[?&]preview=([a-z0-9]+)/i.exec(location.search);
     if(pv){if(pv[1].toLowerCase()==='v2') localStorage.setItem('mk_preview_v2','1');else localStorage.removeItem('mk_preview_v2');}
     window.TN_PV2=localStorage.getItem('mk_preview_v2')==='1';}}catch(e){}
-  try{var am=/[?&]admin=([01])(?:&|$)/.exec(location.search);if(am){if(am[1]==='1'){if(localStorage.getItem('mk_admin')!=='1') window.TN_ADMIN_ASK=1;}else localStorage.removeItem('mk_admin');}
-    if(localStorage.getItem('mk_admin')==='1'&&!window.TN_PV2) document.documentElement.classList.add('mk-admin');}catch(e){}
+  /* (Dec 31) beta/ and v2/ share one origin, so one localStorage: Admin Mode (mk_admin) counts only on /beta/; v2 ignores it and ?admin= */
+  try{var am=/\/beta\//.test(location.pathname)&&/[?&]admin=([01])(?:&|$)/.exec(location.search);if(am){if(am[1]==='1'){if(localStorage.getItem('mk_admin')!=='1') window.TN_ADMIN_ASK=1;}else localStorage.removeItem('mk_admin');}
+    if(/\/beta\//.test(location.pathname)&&localStorage.getItem('mk_admin')==='1'&&!window.TN_PV2) document.documentElement.classList.add('mk-admin');}catch(e){}
   /* (Dec 31) TN_LAB(): the testing tools (Settings' Environment preview, ?sunTime= ?weather= ?ground= ?leaves= ?snowsim=1 ?snow=sim ?parkdemo
-     ?schooltest=1 ?blinktest=1 ?orbit= ?night= ?names=debug) work on beta, and on the public v2 only in Admin Mode; regular v2 drivers never see them */
-  window.TN_LAB=function(){if(/\/beta\//.test(location.pathname)) return true;try{return localStorage.getItem('mk_admin')==='1';}catch(e){return false;}};
+     ?schooltest=1 ?blinktest=1 ?orbit= ?night= ?names=debug) work on beta only; the public v2 never shows them, even in a browser where Admin Mode was unlocked on beta */
+  window.TN_LAB=function(){return /\/beta\//.test(location.pathname);};
   if(window.TN_PV2) window.TN_LAB=function(){return false;};   /* (the v2 preview: no testing tools, as for a v2 driver) */
   if(k>1.02) document.write('<style>body>*:not(#map){zoom:'+k.toFixed(3)+'}</style>');}catch(e){}})();</script>
 <title>MapKoon</title>
@@ -213,7 +214,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/ground.js?v=11"></script>
 <script src="js/water.js?v=5"></script>
 <script src="js/weather.js?v=13"></script>
-<script src="js/settings.js?v=100"></script>
+<script src="js/settings.js?v=101"></script>
 <script src="js/voice.js?v=9"></script>
 <script src="js/nav.js?v=212"></script>
 <script src="js/incidents.js?v=50"></script>
@@ -229,11 +230,11 @@ window.TN_PROGRESS=function(){};
 <script src="js/rec.js?v=15"></script>
 <script src="js/trips.js?v=1"></script>
 <script src="js/trip3d.js?v=5"></script>
-<script src="js/app.js?v=262"></script>
+<script src="js/app.js?v=263"></script>
 <script src="js/layout.js?v=46"></script>
 <script src="js/copilot.js?v=15"></script>
 <script src="js/music.js?v=15"></script>
-<script src="js/release.js?v=6"></script>
+<script src="js/release.js?v=7"></script>
 </template>
 <script>
 /* this very address again, for a reload: the path, every setting in it (?admin=1, ...) and the #part kept as they are; only our own one-off "fresh copy"

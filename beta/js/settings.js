@@ -22,9 +22,9 @@ TN.isPublic=function(){return !/\/beta\//.test(location.pathname);};   /* (the s
 TN.pubSettings=function(){return TN.isPublic()&&!TN.isAdmin();};
 TN.labOn=function(){return globalThis.TN_LAB?TN_LAB():!TN.pubSettings();};   /* (Dec 31: the testing tools, beta or Admin Mode; see index.html) */
 /* (Dec 25) Admin Mode (index.html reads ?admin=1 / ?admin=0 before anything else): the developer and testing tools, for the team only */
-TN.isAdmin=function(){try{return localStorage.getItem('mk_admin')==='1';}catch(e){return false;}};
+TN.isAdmin=function(){if(!/\/beta\//.test(location.pathname)) return false;try{return localStorage.getItem('mk_admin')==='1';}catch(e){return false;}};   /* (v101: beta only; v2 shares beta's localStorage) */
 TN.setAdmin=function(on){try{if(on) localStorage.setItem('mk_admin','1');else localStorage.removeItem('mk_admin');}catch(e){}
-  document.documentElement.classList.toggle('mk-admin',!!on);
+  document.documentElement.classList.toggle('mk-admin',!!on&&TN.isAdmin());
   if(!on){if(TN.settings) TN.settings.smoothTurn2=true;   /* (Dec 27: smooth turning is always on, its switch is for Admin Mode) */
     try{if(TN.recorder&&TN.recorder.rec){const b=document.getElementById('rec');if(b&&b.onclick) b.onclick(null,true);}}catch(e){}   /* (a recording in progress is stopped) */
     try{if(TN.fb){TN.fb.clip.length=0;TN.fb.auto=[];TN.fb.gps=[];}}catch(e){}}};
@@ -63,7 +63,7 @@ TN.adminPin=function(ok){if(document.getElementById('mk-apin')) return;
   const kd=ev=>{ev.stopPropagation();if(/^\d$/.test(ev.key)) press(ev.key);else if(ev.key==='Backspace') press('b');else if(ev.key==='Escape') press('x');ev.preventDefault();};
   document.addEventListener('keydown',kd,true);draw();};
 /* ?admin=1 (index.html set TN_ADMIN_ASK): the keypad once the page is up; on the right PIN, Admin Mode and a reload so every tool starts */
-if(globalThis.TN_ADMIN_ASK) addEventListener('load',()=>setTimeout(()=>TN.adminPin(()=>{TN.setAdmin(true);TN.adminToast('Admin mode enabled');
+if(globalThis.TN_ADMIN_ASK&&!TN.isPublic()) addEventListener('load',()=>setTimeout(()=>TN.adminPin(()=>{TN.setAdmin(true);TN.adminToast('Admin mode enabled');
   setTimeout(()=>location.replace(TN_HERE()),700);}),600));
 TN.loadSettings=function(){let s={};try{s=JSON.parse(localStorage.getItem('tn2_settings')||'{}')||{};}catch(e){}
   let ch=false;for(const k of Object.keys(TN.SETFIXED).concat(['glueRoute','glueAll','smoothTurn'])) if(k in s){delete s[k];ch=true;}
@@ -320,7 +320,7 @@ TN.Settings.prototype.build=function(){
     for(const [sel,kind] of [['#tn-fbrep','visual'],['#tn-fbidea','idea']]){const b=p.querySelector(sel);if(b) b.onclick=()=>{if(!TN.fb) return;p.style.display='none';TN.fb.kind=kind;TN.fb.open(kind==='idea'?'idea':'');};}
     const vb=p.querySelector('#tn-setver');if(vb) vb.onclick=()=>{p.style.display='none';const v=document.getElementById('ver');if(v) v.click();};
     /* (Dec 25) 5 taps on the build label within 3 s: Admin Mode on / off (kept in this browser) */
-    const bl=p.querySelector('#tn-build');if(bl) bl.onclick=()=>{const now=Date.now();if(!this.bt||now-this.bt0>3000){this.bt=0;this.bt0=now;}
+    const bl=TN.isPublic()?null:p.querySelector('#tn-build');if(bl) bl.onclick=()=>{const now=Date.now();if(!this.bt||now-this.bt0>3000){this.bt=0;this.bt0=now;}
       if(++this.bt<5) return;this.bt=0;const on=!TN.isAdmin();   /* (on needs the admin PIN, off doesn't) */
       const go=()=>{TN.setAdmin(on);this.set('dev',on);this.apply('record');show(id,true);TN.adminToast(on?'Admin mode enabled':'Admin mode disabled');};
       if(on) TN.adminPin(go);else go();};

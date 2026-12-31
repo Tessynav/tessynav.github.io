@@ -52,13 +52,15 @@ if(conflicts.length){
 /* 1b. (Dec 30) the production guard: the public v2 keeps its driver-only Settings because the code goes by the address (release.js
    TN.CHANNEL, settings.js TN.isPublic / TN.SETLAB, ?debug=1 only on beta or in Admin Mode). Stop if beta/ lost one of them, before v2/ is touched. */
 {const need=[['js/release.js',/TN\.CHANNEL=\/\\\/beta\\\/\/\.test\(location\.pathname\)/,'TN.CHANNEL from the address'],
-    ['js/release.js',/if\(!BETA&&!\(TN\.isAdmin&&TN\.isAdmin\(\)\)\) return;/,'?debug=1 only on beta or in Admin Mode'],
+    ['js/release.js',/if\(!BETA\) return;   \/\* \(v7/,'?debug=1 only on beta'],
+    ['js/settings.js',/TN\.isAdmin=function\(\)\{if\(!\/\\\/beta\\\/\/\.test\(location\.pathname\)\) return false;/,'Admin Mode only on beta (v2 shares its localStorage)'],
+    ['index.html',/if\(\/\\\/beta\\\/\/\.test\(location\.pathname\)&&localStorage\.getItem\('mk_admin'\)==='1'/,'the mk-admin class only on beta'],
     ['js/settings.js',/TN\.SETLAB=\[/,'TN.SETLAB (the rendering switches hidden on v2)'],
     ['js/settings.js',/TN\.isPublic=function\(\)\{return !\/\\\/beta\\\/\/\.test\(location\.pathname\);\};/,'TN.isPublic from the address'],
     ['js/settings.js',/TN\.pubSettings\(\)\) for\(const k of TN\.SETLAB\)/,'v2 keeps the rendering switches at their defaults'],
     ['js/settings.js',/\(S\.dev\?'<div class="h">DEVELOPER & TESTING<\/div>'/,'the developer tools only in Admin Mode'],
     /* (Dec 31) the testing tools: TN_LAB() (beta, or Admin Mode on v2) gates the Environment preview and every testing address switch */
-    ['index.html',/window\.TN_LAB=function\(\)\{if\(\/\\\/beta\\\/\/\.test\(location\.pathname\)\) return true;try\{return localStorage\.getItem\('mk_admin'\)==='1';\}catch\(e\)\{return false;\}\};/,'TN_LAB(): testing tools on beta or in Admin Mode only'],
+    ['index.html',/window\.TN_LAB=function\(\)\{return \/\\\/beta\\\/\/\.test\(location\.pathname\);\};/,'TN_LAB(): testing tools on beta only'],
     ['js/settings.js',/\(TN\.labOn\(\)\?TN\.envHtml\(\):''\)/,'ENVIRONMENT PREVIEW (TESTING) only with TN.labOn()'],
     ['js/settings.js',/TN\.envHtml=function\(\)\{if\(!TN\.labOn\(\)\) return '';/,'envHtml() empty for v2 drivers'],
     /* (Dec 31) 👁️ Preview as Live v2 works only on beta (the public v2 never reads mk_preview_v2) */
