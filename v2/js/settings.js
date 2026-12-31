@@ -1,4 +1,4 @@
-/* MapKoon v2 — settings.js (v97 Dec 30: the public v2 shows the driver settings only: the low-level 3D rendering switches (TN.SETLAB) are
+/* MapKoon v2 — settings.js (v98 Dec 31: Suggest a feature opens the feedback form in its own suggestion mode, TN.fb.open('idea'); v97 Dec 30: the public v2 shows the driver settings only: the low-level 3D rendering switches (TN.SETLAB) are
    shown on beta/ and in Admin Mode, and on v2 they stay at their defaults; new HELP & FEEDBACK rows: Report an issue, Suggest a feature,
    Version and updates. The channel goes by the address, so a promote (beta/ copied to v2/) keeps it, and tools/promote.js checks it is there;
    v84 Dec 24: Account & System -> PIN LOCK: a new 4-digit PIN for this device and Lock App;
@@ -314,7 +314,7 @@ TN.Settings.prototype.build=function(){
     const tb=p.querySelector('#tn-tesla');if(tb) tb.onclick=()=>{if(!TN.tesla) return;if(TN.tesla.connected()){TN.tesla.signOut();show(id);}else TN.tesla.signIn();};
     /* the version and update check */
     /* (v97) Report an issue / Suggest a feature: the feedback form (feedback.js) on that category */
-    for(const [sel,kind] of [['#tn-fbrep','visual'],['#tn-fbidea','idea']]){const b=p.querySelector(sel);if(b) b.onclick=()=>{if(!TN.fb) return;p.style.display='none';TN.fb.kind=kind;TN.fb.open();};}
+    for(const [sel,kind] of [['#tn-fbrep','visual'],['#tn-fbidea','idea']]){const b=p.querySelector(sel);if(b) b.onclick=()=>{if(!TN.fb) return;p.style.display='none';TN.fb.kind=kind;TN.fb.open(kind==='idea'?'idea':'');};}
     const vb=p.querySelector('#tn-setver');if(vb) vb.onclick=()=>{p.style.display='none';const v=document.getElementById('ver');if(v) v.click();};
     /* (Dec 25) 5 taps on the build label within 3 s: Admin Mode on / off (kept in this browser) */
     const bl=p.querySelector('#tn-build');if(bl) bl.onclick=()=>{const now=Date.now();if(!this.bt||now-this.bt0>3000){this.bt=0;this.bt0=now;}

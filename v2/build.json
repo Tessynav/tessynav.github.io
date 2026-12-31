@@ -1,6 +1,6 @@
 {
- "commit": "e9a131c",
- "timestamp": "2026-12-30T21:55:41.000Z",
- "displayDate": "Dec 30, 2026 · 4:55 PM EST",
- "summary": "settings v97, release v5, i18n v40: the public v2 Settings shows driver settings only. The low-level 3D rendering switches (see-through panels, layout, detailed buildings, trees, water, shadows,…"
+ "commit": "69dd3f3",
+ "timestamp": "2026-12-31T13:10:19.000Z",
+ "displayDate": "Dec 31, 2026 · 8:10 AM EST",
+ "summary": "feedback v15, settings v98: Suggest a feature opens its own suggestion mode. 💡 Suggest a feature, \"What would make MapKoon better on your Tesla screen?\", no category pills, an idea box with…"
 }

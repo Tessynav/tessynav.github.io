@@ -1,16 +1,15 @@
 {
- "build": 4,
- "at": "2026-12-30T21:58:23.464Z",
- "from": "e92076a92d545bf892ab59497ca965e1b5ea4e6e",
- "commit": "e9a131c",
+ "build": 5,
+ "at": "2026-12-31T13:21:44.368Z",
+ "from": "742f73438cec79456fc87376afa9f566c9636f2a",
+ "commit": "69dd3f3",
  "by": "Tessynav (beta app)",
- "changed": 5,
+ "changed": 4,
  "removed": 0,
  "files": [
   "build.json",
   "index.html",
-  "js/i18n.js",
-  "js/release.js",
+  "js/feedback.js",
   "js/settings.js"
  ]
 }
