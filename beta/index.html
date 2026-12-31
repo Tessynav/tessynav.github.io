@@ -23,12 +23,15 @@
   try{window.TN_PV2=false;if(/\/beta\//.test(location.pathname)){var pv=/[?&]preview=([a-z0-9]+)/i.exec(location.search);
     if(pv){if(pv[1].toLowerCase()==='v2') localStorage.setItem('mk_preview_v2','1');else localStorage.removeItem('mk_preview_v2');}
     window.TN_PV2=localStorage.getItem('mk_preview_v2')==='1';}}catch(e){}
-  /* (Dec 31) beta/ and v2/ share one origin, so one localStorage: Admin Mode (mk_admin) counts only on /beta/; v2 ignores it and ?admin= */
-  try{var am=/\/beta\//.test(location.pathname)&&/[?&]admin=([01])(?:&|$)/.exec(location.search);if(am){if(am[1]==='1'){if(localStorage.getItem('mk_admin')!=='1') window.TN_ADMIN_ASK=1;}else localStorage.removeItem('mk_admin');}
-    if(/\/beta\//.test(location.pathname)&&localStorage.getItem('mk_admin')==='1'&&!window.TN_PV2) document.documentElement.classList.add('mk-admin');}catch(e){}
+  /* (Dec 31) beta/ and v2/ share one origin, so one localStorage: the Admin Mode key is kept apart for each (mk_admin_unlocked_beta /
+     mk_admin_unlocked_v2), and Admin Mode, ?admin= and the PIN work only on /beta/; v2 never turns it on. The old shared mk_admin moves to the beta key. */
+  window.TN_AKEY='mk_admin_unlocked_'+(location.pathname.startsWith('/beta')?'beta':'v2');
+  try{if(location.pathname.startsWith('/beta')&&localStorage.getItem('mk_admin')!==null){if(localStorage.getItem('mk_admin')==='1') localStorage.setItem(TN_AKEY,'1');localStorage.removeItem('mk_admin');}
+    var am=location.pathname.startsWith('/beta')&&/[?&]admin=([01])(?:&|$)/.exec(location.search);if(am){if(am[1]==='1'){if(localStorage.getItem(TN_AKEY)!=='1') window.TN_ADMIN_ASK=1;}else localStorage.removeItem(TN_AKEY);}
+    if(location.pathname.startsWith('/beta')&&localStorage.getItem(TN_AKEY)==='1'&&!window.TN_PV2) document.documentElement.classList.add('mk-admin');}catch(e){}
   /* (Dec 31) TN_LAB(): the testing tools (Settings' Environment preview, ?sunTime= ?weather= ?ground= ?leaves= ?snowsim=1 ?snow=sim ?parkdemo
      ?schooltest=1 ?blinktest=1 ?orbit= ?night= ?names=debug) work on beta only; the public v2 never shows them, even in a browser where Admin Mode was unlocked on beta */
-  window.TN_LAB=function(){return /\/beta\//.test(location.pathname);};
+  window.TN_LAB=function(){return location.pathname.startsWith('/beta');};
   if(window.TN_PV2) window.TN_LAB=function(){return false;};   /* (the v2 preview: no testing tools, as for a v2 driver) */
   if(k>1.02) document.write('<style>body>*:not(#map){zoom:'+k.toFixed(3)+'}</style>');}catch(e){}})();</script>
 <title>MapKoon</title>
@@ -214,7 +217,7 @@ window.TN_PROGRESS=function(){};
 <script src="js/ground.js?v=11"></script>
 <script src="js/water.js?v=5"></script>
 <script src="js/weather.js?v=13"></script>
-<script src="js/settings.js?v=101"></script>
+<script src="js/settings.js?v=102"></script>
 <script src="js/voice.js?v=9"></script>
 <script src="js/nav.js?v=212"></script>
 <script src="js/incidents.js?v=50"></script>

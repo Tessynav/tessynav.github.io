@@ -22,8 +22,10 @@ TN.isPublic=function(){return !/\/beta\//.test(location.pathname);};   /* (the s
 TN.pubSettings=function(){return TN.isPublic()&&!TN.isAdmin();};
 TN.labOn=function(){return globalThis.TN_LAB?TN_LAB():!TN.pubSettings();};   /* (Dec 31: the testing tools, beta or Admin Mode; see index.html) */
 /* (Dec 25) Admin Mode (index.html reads ?admin=1 / ?admin=0 before anything else): the developer and testing tools, for the team only */
-TN.isAdmin=function(){if(!/\/beta\//.test(location.pathname)) return false;try{return localStorage.getItem('mk_admin')==='1';}catch(e){return false;}};   /* (v101: beta only; v2 shares beta's localStorage) */
-TN.setAdmin=function(on){try{if(on) localStorage.setItem('mk_admin','1');else localStorage.removeItem('mk_admin');}catch(e){}
+TN.AKEY='mk_admin_unlocked_'+(location.pathname.startsWith('/beta')?'beta':'v2');   /* (v102: one key for each, beta and v2 share one localStorage) */
+TN.isAdmin=function(){if(!location.pathname.startsWith('/beta')) return false;try{return localStorage.getItem('mk_admin_unlocked_beta')==='1';}catch(e){return false;}};   /* (v101: beta only, never on v2) */
+TN.setAdmin=function(on){if(on&&!location.pathname.startsWith('/beta')) return;   /* (no unlock on v2) */
+  try{if(on) localStorage.setItem(TN.AKEY,'1');else localStorage.removeItem(TN.AKEY);}catch(e){}
   document.documentElement.classList.toggle('mk-admin',!!on&&TN.isAdmin());
   if(!on){if(TN.settings) TN.settings.smoothTurn2=true;   /* (Dec 27: smooth turning is always on, its switch is for Admin Mode) */
     try{if(TN.recorder&&TN.recorder.rec){const b=document.getElementById('rec');if(b&&b.onclick) b.onclick(null,true);}}catch(e){}   /* (a recording in progress is stopped) */
