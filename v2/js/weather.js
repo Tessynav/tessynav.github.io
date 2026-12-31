@@ -11,7 +11,7 @@ TN.Weather=function(scene,season){
   this.scene=scene;this.season=season||null;this.on=true;
   TN.wx=this;this.wind=0;this.windDir=0;this.carV=0;this.carHd=0;
   this.kind='clear';this.cloud=0;this.rain=0;this.snow=0;this.fog=0;this.last=0;this.lines=null;this.t=0;
-  const m=typeof location!=='undefined'&&location.search.match(/[?&]weather=(\w+)/);this.test=TN.env?TN.env.weather:(m?m[1]:null);
+  const m=typeof location!=='undefined'&&(globalThis.TN_LAB&&TN_LAB())&&location.search.match(/[?&]weather=(\w+)/);this.test=TN.env?TN.env.weather:(m?m[1]:null);
 };
 /* weather codes (WMO) to what we draw */
 TN.Weather.prototype.fromCode=function(code,cloud){

@@ -13,7 +13,7 @@ TN.stageUpdate=async function(running){
     await T(reg.update().catch(()=>{}),8000);const w=reg.installing||reg.waiting;
     if(w) await T(new Promise(r=>{const f=()=>{if(w.state==='activated'||w.state==='redundant') r();};w.addEventListener('statechange',f);f();}),25000);
     const a=reg.active;if(!a) return 'plain';
-    const ch=new MessageChannel(),ans=new Promise(r=>{ch.port1.onmessage=e=>r(e.data);});a.postMessage({t:'tn-update',running:(running||[]).filter(f=>/^js\//.test(f))},[ch.port2]);
+    const ch=new MessageChannel(),ans=new Promise(r=>{ch.port1.onmessage=e=>r(e.data);});a.postMessage({t:'tn-update',running:(running||[]).filter(f=>/^js\//.test(f)),build:TN.BUILD||''},[ch.port2]);
     const d=await T(ans,45000);if(d&&d.ok){try{sessionStorage.setItem('tn2_staged','1');if(sessionStorage.getItem('tn2_target')) sessionStorage.setItem('tn2_target',JSON.stringify(d.files));}catch(e){}return 'ok';}
     if(d) return 'wait';
   }catch(e){}return 'plain';};
@@ -327,7 +327,7 @@ return qrcode;})();
   TN.ORBITS.orange=TN.ORBITS.julep;TN.ORBITS.cartier=TN.ORBITS.jacquescartier;TN.ORBITS.stadium=TN.ORBITS.olympic;
   TN.ORBIT=null;
   (function orbitMode(){
-    const q=location.search,m=q.match(/[?&]orbit=([a-z]+)/i);if(!m) return;
+    const q=location.search,m=q.match(/[?&]orbit=([a-z]+)/i);if(!m||!(globalThis.TN_LAB&&TN_LAB())) return;   /* (filming: beta or Admin Mode) */
     const S=TN.ORBITS[m[1].toLowerCase()];if(!S) return;
     const num=(k,d)=>{const r=q.match(new RegExp('[?&]'+k+'=(-?[0-9.]+)'));const v=r?parseFloat(r[1]):NaN;return isFinite(v)?v:d;};
     const O=TN.ORBIT={c:S.c,z:num('zoom',S.z),p:Math.min(80,num('pitch',S.p)),spin:num('spin',6),b:num('bearing',0),paused:false};
@@ -349,7 +349,7 @@ return qrcode;})();
   })();
   /* ---- blinker test (?blinktest=1): for filming. The 3D car signals left for 4 s, pauses, then right for 4 s, over and
      over, without navigation. Works parked, and during a trip replay (the car drives with its blinkers going). */
-  if(/[?&]blinktest=1/.test(location.search)){
+  if(/[?&]blinktest=1/.test(location.search)&&(globalThis.TN_LAB&&TN_LAB())){
     const seq=[[-1,4000],[0,1200],[1,4000],[0,1200]];let si=0;
     const nextB=()=>{if(!(TN.navActive)){TN.blink=seq[si][0];}const d=seq[si][1];si=(si+1)%seq.length;setTimeout(nextB,d);};
     setTimeout(nextB,2000);
@@ -899,8 +899,9 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     }
     throw new Error('no connection');
   }
-  function update(target){
-    if(rec.rec){panel('Stop the recording first, then update.',[['Close',hide]]);return;}
+  function update(target,auto){
+    if(rec.rec){if(!auto) panel('Stop the recording first, then update.',[['Close',hide]]);return;}
+    try{if(auto) sessionStorage.setItem('tn2_autodone','1');else sessionStorage.removeItem('tn2_autodone');}catch(e){}
     try{sessionStorage.setItem('tn2_target',JSON.stringify(target));sessionStorage.setItem('tn2_tries','0');sessionStorage.setItem('tn2_prev',JSON.stringify(mine));}catch(e){}
     hide();
     if(!document.getElementById('tn-upd')){
@@ -940,15 +941,52 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   /* the app checks for updates by itself (20 s after opening, then every 10 minutes); a found update shows a dot on
      the gear and, only when the car is stopped, a small banner: Update now / Later */
   let pendingUpd=null,updDismissed=null;try{updDismissed=sessionStorage.getItem('tn2_upd_later');}catch(e){}
+  const found=now=>{pendingUpd=now;
+    const g=document.getElementById('tn-gear');if(g) g.classList.add('upd');
+    const r=document.getElementById('tn-setver');if(r){r.textContent='Update available \u203a';r.style.color='#5fe0b0';}
+    try{window.TN_updTick&&window.TN_updTick();}catch(e){}};
   async function bgCheck(){
     try{const now=await latest();
-      if(now&&now.length&&now.join('|')!==mine.join('|')){pendingUpd=now;
-        const g=document.getElementById('tn-gear');if(g) g.classList.add('upd');
-        const r=document.getElementById('tn-setver');if(r){r.textContent='Update available \u203a';r.style.color='#5fe0b0';}
-        try{window.TN_updTick&&window.TN_updTick();}catch(e){}}
+      if(now&&now.length&&now.join('|')!==mine.join('|')) found(now);
     }catch(e){}
   }
-  setTimeout(bgCheck,5000);setInterval(bgCheck,180000);   /* first check 5 s after opening, then every 3 minutes */
+  setInterval(bgCheck,180000);   /* (every 3 minutes, while driving too: the dot and the pill) */
+  /* (Dec 31) automatic updates, no Update button to tap: this page's build (<meta name="mapkoon-build">, written by tools/stamp-beta.js,
+     copied to v2 by the promote) against build.json on this site, always from the internet (no-store). Checked as the app opens, when the
+     screen wakes up (visibilitychange, focus) and every 60 s while parked. A new build is installed by itself (sw.js stages the whole new
+     version and drops the old saved files, then one reload) when parked: under 1 km/h, no trip being guided, no recording or replay. While
+     driving, the quiet pill waits and the update happens at the next stop. The new page must already be online with that same stamp
+     (GitHub Pages and Cloudflare can lag a minute), and one build is tried twice at most, so a slow server can't cause a reload loop. */
+  const myBuild=(document.querySelector('meta[name="mapkoon-build"]')||{}).content||'';
+  TN.BUILD=myBuild;
+  const parked=()=>{const L=track.last;if(!L) return true;const age=L.t>1e12?Date.now()-L.t:performance.now()-L.t;return age>120000||!(L.v>=0.28);};   /* (1 km/h = 0.28 m/s; no GPS for 2 min: parked) */
+  const calm=()=>!rec.rec&&!TN.replay&&!(TN.nav&&TN.nav.active)&&!document.getElementById('tn-upd')&&!document.getElementById('tn-recpanel');
+  let autoBusy=false,autoAt=0;
+  async function autoCheck(why){
+    if(autoBusy||Date.now()-autoAt<10000) return;autoBusy=true;autoAt=Date.now();
+    try{let now=null;
+      if(myBuild){
+        const r=await fetch('build.json?b='+Date.now(),{cache:'no-store'});if(!r.ok) return;
+        const b=await r.json();if(!b||!b.commit||b.commit===myBuild) return;
+        const check=new URL(location.pathname,location.origin);check.searchParams.set('check',Date.now());
+        const p=await fetch(check,{cache:'no-store'});if(!p.ok) return;const html=await p.text();
+        const m=html.match(/<meta name="mapkoon-build" content="([0-9a-f]+)"/);if(!m||m[1]!==b.commit) return;   /* (the new page isn't online yet) */
+        now=[...html.matchAll(/<script[^>]+src="(js\/[^"]+)"/g)].map(x=>x[1]).filter(f=>/^js\/[\w-]+\.js\?v=\d+$/.test(f));
+        now.build=b.commit;
+      }else{now=await latest();if(!now.length||now.join('|')===mine.join('|')) return;}   /* (a page from before the build stamp) */
+      found(now);
+      const key=now.build||now.join('|');let tried=0;try{const a=JSON.parse(sessionStorage.getItem('tn2_auto')||'null');if(a&&a.k===key) tried=a.n;}catch(e){}
+      if(tried>=2||!parked()||!calm()) return;
+      try{sessionStorage.setItem('tn2_auto',JSON.stringify({k:key,n:tried+1}));}catch(e){}
+      if(TN.debugLog) try{TN.debugLog('auto update ('+why+'): '+myBuild+' -> '+(now.build||'new files'));}catch(e){}
+      update(now,true);
+    }catch(e){}finally{autoBusy=false;}
+  }
+  TN.autoCheck=autoCheck;
+  setTimeout(()=>autoCheck('open'),2500);
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible') autoCheck('wake');});
+  window.addEventListener('focus',()=>autoCheck('focus'));
+  setInterval(()=>{if(parked()) autoCheck('parked');},60000);
   try{const st=document.createElement('style');
    st.textContent='#tn-gear.upd:after{content:"";position:absolute;top:6px;right:6px;width:10px;height:10px;border-radius:50%;background:#ff5a4f;box-shadow:0 0 0 2px rgb(var(--tn-panel-rgb) / .9)}'+
      '#tn-updbar{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);z-index:8;display:none;align-items:center;gap:12px;padding:8px 10px 8px 16px;border-radius:14px;background:rgb(var(--tn-panel-rgb) / .95);color:var(--tn-text);font:15px sans-serif}'+
@@ -958,7 +996,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
    document.head.appendChild(st);
    const bar=document.createElement('div');bar.id='tn-updbar';bar.innerHTML='<span class="i"><svg width="16" height="16" viewBox="0 0 24 24"><path d="M12 4v13M6 11l6 6 6-6" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span><span class="m">New update arrived</span><button class="u">Update now</button><button class="l">Later</button>';document.body.appendChild(bar);
    /* while driving: a quiet note without buttons */
-   const pill=document.createElement('div');pill.id='tn-updpill';pill.textContent='New update ready \u00b7 it will be offered when you stop';document.body.appendChild(pill);
+   const pill=document.createElement('div');pill.id='tn-updpill';pill.textContent='New update ready \u00b7 it installs by itself at your next stop';document.body.appendChild(pill);
    bar.querySelector('.u').onclick=()=>{bar.style.display='none';if(pendingUpd) update(pendingUpd);};
    bar.querySelector('.l').onclick=()=>{bar.style.display='none';updDismissed=pendingUpd.join('|');try{sessionStorage.setItem('tn2_upd_later',updDismissed);}catch(e){}};
    const tick=()=>{
@@ -978,6 +1016,11 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     if(target.join('|')===installed.join('|')){
       try{sessionStorage.removeItem('tn2_target');}catch(e){}
       const changed=mine.filter(x=>!prev||prev.indexOf(x)<0).map(label).join(', ');
+      let auto=false;try{auto=sessionStorage.getItem('tn2_autodone')==='1';sessionStorage.removeItem('tn2_autodone');}catch(e){}
+      /* (Dec 31) updated by itself: a short note that goes away on its own, nothing to tap */
+      if(auto){setTimeout(()=>{try{const w=document.createElement('div');w.className='hud notr';w.id='tn-autoupd';w.setAttribute('role','status');
+        w.style.cssText='left:50%;top:'+(TN.toastTop?TN.toastTop():84)+'px;transform:translateX(-50%);z-index:9;font-size:15px;padding:10px 16px';
+        w.textContent=TN.LANG==='fr'?'MapKoon est \u00e0 jour':'MapKoon updated to the latest version';document.body.appendChild(w);setTimeout(()=>w.remove(),4500);}catch(e){}},1500);return;}
       setTimeout(()=>panel('Updated: <b>'+(changed||mine.map(label).join(', '))+'</b>',[['Close',hide]]),800);
       return;
     }
@@ -999,7 +1042,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
   function night(){
     const c=map.getCenter(),alt=TN.sunAlt(TN.clock(),c.lat,c.lng);
     let nt=Math.min(1,Math.max(0,(6-alt)/12));
-    const mm=typeof location!=='undefined'&&location.search.match(/[?&]night=([0-9.]+)/);
+    const mm=typeof location!=='undefined'&&(globalThis.TN_LAB&&TN_LAB())&&location.search.match(/[?&]night=([0-9.]+)/);
     if(mm){nt=Math.min(1,Math.max(0,parseFloat(mm[1])));scene.extraDark=0;}
     else if(TN.nightFrom){const nf=TN.nightFrom(nt);nt=nf.nt;scene.extraDark=nf.extra;}
     lastNt=nt;
