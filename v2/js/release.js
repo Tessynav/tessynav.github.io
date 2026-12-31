@@ -189,7 +189,7 @@ function setup(){if(!BETA) return;if(PV2){pvExit();return;}try{document.title=do
 
 /* ---------- ?debug=1 ---------- */
 function debug(){if(!/[?&]debug=1\b/.test(location.search)||PV2) return;
-  if(!BETA&&!(TN.isAdmin&&TN.isAdmin())) return;   /* (v5: the public v2 shows it only in Admin Mode) */
+  if(!BETA) return;   /* (v7: never on the public v2, Admin Mode or not) */
   var errs=[],fr=0,fps=0,t0=performance.now();
   window.addEventListener('error',function(e){errs.push(String(e.message||e).slice(0,90));});
   window.addEventListener('unhandledrejection',function(e){errs.push('promise: '+String(e.reason&&e.reason.message||e.reason).slice(0,80));});

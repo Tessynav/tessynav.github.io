@@ -1,24 +1,16 @@
 {
- "build": 6,
- "at": "2026-12-31T16:24:10.325Z",
- "from": "510a1970380d609e1c985b76356cc3d19869b1dc",
- "commit": "ca0a307",
+ "build": 7,
+ "at": "2026-12-31T16:48:26.828Z",
+ "from": "5a42a9ee87f7151c42944255bb8ed5d8c5751f90",
+ "commit": "eec3a8c",
  "by": "Tessynav (beta app)",
- "changed": 13,
+ "changed": 5,
  "removed": 0,
  "files": [
   "build.json",
   "index.html",
   "js/app.js",
-  "js/incidents.js",
-  "js/names.js",
-  "js/nav.js",
-  "js/parking.js",
   "js/release.js",
-  "js/scene.js",
-  "js/season.js",
-  "js/settings.js",
-  "js/weather.js",
-  "sw.js"
+  "js/settings.js"
  ]
 }
