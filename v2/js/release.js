@@ -1,4 +1,4 @@
-/* MapKoon — release.js (v8 Dec 31: the pill and the dialog compare the integer build, Number(beta.build) > Number(v2.build), and after a promote wait for Pages to publish it: "✅ Live v2 is up to date (build N)"; v6 Dec 31: 👁️ Preview as Live v2; v5 Dec 30: ?debug=1 only on beta/ or in Admin Mode, the public v2 ignores it; v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
+/* MapKoon — release.js (v9 Dec 31: one privacy-friendly visit ping per visit of /v2/ (where from, ?src=, Tesla browser; daily totals only) for MK Admin's launch traffic card; v8 Dec 31: the pill and the dialog compare the integer build, Number(beta.build) > Number(v2.build), and after a promote wait for Pages to publish it: "✅ Live v2 is up to date (build N)"; v6 Dec 31: 👁️ Preview as Live v2; v5 Dec 30: ?debug=1 only on beta/ or in Admin Mode, the public v2 ignores it; v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
    app.mapkoon.com/beta/ is where every change is tried first; app.mapkoon.com/v2/ is what the public drives. The same files run in both
    (the promote-beta-to-v2 workflow copies beta/ to v2/), so everything here goes by the address:
    - TN.CHANNEL: 'beta' or 'v2'. On beta: a small BETA mark at the top centre and "MapKoon β" as the page title.
@@ -25,6 +25,21 @@ var T=function(en,fr){return FR?fr:en;};
 var esc=function(s){return String(s==null?'':s).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});};
 var ago=function(t){var s=(Date.now()-Date.parse(t))/1000;if(!isFinite(s)) return '';return s<90?T('just now','à l’instant'):s<5400?Math.round(s/60)+' min':s<129600?Math.round(s/3600)+' h':Math.round(s/86400)+(FR?' j':' d');};
 var agoS=function(t){var a=ago(t);return FR||/now/.test(a)?a:a+' ago';};
+/* (v9) Launch traffic: one ping per visit of app.mapkoon.com/v2/ (never /beta/, localhost, a test browser or a browser where beta Admin Mode
+   was unlocked), once per tab (sessionStorage, so the auto-update reload is not counted twice), 2.5 s after the page opens. It says only where
+   the visit came from (reddit / x / tiktok / instagram / facebook / mapkoon / other / direct: the referrer's site, never the page), the ?src=
+   tag and whether this is Tesla's browser; the server keeps daily totals only. No cookie, no identifier. MK Admin shows them. */
+TN.visitSource=function(ref,host){var h='';try{h=ref?new URL(ref).hostname.toLowerCase().replace(/^(www|m|l|lm|old|out|mobile)\./,''):'';}catch(e){}
+  return !h||h===host?'direct':/(^|\.)reddit\.com$|^redd\.it$/.test(h)?'reddit':/(^|\.)(x|twitter)\.com$|^t\.co$/.test(h)?'x':/(^|\.)tiktok\.com$/.test(h)?'tiktok'
+    :/(^|\.)instagram\.com$/.test(h)?'instagram':/(^|\.)(facebook|fb)\.com$|^fb\.me$/.test(h)?'facebook':/(^|\.)mapkoon\.com$/.test(h)?'mapkoon':'other';};
+(function(){try{
+  if(location.hostname!=='app.mapkoon.com'||!/^\/v2(\/|$)/.test(location.pathname)||navigator.webdriver) return;
+  if(localStorage.getItem('mk_admin_unlocked_beta')==='1'||sessionStorage.getItem('mk_visit')) return;
+  sessionStorage.setItem('mk_visit','1');
+  var body=JSON.stringify({r:TN.visitSource(document.referrer,location.hostname),s:(new URLSearchParams(location.search).get('src')||'').toLowerCase().replace(/[^a-z0-9_-]/g,'').slice(0,24),t:/Tesla|QtCarBrowser/.test(navigator.userAgent)});
+  setTimeout(function(){fetch(SERVER+'/hit',{method:'POST',keepalive:true,mode:'cors',credentials:'omit',headers:{'Content-Type':'text/plain'},body:body}).catch(function(){});},2500);
+}catch(e){}})();
+
 var stop=function(e){for(var t of ['keydown','keyup','keypress']) e.addEventListener(t,function(ev){ev.stopPropagation();});};
 
 /* ---------- the promote status (the same words as MK Admin) ---------- */
