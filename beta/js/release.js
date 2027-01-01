@@ -1,4 +1,5 @@
-/* MapKoon — release.js (v9 Dec 31: one privacy-friendly visit ping per visit of /v2/ (where from, ?src=, Tesla browser; daily totals only) for MK Admin's launch traffic card; v8 Dec 31: the pill and the dialog compare the integer build, Number(beta.build) > Number(v2.build), and after a promote wait for Pages to publish it: "✅ Live v2 is up to date (build N)"; v6 Dec 31: 👁️ Preview as Live v2; v5 Dec 30: ?debug=1 only on beta/ or in Admin Mode, the public v2 ignores it; v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
+/* MapKoon — release.js (v10 Jan 1: the Promote dialog always has "Change / Clear saved token", and its token box opens by itself when GitHub
+   refuses the saved one, 401 or 403; v9 Dec 31: one privacy-friendly visit ping per visit of /v2/ (where from, ?src=, Tesla browser; daily totals only) for MK Admin's launch traffic card; v8 Dec 31: the pill and the dialog compare the integer build, Number(beta.build) > Number(v2.build), and after a promote wait for Pages to publish it: "✅ Live v2 is up to date (build N)"; v6 Dec 31: 👁️ Preview as Live v2; v5 Dec 30: ?debug=1 only on beta/ or in Admin Mode, the public v2 ignores it; v4 Dec 30: the pill goes by beta/build.json vs v2/build.json and shows the change and its time; v3 Dec 30: the ⚡ Unpromoted Beta changes pill; v2 Dec 30: straight to GitHub when the server has no promote route; v1 Dec 29): the beta channel, the 1-tap promote to the public v2, and ?debug=1.
    app.mapkoon.com/beta/ is where every change is tried first; app.mapkoon.com/v2/ is what the public drives. The same files run in both
    (the promote-beta-to-v2 workflow copies beta/ to v2/), so everything here goes by the address:
    - TN.CHANNEL: 'beta' or 'v2'. On beta: a small BETA mark at the top centre and "MapKoon β" as the page title.
@@ -63,7 +64,12 @@ var S={st:null,poll:0,started:0,direct:noSrv()};
    reached: the same calls the server makes, with the token kept in this browser */
 var GH_APP='Tessynav/tessynav.github.io',GH_WF='promote-beta-to-v2.yml',BUSY=/queued|in_progress|waiting|requested|pending/;
 function gh(path,method,body){var h={Accept:'application/vnd.github+json','X-GitHub-Api-Version':'2022-11-28'},k=tok();if(k) h.Authorization='Bearer '+k;if(body) h['Content-Type']='application/json';
-  return fetch('https://api.github.com'+path,{method:method||'GET',headers:h,body:body?JSON.stringify(body):undefined,cache:'no-store'});}
+  return fetch('https://api.github.com'+path,{method:method||'GET',headers:h,body:body?JSON.stringify(body):undefined,cache:'no-store'}).then(function(r){
+    /* (v10) the saved token refused (not the hourly limit, which is a 403 too): the dialog opens its token box */
+    if(k&&k===tok()&&(r.status===401||(r.status===403&&r.headers.get('x-ratelimit-remaining')!=='0'))) tokBad(r.status);return r;});}
+/* (v10) the token box of the open dialog, or of the next one opened */
+function tokBad(c){S.tokBad=c;var m=document.getElementById('mk-prom');if(m&&m._tok) m._tok(true);}
+function tokSet(v){try{if(v) localStorage.setItem('mk_promote_gh',v);else localStorage.removeItem('mk_promote_gh');}catch(e){}S.tokBad=0;}
 function ghJ(p){return gh(p).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});}
 function ghStatus(){var R='/repos/'+GH_APP;
   var get=function(p){return fetch(new URL(p,location.href).href+'?b='+Date.now(),{cache:'no-store'}).then(function(r){return r.ok?r.json():null;}).catch(function(){return null;});};
@@ -119,6 +125,8 @@ var css=document.createElement('style');css.textContent=
   '#mk-prom label{display:block;margin-top:14px;font-size:13px;color:#9fb0c6}#mk-prom input{width:100%;box-sizing:border-box;margin-top:6px;padding:11px 12px;border-radius:10px;border:1px solid rgba(255,255,255,.18);background:#070b12;color:#fff;font:14px ui-monospace,Consolas,monospace}'+
   '#mk-prom .row{display:flex;gap:10px;justify-content:flex-end;margin-top:18px}#mk-prom button{min-height:48px;padding:0 18px;border-radius:12px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.06);color:#fff;font:600 15px system-ui,sans-serif;cursor:pointer}'+
   '#mk-prom button.go{border:0;background:linear-gradient(135deg,#c084fc,#7c3aed);box-shadow:0 6px 20px rgba(124,58,237,.4)}#mk-prom button[disabled]{opacity:.5;cursor:default}'+
+  '#mk-prom .tb{display:none}#mk-prom .tb.on{display:block}#mk-prom .tb .ts{margin:6px 0 0;font-size:13px;color:#9fb0c6}#mk-prom .tb .ts.bad{color:#fda4af}#mk-prom .tb .tr{display:flex;gap:10px;margin-top:10px}#mk-prom .tb .tr button{min-height:44px;font-size:14px}'+
+  '#mk-prom button.ct{display:block;margin:10px auto -8px;min-height:44px;padding:0 14px;border:0;background:none;color:#8fa1b8;font:500 13px system-ui,sans-serif;text-decoration:underline;text-underline-offset:3px}#mk-prom .row{flex-wrap:wrap}'+
   '#mk-prom .msg{margin-top:12px;font-size:13px;color:#fcd34d;min-height:18px}#mk-prom .msg.bad{color:#fda4af}#mk-prom .msg.good{color:#6ee7b7}#mk-prom a{color:#c4b5fd}'+
   '#mk-up{position:absolute;left:50%;top:58px;transform:translateX(-50%);z-index:7;display:none;align-items:center;gap:2px;padding:0 4px 0 0;border-radius:99px;border:1px solid rgba(251,191,36,.55);background:rgba(36,24,6,.9);box-shadow:0 4px 16px rgba(0,0,0,.35);font:600 14px/1.2 system-ui,sans-serif;color:#fde68a;white-space:nowrap;box-sizing:border-box;max-width:min(560px,calc(100vw - 730px))}'+
   '#mk-up.on{display:flex;animation:mkIn .25s ease-out}@keyframes mkIn{from{opacity:0;transform:translate(-50%,-6px)}}'+
@@ -161,18 +169,32 @@ function openPromote(){if(document.getElementById('mk-prom')) return;
   m.innerHTML='<div class="bx"><h2>🚀 '+T('Promote Beta → Live v2','Publier Bêta → v2 publique')+'</h2>'+
     '<p class="sub">'+T('Copies app.mapkoon.com/beta/ to app.mapkoon.com/v2/ for every driver, with new cache-bust versions for the files that changed. Pages takes about a minute to publish it.','Copie app.mapkoon.com/beta/ vers app.mapkoon.com/v2/ pour tous les conducteurs, avec de nouvelles versions pour les fichiers changés. Comptez environ une minute.')+'</p>'+
     '<div class="st"></div><p class="sub live" style="margin:10px 0 0"></p><ul></ul><p class="sub run" style="margin:8px 0 0"></p>'+
-    (tok()?'':'<label>'+T('GitHub token allowed to push to Tessynav/tessynav.github.io (kept in this browser only)','Jeton GitHub autorisé à publier dans Tessynav/tessynav.github.io (gardé dans ce navigateur seulement)')+'<input type="password" class="tk" autocomplete="off" spellcheck="false" placeholder="github_pat_… / ghp_…"></label>')+
-    '<div class="msg"></div><div class="row"><button class="pv">👁️ '+T('Preview as Live v2','Aperçu v2 publique')+'</button><button class="no">'+T('Cancel','Annuler')+'</button><button class="go">🚀 '+T('Promote to every driver','Publier pour tous')+'</button></div></div>';
-  document.body.appendChild(m);paintPill(false,[]);var tk=m.querySelector('.tk');if(tk) stop(tk);
+    '<div class="tb"><label>'+T('GitHub token allowed to push to Tessynav/tessynav.github.io (kept in this browser only)','Jeton GitHub autorisé à publier dans Tessynav/tessynav.github.io (gardé dans ce navigateur seulement)')+'<input type="password" class="tk" autocomplete="off" spellcheck="false" placeholder="github_pat_…"></label><p class="ts"></p><div class="tr"><button class="sv">'+T('Save token','Enregistrer le jeton')+'</button><button class="cl">'+T('Clear saved token','Effacer le jeton')+'</button></div></div>'+
+    '<div class="msg"></div><div class="row"><button class="pv">👁️ '+T('Preview as Live v2','Aperçu v2 publique')+'</button><button class="no">'+T('Cancel','Annuler')+'</button><button class="go">🚀 '+T('Promote to every driver','Publier pour tous')+'</button></div><button class="ct">'+T('Change / Clear saved token','Changer / effacer le jeton enregistré')+'</button></div>';
+  document.body.appendChild(m);paintPill(false,[]);var tk=m.querySelector('.tk'),tb=m.querySelector('.tb'),ts=m.querySelector('.ts');stop(tk);
+  /* (v10) the token box: open when there is no token, when GitHub refused it, or from the link at the bottom. The saved token itself is never shown */
+  var tokUi=m._tok=function(on){var k=!!tok();tb.classList.toggle('on',on||!k);m.querySelector('.cl').style.display=k?'':'none';ts.className='ts'+(S.tokBad?' bad':'');
+    ts.textContent=S.tokBad?T('GitHub refused the saved token (','GitHub a refusé le jeton enregistré (')+S.tokBad+T('). Paste a new one.','). Collez-en un nouveau.'):k?T('A token is saved in this browser. Paste a new one to replace it.','Un jeton est enregistré dans ce navigateur. Collez-en un nouveau pour le remplacer.'):T('No token is saved in this browser.','Aucun jeton dans ce navigateur.');};
+  var say=function(t,c){var e=m.querySelector('.msg');e.className='msg'+(c?' '+c:'');e.textContent=t;};
+  /* keeps what was pasted; false when it isn't a token */
+  var keep=function(){var v=tk.value.trim();if(!/^(github_pat_|ghp_|gho_|ghu_)[A-Za-z0-9_]{20,}$/.test(v)){say(v?T('That is not a GitHub token: it starts with github_pat_.','Ce n’est pas un jeton GitHub : il commence par github_pat_.'):T('Paste a GitHub token first.','Collez d’abord un jeton GitHub.'),'bad');tk.focus();return false;}
+    tokSet(v);tk.value='';return true;};
+  m.querySelector('.sv').onclick=function(){if(!keep()) return;tokUi(false);say(T('✓ Token saved in this browser.','✓ Jeton enregistré dans ce navigateur.'),'good');status();};
+  m.querySelector('.cl').onclick=function(){tokSet('');tk.value='';tokUi(true);say(T('✓ Saved token cleared.','✓ Jeton effacé.'),'good');};
+  m.querySelector('.ct').onclick=function(){var open=!tb.classList.contains('on')||!tok();tokUi(open);if(open){tb.scrollIntoView({block:'nearest'});tk.focus();}};
+  tk.addEventListener('keydown',function(e){if(e.key==='Enter'){e.preventDefault();m.querySelector('.sv').click();}});
+  tokUi(!!S.tokBad);
   var close=function(){m.remove();paint();};
   m.onclick=function(e){if(e.target===m) close();};m.querySelector('.no').onclick=close;m.querySelector('.pv').onclick=function(){pvSet(true);};
   m.querySelector('.go').onclick=function(){var msg=m.querySelector('.msg');msg.className='msg';
-    if(tk){var v=tk.value.trim();if(!/^(github_pat_|ghp_|gho_|ghu_)[A-Za-z0-9_]{20,}$/.test(v)){msg.className='msg bad';msg.textContent=T('Paste a GitHub token first.','Collez d’abord un jeton GitHub.');tk.focus();return;}
-      try{localStorage.setItem('mk_promote_gh',v);}catch(e){}}
+    /* (v10: an empty box keeps the saved token: its rights may just have been changed on GitHub) */
+    if(tk.value.trim()||!tok()){if(!keep()) return;}
+    S.tokBad=0;tokUi(false);
     S.sending=true;fill(m);msg.textContent=T('Starting…','Démarrage…');
     promote().then(function(j){S.sending=false;
       if(j.ok){msg.textContent=T('Started. Following the run…','Lancé. Suivi en cours…');S.started=Date.now();S.st=Object.assign({},S.st||{},{run:{status:'queued',at:new Date().toISOString()}});paint();follow();return;}
-      if(j._s===401){try{localStorage.removeItem('mk_promote_gh');}catch(e){}}
+      /* (v10) refused: the token box opens; the saved one is kept until it is replaced or cleared */
+      if(j._s===401||j._s===403||(j._s===404&&j.why)||/\b40[13]\b/.test(j.why||j.error||'')){S.tokBad=j._s===403||j._s===404?j._s:S.tokBad||401;tokUi(true);setTimeout(function(){tb.scrollIntoView({block:'nearest'});},0);}
       msg.className='msg bad';msg.textContent=j.why||j.error||T('The server said no (','Le serveur a refusé (')+j._s+')';fill(m);})
     .catch(function(){S.sending=false;msg.className='msg bad';msg.textContent=T('Neither the MapKoon server nor GitHub could be reached.','Ni le serveur MapKoon ni GitHub ne répondent.');fill(m);});};
   fill(m);status();}
