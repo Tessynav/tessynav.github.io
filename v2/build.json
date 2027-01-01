@@ -1,7 +1,7 @@
 {
- "build": 10,
- "commit": "d4bdef8",
- "timestamp": "2027-01-01T08:01:11.000Z",
- "displayDate": "Jan 1, 2027 · 3:01 AM EST",
- "summary": "nav v213, track v64, app v264, scene v135: the blue line and the car stay on the highway past exit ramps; the city shows in 1-2 s, heavy data after it (Report #54)"
+ "build": 11,
+ "commit": "dfc17f9",
+ "timestamp": "2027-01-01T23:25:52.000Z",
+ "displayDate": "Jan 1, 2027 · 6:25 PM EST",
+ "summary": "release v10: Change / Clear saved token in the Promote dialog; its token box opens by itself when GitHub answers 401 or 403"
 }

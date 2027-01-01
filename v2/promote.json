@@ -1,28 +1,14 @@
 {
- "build": 10,
- "at": "2027-01-01T08:01:14.202Z",
- "from": "4517863b3f190d6a45c2ac3a2b92fafd4ad944bd",
- "commit": "d4bdef8",
- "by": "",
- "changed": 17,
+ "build": 11,
+ "at": "2027-01-01T23:33:16.836Z",
+ "from": "607d12f91d27e5306a01fd0aacd092d2cb317da8",
+ "commit": "dfc17f9",
+ "by": "Tessynav (beta app)",
+ "changed": 3,
  "removed": 0,
  "files": [
   "build.json",
   "index.html",
-  "js/app.js",
-  "js/buildings.js",
-  "js/copilot.js",
-  "js/incidents.js",
-  "js/intro.js",
-  "js/layout.js",
-  "js/names.js",
-  "js/nav.js",
-  "js/roads.js",
-  "js/rocco.js",
-  "js/scene.js",
-  "js/settings.js",
-  "js/store.js",
-  "js/track.js",
-  "sw.js"
+  "js/release.js"
  ]
 }
