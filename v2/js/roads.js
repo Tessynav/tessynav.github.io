@@ -37,7 +37,7 @@ TN.cellGo=who=>{if(!TN.carMov) return true;const S=TN._cg,f=TN.frameNo;if(S.f!==
   S.want[who]=f;if(S.got) return S.got===who;const mine=S.last[who]||0;
   for(const o in S.want) if(o!==who&&S.want[o]>=f-1&&(S.last[o]||0)<mine) return false;
   S.got=who;S.last[who]=f;return true;};
-TN.cellBud=(who,still)=>TN.carMov?(TN.cellGo(who)?TN.CELL_MS:0):Math.min(still,TN.workLeft());
+TN.cellBud=(who,still)=>TN.bootK===0?30:TN.carMov?(TN.cellGo(who)?TN.CELL_MS:0):Math.min(still,TN.workLeft());
 /* the four sides of an area in metres [x0,x1,z0,z1], worked out once per area (it was done for every area on every frame) */
 TN._cb=new Map();TN.cellBox=k=>{let b=TN._cb.get(k);if(b) return b;if(TN._cb.size>3000) TN._cb.clear();
   const i=k.indexOf(','),x=+k.slice(0,i)*TN.CELL,y=+k.slice(i+1)*TN.CELL,p=TN.toLocal(x,y),q=TN.toLocal(x+TN.CELL,y+TN.CELL);
@@ -4901,9 +4901,16 @@ TN.limitFor=function(w,x,z,tagged,net){
 TN.HWY_NAME_RX=/\b(autoroute|highway|expressway|route 136|r-?136|a-?\d{1,3})\b|^(boulevard |autoroute )?(d\u00e9carie|ville-marie|bonaventure|turcot)$/i;
 TN.isHwyName=n=>!!n&&TN.HWY_NAME_RX.test(String(n))&&!/^(boulevard|rue|avenue|chemin)\s+d\u00e9carie/i.test(String(n));
 TN.noSnowCurb=w=>!!(w&&(w.tun||w.br||w.brSrc||w.sunk||w.ramp||(w.layer|0)>0||/^(motorway|trunk)/.test(w.cls||'')||/_link/.test(w.cls||'')||(/^(motorway|trunk|primary)/.test(w.cls||'')&&TN.isHwyName(w.name))));
-TN.snowCurbGeo=function(list,net,wd,wg){
-  const P=[],C=[],G=[],GC=[];
-  for(const it of list){
+/* (v132 Jan 1, Report #54) one side at a time (snowCurbSide), so incidents.js can keep each side's pieces and never works them all out again in one go */
+TN.snowCurbGeo=function(list,net,wd,wg){const A=list.map(it=>TN.snowCurbSide(it,net,wd,wg)).filter(Boolean);return TN.snowCurbJoin(A);};
+TN.snowCurbJoin=function(A){
+  const mk=(p,c)=>{let n=0;for(const a of A) n+=a[p].length;const V=new Float32Array(n),K=new Float32Array(n);let o=0;
+    for(const a of A){V.set(a[p],o);const q=a[p].length,r=a.col;for(let i=0;i<q;i+=3){K[o+i]=r[0];K[o+i+1]=r[1];K[o+i+2]=r[2];}o+=q;}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(V,3));g.setAttribute('color',new THREE.BufferAttribute(K,3));g.boundingSphere=new THREE.Sphere(new THREE.Vector3(),1e7);return g;};
+  return {band:mk('P'),glow:mk('G')};};
+TN.snowCurbSide=function(it0,net,wd,wg){
+  const P=[],G=[];
+  for(const it of [it0]){
     /* densify the city's line to ~6 m steps */
     const src=it.pts,D=[];
     for(let i=0;i<src.length-1;i++){const a=src[i],b=src[i+1],l=Math.hypot(b[0]-a[0],b[1]-a[1]),n=Math.max(1,Math.ceil(l/6));
@@ -4930,12 +4937,11 @@ TN.snowCurbGeo=function(list,net,wd,wg){
         Q.push([r.qx+(-r.tz)*sg*o,r.qz+r.tx*sg*o,h+0.09]);}
       else Q.push([p[0],p[1],0.09]);}
     /* a band along Q (each point's sideways direction from its neighbours) */
-    const strip=(w,out,oc,y)=>{for(let i=0;i<Q.length-1;i++){if(!Q[i]||!Q[i+1]) continue;const pp=[i,i+1].map(j=>{const a=Q[Math.max(0,j-1)]||Q[j],b=Q[Math.min(Q.length-1,j+1)]||Q[j];let dx=b[0]-a[0],dz=b[1]-a[1];const l=Math.hypot(dx,dz)||1;
+    const strip=(w,out,y)=>{for(let i=0;i<Q.length-1;i++){if(!Q[i]||!Q[i+1]) continue;const pp=[i,i+1].map(j=>{const a=Q[Math.max(0,j-1)]||Q[j],b=Q[Math.min(Q.length-1,j+1)]||Q[j];let dx=b[0]-a[0],dz=b[1]-a[1];const l=Math.hypot(dx,dz)||1;
         const nx=-dz/l*w/2,nz=dx/l*w/2,q=Q[j];return [[q[0]+nx,q[2]+y,q[1]+nz],[q[0]-nx,q[2]+y,q[1]-nz]];});
-      const [a0,a1]=pp[0],[b0,b1]=pp[1];for(const v of [a0,a1,b0,a1,b1,b0]){out.push(v[0],v[1],v[2]);oc.push(it.col[0],it.col[1],it.col[2]);}}};
-    strip(wd,P,C,0.01);strip(wg,G,GC,0);
+      const [a0,a1]=pp[0],[b0,b1]=pp[1];for(const v of [a0,a1,b0,a1,b1,b0]) out.push(v[0],v[1],v[2]);}};
+    strip(wd,P,0.01);strip(wg,G,0);
   }
-  const mk=(p,c)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('color',new THREE.Float32BufferAttribute(c,3));g.computeBoundingSphere();return g;};
-  return {band:mk(P,C),glow:mk(G,GC)};
+  return P.length?{P:new Float32Array(P),G:new Float32Array(G),col:it0.col}:null;
 };
 if(typeof module!=='undefined') module.exports=TN;

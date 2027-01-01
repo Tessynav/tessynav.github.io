@@ -33,8 +33,11 @@ TN.Scene.prototype.layer=function(){
       try{S.setupSunShadow(scene,renderer);}catch(e){console.warn('sun shadow',e);}
       const mc=maplibregl.MercatorCoordinate.fromLngLat(TN.ORIGIN,0),msc=mc.meterInMercatorCoordinateUnits();
       const model=new THREE.Matrix4().makeTranslation(mc.x,mc.y,mc.z).scale(new THREE.Vector3(msc,-msc,msc)).multiply(new THREE.Matrix4().makeRotationX(Math.PI/2));
+      renderer.debug.checkShaderErrors=false;   /* (v135: asking for each shader's error text makes the graphics chip finish it at once) */
       S.three={scene:scene,camera:camera,renderer:renderer,model:model};
       try{S.addSky();}catch(e){}
+      /* (v135) the road materials, on empty hidden pieces, so warm() can have their shaders made while the roads are still on their way */
+      try{const w=new THREE.Group();w.visible=false;for(const k of ['lot','foot','curb','road','trk','mark','glow']) w.add(new THREE.Mesh(new THREE.BufferGeometry().setAttribute('position',new THREE.Float32BufferAttribute(9,3)).setAttribute('color',new THREE.Float32BufferAttribute(9,3)),S.mat(k)));scene.add(w);}catch(e){}
       S.loadCar();
     },
     render(gl,arg){
@@ -50,7 +53,7 @@ TN.Scene.prototype.layer=function(){
         S.updateSky(TN.CUTU.cutCam.value);
         try{S.sunTick();}catch(e){}
         try{S.updatePin();}catch(e){if(!S.pinErr){S.pinErr=1;console.warn('pin',e);}}
-        try{S.updateXmas();}catch(e){if(!S.xmasErr){S.xmasErr=1;console.warn('xmas',e);}}   /* (Christmas mode: the hat follows the setting at once, every drawn frame) */
+        try{if(!(TN.bootK<9)) S.updateXmas();}catch(e){if(!S.xmasErr){S.xmasErr=1;console.warn('xmas',e);}}   /* (Christmas mode: the hat follows the setting at once, every drawn frame) */
         try{S.alprFrame();}catch(e){if(!S.alprErr){S.alprErr=1;console.warn('alpr',e);}}   /* (Dec 23: the licence plate reader poles keep their size on screen) */
         const c=S.car3d;
         if(c&&TN.LIFTCAR) TN.LIFTCAR.value.set(c.position.x,c.position.y,c.position.z);   /* (the blue line keeps off the car: nav.js liftPatch) */
@@ -67,10 +70,38 @@ TN.Scene.prototype.layer=function(){
       if(S.sunSh){try{S.sunShadow();}catch(e){if(!S.shErr){S.shErr=1;console.warn('sun shadow',e);}}}
       /* (for the recordings: how long the 3D drawing takes, and how many pieces and triangles it draws) */
       try{S.hazeTick(T.scene);}catch(e){}
+      /* (v135 Jan 1, Report #54: the start screen hides the city until its shaders are ready (S.warm), so it isn't drawn under it) */
+      if(TN.bootK===0&&!T.scene.overrideMaterial) return;
+      if(!T.scene.overrideMaterial) try{S.shaderGate();}catch(e){if(!S.sgErr){S.sgErr=1;console.warn('shaders',e);}}
       {const t0=performance.now();T.renderer.render(T.scene,T.camera);
        if(TN.prof){TN.prof('draw3d',performance.now()-t0);const ri=T.renderer.info&&T.renderer.info.render;if(ri){TN.calls=ri.calls;TN.prof('calls',ri.calls);TN.prof('ktris',ri.triangles/1000);TN.prof('far',TN.lodFar||0);}}}
     }
   };
+};
+/* ---------- (v135 Jan 1, Report #54) shaders made ahead, off the screen's thread ----------
+   The graphics chip has to translate each new kind of material (a "shader") before it can draw it. Everything first met in the same frame was translated at once, while the
+   picture stood still: 2 to 3 s at the start. Chrome can do it in the background (KHR_parallel_shader_compile): warm() asks for all of the city's at the start and says when
+   they are ready; shaderGate() does the same later for a kind never seen before, which is left out of the picture for the few frames it takes (1.5 s at most). */
+TN.Scene.prototype.shaderOk=function(m){const q=this.three.renderer.properties.get(m),p=q&&q.currentProgram;return !p||p.isReady();};
+TN.Scene.prototype.warm=function(){
+  const T=this.three;if(!T) return false;
+  if(!T.renderer.extensions.has('KHR_parallel_shader_compile')) return true;
+  const n=T.scene.children.length;if(!this.wm||this.wmN!==n){this.wmN=n;this.wm=[...T.renderer.compile(T.scene,T.camera)];}
+  this.wm=this.wm.filter(m=>!this.shaderOk(m));return !this.wm.length;
+};
+TN.Scene.prototype.shaderGate=function(){
+  const T=this.three,A=this.sgW||(this.sgW=[]),now=performance.now();
+  for(let i=A.length-1;i>=0;i--){const w=A[i];if(now-w.t>1500||this.shaderOk(w.m)){w.m.visible=true;A.splice(i,1);}}
+  if(this.sgNo==null) this.sgNo=!T.renderer.extensions.has('KHR_parallel_shader_compile');if(this.sgNo) return;
+  const C=T.scene.children,seen=this.sgO||(this.sgO=new WeakSet()),kinds=this.sgK||(this.sgK=new Set());let first=this.sgN===undefined;this.sgN=1;
+  for(let i=C.length-1;i>=0;i--){const o=C[i];if(seen.has(o)) continue;seen.add(o);let fresh=null;
+    o.traverse(x=>{if(!x.material) return;for(const m of Array.isArray(x.material)?x.material:[x.material]){
+      const k=m.type+'|'+(m.name||'')+'|'+!!m.map+!!m.vertexColors+!!m.transparent+m.side+!!m.fog+!!m.alphaTest+!!m.emissiveMap+'|'+(x.isInstancedMesh?'i'+!!x.instanceColor:'')+x.type+!!x.receiveShadow+'|'+(m.isShaderMaterial?m.fragmentShader.length+'.'+m.vertexShader.length:m.onBeforeCompile.toString().length);
+      if(!kinds.has(k)){kinds.add(k);(fresh=fresh||[]).push(m);}}});
+    if(!fresh||first) continue;
+    T.renderer.compile(o,T.camera,T.scene);
+    for(const m of fresh) if(m.visible&&!this.shaderOk(m)){m.visible=false;A.push({m:m,t:now});}}
+  if(A.length) try{this.map.triggerRepaint();}catch(e){}
 };
 /* ---------- (Dec 22) real sun shadows on the buildings ----------
    A shadow-only sun (it adds no light, so nothing else changes colour) draws the buildings within about 220 m of the car into a 1024 x 1024 (Tesla: was 2048)
@@ -365,7 +396,7 @@ TN.Scene.prototype.freeCell=function(k){
 };
 TN.Scene.prototype.update=function(lng,lat){
   if(!this.three) return;
-  try{const c=this.map.getCenter();this.updateLandmarks(c.lng,c.lat);this.updateCityLandmarks(c.lng,c.lat);}catch(e){if(!this.landmarkError){this.landmarkError=true;console.warn('Landmark preview',e);}}
+  if(!(TN.bootK<6)) try{const c=this.map.getCenter();this.updateLandmarks(c.lng,c.lat);this.updateCityLandmarks(c.lng,c.lat);}catch(e){if(!this.landmarkError){this.landmarkError=true;console.warn('Landmark preview',e);}}
   const cx=Math.floor(lng/TN.CELL),cy=Math.floor(lat/TN.CELL),net=this.net;
   /* new road data: only the areas around the packs that changed are rebuilt (not every area around you) */
   if(net.ver!==this.netVer){
@@ -531,7 +562,7 @@ TN.Scene.prototype.loadCar=async function(){
   for(const u of tries){
     if(stale()) return;
     try{
-      const buf=await TN.carFetch(u);if(stale()) return;
+      const pre=TN._carPre&&TN._carPre.u===u?TN._carPre.p:null;TN._carPre=null;const buf=await (pre||TN.carFetch(u));if(stale()) return;   /* (v135: asked for as the app starts, app.js) */
       this.tails=[];TN.paintMats=[];TN.paintMat=null;this.wheels=[];
       const len=TN.CAR_LEN[u===url?mk:'model3'],c=await this.carBuild(buf,len,TN.CAR_NOSE[u],u);
       if(stale()){TN.disposeObj(c.norm);return;}

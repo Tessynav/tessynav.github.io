@@ -146,7 +146,7 @@ TN.Copilot.prototype.build=function(){
   const drop=()=>{if(this.recState){this.recState.cancel=true;const R=this.recState;this.finishRec();this.recEnd(R);this.hideListening();}};
   addEventListener('pagehide',drop);document.addEventListener('visibilitychange',()=>{if(document.hidden) drop();});
   /* (v8) his six moods, cut a few seconds after the start, one at a time when the browser is idle, so the map never misses a frame */
-  setTimeout(()=>{TN.moodLoad().then(()=>{if(this.card&&this.card.classList.contains('in')) this.mood(this.moodK);TN.Copilot.warmNear();});},3000);
+  TN.afterPaint(()=>setTimeout(()=>{TN.moodLoad().then(()=>{if(this.card&&this.card.classList.contains('in')) this.mood(this.moodK);TN.Copilot.warmNear();});},3000));
 };
 /* ---------- (v8) Rocco's six moods: assets/rocco-moods.png, 3 across, 2 down ----------
    Each is cut like the report pictures (TN.roccoKey in incidents.js: the white around him made see-through, his own whites kept; a light

@@ -298,6 +298,7 @@ TN.Names.prototype.prep=function(r){
 };
 TN.Names.prototype.loadQc=function(){
   if(this.qcT) return;this.qcT=1;this.qcS='loading';
+  if(this.qcWork()) return;
   fetch('./data/quebec-pois.json').then(r=>{if(!r.ok) throw new Error('HTTP '+r.status);return r.json();}).then(j=>{
     if(!j||!j.length){this.qcS='err empty';this.qcT=0;return;}const G=TN.Names.GRID,m=new Map();
     for(const r of j){const k=Math.floor(r[3]/G)+'_'+Math.floor(r[4]/G);let L=m.get(k);if(!L){L=[];m.set(k,L);}L.push(r);}
@@ -305,6 +306,24 @@ TN.Names.prototype.loadQc=function(){
     /* tiles already asked for: their square is filled from the file now */
     if(this.pl) for(const k of [...this.pl.keys()]){const cur=this.pl.get(k);this.pl.set(k,this.mergeQc(k,(cur||[]).filter(p=>!p.q)));}
   }).catch(e=>{this.qcS='err '+String(e&&e.message||e).slice(0,30);this.qcT=0;});
+};
+/* (v46 Jan 1, Report #54) the file is 8 MB: read and sorted into squares on a thread of its own, then handed over nearest first, a few squares per idle moment, so the picture
+   never waits for it. (No Worker, or it fails: the way above) */
+TN.Names.QCW="onmessage=async e=>{const d=e.data;if(d.next){send();return;}try{const r=await fetch(d.u);if(!r.ok) throw new Error('HTTP '+r.status);const j=await r.json(),G=d.G,m=new Map();"+
+  "for(const r of j){const k=Math.floor(r[3]/G)+'_'+Math.floor(r[4]/G);let L=m.get(k);if(!L){L=[];m.set(k,L);}L.push(r);}"+
+  "self.n=j.length;const D=k=>{const a=k.split('_');return Math.hypot((a[0]*G-d.x)*.7,a[1]*G-d.y);};self.q=[...m].map(e=>[D(e[0]),e]).sort((a,b)=>a[0]-b[0]).map(e=>e[1]);send();}catch(x){postMessage({err:String(x&&x.message||x)});}};"+
+  "function send(){const o=[];let n=0;while(q.length&&n<1500){const e=q.shift();o.push(e);n+=e[1].length;}postMessage({o:o,n:self.n,end:!q.length});}";
+TN.Names.prototype.qcWork=function(){
+  if(this.qcNoW||typeof Worker==='undefined'||typeof Blob==='undefined') return false;
+  try{const url=URL.createObjectURL(new Blob([TN.Names.QCW],{type:'text/javascript'})),W=new Worker(url);let c=null;try{c=this.scene.map.getCenter();}catch(e){}
+    const fail=x=>{try{W.terminate();URL.revokeObjectURL(url);}catch(e){}if(this.qcRaw) return;this.qcNoW=1;this.qcT=0;this.qcS='err '+String(x).slice(0,30);};
+    const idle=cb=>typeof requestIdleCallback==='function'?requestIdleCallback(cb,{timeout:1500}):setTimeout(cb,50);
+    W.onerror=e=>fail(e&&e.message);W.onmessage=e=>{const d=e.data;if(d.err||!d.n){fail(d.err||'empty');return;}
+      if(!this.qcRaw){this.qcRaw=new Map();this.qc=new Map();this.plOk=true;this.qcS='ok';this.qcN=d.n;TN.mark&&TN.mark('places');}
+      for(const [k,L] of d.o){this.qcRaw.set(k,L);this.qc.delete(k);if(this.pl&&this.pl.has(k)) this.pl.set(k,this.mergeQc(k,(this.pl.get(k)||[]).filter(p=>!p.q)));}
+      if(d.end){W.terminate();URL.revokeObjectURL(url);}else idle(()=>W.postMessage({next:1}));};
+    W.postMessage({u:new URL('./data/quebec-pois.json',location.href).href,G:TN.Names.GRID,x:c?c.lng:-73.56,y:c?c.lat:45.5});return true;
+  }catch(e){this.qcNoW=1;return false;}
 };
 /* (Dec 21) ?names=debug: the file's load status */
 TN.Names.prototype.qpTxt=function(){return 'qp '+(this.qcS||'loading')+(this.qcN?' '+this.qcN:'');};
@@ -371,7 +390,7 @@ TN.Names.prototype.dbg=function(msg){
 };
 TN.Names.prototype.update=function(){
   const S=this.scene;if(!S||!S.three){this.dbg('names v13 | scene not ready | '+this.qpTxt());return;}
-  const now=performance.now();if(now-this.t<1500) return;this.t=now;
+  const now=performance.now();if(now-this.t<(TN.carV>15?4000:1500)) return;this.t=now;   /* (v46: at highway speed the shops are looked up every 4 s) */
   /* (Dec 21) no track or no GPS (a computer): never stop here, the map's centre stands in below */
   const TR=this.track||{};try{this.loadQc();}catch(e){}
   let car=TR.car;const lv=TR.last;const want=new Map();

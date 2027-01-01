@@ -1,7 +1,7 @@
 {
- "build": 9,
- "commit": "2d664e4",
- "timestamp": "2026-12-31T19:11:38.000Z",
- "displayDate": "Dec 31, 2026 · 2:11 PM EST",
- "summary": "release v9: a privacy-friendly launch traffic ping on /v2/ only (one per visit: referrer bucket, ?src= tag, Tesla browser; no cookie or identifier) for MK Admin's Live v2 Launch Traffic card"
+ "build": 10,
+ "commit": "d4bdef8",
+ "timestamp": "2027-01-01T08:01:11.000Z",
+ "displayDate": "Jan 1, 2027 · 3:01 AM EST",
+ "summary": "nav v213, track v64, app v264, scene v135: the blue line and the car stay on the highway past exit ramps; the city shows in 1-2 s, heavy data after it (Report #54)"
 }

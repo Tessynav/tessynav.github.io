@@ -14,6 +14,8 @@
    never touches, and the beta cleanup touches nothing but its own); the map tiles (MAP, IDX) are shared */
 const BETA=/\/beta\/$/.test(self.registration.scope),PFX=BETA?'mkbeta-':'tn-';
 const V=PFX+'v2-first-dev-4',KEEP='tn-v2-first-dev-3',APP=V+'-app',MAP=KEEP+'-map',IDX=KEEP+'-idx',MAPMAX=1500,APPMAX=250;
+/* (Jan 1, Report #54) the app's big lists (places, plate readers, REM stations) in a place of their own: a new version of the app doesn't throw the 8 MB away */
+const DATA=PFX+'data-1';
 const LIBS=['maplibre-gl.js','maplibre-gl.css','three.min.js'].map(f=>new URL('../vendor/'+f,self.registration.scope).href);
 const SCOPE=self.registration.scope;   /* (…/v2/ or …/beta/) */
 /* (Dec 23) the 3D model of every Tesla in Settings -> My Tesla, so switching works offline too (Tessy's ../model3.glb is the fallback) */
@@ -85,7 +87,7 @@ async function stage(running,installing,build){
   const rev=html.match(/<meta name="mapkoon-revision" content="([a-f0-9]{40})">/);return names.concat(rev?['revision:'+rev[1]]:[]);
 }
 /* our caches of older versions, except the map, the pack lists and the road and building packs (store.js looks after those) */
-async function sweep(){for(const k of await caches.keys()) if(k.startsWith(PFX)&&k!==APP&&k!==MAP&&k!==IDX&&!/^tn-(roads|bld)-/.test(k)) await caches.delete(k);}
+async function sweep(){for(const k of await caches.keys()) if(k.startsWith(PFX)&&k!==APP&&k!==MAP&&k!==IDX&&k!==DATA&&!/^tn-(roads|bld)-/.test(k)) await caches.delete(k);}
 self.addEventListener('message',e=>{const d=e.data||{},p=e.ports&&e.ports[0];if(d.t!=='tn-update') return;
   e.waitUntil(stage(d.running||[],false,d.build||'').catch(()=>false).then(got=>{if(p) p.postMessage({ok:!!got,files:got||null});}));});
 const timeout=(p,ms)=>Promise.race([p,new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),ms))]);
@@ -97,20 +99,22 @@ self.addEventListener('fetch',e=>{
   /* the page: the internet first, never the browser's own saved copy (cache: 'no-store'); (Dec 23) no answer within 4 s (a weak signal,
      a tunnel exit, a parking garage): the saved copy, while the download carries on and is saved for next time. With nothing saved
      yet, it keeps waiting for the internet. */
-  if(req.mode==='navigate'&&u.href.startsWith(SCOPE)&&/\/v2\/(index\.html)?$/.test(u.pathname)){
+  if(req.mode==='navigate'&&u.href.startsWith(SCOPE)&&/\/(v2|beta)\/(index\.html)?$/.test(u.pathname)){
     const net=fetch(req.url,{cache:'no-store',credentials:'same-origin'});
     const keep=net.then(async r=>{if(!r.ok) return;const c=r.clone(),ac=await caches.open(APP),old=await ac.match(SCOPE),h=await c.clone().text();
-      const was=old?await old.text():'';await ac.put(SCOPE,c);await saveApp(h,!!was&&was!==h);}).catch(()=>{});
+      const was=old?await old.text():'';await ac.put(SCOPE,c);await new Promise(x=>setTimeout(x,12000));   /* (Jan 1: the other cars and pictures are saved once the app is up, not while it starts) */
+      await saveApp(h,!!was&&was!==h);}).catch(()=>{});
     e.waitUntil(keep);
     /* (v2: network-first, strictly) the saved copy only when the car is offline or the internet fails, never just because it
        is slow: a slow answer used to bring back the old page right after an update (new files announced, old page shown), so the
        update check kept finding a mismatch. A reload after an update (?r= / ?bust=) always waits for the internet; any other
-       visit falls back to the saved copy after 12 s of silence (a tunnel, a parking garage). */
+       visit falls back to the saved copy after 2.5 s of silence (Jan 1, it was 12 s: a weak signal left the start screen up; an update writes the new page here
+       before it reloads, and the app checks for a newer build by itself, so an old page can't stay). */
     const fresh=/[?&](r|bust)=\d/.test(u.search);
     e.respondWith((async()=>{
       const saved=()=>caches.open(APP).then(c=>c.match(SCOPE));
       if(self.navigator&&self.navigator.onLine===false){const hit=await saved();if(hit) return hit;}
-      try{return fresh?await net:await timeout(net,12000);}
+      try{return fresh?await net:await timeout(net,2500);}
       catch(x){const hit=await saved();if(hit) return hit;try{return await net;}catch(y){return Response.error();}}})());
     return;}
   /* version.json (and the update check, ?check=): always the internet, never a saved copy, so the page and its files can't disagree */
@@ -120,10 +124,18 @@ self.addEventListener('fetch',e=>{
   /* the road / building / tree pack lists: internet first, the newest saved one otherwise */
   if(/^\/tessynav-(roads|buildings)\/index\.json$/.test(u.pathname)||/\/trees\/index\.json$/.test(u.pathname)){
     e.respondWith((async()=>{const c=await caches.open(IDX),k=u.origin+u.pathname;
-      try{const r=await fetch(req);if(r.ok) e.waitUntil(c.put(k,r.clone()));return r;}catch(x){return (await c.match(k))||Response.error();}})());
+      const net=fetch(req).then(r=>{if(r.ok) e.waitUntil(c.put(k,r.clone()).catch(()=>{}));return r;});e.waitUntil(net.catch(()=>{}));
+      try{return await c.match(k)?await timeout(net,2500):await net;}catch(x){return (await c.match(k))||Response.error();}})());
     return;}
   /* the packs themselves: store.js keeps them (not doubled here) */
   if(/^\/tessynav-(roads|buildings)\//.test(u.pathname)) return;
+  /* (Jan 1, Report #54) the app's big lists: the saved copy at once, and 10 s later, out of the way of the start, a cheap "has it changed?" request; a new one is used
+     from the next opening. Not the snow removal: that one has to be today's */
+  if(u.origin===location.origin&&u.href.startsWith(SCOPE)&&/\/data\/(quebec-pois|quebec-cameras|montreal-rem)\.json$/.test(u.pathname)){
+    e.respondWith((async()=>{const c=await caches.open(DATA),k=u.origin+u.pathname,hit=await c.match(k);
+      if(hit){const tag=hit.headers.get('etag');e.waitUntil((async()=>{await new Promise(r=>setTimeout(r,10000));const r=await fetch(k,{cache:'no-cache'});if(r.ok&&(!tag||r.headers.get('etag')!==tag)) await c.put(k,r);})().catch(()=>{}));return hit;}
+      try{const r=await fetch(req);if(r.ok) e.waitUntil(c.put(k,r.clone()).catch(()=>{}));return r;}catch(x){return Response.error();}})());
+    return;}
   /* the app's own files and the 3D car (same site), the map and 3D libraries: the saved copy first */
   const own=u.origin===location.origin&&(u.href.startsWith(SCOPE)||/\/(model3\.glb|trees\/|vendor\/)/.test(u.pathname));
   const lib=/^https:\/\/(cdn\.jsdelivr\.net\/npm|unpkg\.com)\//.test(u.href);

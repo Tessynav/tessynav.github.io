@@ -168,6 +168,7 @@ TN.Track.prototype.acquire=function(){
   this.cur=this.hyps[0]||null;
 };
 /* how badly a position on road h fits the GPS */
+TN.RAMP_PEN=14;
 TN.Track.prototype.emit=function(h){
   const L=this.last,hw=TN.width(h.w)/2;
   /* sideways distance from the road line; before the start / past the end of a piece counts gently */
@@ -186,6 +187,14 @@ TN.Track.prototype.emit=function(h){
     if(h.jx!=null&&Math.hypot(L.x-h.jx,L.z-h.jz)<25) he*=0.05;
     e+=he;
   }
+  /* (v64 Jan 1, Report #54) on a motorway, and no exit coming up on the route: a ramp or a service road alongside has a handicap when the best road is chosen (TN.RAMP_PEN,
+     see match; not added up reading after reading, or a ramp really taken would be given up for good), so GPS a few metres to the side never takes the car onto it. Lifted
+     when it is really leaving: the direction more than 18 degrees off and over 12 m from the motorway's middle, or, for the many exits that leave at a small angle, over 3 m
+     outside the motorway's pavement at two readings in a row (this.offHw) */
+  h.rp=false;
+  {const c=this.cur;if(c&&c.w&&c.w!==h.w&&L.v>8&&TN.IS_HWY&&TN.IS_HWY(c.w)&&!TN.IS_HWY(h.w)){
+    const N=TN.navActive&&TN.nav,on=N&&N.wayIds&&N.wayIds.has(h.w.id),turn=this.hd!=null?TN.angDiff(c.hd,this.hd):0;
+    h.rp=!on&&!(N&&TN.navExitZone&&TN.navExitZone())&&!(turn>18&&this.hwOff>12)&&!(this.offHw>=2);}}
   /* (v57) no direction known yet, a route under way: the road's side that goes the route's way */
   if(this.hd==null&&TN.navActive){const rh=this.restHd(L.x,L.z);if(rh!=null&&TN.angDiff(h.hd,rh)>90) e+=1.5;}
   /* navigating: where a ramp splits off and runs alongside the main road (after the Champlain Bridge toward the
@@ -221,13 +230,16 @@ TN.Track.prototype.advance=function(h,out){
   const endV=h.dir>0?bi+1:bi;
   if((h.dir>0&&br.ur>0.75)||(h.dir<0&&br.ur<0.25)) passed.push(endV);
   h.i=bi;h.r=br;h.hd=(Math.atan2(br.tx*h.dir,-br.tz*h.dir)/TN.R+360)%360;
+  /* at the very end of this road, the hypothesis can only live on through its branches. (v64: then they always join, even when a reading at highway speed lands more than
+     15 m past the last point: the road used to be lost there, and a ramp just taken with it) */
+  const atEnd=(h.dir>0&&bi===n-2&&br.ur>1.2)||(h.dir<0&&bi===0&&br.ur<-0.2);
   for(const j of passed){
     if(j<0||j>=n) continue;
     const key=w.keys[j];if(key===h.lastKey) continue;
     const l=this.net.keys.get(key);if(!l||l.length<2) continue;
     /* branch only once the GPS is close to the junction (or past it) */
     /* (Dec 24: 18 m in the turn zone, see match) */
-    if(Math.hypot(w.pts[j][0]-L.x,w.pts[j][1]-L.z)>(TN.navActive&&TN.navTurnZone&&TN.navTurnZone()?TN.TURN_ZONE_LAT:15)&&j===endV) continue;
+    if(Math.hypot(w.pts[j][0]-L.x,w.pts[j][1]-L.z)>(TN.navActive&&TN.navTurnZone&&TN.navTurnZone()?TN.TURN_ZONE_LAT:15)&&j===endV&&!atEnd) continue;
     h.lastKey=key;
     for(const [v,vi] of l){
       if(v===w&&vi===j) continue;
@@ -241,8 +253,6 @@ TN.Track.prototype.advance=function(h,out){
       }
     }
   }
-  /* at the very end of this road, the hypothesis can only live on through its branches */
-  const atEnd=(h.dir>0&&bi===n-2&&br.ur>1.2)||(h.dir<0&&bi===0&&br.ur<-0.2);
   return !atEnd;
 };
 /* (Dec 19) is there a tunnel exit within R metres of (x,z)? An exit is a vertex where a tunnel piece meets a road that is not in a
@@ -289,11 +299,15 @@ TN.Track.prototype.match=function(){
         const si=Math.max(0,Math.min(v.pts.length-2,i)),hh=this.hypAt(v,si,dir,L.x,L.z);
         if(this.hd!=null&&TN.angDiff(hh.hd,this.hd)>100) continue;
         hh.cost=c.cost+0.5;hh.parent=c;hh.born=L.t;next.push(hh);}}}
+  /* (v64) how far the GPS is from the middle of the motorway you are on: the nearest motorway piece going your way, and how many readings in a row off its pavement */
+  this.hwOff=0;{const c=this.cur;let m=null;if(c&&c.w&&TN.IS_HWY&&TN.IS_HWY(c.w)) for(const h of next){if(!TN.IS_HWY(h.w)||TN.angDiff(h.hd,c.hd)>60) continue;const d=h.r.d-TN.width(h.w)/2;if(!m||d<m[0]) m=[d,h.r.d];}
+    if(m) this.hwOff=m[1];this.offHw=m&&m[0]>3?(this.offHw||0)+1:0;}
   for(const h of next){h.cost=h.cost*0.88+this.emit(h);}
+  const eff=h=>h.cost+(h.rp?TN.RAMP_PEN:0);
   /* one hypothesis per road and direction (the cheaper one) */
   const by=new Map();
   for(const h of next){const k=h.w.id+':'+h.dir,b=by.get(k);if(!b||h.cost<b.cost) by.set(k,h);}
-  let hs=[...by.values()].sort((a,b)=>a.cost-b.cost);
+  let hs=[...by.values()].sort((a,b)=>eff(a)-eff(b));
   /* (Dec 19) in a tunnel the car stays in it: a street above or beside the tunnel can never take it over, whatever fits the GPS
      better, except within 25 m of a portal (where a tunnel piece meets a road outside it), where it comes out */
   if(this.cur&&this.cur.w&&this.cur.w.tun){
@@ -315,12 +329,12 @@ TN.Track.prototype.match=function(){
        over a side street that happens to fit a little better for a moment */
     const prev=this.cur;let kid=null,ks=1e9;
     if(prev) for(const h of hs){if(h.parent!==prev) continue;
-      const sc=(h.w.name&&h.w.name===prev.w.name?0:25)+TN.angDiff(h.hd,this.hd!=null?this.hd:prev.hd);
+      const sc=(h.w.name&&h.w.name===prev.w.name?0:25)+TN.angDiff(h.hd,this.hd!=null?this.hd:prev.hd)+(h.rp?40:0);
       if(sc<ks){ks=sc;kid=h;}}
-    this.cur=(kid&&kid.cost<best.cost+6)?kid:best;
+    this.cur=(kid&&eff(kid)<eff(best)+6)?kid:best;
   }
   /* (in a tunnel, a street above it or beside it has to fit much better: the car stays in the tunnel) */
-  else if(best!==cur&&best.cost<cur.cost-(tunHold(cur)&&!best.w.tun?14:2.5)){this.cur=best;}
+  else if(best!==cur&&eff(best)<eff(cur)-(tunHold(cur)&&!best.w.tun?14:2.5)){this.cur=best;}
   else this.cur=cur;
   /* (v55) a ramp that merges into a wider motorway or trunk within 60 m: the car moves onto the main road as soon as it is
      within that road's own width, rather than riding on the shoulder until the ramp's end makes it snap over */
