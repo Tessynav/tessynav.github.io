@@ -101,15 +101,16 @@ TN.roccoPics=null;
 TN.roccoPicLoad=function(){
   if(TN.roccoPicP) return TN.roccoPicP;
   TN.roccoPicP=new Promise(res=>{if(typeof Image==='undefined'){res(null);return;}const im=new Image();
-    im.onload=()=>{try{TN.roccoPics=TN.roccoSlice(im);}catch(e){TN.roccoPics=null;}res(TN.roccoPics);
-      try{document.dispatchEvent(new Event('tn-roccopics'));}catch(e){}};
+    im.onload=()=>{TN.roccoSlice(im).then(o=>{TN.roccoPics=o;},()=>{TN.roccoPics=null;}).then(()=>{res(TN.roccoPics);
+      try{document.dispatchEvent(new Event('tn-roccopics'));}catch(e){}});};   /* (v51: one picture per idle moment, not 15 in one go) */
     im.onerror=()=>{TN.roccoPicP=null;res(null);};im.src=TN.ROCCO_SHEET;});
   return TN.roccoPicP;};
-TN.roccoSlice=function(im){
+TN.roccoSlice=async function(im){
+  const rest=()=>new Promise(r=>typeof requestIdleCallback==='function'?requestIdleCallback(r,{timeout:400}):setTimeout(r,20));
   const C=5,R=3,W=im.naturalWidth,H=im.naturalHeight,cw=W/C,ch=H/R,S=192,out={};
   const cv=document.createElement('canvas'),g=cv.getContext('2d',{willReadFrequently:true});
   for(let r=0;r<R;r++) for(let c=0;c<C;c++){
-    const kind=TN.REPORT_KINDS[r*C+c];if(!kind) continue;
+    const kind=TN.REPORT_KINDS[r*C+c];if(!kind) continue;await rest();
     const x0=Math.round(c*cw),y0=Math.round(r*ch),w=Math.round((c+1)*cw)-x0,h=Math.round((r+1)*ch)-y0;
     cv.width=w;cv.height=h;g.clearRect(0,0,w,h);g.drawImage(im,x0,y0,w,h,0,0,w,h);
     const bb=TN.roccoKey(g,w,h,24);if(!bb) continue;const [x1,y1,x2,y2]=bb;
@@ -194,7 +195,7 @@ TN.Incidents.prototype.build=function(){
   /* the 3D Rocco pictures: cut from their sheet once; then the badges, the grid and the banner use them */
   document.addEventListener('tn-roccopics',()=>{for(const m of this.markers.values()){try{m.remove();}catch(e){}}this.markers.clear();this.drawMarkers();
     if(this.grid.style.display==='grid') this.openReport(this.repAt);this.cardBase=null;});
-  setTimeout(()=>TN.roccoPicLoad(),300);
+  TN.afterPaint(()=>TN.roccoPicLoad());
   /* (Dec 23) licence plate reader cameras from OpenStreetMap / DeFlock: 3D poles and beams, tap for their card */
   if(typeof THREE!=="undefined"&&!TN.alpr){try{TN.alpr=new TN.Alpr(this.api);}catch(e){console.warn("alpr",e);}}
   /* (Dec 23) Montreal snow loading by street side (Planif-Neige), on the curbs and in a notice card */
@@ -923,8 +924,12 @@ TN.Snow.prototype.tick=function(){
   for(const r of this.rows){const b=r.bb;if(b[2]<c.lng-dLng||b[0]>c.lng+dLng||b[3]<c.lat-dLat||b[1]>c.lat+dLat) continue;
     const kd=this.kind(r,now);if(!kd) continue;pick.push([Math.hypot(((b[0]+b[2])/2-c.lng)*k,(b[1]+b[3])/2-c.lat),r,kd]);}
   pick.sort((a,b)=>a[0]-b[0]);const use=pick.slice(0,900);
-  const net=this.api.net,zb=Math.round(m.getZoom()*2),sig=use.map(u=>u[1].id+u[2]).join(',')+'|'+(net&&net.packs?net.packs.size:0)+'|'+zb;
-  if(sig!==this.sig||!this.mesh){this.sig=sig;this.build(use);}
+  const net=this.api.net,sig=use.map(u=>u[1].id+u[2]).join(',')+'|'+(net?net.ver+':'+(net.hVer||0):0),P=TN.toLocal(c.lng,c.lat),fast=TN.Snow.speed()>4;
+  /* (v51 Jan 1, Report #54) every second of driving changed the list a little and every curb within 700 m was worked out again at once, up to 0.2 s on a computer and much
+     more in the car. Now: under way, only after 120 m; each side is kept (its streets and heights unchanged) and new ones are worked out 2 ms a frame, then swapped in */
+  if(this.job) return;
+  const moved=!this.bAt||Math.hypot(P[0]-this.bAt[0],P[1]-this.bAt[1])>120;
+  if(!this.mesh||(sig!==this.sig&&(!fast||moved||now-(this.bT||0)>6000))){this.sig=sig;this.bAt=P;this.bT=now;this.build(use);}
   else if(!this.mesh.visible) this.show(true);
 };
 /* zoom 13 to 15.5: the city's own curb lines as a flat map layer, under the buildings; each side moved a little toward its curb
@@ -966,11 +971,22 @@ TN.Snow.prototype.tap=function(px,py){
   this.noticeAt(best.lng,best.lat,'tap',best.r.id);return true;
 };
 TN.Snow.prototype.build=function(use){
-  const T=this.api.scene.three,list=[],lin=c=>c.map(v=>Math.pow(v,2.2)),COL={};for(const k in TN.SNOW_HEX) COL[k]=lin(TN.snowRGB(TN.snowHex(k,this.sim)));   /* (the colours as drawn: sRGB to the scene's linear) */
-  for(const [d,r,kd] of use){const pts=[];for(let i=0;i<r.f.length;i+=2) pts.push(TN.toLocal(r.f[i],r.f[i+1]));list.push({pts:pts,col:COL[kd]||COL.sched});}
+  const T=this.api.scene.three,net=this.api.net,lin=c=>c.map(v=>Math.pow(v,2.2)),COL={};for(const k in TN.SNOW_HEX) COL[k]=lin(TN.snowRGB(TN.snowHex(k,this.sim)));   /* (the colours as drawn: sRGB to the scene's linear) */
   /* (v40) a thin edge strip on each curb, 0.45 m wide, its halo 0.7 m: no carpet across the driving lane under the car */
   const wd=0.45;
-  const g=TN.snowCurbGeo(list,this.api.net,wd,0.7);
+  /* a side is worked out again only when a pack of roads it lies on came or went, or the heights did */
+  const pk=(x,y)=>{const Z=TN.CELL*(net.PACK||4),k=Math.floor(x/Z)+'_'+Math.floor(y/Z);return net.packs&&net.packs.has(k)?1:0;},H=net&&net.hVer||0;
+  const J=this.job={i:0,out:[],sig:this.sig},step=()=>{
+    if(this.job!==J) return;const t0=performance.now();
+    while(J.i<use.length){const [d,r,kd]=use[J.i++],b=r.bb,key=''+pk(b[0],b[1])+pk(b[2],b[3])+pk(b[0],b[3])+pk(b[2],b[1]);let K=r.geo;
+      if(!K||K.key!==key||(K.h!==H&&K.up)){const pts=[];let up=false;for(let i=0;i<r.f.length;i+=2) pts.push(TN.toLocal(r.f[i],r.f[i+1]));
+        const a=TN.snowCurbSide({pts:pts,col:COL.sched},net,wd,0.7);if(a) for(let i=1;i<a.P.length&&!up;i+=18) up=a.P[i]>0.12;K=r.geo={key:key,h:H,up:up,a:a};}
+      if(K.a) J.out.push({P:K.a.P,G:K.a.G,col:COL[kd]||COL.sched});
+      if(performance.now()-t0>2){requestAnimationFrame(step);return;}}
+    this.job=null;this.put(TN.snowCurbJoin(J.out),T);};
+  step();
+};
+TN.Snow.prototype.put=function(g,T){
   if(!this.mesh){
     const mat=(op)=>new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,opacity:op,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-3,polygonOffsetUnits:-3});
     this.glow=new THREE.Mesh(g.glow,mat(0.28));this.mesh=new THREE.Mesh(g.band,mat(0.92));

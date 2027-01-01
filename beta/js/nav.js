@@ -1453,6 +1453,30 @@ function routeDeckSection(R,net,first,last,anchor){
   });
 }
 
+/* (v213 Jan 1, Report #54: the blue line swung onto exit ramps) does the route really take this ramp? A motorway is mapped in pieces, and where one ends every road cost the
+   same 12 m to change to, so an exit ramp leaving right there, a few centimetres nearer, took the line (and the car on it) 4 to 7 m aside for 50 m. The ramp and the
+   ramps joined to it are now compared with the motorway beside them along the route, 150 m each way (up to 500 m while it is too close to call): the one the route
+   stays nearer to is the one it takes. Kept per ramp until new map arrives */
+TN.IS_RAMP=w=>!!(w&&(w.ramp||/_link$/.test(w.cls||'')));
+TN.IS_HWY=w=>!!(w&&!TN.IS_RAMP(w)&&/^(motorway|trunk)$/.test(w.cls||''));
+TN.Nav.prototype.takesRamp=function(R,i,w){
+  const net=this.api.net;if(!R.rmp||R.rmpVer!==net.ver){R.rmp=new Map();R.rmpVer=net.ver;}
+  const had=R.rmp.get(w.id);if(had&&Math.abs(had.s-R.cum[i])<400) return had.v;
+  /* this ramp and the ramps it is joined to, end to end */
+  const set=new Set([w]),q=[w];while(q.length&&set.size<14){const a=q.shift();for(const k of [a.keys[0],a.keys[a.keys.length-1]]) for(const [v] of (net.keys.get(k)||[])) if(!set.has(v)&&TN.IS_RAMP(v)){set.add(v);q.push(v);}}
+  let n=0,sr=0,sm=0,v=true;
+  const at=j=>{const p=R.pts[j],a=R.pts[Math.max(0,j-1)],b=R.pts[Math.min(R.pts.length-1,j+1)],dx=b[0]-a[0],dz=b[1]-a[1],l=Math.hypot(dx,dz)||1;let dr=99,dm=99;
+    net.near(p[0],p[1],40,(o,k)=>{const r=set.has(o),m=!r&&TN.IS_HWY(o);if(!r&&!m) return;const g=TN.seg(o,k,p[0],p[1]),al=(g.tx*dx+g.tz*dz)/l;
+      if(g.ur<-0.02||g.ur>1.02||(o.ow?al*o.ow:Math.abs(al))<0.8) return;if(r){if(g.d<dr) dr=g.d;}else if(g.d<dm) dm=g.d;});
+    if(dr<99&&dm<99){n++;sr+=dr;sm+=dm;}};
+  let a=i,b=i,la=1e9,lb=-1e9;at(i);la=lb=R.cum[i];
+  for(const far of [150,300,500]){
+    while(a>0&&R.cum[i]-R.cum[a]<far){a--;if(la-R.cum[a]>=10){la=R.cum[a];at(a);}}
+    while(b<R.pts.length-1&&R.cum[b]-R.cum[i]<far){b++;if(R.cum[b]-lb>=10){lb=R.cum[b];at(b);}}
+    if(n&&Math.abs(sr-sm)/n>=2) break;}
+  if(n) v=sr<sm;
+  R.rmp.set(w.id,{v:v,s:R.cum[i]});return v;
+};
 TN.Nav.prototype.fitRange=function(i0,i1){
   const R=this.route,net=this.api.net;if(!R.fit) R.fit=new Array(R.pts.length).fill(null);
   const hybrid=!!this.api.getCar?.()?.engine;
@@ -1476,7 +1500,7 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     const prev=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1].h:null;
     /* (the road the previous point was laid on: staying on it is preferred, so the line doesn't hop between roads side by
        side, like a ramp next to a street, which made it wiggle across the lanes) */
-    const prevW=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1].w:null;
+    const prevW=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1].w:null,prevHw=prevW!=null&&!!R.fit[i-1].hwy,prevRp=prevW!=null&&!!R.fit[i-1].rp;
     let best=section?section[i-first]:null;
     if(best?.ambiguous){
       R.fit[i]={ambiguous:true,miss:true,h:0,lane:0,dx:0,dz:0,
@@ -1489,12 +1513,13 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     if(!section)net.near(p[0],p[1],sparse?32:15,(w,k)=>{if(w.tun&&!w.hs) return;const r=TN.seg(w,k,p[0],p[1]);if(r.d>TN.width(w)/2+(sparse?20:7)) return;
       if(sparse&&r.d>TN.width(w)/2+7&&Math.abs(r.tx*ux+r.tz*uz)<0.85) return;
       if(w.ow&&(r.tx*ux+r.tz*uz)*(w.ow===-1?-1:1)<0.3) return;   /* (the other carriageway of a divided road, or a one-way going the other way) */
+      if(TN.IS_RAMP(w)&&!this.takesRamp(R,i,w)) return;   /* (v213: a ramp the route only drives past) */
       const h0=w.hs?w.hs[k]+(w.hs[k+1]-w.hs[k])*r.u:(w.br?w.H:0);
       /* (Dec 22) heading-weighted, with 12 m of hysteresis: another road beside the one the previous point was laid on (a parallel
          street, a service road, the other carriageway) must be more than 12 m better to take the line over, so GPS-sized noise
          or a road running alongside never makes the line hop across */
-      const sc=r.d+(1-Math.abs(r.tx*ux+r.tz*uz))*20+(prev==null?0:Math.abs(h0-prev)*4)+(prevW!=null&&w.id!==prevW?12:0);
-      if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,rb:!!(w.ramp||w.br||(h0>1.5)),lane:(w.ow||TN.centerLine())?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id};});
+      const sc=r.d+(1-Math.abs(r.tx*ux+r.tz*uz))*20+(prev==null?0:Math.abs(h0-prev)*4)+(prevW!=null&&w.id!==prevW?(prevRp&&TN.IS_HWY(w)?0:prevHw&&TN.IS_RAMP(w)?3:12):0)+(prevHw&&!TN.IS_HWY(w)&&!TN.IS_RAMP(w)?15:0);   /* (v213: from a motorway you only get to a street by a ramp, never onto the service road beside it) */
+      if(!best||sc<best.sc) best={dot:Math.abs(r.tx*ux+r.tz*uz),sc:sc,h:h0,rb:!!(w.ramp||w.br||(h0>1.5)),lane:(w.ow||TN.centerLine())?0:Math.max(1.2,TN.width(w)/4),dx:r.qx-p[0],dz:r.qz-p[1],hw:TN.width(w)/2,ow:!!w.ow,w:w.id,hwy:TN.IS_HWY(w),rp:TN.IS_RAMP(w)};});
     /* turning here (direction changes over 20 degrees within about 10 m): keep the arc, no snapping */
     let turnHere=false;{const a=R.pts[Math.max(0,i-15)],b=R.pts[i],c2=R.pts[Math.min(R.pts.length-1,i+15)];
       const h1=Math.atan2(b[0]-a[0],-(b[1]-a[1])),h2=Math.atan2(c2[0]-b[0],-(c2[1]-b[1]));let dh=Math.abs(h2-h1)*180/Math.PI;if(dh>180) dh=360-dh;turnHere=dh>20;}
@@ -1509,20 +1534,23 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     const follows=best&&((best.dot>0.94&&Math.hypot(best.dx,best.dz)<best.hw+2.5)||(sparse&&best.dot>0.85&&Math.hypot(best.dx,best.dz)<best.hw+20));   /* (in a sparse stretch a loop ramp is the road itself: keep the snap) */
     const tj=!!(best&&turnHere&&!ring&&!follows);   /* (in a corner: its sideways shift says nothing) */
     if(tj){const pp=i>0&&R.fit[i-1]&&!R.fit[i-1].miss?R.fit[i-1]:null;best.dx=pp?pp.dx*0.5:0;best.dz=pp?pp.dz*0.5:0;}
+    /* (v213) on a motorway the line is the route's own geometry, as it came: it is only moved as far as needed to stay on the pavement (1.9 m inside its edge), no longer
+       onto the middle of each piece (the middle jumps sideways wherever a lane starts or ends) */
+    if(best&&best.hwy&&!tj){const d=Math.hypot(best.dx,best.dz),k=d>0.01?Math.max(0,d-Math.max(0,best.hw-1.9))/d:0;best.dx*=k;best.dz*=k;}
     const pf=i>0&&R.fit[i-1]&&!turnHere&&R.cum[i]-R.cum[i-1]<25?R.fit[i-1]:null;
-    R.fit[i]=best?{h:best.h,rb:!!best.rb,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,tj:tj,ver:net.ver,hVer:net.hVer||0,rg:!!(ring&&turnHere),section:hybrid}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver,hVer:net.hVer||0,section:hybrid};
+    R.fit[i]=best?{h:best.h,rb:!!best.rb,lane:best.lane,dx:best.dx,dz:best.dz,hw:best.hw,ow:best.ow,w:best.w,miss:false,tj:tj,ver:net.ver,hVer:net.hVer||0,rg:!!(ring&&turnHere),hwy:!!best.hwy,rp:!!best.rp,section:hybrid}:{h:prev!=null?prev:(i>0&&R.fit[i-1]?R.fit[i-1].h:0),lane:pf?pf.lane:0,dx:pf?pf.dx:0,dz:pf?pf.dz:0,miss:true,ver:net.ver,hVer:net.hVer||0,section:hybrid};
   }
   /* where the line is drawn: the route moved sideways onto our road. (v209) Only the sideways part of the shift counts, averaged over 30 m each way (12 m in a
      roundabout and up to it), without the points in a corner: it was averaged over 8 m, so every small step from one road piece to the next bent the line */
-  R.sm=R.sm||{};const sm=R.sm,SW=TN.LINE_AVG;
+  R.sm=R.sm||{};const sm=R.sm,SW=TN.LINE_AVG_HW;   /* (v213: 60 m each way on a motorway, 30 m on a street) */
   const nrm=i=>{const a=R.pts[Math.max(0,i-1)],b=R.pts[Math.min(R.pts.length-1,i+1)],x=b[0]-a[0],z=b[1]-a[1],l=Math.hypot(x,z)||1;return [-z/l,x/l];};
   let a0=i0,a1=i1;while(a0>0&&R.cum[i0]-R.cum[a0-1]<SW) a0--;while(a1<R.pts.length-1&&R.cum[a1+1]-R.cum[i1]<SW) a1++;
   let b0=a0,b1=a1;while(b0>0&&R.cum[a0]-R.cum[b0-1]<SW) b0--;while(b1<R.pts.length-1&&R.cum[b1+1]-R.cum[a1]<SW) b1++;
   const jogs=R.jog||[],inJ=k=>jogs.some(j=>!j[2]&&R.cum[k]>j[0]&&R.cum[k]<j[1]),soft=k=>jogs.some(j=>j[2]&&R.cum[k]>j[0]&&R.cum[k]<j[1]);
   const lat=[],S1=R.s1||(R.s1=[]),ds=k=>(R.cum[Math.min(R.pts.length-1,k+1)]-R.cum[Math.max(0,k-1)])/2+1e-3;   /* (each point counts for its length of road: corners have many more points) */
-  for(let k=b0;k<=b1;k++){const f=R.fit[k];if(!f){lat.push(null);continue;}const n=nrm(k);lat.push({v:f.dx*n[0]+f.dz*n[1],ok:!f.miss&&!f.tj&&!inJ(k),ln:f.lane,end:f.rg||f.tj||inJ(k),n:n,s:null});}
+  for(let k=b0;k<=b1;k++){const f=R.fit[k];if(!f){lat.push(null);continue;}const n=nrm(k);lat.push({hwy:!!f.hwy,v:f.dx*n[0]+f.dz*n[1],ok:!f.miss&&!f.tj&&!inJ(k),ln:f.lane,end:f.rg||f.tj||inJ(k),n:n,s:null});}
   /* along each street: not past its corner or its roundabout */
-  for(let i=b0;i<=b1;i++){const o=lat[i-b0];if(!o||!o.ok) continue;let W=SW;
+  for(let i=b0;i<=b1;i++){const o=lat[i-b0];if(!o||!o.ok) continue;let W=o.hwy?SW:TN.LINE_AVG;
     for(let k=i;k>=b0&&R.cum[i]-R.cum[k]<SW;k--) if(lat[k-b0]&&lat[k-b0].end){W=Math.min(W,Math.max(10,R.cum[i]-R.cum[k]));break;}
     for(let k=i;k<=b1&&R.cum[k]-R.cum[i]<SW;k++) if(lat[k-b0]&&lat[k-b0].end){W=Math.min(W,Math.max(10,R.cum[k]-R.cum[i]));break;}
     let v=0,wt=0;const add=k=>{const c=lat[k-b0];if(!c) return false;if(c.ok){const q=(1-Math.abs(R.cum[k]-R.cum[i])/W)**2*ds(k);v+=c.v*q;wt+=q;}return true;};
@@ -1541,11 +1569,11 @@ TN.Nav.prototype.fitRange=function(i0,i1){
     for(let k=i+1;k<R.pts.length&&R.cum[k]-R.cum[i]<H;k++) if(!add(k)) break;
     sm[i]=[lat[i-b0].ln,x/wt-R.pts[i][0],z/wt-R.pts[i][1],R.fit[i].h];}
 };
-TN.LINE_AVG=30;
+TN.LINE_AVG=30;TN.LINE_AVG_HW=60;
 /* (v209) a point of the line stays where it is for the whole trip once the roads around it are loaded: later map updates change its height only */
 TN.Nav.prototype.lineFixed=function(R,i){
   const net=this.api.net,P=net.PACK||4;if(net.job||!R.fit||!R.fit[i]) return false;
-  let a=i,b=i;while(a>0&&R.cum[i]-R.cum[a]<TN.LINE_AVG+15) a--;while(b<R.pts.length-1&&R.cum[b]-R.cum[i]<TN.LINE_AVG+15) b++;
+  let a=i,b=i;while(a>0&&R.cum[i]-R.cum[a]<TN.LINE_AVG_HW+15) a--;while(b<R.pts.length-1&&R.cum[b]-R.cum[i]<TN.LINE_AVG_HW+15) b++;
   for(const k of [a,i,b]){const f=R.fit[k];if(!f||f.ver!==net.ver) return false;const q=TN.fromLocal(R.pts[k][0],R.pts[k][1]);
     if(!net.packs.has(Math.floor(Math.floor(q[0]/TN.CELL)/P)+'_'+Math.floor(Math.floor(q[1]/TN.CELL)/P))) return false;}
   return true;
@@ -2632,14 +2660,14 @@ TN.Nav.prototype.saveSession=function(force){
 /* called once the map is ready */
 TN.Nav.prototype.resumeSession=function(){
   if(!TN.readSession()) return;const t0=Date.now(),busy=()=>this.active||this.dest||this.route||TN.replay||TN.PEEK||TN.ORBIT;
-  const t=setInterval(()=>{
+  const look=()=>{
     if(busy()){clearInterval(t);return;}   /* (you already chose something else) */
     const G=this.api.gps&&this.api.gps();let at=G&&G.x!=null&&!(G.acc>100)?TN.fromLocal(G.x,G.z):null;
-    /* (no position after 12 s, in a garage for example: the last one known) */
-    if(!at&&Date.now()-t0>12000) try{at=JSON.parse(localStorage.getItem('lastPos')||'null');}catch(e){}
+    /* (no position after 1.5 s, in a garage for example: the last one known; v213, it was 12 s: the route shows with the first picture) */
+    if(!at&&Date.now()-t0>1500) try{at=JSON.parse(localStorage.getItem('lastPos')||'null');}catch(e){}
     if(!at||!this.api.scene||!this.api.scene.three) return;
     clearInterval(t);const s=TN.readSession();if(s) this.restoreSession(s,at).catch(e=>{this.note('resume failed',{err:String(e&&e.message||e)},true);});
-  },250);
+  },t=setInterval(look,100);look();
 };
 TN.Nav.prototype.restoreSession=async function(s,at){
   const d=s.destination,W=Array.isArray(s.waypoints)?s.waypoints:[],fr=TN.LANG==='fr';let rt=null;
@@ -2826,6 +2854,9 @@ TN.Nav.prototype.turnZone=function(now){const R=this.route;if(!R||!R.steps||this
     if(d>=0) return true;
     if(d>-80&&this.tzAt!==st.at){this.tzAt=st.at;this.tzPassT=now;}}
   return this.tzPassT!=null&&now-this.tzPassT<TN.TURN_AFTER_MS;};
+/* (v213) is an exit, a fork or a ramp coming up on the route (700 m), or just passed (200 m)? Then the car's road matching (track.js) may change to a ramp at once */
+TN.navExitZone=function(){const N=TN.nav,R=N&&N.active&&N.route;if(!R||!R.steps) return false;const s=N.ps!=null?N.ps:(R.cum[N.idx]||0);
+  for(const st of R.steps){const d=st.at-s;if(d>700) return false;if(d>=-200&&!/^(depart|arrive)$/.test(st.type)&&!(st.type==='continue'&&/straight/.test(st.mod||''))) return true;}return false;};
 TN.navTurnZone=function(){const N=TN.nav;return !!(N&&N.active&&N.tz&&Date.now()-(N.tzT||0)<1500);};
 /* (v196 Dec 27, real drive: the car sank into ramps, bridges and the blue line) the car's height, worked out on every frame from what is really drawn under it:
    the highest of the road's surface and the blue line, at the car's middle and (0.16 m less) 2.2 m ahead and behind, where a slope would come up

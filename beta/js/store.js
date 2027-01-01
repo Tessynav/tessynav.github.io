@@ -5,6 +5,16 @@
    rebuild publishes a new version, the old copies are deleted. A size limit keeps the storage in check.
    When a route is planned, the packs along the whole route are saved in advance, two at a time, in the background. */
 var TN=globalThis.TN||{};globalThis.TN=TN;
+/* ---------- (v5 Jan 1, Report #54) the first picture first ----------
+   TN.mark(name): a performance.mark "mk:<name>", once each, so the start can be measured (performance.getEntriesByType('mark')).
+   TN.afterPaint(fn): work the first picture doesn't need (pictures to cut, big lists): one job per idle moment once the city is on screen (app.js sets TN.painted),
+   or after 15 s whatever happens. */
+TN.mark=function(n){try{const M=TN._marks||(TN._marks={});if(M[n]!=null) return;M[n]=performance.now();performance.mark('mk:'+n);}catch(e){}};
+TN.afterPaint=function(fn){(TN._apQ=TN._apQ||[]).push(fn);if(TN.painted) TN.paintDrain();};
+TN.paintDrain=function(){if(TN._apOn||!TN._apQ||!TN._apQ.length) return;TN._apOn=1;
+  const idle=cb=>typeof requestIdleCallback==='function'?requestIdleCallback(cb,{timeout:4000}):setTimeout(cb,60);
+  const step=()=>{const f=TN._apQ.shift();if(f) try{f();}catch(e){console.warn('after paint',e);}if(TN._apQ.length) idle(step);else TN._apOn=0;};idle(step);};
+if(typeof document!=='undefined') setTimeout(()=>{TN.painted=TN.painted||performance.now();TN.paintDrain();},15000);
 TN.Store={
   ok:typeof caches!=='undefined'&&typeof location!=='undefined'&&location.protocol==='https:',
   names:{},limit:{roads:900,bld:300},   /* (about 60 MB of roads: all of Greater Montréal; 300 building packs) */

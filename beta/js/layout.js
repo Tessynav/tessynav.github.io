@@ -216,7 +216,7 @@ TN.Layout=function(){
     if(sp&&window.MutationObserver){const f=()=>{const v=parseFloat(sp.textContent)||0,mx=/mph/i.test(sp.textContent)?90:140,x=Math.max(0,Math.min(1,v/mx));
         if(Math.abs(x-(this.spdX||0))>.004||x===0){this.spdX=x;sp.style.setProperty('--tnSpd',x.toFixed(3));}};
       new MutationObserver(f).observe(sp,{childList:true,characterData:true,subtree:true});f();}}
-  this.tick();setInterval(()=>this.tick(),700);
+  this.tick();setInterval(()=>{if(TN.carV>15&&(this.tkN=(this.tkN||0)+1)%2) return;this.tick();},700);   /* (v47: half as often at highway speed: it measures the page) */
 };
 /* the right column: the map buttons that are showing right now, one under the other */
 TN.Layout.COL=[['tn-viewbtn',''],['tn-compass',''],['btn','Me'],['tn-mute',''],['tn-report','Alert'],['tn-fbbtn',''],['tn-mic','Voice'],['tn-end','']];

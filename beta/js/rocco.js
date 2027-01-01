@@ -42,5 +42,5 @@ TN.roccoTip=function(){TN._tipI=((TN._tipI==null?Math.floor(Math.random()*TN.ROC
   const set=(rel,href,type,sizes)=>{let l=document.querySelector('link[rel="'+rel+'"]');if(!l){l=document.createElement('link');l.rel=rel;document.head.appendChild(l);}l.href=href;if(type) l.type=type;if(sizes) l.sizes=sizes;};
   try{set('icon',TN.roccoURL('#0f1722'),'image/svg+xml');}catch(e){}
   /* (home screens want a picture file: Rocco drawn once on a canvas) */
-  try{const img=new Image();img.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=180;const x=c.getContext('2d');x.drawImage(img,0,0,180,180);set('apple-touch-icon',c.toDataURL('image/png'),null,'180x180');}catch(e){}};img.src=TN.roccoURL('#0f1722');}catch(e){}
+  TN.afterPaint(()=>{const img=new Image();img.onload=()=>{try{const c=document.createElement('canvas');c.width=c.height=180;const x=c.getContext('2d');x.drawImage(img,0,0,180,180);set('apple-touch-icon',c.toDataURL('image/png'),null,'180x180');}catch(e){}};img.src=TN.roccoURL('#0f1722');});
 })();

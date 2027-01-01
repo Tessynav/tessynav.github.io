@@ -41,6 +41,7 @@ return qrcode;})();
   /* (v238 Dec 26) anti-aliasing. It can only be chosen when the map is made: on, unless this device was too slow with it on an earlier drive (below 30 frames
      a second for 20 s in a row: see frameBody) or ?aa=0; ?aa=1 turns it on again */
   TN.AA=(()=>{try{const q=/[?&]aa=([01])/.exec(location.search);if(q){if(q[1]==='1') localStorage.removeItem('tn2_aa');else localStorage.setItem('tn2_aa','0');}return localStorage.getItem('tn2_aa')!=='0';}catch(e){return true;}})();
+  TN.bootK=0;TN.mark('app');
   const map=new maplibregl.Map({container:'map',style:TN.MBXMODE?'mapbox://styles/mapbox/standard':'https://tiles.openfreemap.org/styles/liberty',center:start,zoom:TN.PEEK?TN.PEEK.z:17,pitch:60,bearing:TN.PEEK?TN.PEEK.b:0,maxPitch:85,
     ...(TN.MBXMODE?{projection:'mercator',config:{basemap:{showPointOfInterestLabels:false,showTransitLabels:false,show3dObjects:true}}}:{}),
     fadeDuration:0,pixelRatio:1,antialias:TN.AA,   /* (v238) smooth edges on lane lines, decks and buildings (see TN.AA) */
@@ -99,6 +100,7 @@ return qrcode;})();
   const water=TN.Water&&!TN.MBXMODE?new TN.Water(scene):null;
   /* the settings menu (gear button) */
   const settings=TN.Settings?new TN.Settings({scene:scene,trees:trees,buildings:buildings,water:water,season:season,rem:rem,buses:buses,fuel:fuel,chg3d:chg3d,night:()=>night()}):null;
+  try{const u=TN.CAR_GLB[TN.carModelKey()]||TN.CAR_GLB.model3;TN._carPre={u:u,p:TN.carFetch(u)};TN._carPre.p.catch(()=>{});}catch(e){}   /* (v264: the car's file, asked for now, not once the map is up) */
   if(settings){try{settings.build();}catch(e){}}
   /* navigation: search, route, directions */
   const nav=TN.Nav?new TN.Nav({map:map,scene:scene,net:net,getCar:()=>track.car,
@@ -156,7 +158,7 @@ return qrcode;})();
   const PREVIEW='https://raw.githubusercontent.com/Tessynav/tessynav-roads/preview-parking-data/';
   let idx=null,loading=new Set(),pending=[],covered=true;
   function packURL(k){const [x,y]=k.split('_').map(Number),d=idx.r3t*idx.pack;return Math.abs(d-0.02)<1e-8&&x*d>=-74&& (x+1)*d<=-73.35&&y*d>=45.35&&(y+1)*d<=45.75?PREVIEW+'p/'+k+'.json':ROADS+'p/'+k+'.json';}
-  fetch(ROADS+'index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null).then(j=>{idx=j;if(j) TN.ROADS_BUILT=j.built;if(j&&TN.Store) TN.Store.use('roads',j.built||j.v);}).catch(()=>{});
+  (window.TN_IDX||fetch(ROADS+'index.json',{cache:'no-cache'}).then(r=>r.ok?r.json():null)).then(j=>{idx=j;if(j){TN.mark('pack-list');setTimeout(firstPacks,0);}if(j) TN.ROADS_BUILT=j.built;if(j&&TN.Store) TN.Store.use('roads',j.built||j.v);}).catch(()=>{});
   /* the packs along a planned route, saved in advance (roads and buildings), so nothing waits for data on the way */
   TN.prefetchRoute=function(coords){
     if(!idx||!TN.Store||!coords||!coords.length) return;
@@ -172,10 +174,12 @@ return qrcode;})();
   function wantPacks(lng,lat){
     if(!idx) return;
     const tx=Math.floor(lng/idx.r3t),ty=Math.floor(lat/idx.r3t),px=Math.floor(tx/idx.pack),py=Math.floor(ty/idx.pack);
+    /* (v264) the start: first only the packs within 350 m, the other ones around once the city is on screen */
+    const near0=TN.bootK===0?nearPacks(lng,lat):null;
     covered=idx.regions.some(r=>lng>=r.bbox[0]&&lng<=r.bbox[2]&&lat>=r.bbox[1]&&lat<=r.bbox[3]);
     track.outsideCoverage=!covered;
     for(let dx=-1;dx<=1;dx++)for(let dy=-1;dy<=1;dy++){
-      const k=(px+dx)+'_'+(py+dy);
+      const k=(px+dx)+'_'+(py+dy);if(near0&&!near0.has(k)) continue;
       /* (not again if it's already here, on its way, waiting to be added, or being added right now) */
       if(net.packs.has(k)||loading.has(k)||pending.some(q=>q[0]===k)||(net.inAdd&&net.inAdd.has(k))) continue;
       loading.add(k);
@@ -183,14 +187,16 @@ return qrcode;})();
       (async()=>{if(TN.noTile('r',k,idx.built)) return {missing:true};   /* (Dec 26: open river, nothing to ask for) */
         const url=packURL(k);const get=u=>TN.Store?TN.Store.json('roads',u):fetch(u).then(r=>r.status===404?{missing:true}:(r.ok?r.json():null));if(url.startsWith(PREVIEW)&&!TN.noTile('v',k)){try{const p=await get(url);if(p&&!p.missing&&Array.isArray(p.w)&&p.w.length)return p;}catch(e){}}return get(ROADS+'p/'+k+'.json');})().then(P=>{
         if(P&&P.missing) P={w:[],b:[]};
-        loading.delete(k);if(P) pending.push([k,P]);
+        loading.delete(k);if(P) pending.push([k,P]);if(!loading.size&&!net.packs.size) addPending();   /* (v264: the first ones at once, not at the next 0.6 s) */
       }).catch(()=>loading.delete(k));
     }
     /* forget packs far behind */
     const neighborhoodReady=[-1,0,1].every(dx=>[-1,0,1].every(dy=>net.packs.has((px+dx)+'_'+(py+dy))));
     if(!net.job&&neighborhoodReady) for(const k of [...net.packs.keys()]){const [x,y]=k.split('_').map(Number);if(Math.abs(x-px)>2||Math.abs(y-py)>2){net.dropPack(k,true);if(!net._dirty) net.dirtyT=Date.now();net._dirty=true;}}
   }
-  setInterval(()=>{
+  function nearPacks(lng,lat){const s=new Set(),dy=350/111320,dx=dy/Math.cos(lat*Math.PI/180),D=idx.r3t*idx.pack;for(const a of [-dx,dx]) for(const b of [-dy,dy]) s.add(Math.floor((lng+a)/D)+'_'+Math.floor((lat+b)/D));return s;}
+  function firstPacks(){const fix=track.good||track.last,c=map.getCenter();if(fix&&fix.acc<=60&&Number.isFinite(fix.x)) wantPacks(...TN.fromLocal(fix.x,fix.z));else wantPacks(c.lng,c.lat);}
+  function addPending(){
     /* add the packs that arrived, then rebuild the network in small steps (see the main loop) */
     if(net.job||(!pending.length&&!net._dirty)) return;
     const t0=performance.now();
@@ -199,9 +205,10 @@ return qrcode;})();
     if(!fresh.length&&!net._dirty) return;   /* (nothing new: no rebuild) */
     /* tiles dropped far behind: forgetting them waits for the next new tiles (one rebuild instead of two), at most a minute */
     if(!fresh.length&&Date.now()-(net.dirtyT||0)<60000) return;
-    net._dirty=false;net.startAdd(fresh);
+    net._dirty=false;net.startAdd(fresh);if(!net.packs.size) TN.mark('packs-in');
     TN.prof('network',performance.now()-t0);
-  },600);
+  }
+  setInterval(addPending,600);
 
   /* ---------- GPS ---------- */
   let lastObservation=-Infinity,lastLocationWrite=0,pendingLocation=null,savedLocation=null;
@@ -1086,20 +1093,22 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
      is opened it is a normal start again (with the opening animation and the welcome flight); it stayed in the address
      bar and made every later start count as an update reload */
   setTimeout(()=>{try{if(/[?&](r|bust)=\d/.test(location.search)){const q=location.search.replace(/^\?/,'').split('&').filter(x=>x&&!/^(r|b|bust)=\d*$/.test(x)).join('&');history.replaceState(null,'',location.pathname+(q?'?'+q:'')+location.hash);}}catch(e){}},6000);
-  map.on('load',()=>{scene.styleMap();ready=true;if(nav) try{nav.resumeSession();}catch(e){}   /* (a trip was under way when the page was closed) */
+  /* (v264 Jan 1, Report #54) as soon as the map's style is in, not once every tile of the view has arrived ('load') */
+  let begun=false;const begin=()=>{if(begun) return;begun=true;TN.mark('map-style');scene.styleMap();ready=true;TN.bootT=performance.now();if(nav) try{nav.resumeSession();}catch(e){}   /* (a trip was under way when the page was closed) */
     setTimeout(()=>{try{applyView();setLite(follow);}catch(e){}},500);if(settings){try{settings.applyAll();}catch(e){}}night();
     try{window.TN_PROGRESS&&window.TN_PROGRESS(90,'Building the streets…');}catch(e){}
     try{map.once('idle',()=>{try{window.TN_PROGRESS&&window.TN_PROGRESS(100,'Ready');}catch(e){}});}catch(e){try{window.TN_PROGRESS&&window.TN_PROGRESS(100,'Ready');}catch(e2){}}
     /* opening animation: the city in glowing lines with the MapKoon name, then real colours */
     let started=false;
     if(TN.Intro){try{started=new TN.Intro(scene,map).start(scene.pendingNt!=null?scene.pendingNt:lastNt);}catch(e){}}
-    if(!started){const b=document.getElementById('tn-boot');if(b&&b.parentNode) b.parentNode.removeChild(b);document.body.classList.remove('tn-intro');}
-  });
+    introOn=started;
+  };
+  let introOn=false;map.on('style.load',begin);map.on('load',begin);
   /* the welcome flight (see the follow camera): first start only, or ?welcome=1; ?welcome=0 never */
   try{const q=location.search;let first=false;try{first=!localStorage.getItem('tn2_welcomed');}catch(e){}
     /* (Nov 24) Settings -> Map and view -> Welcome flight: every start (default), first start only, or off.
        Not after an update reload. */
-    let wm='always';try{wm=(JSON.parse(localStorage.getItem('tn2_settings')||'{}').welcome)||'always';}catch(e){}
+    const wm='first';   /* (v264 Jan 1, Report #54: only on the very first start; it was on every start, 6 s before the car and the road could be read) */
     const want=!(TN.driveCard&&TN.driveCard.shared)&&!(TN.readSession&&TN.readSession())&&(wm==='always'||(wm==='first'&&first));
     const forced=/[?&]welcome=1/.test(q);
     if(!/[?&]welcome=0/.test(q)&&!TN.ORBIT&&(forced||(want&&!/[?&]r=\d/.test(q)))){
@@ -1119,8 +1128,25 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
         try{if(TN.voice&&TN.voice.say&&!(TN.settings&&TN.settings.voice===false)) TN.voice.say(fr?'Salut, moi c\u2019est Rocco. Bienvenue dans MapKoon !':'Hi, I\u2019m Rocco. Welcome to MapKoon!');}catch(e){}};}}catch(e){}
   /* snapshots are taken right after the map is drawn (the picture is only complete at that moment) */
   map.on('render',()=>{if(rec.rec){const t=performance.now();rec.shoot(map.getCanvas(),map);TN.prof('recording',performance.now()-t);}});
+  let limT=0;   /* (v264: the speed limit looked up 4 times a second, not on every frame) */
   let last=performance.now(),fpsN=0,fpsT=performance.now(),worst=0,lastRec=0,prevCar=null,lastFps=0,aaSlow=0;
   let loopErr=0;
+  /* ---------- (v264 Jan 1, Report #54) the start in order ----------
+     TN.bootK 0: only the roads around the car, the car, the route and the ground are made ready, with most of each frame for it, under the start screen. Roads in, car in and
+     shaders ready (or 4 s after the map's style, whatever is missing): the city shows (TN.painted). Then one more kind of thing every 0.15 s: 1 buildings, 2 water, 3 trees,
+     4 REM, 5 signs, 6 landmarks, 7 buses and gas stations, 8 chargers, alerts and parking, 9 Christmas, 10 shop signs */
+  function bootStep(pnow){
+    if(TN.bootK>=10) return;
+    if(TN.bootK===0){const wait=pnow-TN.bootT,cell=scene.cells&&scene.cells.size>0;if(cell) TN.mark('roads');if(scene.body3d) TN.mark('car');
+      let ok=wait>4000,sh=false;if(!ok) try{sh=scene.warm();}catch(e){sh=true;}
+      if(!ok) ok=sh&&cell&&(!!scene.body3d||wait>2500);
+      if(!ok) return;
+      TN.bootK=1;bootAt=pnow;TN.painted=pnow;TN.mark('first-picture');
+      if(!introOn){const b=document.getElementById('tn-boot');if(b){b.style.transition='opacity .25s';b.style.opacity='0';setTimeout(()=>b.remove(),260);}document.body.classList.remove('tn-intro');}
+      requestAnimationFrame(()=>{firstPacks();TN.paintDrain();});return;}
+    if(pnow-bootAt>=150&&!(net.job&&pnow-bootAt<600)){bootAt=pnow;TN.bootK++;if(TN.bootK===10) TN.mark('all-on');}
+  }
+  let bootAt=0;
   let displayFrameId=0;
   function loop(){
     requestAnimationFrame(loop);
@@ -1177,17 +1203,18 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       if(TN.AA&&ready&&follow){aaSlow=lastFps<30&&lastFps>2&&document.visibilityState==='visible'&&pnow-fpsT<1500?aaSlow+1:0;if(aaSlow===20) try{localStorage.setItem('tn2_aa','0');}catch(e){}}   /* (anti-aliasing off from the next start) */
       fpsN=0;worst=0;fpsT=pnow;}
     if(!ready) return;
+    bootStep(pnow);const on=TN.bootK;
     try{if(TN.parkSync) TN.parkSync(net);}catch(e){}   /* (Dec 21) the parking lots the road tiles hold, for the shop signs: with or without a car */
     /* one shared budget for background work each frame (about 7 ms): the road network first, then roads,
        buildings and trees with what is left; whatever doesn't fit waits for the next frame (no stutter) */
     TN.frameT0=pnow;TN.frameNo++;
     /* (v251) driving: 3 ms of it at most, one builder a frame (TN.cellBud, roads.js); standing still 7 ms, so the map fills in fast */
-    {const lv=track.last,mv=!!(lv&&(lv.v||0)>1.5);TN.carMov=mv;TN.carV=mv?lv.v:0;TN.WORK_MS=mv?TN.CELL_MS:7;}
+    {const lv=track.last,mv=!!(lv&&(lv.v||0)>1.5);TN.carMov=mv;TN.carV=mv?lv.v:0;TN.WORK_MS=on===0?30:mv?TN.CELL_MS:7;}
     /* back after a pause (the browser was hidden, e.g. by the backup camera): the car jumps straight to where it
        is now, instead of sweeping across the map from where it was */
     if(dt>=0.25&&pnow-(frameBody.prev||pnow)>3000){dX=null;dispHd=null;camHd=null;if(nav){nav.ps=null;nav.relT=0;nav.offT=0;}track.hdRate=0;}
     frameBody.prev=pnow;
-    if(net.job){const tn=performance.now();TN.cellTake('net');net.step(TN.carMov?TN.CELL_MS:Math.max(2,Math.min(6,TN.workLeft())));TN.prof('network',performance.now()-tn);}
+    if(net.job){const tn=performance.now();TN.cellTake('net');net.step(on===0?30:TN.carMov?TN.CELL_MS:Math.max(2,Math.min(6,TN.workLeft())));TN.prof('network',performance.now()-tn);}
     /* a safety net: the background builder was sent the new map but hasn't answered in 15 s (stuck or stopped): the
        roads are built here again, so they never stay missing */
     {const RW=TN.RW;if(RW&&!RW.failed&&RW.ready&&RW.syncVer===net.ver&&RW.ver!==net.ver&&RW.syncT&&performance.now()-RW.syncT>15000){if(RW.note) RW.note('no answer',{ver:net.ver});if(TN.RWfail) TN.RWfail();}}
@@ -1220,7 +1247,7 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
     if(garage&&car){try{car=garage.frame(car,track.last?track.last.v:0);}catch(e){}}
     TN.prof('track',performance.now()-t0);
     /* (Dec 22) no car position yet (no GPS fix, or browsing the map): bus stops and shelters are still drawn around the map centre */
-    if(signs&&!(car&&car.x!=null)) try{signs.updateBus(Date.now());}catch(e){}
+    if(signs&&on>=5&&!(car&&car.x!=null)) try{signs.updateBus(Date.now());}catch(e){}
     if(TN.tunnel&&TN.tunnel.portalsTick) TN.tunnel.portalsTick();   /* (Dec 26: tunnel portals and the lid over tunnels, tunnel.js v5) */
     if(car&&car.x!=null){
       /* (v257 Dec 28) on a route the car is locked onto the blue line, place and direction (nav.place, nav.js); away from it (over 35 m, or driving another way) it
@@ -1298,16 +1325,16 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
       if(replayTelemetry&&TN.replay?.play)recordReplayFrame(TN.replay,car,gap,replayTrackingMs,dispHd,beamHeading);
       if(nav){try{nav.update(dt,track.engine?car:null);}catch(e){}}
       /* without a route: the speed limit of the road the car is on (from the road tiles) */
-      if(nav&&!nav.active){try{const rc=track.car;nav.showLimit(rc&&rc.w&&rc.snapped?(TN.limitFor?TN.limitFor(rc.w,rc.x,rc.z,0,net):(rc.w.lim||null)):null,(track.last?track.last.v:0)*3.6);}catch(e){}}
+      if(nav&&!nav.active&&pnow-limT>=250){limT=pnow;try{const rc=track.car;nav.showLimit(rc&&rc.w&&rc.snapped?(TN.limitFor?TN.limitFor(rc.w,rc.x,rc.z,0,net):(rc.w.lim||null)):null,(track.last?track.last.v:0)*3.6);}catch(e){}}
       /* live traffic lines when browsing the map or looking at a route overview (not while following the car) */
       if(nav&&follow!==lastFollowT){lastFollowT=follow;try{nav.traffic(!follow);}catch(e){}}
-      if(chargers) try{chargers.update();}catch(e){}
-      if(signs) try{signs.update();}catch(e){}
-      if(fsigns) try{fsigns.update();fsigns.frame();}catch(e){}
-      if(names) try{names.update();names.frame();}catch(e){}
+      if(chargers&&on>=8) try{chargers.update();}catch(e){}
+      if(signs&&on>=5) try{signs.update();}catch(e){}
+      if(fsigns&&on>=5) try{fsigns.update();fsigns.frame();}catch(e){}
+      if(names&&on>=10) try{names.update();names.frame();}catch(e){}
       try{autoRecenter();}catch(e){}
       {const cc=track.car,lv=track.last;TN.carSlow=!lv||(lv.v||0)<3;TN.carOffRoad=!!(cc&&cc.x!=null&&!cc.snapped&&(!lv||(lv.v||0)<2.5));}   /* (not on a road, and slow: the x-ray bubble) */   /* (tunnel mode: the tunnel you're in, and the view dims) */
-      if(incidents&&pnow-(incT||0)>250){incT=pnow;try{const il=TN.fromLocal(car.x,car.z);incidents.update(car,il[0],il[1]);}catch(e){}}
+      if(incidents&&on>=8&&pnow-(incT||0)>250){incT=pnow;try{const il=TN.fromLocal(car.x,car.z);incidents.update(car,il[0],il[1]);}catch(e){}}
       if(weather){try{weather.carV=track.last?track.last.v:0;weather.carHd=dispHd;const wl=TN.fromLocal(car.x,car.z);weather.update(dt,wl[1],wl[0],car.x,car.y||0,car.z);}catch(e){}}
       const ll=TN.fromLocal(car.x,car.z);
       /* the car leaving the screen while the map isn't following it (at the start of a trip, or after looking around):
@@ -1399,15 +1426,15 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
        if(follow&&car&&car.hd!=null&&v>4){const hr=car.hd*TN.R;   /* (east, north) */
          const d=Math.min(200,v*8),q=TN.fromLocal(car.x+Math.sin(hr)*d,car.z-Math.cos(hr)*d);ahead={lng:q[0],lat:q[1]};}
       }
-      if(trees){try{trees.update(ahead.lng,ahead.lat,lastFps);}catch(e){}}
-      if(buildings){try{buildings.update(ahead.lng,ahead.lat,lastFps);}catch(e){}}
-      if(landmarks){try{landmarks.update(ac.lng,ac.lat);}catch(e){}}
-      if(rem){try{const tr0=performance.now(),q=TN.toLocal(ac.lng,ac.lat);rem.update(dt,q[0],q[1]);TN.prof('rem',performance.now()-tr0);}catch(e){}}
-      if(buses){try{const tb0=performance.now(),q=TN.toLocal(ac.lng,ac.lat);buses.update(dt,q[0],q[1]);TN.prof('buses',performance.now()-tb0);}catch(e){}}
-      if(fuel){try{const q=TN.toLocal(ac.lng,ac.lat);fuel.update(dt,q[0],q[1]);}catch(e){}}
-      if(chg3d){try{const q=TN.toLocal(ac.lng,ac.lat);chg3d.update(dt,q[0],q[1]);}catch(e){}}
-      if(parking){try{parking.update(dt);}catch(e){}}
-      if(water){try{water.update(dt,ahead.lng,ahead.lat);}catch(e){}}
+      if(trees&&on>=3){try{trees.update(ahead.lng,ahead.lat,lastFps);}catch(e){}}
+      if(buildings&&on>=1){try{buildings.update(ahead.lng,ahead.lat,lastFps);}catch(e){}}
+      if(landmarks&&on>=6){try{landmarks.update(ac.lng,ac.lat);}catch(e){}}
+      if(rem&&on>=4){try{const tr0=performance.now(),q=TN.toLocal(ac.lng,ac.lat);rem.update(dt,q[0],q[1]);TN.prof('rem',performance.now()-tr0);}catch(e){}}
+      if(buses&&on>=7){try{const tb0=performance.now(),q=TN.toLocal(ac.lng,ac.lat);buses.update(dt,q[0],q[1]);TN.prof('buses',performance.now()-tb0);}catch(e){}}
+      if(fuel&&on>=7){try{const q=TN.toLocal(ac.lng,ac.lat);fuel.update(dt,q[0],q[1]);}catch(e){}}
+      if(chg3d&&on>=8){try{const q=TN.toLocal(ac.lng,ac.lat);chg3d.update(dt,q[0],q[1]);}catch(e){}}
+      if(parking&&on>=8){try{parking.update(dt);}catch(e){}}
+      if(water&&on>=2){try{water.update(dt,ahead.lng,ahead.lat);}catch(e){}}
       if(season){try{if(follow&&car&&car.x!=null) season.update(dt,car.x,car.y||0,car.z,lastFps);else{const q=TN.toLocal(ac.lng,ac.lat);season.update(dt,q[0],0,q[1],lastFps);}}catch(e){}}
       /* brake lights: on while slowing down clearly, and while stopped (like a held brake) */
       {const L=track.last;if(L&&L.t!==brk.t){
@@ -1456,17 +1483,17 @@ panel('Uploaded! Trip name:<br><b style="font-size:22px">'+name+'</b><br><small>
 
       if(rec.rec)rec.displayFrame(displayFrameId,gap,track,null,null,map,null,net,follow);
       const c=map.getCenter();TN.rear=null;scene.update(c.lng,c.lat);
-      if(trees){try{trees.update(c.lng,c.lat,lastFps);}catch(e){}}
-      if(buildings){try{buildings.update(c.lng,c.lat,lastFps);}catch(e){}}
-      if(landmarks){try{landmarks.update(c.lng,c.lat);}catch(e){}}
-      if(rem){try{const q=TN.toLocal(c.lng,c.lat);rem.update(dt,q[0],q[1]);}catch(e){}}
-      if(buses){try{const q=TN.toLocal(c.lng,c.lat);buses.update(dt,q[0],q[1]);}catch(e){}}
+      if(trees&&on>=3){try{trees.update(c.lng,c.lat,lastFps);}catch(e){}}
+      if(buildings&&on>=1){try{buildings.update(c.lng,c.lat,lastFps);}catch(e){}}
+      if(landmarks&&on>=6){try{landmarks.update(c.lng,c.lat);}catch(e){}}
+      if(rem&&on>=4){try{const q=TN.toLocal(c.lng,c.lat);rem.update(dt,q[0],q[1]);}catch(e){}}
+      if(buses&&on>=7){try{const q=TN.toLocal(c.lng,c.lat);buses.update(dt,q[0],q[1]);}catch(e){}}
       /* (Dec 21) no car yet (a computer without GPS, or before the first fix): the shop signs still run, around the map's centre */
-      if(names){try{names.update();names.frame();}catch(e){}}
-      if(fuel){try{const q=TN.toLocal(c.lng,c.lat);fuel.update(dt,q[0],q[1]);}catch(e){}}
-      if(chg3d){try{const q=TN.toLocal(c.lng,c.lat);chg3d.update(dt,q[0],q[1]);}catch(e){}}
+      if(names&&on>=10){try{names.update();names.frame();}catch(e){}}
+      if(fuel&&on>=7){try{const q=TN.toLocal(c.lng,c.lat);fuel.update(dt,q[0],q[1]);}catch(e){}}
+      if(chg3d&&on>=8){try{const q=TN.toLocal(c.lng,c.lat);chg3d.update(dt,q[0],q[1]);}catch(e){}}
       if(season){try{const q=TN.toLocal(c.lng,c.lat);season.update(dt,q[0],0,q[1],lastFps);}catch(e){}}
-      if(water){try{water.update(dt,c.lng,c.lat);}catch(e){}}
+      if(water&&on>=2){try{water.update(dt,c.lng,c.lat);}catch(e){}}
     }
   }
   /* one frame of the 3D replay (trip3d.js TN.fly): its car and camera, the city around them; no navigation, alerts, parking or live tracking */

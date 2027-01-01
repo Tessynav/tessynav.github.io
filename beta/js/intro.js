@@ -48,17 +48,16 @@ TN.Intro.prototype.frame=function(){
   if(this.done) return;
   const t=(performance.now()-this.t0)/1000,s=this.scene,m=this.map;
   /* keep the lines until something of the city has been built (at most 3.2 s) */
-  const built=s.three&&s.three.scene.children.length>4;
   if(!this.tSolid&&s.three.scene.overrideMaterial) s.three.scene.traverse(o=>{if(o.isInstancedMesh&&o.instanceColor){this.colors.push([o,o.instanceColor]);o.instanceColor=null;}});
   /* the filled name stays readable for a good second before the colours come in */
-  if(!this.tSolid&&t>2.7&&(built||t>4.2)) this.tSolid=t;
-  const ts=this.tSolid||1e9,k=Math.min(1,Math.max(0,(t-ts)/0.8)),fade=k*k*(3-2*k);
-  if(this.tSolid&&t-ts>0.2&&s.three.scene.overrideMaterial){s.three.scene.overrideMaterial=null;this.restoreColors();try{m.setLayoutProperty('tn-buildings','visibility','visible');}catch(e){}
+  if(!this.tSolid&&((TN.painted&&t>0.35)||t>4.2)) this.tSolid=t;   /* (v14 Jan 1, Report #54: as soon as the city is ready (TN.painted, app.js), no longer after a fixed 2.7 s) */
+  const ts=this.tSolid||1e9,k=Math.min(1,Math.max(0,(t-ts)/0.35)),fade=k*k*(3-2*k);
+  if(this.tSolid&&s.three.scene.overrideMaterial){s.three.scene.overrideMaterial=null;this.restoreColors();try{m.setLayoutProperty('tn-buildings','visibility','visible');}catch(e){}
     document.body.classList.remove('tn-intro');}
   try{m.setPaintProperty('tn-night','fill-opacity',0.93*(1-fade));}catch(e){}
   if(this.mat) this.mat.opacity=0.85*(1-fade);
   this.draw(t,1-fade);
-  if(this.tSolid&&t-ts>=0.85){this.finish();return;}
+  if(this.tSolid&&t-ts>=0.4){this.finish();return;}
   requestAnimationFrame(this.frame);
 };
 TN.Intro.prototype.draw=function(t,a){

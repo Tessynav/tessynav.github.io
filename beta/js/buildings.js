@@ -1349,9 +1349,9 @@ TN.Buildings.prototype.syncPlain=function(){
   const map=this.scene.map,now=performance.now();if(!map||this.noIdMode) return;
   if(!this.plainHid) this.plainHid=new Map();
   /* (Dec 23) an area just finished fading in: the list is read again now (at most every 0.4 s), not at the next 6 s */
-  if(this.plainDirty&&this.pl&&!this.pl.keys&&!this.pl.f.length&&now-this.pl.t>400){this.pl=null;}
-  if(!this.pl||(!this.pl.keys&&now-this.pl.t>6000)){this.plainDirty=false;
-    let f=[];try{if(map.getLayer('tn-buildings')&&map.getLayoutProperty('tn-buildings','visibility')!=='none') f=map.querySourceFeatures('openmaptiles',{sourceLayer:'building'});}catch(e){f=[];}
+  if(this.plainDirty&&this.pl&&!this.pl.keys&&!this.pl.f.length&&now-this.pl.t>(TN.carV>15?2500:400)){this.pl=null;}
+  if(!this.pl||(!this.pl.keys&&now-this.pl.t>(TN.carV>15?10000:6000))){this.plainDirty=false;
+    let f=[];try{if(map.getLayer('tn-buildings')&&map.getLayoutProperty('tn-buildings','visibility')!=='none') f=TN.srcFeat(map,'building');}catch(e){f=[];}   /* (v78: the list shared with the shop signs, not one of its own each time) */
     this.pl={f:f,i:0,t:now,seen:new Set()};}
   const P=this.pl,C=TN.CELL,t0=performance.now();
   /* (Dec 7: buildings missing. The plain copy used to be hidden when the area holding the building's FIRST CORNER was on screen,

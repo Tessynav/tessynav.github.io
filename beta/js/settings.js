@@ -14,7 +14,7 @@ TN.ACCOUNT_URL=new URL('../account.html',location.href).href;   /* (the MapKoon 
 TN.SETDEF={uiSize2:'normal',dev:false,habits:false,voiceVol:'normal',roccoVoice:'orion',chime:false,lang:'en',glass:true,chargers:true,fastdc:false,chgKw:'all',theme:'rocco',voice:true,arrows:true,arTurn:true,layout:'tesla',nightLook:'soft',welcome:'always',glue3:true,centerLine:true,glueTurns:true,railTurns:true,buses:false,fuel:true,chg3d:true,wideLanes:false,autoFaster:false,minorWorks:false,avoidToll:false,avoidHwy:false,avoidFerry:false,avoidUnpaved:false,rainbow:false,xmas:false,holiday:'auto',shadows:true,trees:true,leaves:true,weather:true,carMotion:true,screenDrops:true,sunWalls:true,smoothTurn2:true,traffic:true,limits:true,incidents:true,cameras:true,rail:true,schools:true,snow:true,fun:true,water:true,buildings:true,lights:true,rem:true,cut:true,time:'auto',nightLevel:0.5,intro:true,record:true,zoombtns:false,birdseye:false,
   carModel:'auto',carColor:'',units:'km',alertStyle:'voice'};
 /* (Dec 23) switches that left the menu: always at these values (an old saved choice is dropped, so nobody stays stuck on it) */
-TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'always',nightLook:'soft'};
+TN.SETFIXED={glue3:true,centerLine:true,glueTurns:true,railTurns:true,wideLanes:false,sunWalls:true,lights:true,cut:true,welcome:'first',nightLook:'soft'};
 /* (v97 Dec 30) low-level 3D rendering switches: on the public v2 they are not in the menu and stay at their defaults (like TN.SETFIXED);
    on beta/ (app.mapkoon.com/beta/) and in Admin Mode (the admin PIN) they are shown and kept. An address switch like ?trees=0 still works */
 TN.SETLAB=['glass','layout','buildings','trees','water','shadows','leaves','screenDrops','carMotion','rainbow'];
@@ -169,7 +169,8 @@ TN.Settings.prototype.apply=function(k){
     if(k==='time'||k==='nightLevel'){if(m.night) m.night();}
   }catch(e){}
 };
-TN.Settings.prototype.applyAll=function(){for(const k in TN.SETDEF) this.apply(k);};
+/* (v103: not the sound ones: nothing changed there, and opening the sound took half a second of the start) */
+TN.Settings.prototype.applyAll=function(){for(const k in TN.SETDEF) if(k!=='chime'&&k!=='voiceVol') this.apply(k);};
 /* the gear button and the panel */
 TN.Settings.prototype.build=function(){
   const st=document.createElement('style');
