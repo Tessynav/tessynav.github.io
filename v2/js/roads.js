@@ -1,4 +1,4 @@
-/* TessyNav v2 — roads.js (v131 Dec 30: no round ears where a street changes width: two pieces carrying on within 30 degrees get no round end cap and no junction disc, whatever their widths, and meet in the straight width taper, curb and sidewalk running on across the joint (Boul. de l'Île-des-Sœurs, 2 to 3 lanes); round ends and junction discs as wide as the roads are drawn there, not as mapped (Y-splits had ears); the disc is laid sector by sector: on the far side of a road passing straight through a T (as one piece or two) only that road's own half width, so its outer curb stays straight, the corners between two streets still round; the yellow centre line, the white lane dashes and the shoulder lines stop 1.5 m before every road crossing, joining or merging onto a city street, at its ends and along it (crossCuts), a stretch under 10 m left between two cuts (a divided boulevard's median gap) is not painted, and no lane dash scrap under 1 m; v129 Dec 29: traffic signal and plate reader poles keep clear of the green cycle tracks beside a street too, as of the asphalt (#MK-47: two poles stood in the bike path at the Île-des-Sœurs REM), and lights mapped on the junction point itself get the same checked spot (they kept the old corner, one on Avenue Wood stood on the road); v128 Dec 29: traffic signal poles keep 1.8 m clear of the drawn asphalt (road, curb, junction disc, bus lane, crosswalk) and 1 m clear of every 3D building footprint, stepping out 1.5 m at a time up to 14 m (none clear: no pole); the lights of one intersection (mapped within 22 m of each other, and the groups whose poles serve the same junction, e.g. the two carriageways of a divided boulevard) are drawn together, one pole per direction of travel (within 70 m) at the first junction it meets; v127 Dec 29: traffic signal poles stand on the sidewalk: 1.5 m past the asphalt as it is drawn (a street widens towards a wider one over up to 60 m, so its mapped width put poles on the lanes or the red bus lane near junctions), 2.5 m before the crosswalk of their approach, never on any road, junction disc, bus lane or crosswalk (no spot found: no pole), with a 4.5-7.5 m mast arm by lane count holding the heads over the lanes; v126 Dec 28: no raised curb strip on motorways, trunks, ramps and highway-named primaries; no trench barrier wall between highway carriageways side by side or within 35 m inside an acute fork; the edge line and the deck parapet on the inner side of a fork under 35 degrees stop for its first 35 m; exit gores paved as plain asphalt there (white gore edges and chevrons only from 35 m on and once the roads are 0.5 m apart), also at Y-splits of two highways or two ramps, and the wedge on the left of a road no longer faces down (it was culled); v123 Dec 26: slim 0.38 m decks with low bevelled parapets, levels of 5.5 m with smooth ramps, bridge piers step aside or span the road below, charcoal asphalt, Pont Saint-Jacques above the Turcot ramps, no sidewalk on sunken ramps; v122 Dec 26: the Turcot ramp into the tunnel under Autoroute Ville-Marie keeps going down under the ramp above it instead of flattening out; OpenStreetMap questions go through mapdata.js, and bike paths and parking lots no longer wait for them; v121 Dec 26: every ramp and sunken road meets its deck or street at the same height (up to 14 m cliffs at Turcot and Ville-Marie), one deck level is 5 m, trenches 4 m deep; roads side by side in one trench share it, no more full-height wall between each of them; v120: a sunken ramp leaving a raised Turcot deck slopes down over at least 70 m, at most 15% (was 45 m, up to 40%, a 9 m drop inside one 25 m piece); stay cables land on the surface of the deck that forms their edge; no Planif-Neige stripe on raised roads or roads named as highways; no bus or bike lane paint on motorways, trunks or ramps; v119 Dec 26: highway and bridge lamps on the outer edge only (bridges: on the outer parapet cap), never where another carriageway lies within 4 m; one set of pylons per group of parallel cable-stayed, suspension or arch decks within 35 m, straddling them all; no Planif-Neige curb stripe on highways, ramps, bridges or trenches; v118 Dec 26: no street lamp within 12 m of a tunnel portal, none down in a trench (since v115 they stood on the trench floor and rose out of the wall), nor on the wall of a trench or over a tunnel; v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
+/* TessyNav v2 — roads.js (v132 Jan 1: no grey islands inside ordinary intersections: a divided boulevard's median stops behind the crosswalk with a round nose, plain asphalt from there into the junction (medCuts); no round sidewalk bump opposite the side street of a T; an island a street really loops round in OpenStreetMap (cul-de-sac loops, roundabouts, split streets) gets a curb and its own ground, no 2 m sidewalk, and no street end poking into it (islands); v131 Dec 30: no round ears where a street changes width: two pieces carrying on within 30 degrees get no round end cap and no junction disc, whatever their widths, and meet in the straight width taper, curb and sidewalk running on across the joint (Boul. de l'Île-des-Sœurs, 2 to 3 lanes); round ends and junction discs as wide as the roads are drawn there, not as mapped (Y-splits had ears); the disc is laid sector by sector: on the far side of a road passing straight through a T (as one piece or two) only that road's own half width, so its outer curb stays straight, the corners between two streets still round; the yellow centre line, the white lane dashes and the shoulder lines stop 1.5 m before every road crossing, joining or merging onto a city street, at its ends and along it (crossCuts), a stretch under 10 m left between two cuts (a divided boulevard's median gap) is not painted, and no lane dash scrap under 1 m; v129 Dec 29: traffic signal and plate reader poles keep clear of the green cycle tracks beside a street too, as of the asphalt (#MK-47: two poles stood in the bike path at the Île-des-Sœurs REM), and lights mapped on the junction point itself get the same checked spot (they kept the old corner, one on Avenue Wood stood on the road); v128 Dec 29: traffic signal poles keep 1.8 m clear of the drawn asphalt (road, curb, junction disc, bus lane, crosswalk) and 1 m clear of every 3D building footprint, stepping out 1.5 m at a time up to 14 m (none clear: no pole); the lights of one intersection (mapped within 22 m of each other, and the groups whose poles serve the same junction, e.g. the two carriageways of a divided boulevard) are drawn together, one pole per direction of travel (within 70 m) at the first junction it meets; v127 Dec 29: traffic signal poles stand on the sidewalk: 1.5 m past the asphalt as it is drawn (a street widens towards a wider one over up to 60 m, so its mapped width put poles on the lanes or the red bus lane near junctions), 2.5 m before the crosswalk of their approach, never on any road, junction disc, bus lane or crosswalk (no spot found: no pole), with a 4.5-7.5 m mast arm by lane count holding the heads over the lanes; v126 Dec 28: no raised curb strip on motorways, trunks, ramps and highway-named primaries; no trench barrier wall between highway carriageways side by side or within 35 m inside an acute fork; the edge line and the deck parapet on the inner side of a fork under 35 degrees stop for its first 35 m; exit gores paved as plain asphalt there (white gore edges and chevrons only from 35 m on and once the roads are 0.5 m apart), also at Y-splits of two highways or two ramps, and the wedge on the left of a road no longer faces down (it was culled); v123 Dec 26: slim 0.38 m decks with low bevelled parapets, levels of 5.5 m with smooth ramps, bridge piers step aside or span the road below, charcoal asphalt, Pont Saint-Jacques above the Turcot ramps, no sidewalk on sunken ramps; v122 Dec 26: the Turcot ramp into the tunnel under Autoroute Ville-Marie keeps going down under the ramp above it instead of flattening out; OpenStreetMap questions go through mapdata.js, and bike paths and parking lots no longer wait for them; v121 Dec 26: every ramp and sunken road meets its deck or street at the same height (up to 14 m cliffs at Turcot and Ville-Marie), one deck level is 5 m, trenches 4 m deep; roads side by side in one trench share it, no more full-height wall between each of them; v120: a sunken ramp leaving a raised Turcot deck slopes down over at least 70 m, at most 15% (was 45 m, up to 40%, a 9 m drop inside one 25 m piece); stay cables land on the surface of the deck that forms their edge; no Planif-Neige stripe on raised roads or roads named as highways; no bus or bike lane paint on motorways, trunks or ramps; v119 Dec 26: highway and bridge lamps on the outer edge only (bridges: on the outer parapet cap), never where another carriageway lies within 4 m; one set of pylons per group of parallel cable-stayed, suspension or arch decks within 35 m, straddling them all; no Planif-Neige curb stripe on highways, ramps, bridges or trenches; v118 Dec 26: no street lamp within 12 m of a tunnel portal, none down in a trench (since v115 they stood on the trench floor and rose out of the wall), nor on the wall of a trench or over a tunnel; v117 Dec 26: lane dashes keep one 3 m/6 m rhythm across OpenStreetMap splits on every road (two-way, one-way, ramps, pieces drawn either way, bends up to 20 degrees); the yellow left edge only on divided highways with 2 lanes or more, white on ramps and one-way streets; white shoulder lines on two-way highways and arterials; a sunken ramp never leaves a step where it meets a high deck; v116 Dec 26: bridges by their OpenStreetMap structure: no more overhead steel truss on plain overpasses and viaducts (only bridge:structure truss or cantilever), round concrete pier columns, cable-stayed bridges get H pylons with stay cables (Pont Saint-Jacques), suspension bridges towers, main cables and suspenders, arch bridges steel arch ribs and hangers; v115 Dec 26: sunken roads (Décarie trench, cutting=yes or layer<0 in OpenStreetMap: TN.SUNK) go down 3.8 m into a trench with concrete retaining walls, sloping down over 45 m from where they meet ground roads; tunnels share that depth; the streets crossing over them stay flat at street level instead of becoming 3 m bridges; tunnel walls stop below the street above; lamps on sunken roads stand on the wall side and never under a street overhead; v114 Dec 25: the snow-removal curb band hugs the curb (outer edge 0.1 m in, never nearer the centre than 80% of the half-width) instead of sitting 1.2 m from the centre line on narrow streets; v113 Dec 23: TN.snowCurbGeo, Montreal snow loading drawn along the curb of our own streets; v112 Dec 23: TN.limitFor, the speed limit sign's limit with Quebec defaults and school zones; v94 Dec 19: bridges and overpasses: Jersey parapets with pilasters and railings on every bridge, box-girder and I-girder undersides, truss frames or haunched ribs on long bridges, abutments, hammerhead piers; v69 Nov 25: driveways left out again until tested; v68 Nov 25: driveways from tiles v13, drawn without parking spaces)
    One road network for everything: drawing, the car's road matching and the car's height all use the same data
    (our own road tiles, from OpenStreetMap). No map-tile roads, no patches.
    - TN.net: roads and bridges with their real width/lanes, joined at every shared point (junctions)
@@ -226,9 +226,133 @@ TN.inFillet=function(F,x,z,pad){pad=pad||0;if(Math.hypot(x-F.x,z-F.z)>14+pad) re
   for(const q of F.cv) if(Math.hypot(x-q[0],z-q[1])<=pad) return true;
   return TN.pip(x,z,F.ea.concat(F.cv,F.eb.slice().reverse()));};
 /* is (x,z) on (or within pad of) the asphalt of any rounded corner (sign posts stay clear of it) */
-TN.Net.prototype.onCorner=function(x,z,pad){let hit=false;const seen=new Set();
+TN.Net.prototype.onCorner=function(x,z,pad){if(this.onMedCut(x,z,pad)) return true;let hit=false;const seen=new Set();
   this.near(x,z,8,(w,i)=>{for(const k of [w.keys[i],w.keys[i+1]]){if(seen.has(k)) continue;seen.add(k);const J=this.nodeJoin(k);if(J&&J.fil.some(F=>TN.inFillet(F,x,z,pad))){hit=true;return true;}}});
   return hit;};
+/* (v132) the street arms leaving a node at street level, by angle (clockwise on the map): {w,i,dr,ux,uz,a}. No lanes, aisles, driveways, ramps, decks or tunnels */
+TN.Net.prototype.streetArms=function(key){
+  const epoch=this.ver+':'+(this.hVer||0);if(this._saE!==epoch){this._saE=epoch;this._sa=new Map();}
+  let A=this._sa.get(key);if(A) return A;A=[];
+  for(const [v,i] of (this.keys.get(key)||[])){if(v.tun||v.br||v.ramp||v.pa||v.dw||!TN.WALK[v.cls]||v.pts.length<2||(v.hs&&Math.abs(v.hs[i])>0.3)) continue;const P=v.pts;
+    for(const dr of [1,-1]){let k=i+dr;while(k>=0&&k<P.length&&Math.hypot(P[k][0]-P[i][0],P[k][1]-P[i][1])<0.5) k+=dr;if(k<0||k>=P.length) continue;
+      const dx=P[k][0]-P[i][0],dz=P[k][1]-P[i][1],l=Math.hypot(dx,dz);A.push({w:v,i:i,dr:dr,ux:dx/l,uz:dz/l,a:Math.atan2(dz,dx)});}}
+  A.sort((p,q)=>p.a-q.a);this._sa.set(key,A);return A;
+};
+/* (v132) the small islands streets really run round in OpenStreetMap: the land enclosed by one-way street pieces that have it on their left (a cul-de-sac's
+   turning loop, a roundabout, the two halves of a street split round a planted island), 150 to 2600 m2 measured on the centre lines. Nothing is assumed from
+   a junction's shape: no such ring of one-way pieces, no island. side(w,i,sd): is the land on side sd of piece i of w one of them; sector(w,i,dr): is the
+   corner clockwise of that arm one */
+TN.Net.prototype.islands=function(){
+  const epoch=this.ver+':'+(this.hVer||0);if(this._isl&&this._isl.e===epoch) return this._isl;
+  const R={e:epoch,n:0,segs:new Map(),secs:new Set(),list:[]},done=new Set(),id=(w,i,dr)=>w.id+'|'+i+'|'+dr;this._isl=R;
+  R.inside=(x,z)=>R.list.some(q=>Math.abs(q.x-x)<70&&Math.abs(q.z-z)<70&&TN.pip(x,z,q.poly));
+  R.side=(w,i,sd)=>{const q=R.segs.get(w);return !!(q&&q.has(i*2+(sd>0?1:0)));};R.sector=(w,i,dr)=>R.secs.has(id(w,i,dr));
+  for(const w0 of this.ways.values()){if(!w0.ow||!TN.WALK[w0.cls]||w0.tun||w0.br||w0.ramp||w0.pa||w0.dw||w0.pts.length<2) continue;
+    const dt=w0.ow<0?-1:1,n0=w0.pts.length;
+    for(let i0=0;i0<n0;i0++){if(i0===(dt>0?0:n0-1)) continue;const l0=this.keys.get(w0.keys[i0]);if(i0!==(dt>0?n0-1:0)&&!(l0&&l0.length>1)) continue;
+      /* round the land with it on the right hand: against the traffic of a one-way piece that has it on its left */
+      if(done.has(id(w0,i0,-dt))) continue;
+      let w=w0,i=i0,dr=-dt,ok=false,per=0,area=0,own=0,minor=true;const E=[],S=[];
+      for(let g=0;g<400&&per<280;g++){const P=w.pts;
+        if(g===0||(this.keys.get(w.keys[i])||[]).length>1) S.push(id(w,i,dr));
+        const k=i+dr;if(k<0||k>=P.length) break;
+        const a=P[i],b=P[k],l=Math.hypot(b[0]-a[0],b[1]-a[1]);per+=l;area+=(a[0]*b[1]-b[0]*a[1])/2;if(w.ow&&(w.ow<0?-1:1)===-dr) own+=l;if(w.cls!=='minor') minor=false;
+        E.push([w,Math.min(i,k),-dr]);i=k;
+        if((this.keys.get(w.keys[i])||[]).length>1||i===0||i===P.length-1){const A=this.streetArms(w.keys[i]),m=A.findIndex(q=>q.w===w&&q.i===i&&q.dr===-dr);if(m<0||A.length<2) break;
+          const q=A[(m-1+A.length)%A.length];w=q.w;i=q.i;dr=q.dr;}
+        if(w===w0&&i===i0&&dr===-dt){ok=true;break;}}
+      for(const q of S) done.add(q);
+      if(!ok||area<150||area>2600||!(own>=per*0.97||(minor&&own>=per*0.5))) continue;
+      R.n++;R.list.push({x:E.reduce((t,e)=>t+e[0].pts[e[1]][0],0)/E.length,z:E.reduce((t,e)=>t+e[0].pts[e[1]][1],0)/E.length,area:area,poly:E.map(([v,j],m)=>{const o=E[(m+1)%E.length],a=v.pts[j],b=v.pts[j+1],c=o[0].pts[o[1]],d=o[0].pts[o[1]+1],near=p=>Math.min(Math.hypot(p[0]-c[0],p[1]-c[1]),Math.hypot(p[0]-d[0],p[1]-d[1]));return near(a)<near(b)?a:b;})});   /* (poly: each piece's far end, in order round the island) */
+      for(const q of S) R.secs.add(q);
+      for(const [v,j,sd] of E){let q=R.segs.get(v);if(!q) R.segs.set(v,q=new Set());q.add(j*2+(sd>0?1:0));}}}
+  return R;
+};
+/* (v132) a divided boulevard's median at a crosswalk: OpenStreetMap has the two carriageways as far as the crossing street, and the land left between them was
+   drawn right through the crosswalk into the intersection, as a grey U. Now it ends 0.5 m behind the zebra in a round nose, with plain asphalt from there to
+   the crossing street. Each cut: {key, E1, E2: the two inner edges [x,z] from the crossing street back, A, B: the nose's two ends, d: the way out of the
+   junction, b: the nose's length, lift, poly}. Only at street level, carriageways 0.3 to 9 m apart, with a crosswalk mapped on at least one of them. */
+TN.Net.prototype.medCuts=function(){
+  const epoch=this.ver+':'+(this.hVer||0);if(this._med&&this._med.e===epoch) return this._med;
+  const R={e:epoch,list:new Map(),trims:new Map(),secs:new Set(),grid:new Map()};this._med=R;const CW=this.crosswalks();
+  const dtOf=w=>w.ow<0?-1:1,street=q=>!!TN.WALK[q.w.cls];
+  /* the inner (left hand) edge of a carriageway from a junction, over the next pieces too: [x,z,station,way,index], up to 44 m or the next crossing street */
+  const chain=(w,i,dr)=>{const o=[];let s=0;const dt=dtOf(w),lv=dr===dt;
+    for(let g=0;g<200;g++){const pr=this.wayProfile(w),P=w.pts,sd=dtOf(w),q=[P[i][0]+pr.normals[i][0]*pr.widths[i]/2*sd,P[i][1]+pr.normals[i][1]*pr.widths[i]/2*sd,s,w,i];
+      o.push(q);if(s>44) break;
+      if(g>0){const A=this.streetArms(w.keys[i]);
+        if(A.some(a=>a.w!==w&&!(a.w.ow&&Math.abs(a.ux*-o.dx+a.uz*-o.dz)>0.866))) break;
+        if(i+dr<0||i+dr>=P.length){const c=A.find(a=>a.w!==w&&a.w.ow&&(a.dr===dtOf(a.w))===lv&&a.ux*o.dx+a.uz*o.dz>0.866);if(!c) break;w=c.w;i=c.i;dr=c.dr;const q2=this.wayProfile(w),s2=dtOf(w);o.push([w.pts[i][0]+q2.normals[i][0]*q2.widths[i]/2*s2,w.pts[i][1]+q2.normals[i][1]*q2.widths[i]/2*s2,s,w,i]);}}
+      const a=w.pts[i],b=w.pts[i+dr];if(!b) break;const l=Math.hypot(b[0]-a[0],b[1]-a[1]);if(l>0.01){o.dx=(b[0]-a[0])/l;o.dz=(b[1]-a[1])/l;}s+=l;i+=dr;}
+    return o;};
+  const upTo=(E,T)=>{const o=[];for(const q of E){if(q[2]<=T){o.push([q[0],q[1]]);continue;}const p=E[E.indexOf(q)-1],u=(T-p[2])/((q[2]-p[2])||1);o.push([p[0]+(q[0]-p[0])*u,p[1]+(q[1]-p[1])*u]);break;}return o;};
+  /* the nearest zebra on a chain: its station, or null */
+  const zebra=(E)=>{let best=null;const seen=new Set();for(const q of E){if(seen.has(q[3])) continue;seen.add(q[3]);
+      for(const c of CW.byWay.get(q[3])||[]){let bd=1e9,bs=0;for(let k=1;k<E.length;k++){if(E[k][3]!==q[3]||E[k-1][3]!==q[3]) continue;const P=q[3].pts,a=P[E[k-1][4]],b=P[E[k][4]],ex=b[0]-a[0],ez=b[1]-a[1],l2=ex*ex+ez*ez||1,u=Math.max(0,Math.min(1,((c.cx-a[0])*ex+(c.cz-a[1])*ez)/l2)),d=Math.hypot(c.cx-a[0]-ex*u,c.cz-a[1]-ez*u);
+          if(d<bd){bd=d;bs=E[k-1][2]+(E[k][2]-E[k-1][2])*u;}}
+        if(bd<2&&bs>2&&bs<24&&(best===null||bs<best)) best=bs;}}
+    return best;};
+  const tried=new Set();
+  for(const c0 of CW.all){if(c0.skip||!c0.w.ow||!TN.WALK[c0.w.cls]||c0.w.br||c0.w.ramp) continue;
+    for(const way of [1,-1]){
+      /* from the zebra along its carriageway to the crossing street */
+      let w=c0.w,i=way>0?Math.min(w.pts.length-1,c0.exact?c0.i:c0.i+1):c0.i,dr=way,d=0,K=null;
+      for(let g=0;g<40&&d<24;g++){const A=this.streetArms(w.keys[i]);const me=A.find(a=>a.w===w&&a.i===i&&a.dr===-dr);
+        if(me){const m=A.indexOf(me),left=(-dr)===dtOf(w),x=A[(m+(left?-1:1)+A.length)%A.length],dot=x.ux*me.ux+x.uz*me.uz,cr=me.ux*x.uz-me.uz*x.ux;
+          if(x.w!==w&&Math.abs(dot)<0.82&&(left?cr<0:cr>0)){K={c:me,x:x};break;}}
+        if(i+dr<0||i+dr>=w.pts.length){if(!me) break;const c=A.find(a=>a.w!==w&&a.w.ow&&a.ux*me.ux+a.uz*me.uz<-0.866);if(!c) break;w=c.w;i=c.i;dr=c.dr;}
+        if(!w.pts[i+dr]) break;d+=Math.hypot(w.pts[i+dr][0]-w.pts[i][0],w.pts[i+dr][1]-w.pts[i][1]);i+=dr;}
+      if(!K) continue;const k1=K.c.w.id+'|'+K.c.i+'|'+K.c.dr;if(tried.has(k1)) continue;tried.add(k1);
+      /* along the crossing street to the other carriageway: one-way, side by side with this one, traffic the other way */
+      const lv=K.c.dr===dtOf(K.c.w);let x=K.x,dd=0,c2=null,X=x.w,j=x.i,jd=x.dr;
+      for(let g=0;g<40&&dd<32;g++){const nx=X.pts[j+jd];if(!nx) break;dd+=Math.hypot(nx[0]-X.pts[j][0],nx[1]-X.pts[j][1]);j+=jd;
+        const A=this.streetArms(X.keys[j]);c2=A.find(a=>a.w!==X&&a.w.ow&&(a.dr===dtOf(a.w))!==lv&&a.ux*K.c.ux+a.uz*K.c.uz>0.85);if(c2) break;
+        if(!X.pts[j+jd]){const me=A.find(a=>a.w===X&&a.i===j&&a.dr===-jd),n=me&&A.find(a=>a.w!==X&&a.ux*me.ux+a.uz*me.uz<-0.8);if(!n) break;X=n.w;j=n.i;jd=n.dr;}}
+      if(!c2) continue;tried.add(c2.w.id+'|'+c2.i+'|'+c2.dr);
+      const E1=chain(K.c.w,K.c.i,K.c.dr),E2=chain(c2.w,c2.i,c2.dr);if(E1.length<2||E2.length<2) continue;
+      const ux=K.c.ux+c2.ux,uz=K.c.uz+c2.uz,ul=Math.hypot(ux,uz),dx=ux/ul,dz=uz/ul,p1=K.c.w.pts[K.c.i],p2=c2.w.pts[c2.i],off=(p2[0]-p1[0])*dx+(p2[1]-p1[1])*dz;   /* (a skewed crossing: the second node lies this much further back) */
+      const z1=zebra(E1),z2=zebra(E2);if(z1===null&&z2===null) continue;
+      /* (a green bike crossing beside the zebra is laid 0.4 m from it, 2.3 m wide: the nose stays behind that too) */
+      const z0=Math.max(z1===null?-1e9:z1,z2===null?-1e9:z2+off),S=z0+(this.cycleAcross(upTo(E1,Math.max(0.1,z0+6)),upTo(E2,Math.max(0.1,z0-off+6)))?4.7:2.0),L1=E1[E1.length-1][2],L2=E2[E2.length-1][2];
+      if(S<2||S-off<0.5||S>L1||S-off>L2) continue;
+      const e1=upTo(E1,S),e2=upTo(E2,S-off),q1=e1[e1.length-1],q2=e2[e2.length-1],g=Math.hypot(q1[0]-q2[0],q1[1]-q2[1]);
+      /* (the two inner edges must face each other: the other carriageway's edge on this one's left) */
+      const face=((q2[0]-q1[0])*(p2[0]-p1[0])+(q2[1]-q1[1])*(p2[1]-p1[1]))>0;if(!face||g<0.3||g>9) continue;
+      const b=Math.min(g/2,2.2),T1=S+b,T2=S-off+b;if(T1>L1-1||T2>L2-1) continue;
+      const F1=upTo(E1,T1),F2=upTo(E2,T2),M={key:k1,k:K.c.w.keys[K.c.i],x:p1[0],z:p1[1],E1:F1,E2:F2,A:F1[F1.length-1],B:F2[F2.length-1],d:[dx,dz],b:b,lift:Math.max(TN.asphaltLift(K.c.w),TN.asphaltLift(c2.w),TN.asphaltLift(K.x.w))+0.003,
+        zeb:z1!==null&&z2!==null&&Math.abs(z1-z2-off)<2.5?[upTo(E1,z1).pop(),upTo(E2,z2).pop()]:null};
+      M.poly=F1.concat(F2.slice().reverse());
+      R.list.set(k1,M);R.secs.add(k1);R.secs.add(c2.w.id+'|'+c2.i+'|'+c2.dr);
+      for(const q of M.poly) for(const gk of [Math.floor(q[0]/40)*1e6+Math.floor(q[1]/40)]){let l=R.grid.get(gk);if(!l) R.grid.set(gk,l=new Set());l.add(M);}
+      for(const [E,T] of [[E1,T1],[E2,T2]]) for(let k=1;k<E.length&&E[k-1][2]<T;k++){const v=E[k][3];if(E[k-1][3]!==v) continue;
+        const u=Math.min(1,(T-E[k-1][2])/((E[k][2]-E[k-1][2])||1)),c0=v.cum[E[k-1][4]],c1=c0+(v.cum[E[k][4]]-c0)*u;let t=R.trims.get(v);if(!t) R.trims.set(v,t={1:[],'-1':[]});t[dtOf(v)].push([Math.min(c0,c1),Math.max(c0,c1)]);}}}
+  return R;
+};
+/* does a mapped cycle track cross between two carriageways' inner edges over these stretches */
+TN.Net.prototype.cycleAcross=function(A,B){if(!this.cycles||!this.cycles.size) return false;const R=A.concat(B.slice().reverse());let x0=1e9,x1=-1e9,z0=1e9,z1=-1e9;for(const q of R){x0=Math.min(x0,q[0]);x1=Math.max(x1,q[0]);z0=Math.min(z0,q[1]);z1=Math.max(z1,q[1]);}
+  const sd=(a,b,p)=>(b[0]-a[0])*(p[1]-a[1])-(b[1]-a[1])*(p[0]-a[0]),hit=(a,b,c,d)=>sd(a,b,c)*sd(a,b,d)<0&&sd(c,d,a)*sd(c,d,b)<0;
+  for(const c of this.cycles.values()){if(c.bb[1]<x0||c.bb[0]>x1||c.bb[3]<z0||c.bb[2]>z1) continue;const Q=c.pts;let a=false,b=false;
+    for(let i=0;i+1<Q.length;i++){for(let k=0;k+1<A.length;k++) if(hit(Q[i],Q[i+1],A[k],A[k+1])) a=true;for(let k=0;k+1<B.length;k++) if(hit(Q[i],Q[i+1],B[k],B[k+1])) b=true;if(a&&b) return true;}}
+  return false;};
+/* is (x,z) on (or within pad of) the asphalt where a median was cut back */
+TN.Net.prototype.onMedCut=function(x,z,pad){pad=pad||0;const R=this.medCuts();if(!R.list.size) return false;const gx=Math.floor(x/40),gz=Math.floor(z/40);
+  for(let a=-1;a<=1;a++) for(let b=-1;b<=1;b++) for(const M of R.grid.get((gx+a)*1e6+gz+b)||[]){if(TN.pip(x,z,M.poly)) return true;if(pad) for(const q of M.poly) if(Math.hypot(q[0]-x,q[1]-z)<pad) return true;
+    if(pad){const n=M.poly.length;for(let i=0;i<n;i++){const p=M.poly[i],q=M.poly[(i+1)%n],ex=q[0]-p[0],ez=q[1]-p[1],l2=ex*ex+ez*ez||1,u=Math.max(0,Math.min(1,((x-p[0])*ex+(z-p[1])*ez)/l2));if(Math.hypot(x-p[0]-ex*u,z-p[1]-ez*u)<pad) return true;}}}
+  return false;};
+TN.Net.prototype.drawMedCut=function(L,M){const C=TN.C;
+  const flat=(G,a,b,c,d,y,col)=>{const A=(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])+(c[0]-a[0])*(d[1]-a[1])-(c[1]-a[1])*(d[0]-a[0]),v=q=>[q[0],y,q[1]];if(A<0) TN.quad(G,v(a),v(b),v(c),v(d),col);else TN.quad(G,v(d),v(c),v(b),v(a),col);};
+  const at=(E,u)=>{let l=0;const d=[0];for(let i=1;i<E.length;i++) d.push(l+=Math.hypot(E[i][0]-E[i-1][0],E[i][1]-E[i-1][1]));const t=u*l;for(let i=1;i<E.length;i++) if(d[i]>=t-1e-6){const f=(t-d[i-1])/((d[i]-d[i-1])||1);return [E[i-1][0]+(E[i][0]-E[i-1][0])*f,E[i-1][1]+(E[i][1]-E[i-1][1])*f];}return E[E.length-1];};
+  const n=12;for(let k=0;k<n;k++) flat(L.road,at(M.E1,k/n),at(M.E1,(k+1)/n),at(M.E2,(k+1)/n),at(M.E2,k/n),M.lift,C.road);
+  const mx=(M.A[0]+M.B[0])/2,mz=(M.A[1]+M.B[1])/2,hx=(M.A[0]-M.B[0])/2,hz=(M.A[1]-M.B[1])/2,h=Math.hypot(hx,hz)||1,c=[mx,mz],rim=Math.min(0.3,h*0.4);
+  const p=(t,r)=>{const e=(h-r)/h,b=Math.max(0,M.b-r);return [mx+hx*e*Math.cos(t)-M.d[0]*b*Math.sin(t),mz+hz*e*Math.cos(t)-M.d[1]*b*Math.sin(t)];},m=14;
+  for(let k=0;k<m;k++){const t0=Math.PI*k/m,t1=Math.PI*(k+1)/m,a=p(t0,0),b=p(t1,0),a2=p(t0,rim),b2=p(t1,rim);
+    flat(L.curb,c,a2,b2,c,0.151,C.walk);flat(L.curb,a2,a,b,b2,0.153,C.curbtop);
+    const s=(b[0]-a[0])*((a[1]+b[1])/2-mz)-(b[1]-a[1])*((a[0]+b[0])/2-mx);   /* (the curb's face looks outwards) */
+    const q=[[a[0],0.03,a[1]],[b[0],0.03,b[1]],[b[0],0.153,b[1]],[a[0],0.153,a[1]]];if(s>0) q.reverse();TN.quad(L.curb,q[0],q[1],q[2],q[3],C.post);}
+  /* the zebra carries on across the gap */
+  if(M.zeb){const [a,b]=M.zeb,l=Math.hypot(b[0]-a[0],b[1]-a[1]),nx=(b[0]-a[0])/l,nz=(b[1]-a[1])/l,k=Math.floor((l+0.1)/1.0),y=0.07;
+    for(let j=0;j<k;j++){const o=(l-k)/2+j+0.25,x=a[0]+nx*o,z=a[1]+nz*o,d=M.d;flat(L.mark,[x-d[0]*1.5,z-d[1]*1.5],[x+d[0]*1.5,z+d[1]*1.5],[x+d[0]*1.5+nx*0.5,z+d[1]*1.5+nz*0.5],[x-d[0]*1.5+nx*0.5,z-d[1]*1.5+nz*0.5],y,C.white);}}
+};
 /* the stretches of a road's two edges (+1, -1) its sidewalk leaves out: [from, to] in metres along it */
 TN.Net.prototype.walkTrims=function(w){
   if(!this.keys||!w.keys) return null;const n=w.pts.length,out={1:[],'-1':[]};let any=false;
@@ -237,6 +361,7 @@ TN.Net.prototype.walkTrims=function(w){
   for(let i=0;i<n;i++){const J=this.nodeJoin(w.keys[i]);if(!J) continue;
     for(const F of J.fil) for(const [m,s,sg] of [[F.p,F.sp,-1],[F.q,F.sq,1]]){if(m.w!==w||m.i!==i) continue;any=true;
       const c0=w.cum[i];out[sg*m.dr].push(m.dr>0?[c0,c0+s]:[c0-s,c0]);}}
+  {const t=this.medCuts().trims.get(w);if(t) for(const sd of [1,-1]) for(const q of t[sd]){out[sd].push(q);any=true;}}   /* (v132: a median cut back behind a crosswalk) */
   if(this._wt) this._wt.set(w,any?out:false);return any?out:null;
 };
 TN.Net.prototype.drawJoin=function(L,key,x,z){
@@ -249,9 +374,12 @@ TN.Net.prototype.drawJoin=function(L,key,x,z){
     const y=F.y,ring=F.ea.concat(F.cv,F.eb.slice().reverse()),c=[F.c[0],y,F.c[1]];
     for(let k=0;k+1<ring.length;k++) TN.quad(L.road,c,[ring[k][0],y,ring[k][1]],[ring[k+1][0],y,ring[k+1][1]],c,C.road);
     if(!F.walk) continue;
+    const MS=this.medCuts().secs,ar=q=>q.w.id+'|'+q.i+'|'+q.dr,inL=(q,left)=>MS.has(ar(q))&&(q.dr===(q.w.ow<0?-1:1))===left;
+    if(inL(F.p,false)||inL(F.q,true)) continue;   /* (v132: this corner belongs to a median cut back: asphalt only) */
+    const isl=this.islands().sector(F.p.w,F.p.i,F.p.dr);   /* (v132: round a real island: the curb only) */
     const at=(k,d,h)=>[F.cv[k][0]+F.nr[k][0]*d,h,F.cv[k][1]+F.nr[k][1]*d];
     for(let k=0;k+1<F.cv.length;k++){const m=at(k,1.3,0),m2=at(k+1,1.3,0);if(this.nearOther(null,(m[0]+m2[0])/2,(m[2]+m2[2])/2,0.6)) continue;
-      TN.quad(L.curb,at(k,0.3,0.15),at(k+1,0.3,0.15),at(k+1,2.3,0.15),at(k,2.3,0.15),C.walk);
+      if(!isl) TN.quad(L.curb,at(k,0.3,0.15),at(k+1,0.3,0.15),at(k+1,2.3,0.15),at(k,2.3,0.15),C.walk);
       TN.quad(L.curb,at(k,0,0.152),at(k+1,0,0.152),at(k+1,0.3,0.152),at(k,0.3,0.152),C.curbtop);
       TN.quad(L.curb,at(k,0,0.03),at(k+1,0,0.03),at(k+1,0,0.15),at(k,0,0.15),C.post);}
   }
@@ -1857,6 +1985,8 @@ TN.Net.prototype.buildCellJob=function*(tx,ty){
      if(w.tun||w.bb[1]<cb[0]||w.bb[0]>cb[1]||w.bb[3]<cb[2]||w.bb[2]>cb[3]) continue;
      for(let i=0;i<w.pts.length;i++){const k=w.keys[i],l=this.keys.get(k);if(!l||l.length<2||done.has(k)||!inCell(w.pts[i][0],w.pts[i][1])) continue;done.add(k);
        try{this.drawJoin(L,k,w.pts[i][0],w.pts[i][1]);}catch(e){}if(++nj%25===0) yield* pause();}}}
+  for(const M of this.medCuts().list.values()) if(inCell(M.x,M.z)) this.drawMedCut(L,M);   /* (v132) */
+  yield* pause();
   const sigDone=new Set();let nmk=0;
   if(this.marks) for(const m of this.marks.values()){
     if(++nmk%2000===0) yield* pause();
@@ -1936,6 +2066,8 @@ TN.Net.prototype.capInfo=function(w,j){
     const all=(this.keys.get(w.keys[j])||[]).filter(([v])=>v!==w&&!v.tun&&!v.br&&!(v.hs&&Math.abs(v.hs[0]-H)>0.6));
     const q=P[j===0?1:n-2],x=P[j][0],z=P[j][1];let ux=x-q[0],uz=z-q[1];const ul=Math.hypot(ux,uz)||1;ux/=ul;uz/=ul;
     let cap=true;
+    {const A=this.streetArms(w.keys[j]),m=A.findIndex(q=>q.w===w&&q.i===j);   /* (v132: no round end poking into the island a street's loop runs round) */
+     if(m>=0&&A.length>2){const t=Math.atan2(uz,ux);let p=A[A.length-1];for(const q of A) if(q.a<=t) p=q;if(this.islands().sector(p.w,p.i,p.dr)) cap=false;}}
     for(const [v,i] of all){const hv=TN.width(v)/2,through=i>0&&i<v.pts.length-1;
       for(const k of [i-1,i+1]) if(k>=0&&k<v.pts.length){const dx=v.pts[k][0]-v.pts[i][0],dz=v.pts[k][1]-v.pts[i][1],l=Math.hypot(dx,dz);
         if(l>0.01&&(dx*ux+dz*uz)/l>0.7&&hv>=hw*0.8) cap=false;   /* (another road carries straight on) */
@@ -1996,6 +2128,7 @@ TN.Net.prototype.thruPairs=function(all){
    width, so its outer curb and sidewalk stay straight and flush; between two different streets (a corner) it keeps the full radius that rounds the corner. */
 TN.Net.prototype.discRadius=function(w,j,all){
   const x=w.pts[j][0],z=w.pts[j][1],ways=[[w,j]].concat(all);
+  {const e=w.pts.length-1;if((j===0||j===e)&&w.keys[0]===w.keys[e]) ways.push([w,e-j]);}   /* (v132: a loop that starts and ends here has both its ends at this node) */
   let rMax=0,rThru=0,walk=null,rMap=0;
   for(const [v,i] of ways){rMap=Math.max(rMap,TN.width(v)/2);const h=this.wayProfile(v).widths[i]/2,through=i>0&&i<v.pts.length-1&&!(v.keys[0]===v.keys[v.keys.length-1]&&i===0);   /* (the widths as drawn there: pieces meeting end to end taper to one width) */
     if(h>rMax){rMax=h;walk=TN.WALK[v.cls]?v:null;}if(through&&h>rThru) rThru=h;}
@@ -2005,11 +2138,12 @@ TN.Net.prototype.discRadius=function(w,j,all){
   const r=rThru>0?Math.min(rMax,rThru):rMax,A=[];
   for(const [v,i] of ways){const P=v.pts,h=this.wayProfile(v).widths[i]/2;
     for(const dr of [1,-1]){let k=i+dr;while(k>=0&&k<P.length&&Math.hypot(P[k][0]-P[i][0],P[k][1]-P[i][1])<0.5) k+=dr;if(k<0||k>=P.length) continue;
-      const dx=P[k][0]-P[i][0],dz=P[k][1]-P[i][1],l=Math.hypot(dx,dz);A.push({a:Math.atan2(dz,dx),ux:dx/l,uz:dz/l,h:h,v:v});}}
+      const dx=P[k][0]-P[i][0],dz=P[k][1]-P[i][1],l=Math.hypot(dx,dz);A.push({a:Math.atan2(dz,dx),ux:dx/l,uz:dz/l,h:h,v:v,i:i,dr:dr});}}
   A.sort((p,q)=>p.a-q.a);const secs=[];
   if(A.length<2) secs.push([0,Math.PI*2,r]);
   else for(let m=0;m<A.length;m++){const p=A[m],q=A[(m+1)%A.length],a1=m===A.length-1?q.a+Math.PI*2:q.a;
     const straight=!(p.v===q.v&&p.v.keys[0]===p.v.keys[p.v.keys.length-1])&&p.ux*q.ux+p.uz*q.uz<-0.866;
+    if(this.islands().sector(p.v,p.i,p.dr)){secs.push([p.a,a1,Math.min(r,p.h,q.h),-1]);continue;}   /* (v132: towards a real island: no wider than the lanes round it, no sidewalk) */
     secs.push([p.a,a1,straight?Math.min(r,p.h,q.h):r,!straight&&a1-p.a<2.6?Math.max(r,rMap):0]);}   /* (a street corner: its sidewalk ring reaches as far as the widest street's own sidewalk) */
   return {r:r,walk:walk,secs:secs};
 };
@@ -2021,18 +2155,24 @@ TN.Net.prototype.junctionDisc=function(L,w,j,all,H){
     TN.capFan(L.road,x,z,y,0,r,1,0,a0,a1,C.road);
     /* the curb top and the sidewalk ring lie flat UNDER the asphalt (y 0.02): every road leaving the junction covers them exactly, so they show only
        where there is no road (the corners, a splitter island's nose), as one smooth round edge with no jagged steps */
-    if(ok){TN.capFan(L.curb,x,z,0.02,r,r+0.3,1,0,a0,a1,C.curbtop);TN.capFan(L.curb,x,z,0.018,r+0.3,Math.max(r,rw||0)+2.3,1,0,a0,a1,C.walk);}
+    if(ok){TN.capFan(L.curb,x,z,0.02,r,r+0.3,1,0,a0,a1,C.curbtop);if(rw!==-1) TN.capFan(L.curb,x,z,0.018,r+0.3,Math.max(r,rw||0)+2.3,1,0,a0,a1,C.walk);}
     else TN.capFan(L.curb,x,z,0.02,0,r+0.3,1,0,a0,a1,C.curb);}
 };
 /* round caps of other roads at this road's ends (the sidewalk of a cul-de-sac's loop stops where the street's round end begins) */
 TN.Net.prototype.capsTouching=function(w){
   const out=[];if(!w.keys) return out;
-  for(const j of [0,w.pts.length-1]) for(const [v,i] of (this.keys.get(w.keys[j])||[])){if(v===w) continue;const c=this.capInfo(v,i);if(c&&!out.includes(c)) out.push(c);}
+  for(const j of [0,w.pts.length-1]) for(const [v,i] of (this.keys.get(w.keys[j])||[])){if(v===w) continue;const c=this.capInfo(v,i);if(c&&!out.includes(c)){c.v=v;out.push(c);}}
   return out;
 };
 TN.Net.prototype.drawWalks=function(L,w,runs){
   if(!TN.WALK[w.cls]||w.ramp||w.br||w.pa||(w.hs&&w.hs.some(h=>h>0.3))) return;
-  const P=w.pts,N=this.wayNormals(w),WJ=this.widthsAlong(w),y=0.15,ww=2.0,caps=this.capsTouching(w),trims=this.walkTrims(w),co=this.carryOn(w);
+  const P=w.pts,N=this.wayNormals(w),WJ=this.widthsAlong(w),y=0.15,ww=2.0,trims=this.walkTrims(w),co0=this.carryOn(w),caps0=this.capsTouching(w),ISL=this.islands(),opp={1:[],'-1':[]};
+  /* (v132) the side streets of a T: they leave on one side only, so they never interrupt the sidewalk opposite (it was cut out for a few metres there and the
+     junction's flat ring showed as a round grey bump, e.g. Chemin de la Pointe-Sud facing Avenue des Sommets) */
+  for(let i=0;i<P.length;i++){const l=this.keys.get(w.keys[i]);if(!l||l.length<2) continue;const end=i===0||i===P.length-1;if(end&&!l.some(([v])=>co0.has(v))) continue;
+    for(const [v,vi] of l){if(v===w||co0.has(v)||v.tun||v.br) continue;let sg=0;
+      for(const k of [vi-1,vi+1]){if(k<0||k>=v.pts.length) continue;const dx=v.pts[k][0]-v.pts[vi][0],dz=v.pts[k][1]-v.pts[vi][1],c=(dx*N[i][0]+dz*N[i][1])/((Math.hypot(dx,dz)||1)*(Math.hypot(N[i][0],N[i][1])||1)),s=c>0.35?1:c<-0.35?-1:NaN;sg=sg===0||sg===s?s:NaN;}
+      if(sg===1||sg===-1) opp[-sg].push([w.cum[i],v]);}}
   for(const [a,b] of runs) for(let i=a;i<b;i++){
     const A=P[i],B=P[i+1],len=Math.hypot(B[0]-A[0],B[1]-A[1]);if(len<0.2) continue;
     const n=Math.max(1,Math.ceil(len/5));
@@ -2042,13 +2182,15 @@ TN.Net.prototype.drawWalks=function(L,w,runs){
       const nn=u=>[N[i][0]+(N[i+1][0]-N[i][0])*u,N[i][1]+(N[i+1][1]-N[i][1])*u];
       const hw=u=>(WJ[i]+(WJ[i+1]-WJ[i])*u)/2+0.3;
       for(const sd of [1,-1]){
-        const m=pt(um),q=nn(um),o=sd*(hw(um)+ww/2);
+        const m=pt(um),q=nn(um),o=sd*(hw(um)+ww/2),isl=ISL.side(w,i,sd);
+        if(!isl&&ISL.inside(m[0]+q[0]*o,m[1]+q[1]*o)) continue;   /* (v132: a street joining a roundabout at a slant laid a scrap of its sidewalk on the island) */
+        let co=co0,caps=caps0;if(opp[sd].length){const su=w.cum[i]+len*um,nr=opp[sd].filter(e=>Math.abs(e[0]-su)<16);if(nr.length){co=new Set(co0);for(const e of nr) co.add(e[1]);caps=caps0.filter(c=>!co.has(c.v));}}
         const T=trims&&trims[sd],S0=w.cum[i]+len*u0,S1=w.cum[i]+len*u1,byF=!!(T&&T.some(t=>S1>t[0]-5&&S0<t[1]+5));   /* (v130: beside a rounded corner) */
         const nearCap=caps.length?caps.filter(c=>Math.hypot(m[0]+q[0]*o-c.x,m[1]+q[1]*o-c.z)<c.hw+ww+len/n+1):null;
         if(!byF&&!(nearCap&&nearCap.length)&&this.nearOther(w,m[0]+q[0]*o,m[1]+q[1]*o,1.3,co)) continue;
         const v=(u,off,h)=>{const p=pt(u),c=nn(u);return [p[0]+c[0]*sd*off,h,p[1]+c[1]*sd*off];};
         const piece=(s0,s1)=>{
-          TN.quad(L.curb,v(s0,hw(s0),y),v(s1,hw(s1),y),v(s1,hw(s1)+ww,y),v(s0,hw(s0)+ww,y),TN.C.walk);
+          if(!isl) TN.quad(L.curb,v(s0,hw(s0),y),v(s1,hw(s1),y),v(s1,hw(s1)+ww,y),v(s0,hw(s0)+ww,y),TN.C.walk);   /* (v132: a real island has a curb and its own ground, no sidewalk) */
           TN.quad(L.curb,v(s0,hw(s0)-0.3,y+0.002),v(s1,hw(s1)-0.3,y+0.002),v(s1,hw(s1),y+0.002),v(s0,hw(s0),y+0.002),TN.C.curbtop);
           TN.quad(L.curb,v(s0,hw(s0)-0.3,0.03),v(s1,hw(s1)-0.3,0.03),v(s1,hw(s1)-0.3,y),v(s0,hw(s0)-0.3,y),TN.C.post);};
         /* (Dec 22) by another road's round end: cut in 0.5 m steps, only what stays off its asphalt disc is kept (the flat ring under it shows
@@ -2973,7 +3115,7 @@ TN.Net.prototype.approachPlace=function(w,j,dir,sig){
    its edges, 1.31 m from its centre line): a pole on one stood in the bike path (#MK-47, Île-des-Sœurs REM). */
 TN.Net.prototype.isPointOnRoad=function(x,z,pad){
   pad=pad||0;let hit=false;
-  if(this.onCycleTrack(x,z,pad)) return true;
+  if(this.onCycleTrack(x,z,pad)||this.onMedCut(x,z,pad)) return true;
   this.near(x,z,pad+6,(w,i)=>{
     if(w.br||w.tun) return;
     const r=TN.seg(w,i,x,z);if(r.d>TN.width(w)/2+6+pad) return;

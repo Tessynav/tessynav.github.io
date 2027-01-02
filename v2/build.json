@@ -1,7 +1,7 @@
 {
- "build": 11,
- "commit": "dfc17f9",
- "timestamp": "2027-01-01T23:25:52.000Z",
- "displayDate": "Jan 1, 2027 · 6:25 PM EST",
- "summary": "release v10: Change / Clear saved token in the Promote dialog; its token box opens by itself when GitHub answers 401 or 403"
+ "build": 12,
+ "commit": "411f9ab",
+ "timestamp": "2027-01-02T01:57:36.000Z",
+ "displayDate": "Jan 1, 2027 · 8:57 PM EST",
+ "summary": "roads v132: no grey U-shaped islands inside intersections: medians stop behind the crosswalk, no sidewalk bump opposite a T, real OpenStreetMap islands get a curb and grass"
 }
